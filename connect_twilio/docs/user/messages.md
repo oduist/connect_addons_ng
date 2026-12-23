@@ -1,0 +1,148 @@
+# Sending and checking messages
+
+Open **Connect → Twilio → Messages** to review your messages. A file can
+be downloaded from **Attachments** when you can read both the message and
+its linked document in an active company. Each file has its own status.
+A pending download does not change delivery. A blocked or failed file may
+need administrator review.
+
+Select an online sender from the active account. After a change of account,
+older messages remain in the history. You can still open permitted local
+files. Switch back to the original account before using its Twilio actions.
+
+If a message stays **unconfirmed**, check with an administrator before
+sending again. An acknowledgment can be lost even after Twilio accepts the
+message. A warning means the outcome still needs checking. A fresh click
+on Send is a new request.
+
+For a **failed** or **undelivered** immediate text or template, use **Retry**
+once and check the new receipt. Tracking stays on when you retry a tracked
+SMS. A failed scheduled message needs a new time in the composer. For
+attachments, review and select the files again. Phone shortcuts are hidden
+on old-account and unconfirmed receipts.
+
+## Replying and calling on WhatsApp
+
+Open the incoming message or use **WhatsApp Reply** in its discussion.
+The composer keeps the original business sender and customer address.
+An address such as `US.ABC123` is a business-scoped ID (BSUID). Leave it
+unchanged. If the customer hides their number, use **Request contact info**.
+Review the message and select **Send**. With no contact template configured,
+the composer offers editable text. A text response by itself grants no
+permission to call.
+
+Once a message from the phone number is available, choose **Request calling
+permission**. Send the request during the 24 hours after a customer message
+to that business number. Check **WhatsApp calling** and reopen the card if
+a response has just arrived. With **Allowed**, choose **Call via WhatsApp**
+and confirm. The call uses the card's original business number even if
+your default is different. Answer on your own browser or SIP phone.
+
+If the administrator enables WhatsApp calls from the dial pad, enter the
+international number on the web phone. Choose the WhatsApp icon labelled
+**Call**. The other WhatsApp icon opens the message composer. The dial pad
+uses your preferred or default business sender, so use the message card
+for a specific sender. A declined or expired permission blocks the call.
+
+## Sending files
+
+Use the SMS composer to send text with up to ten MMS attachments. Keep the
+total under 5 MB and each non-image file under 500 KB. For WhatsApp, select
+the original sender, leave the template blank and attach one file during
+the customer's 24-hour service window. Use JPEG or PNG up to 5 MB. Other
+supported WhatsApp files must fit within 16 MB. Send a document or audio
+file separately from its text. Network and destination limits may be lower.
+
+A file send is submitted after Odoo saves the attachments. If it stays
+**unconfirmed**, check Twilio with your administrator before sending again.
+The original file remains available on the Odoo message. Use **Refresh from
+Twilio** to check an existing receipt when delivery updates are delayed.
+
+## Sending later
+
+For a text SMS or an approved WhatsApp template, select **Send at** in
+the composer. Choose a time between 15 minutes and 35 days ahead. The
+configured Messaging Service must contain the selected sender. Use **Cancel
+scheduled message** on your receipt while its status is **scheduled**.
+If Twilio has already started sending, Odoo shows the latest status.
+
+## Tracking a customer action
+
+Select **Track customer action** only on an immediate SMS with an observable
+result, such as a customer completing a requested step. Click **Confirm
+customer action** once you have evidence of that result. A delivery receipt
+on its own is insufficient.
+
+## Sending with a Messaging Service
+
+When your company uses a service, its name appears in the composer.
+You may see a From selector if your administrator lets you choose a
+number. Otherwise your company has a fixed sender or Twilio chooses
+one when sending. A WhatsApp reply always keeps the business sender.
+
+On the message, **Messaging Service** identifies the route in use at
+send time. **Confirmed sender** shows the actual address once available.
+An accepted or scheduled message can still be waiting for this address.
+Use **Refresh from Twilio** if the delivery update did not arrive.
+Do not resend to find out which sender was used. When settings change,
+review the new route before creating a new message.
+
+## Short links
+
+When enabled for your company, select **Shorten links**
+for a message containing an HTTP or HTTPS link. Use it only with permission
+to track engagement. It works with SMS and MMS text and in-window WhatsApp
+text. Templates are excluded. Your Odoo message keeps the original text.
+
+If the domain settings changed, ask your administrator to check them again.
+For scheduled messages, choose a time before the certificate expires.
+
+The receipt indicates that shortening was requested. Your company may
+allow the original link if shortening fails. If click reporting is routed to
+Connect, **First link preview** records an automatic preview and **First
+link click** records a click. Neither is proof of a purchase or another
+business action. Record that separately through Feedback.
+
+## Template previews
+
+For a WhatsApp template the preview shows the primary text or card title.
+Check the sample variables and replace them with the intended values before
+sending. The recipient's app renders the actual buttons and media. Ask an
+administrator to check the template if the preview looks incomplete.
+
+## Show typing on WhatsApp
+
+**Mark Read and Show Typing** tells the customer that you are preparing
+a reply. It also marks the message as read for them. Confirm only when
+you are ready to respond. Opening a message does not send an indicator.
+
+The button requires an enabled account, a recent verified incoming
+message, the original online sender, Twilio as your messaging provider
+and permission to reply on the linked document. The indicator lasts
+up to 25 seconds. The action does not send the reply for you.
+
+## RCS and automatic fallback
+
+1. Open a single recipient's message window. Select **Send via RCS**.
+   Check the company service and the destination. An ordinary message
+   keeps the SMS settings when RCS is unchecked.
+2. Write a message or choose **RCS template**. Fill the fields under
+   **Template values**. Check **RCS preview** and **Fallback preview**.
+   Template examples are never submitted for you. Your prior draft returns
+   when you clear the template. With uploads enabled you can also attach
+   one JPEG, PNG or GIF to a text message.
+3. Choose **Send** once. Twilio can deliver by RCS, SMS or MMS.
+   Check **Messages** for **Requested channel**, the service, **Confirmed sender**,
+   **Reported channel** and status. An early RCS attempt can still fall
+   back. If a media message shows **SMS or MMS**, use **Refresh from Twilio**
+   after delivery to check the file count. You can also enable **Reported
+   channel** and **Messaging Service** in the message list.
+
+Do not resend to force fallback. If the result is unconfirmed, ask an
+administrator to check the Twilio logs. An explicit retry of a failed
+message is a new send. It requires the same service and routing selection.
+
+Use **Reply via RCS** on an incoming message or on its document thread.
+The button a customer pressed appears on the message. It does not update
+orders or grant calling permission. **Show Typing**, if enabled, shows
+that you are preparing an answer. Opening a conversation does not trigger it.

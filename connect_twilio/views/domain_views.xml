@@ -30,6 +30,17 @@
         <field name="model">connect.twilio.domain</field>
         <field name="arch" type="xml">
             <form>
+                <header groups="connect.group_admin">
+                    <button name="action_twilio_link_domain" type="object" string="Link existing domain"
+                            invisible="sid or not twilio_link_sid"
+                            confirm="Link this domain and matching enabled employees to the existing Twilio credential list?"/>
+                    <button name="action_twilio_create_domain" type="object" string="Create in Twilio"
+                            invisible="sid or twilio_link_sid"
+                            confirm="Create this SIP domain and a new credential list with REGISTER and INVITE mappings in Twilio?"/>
+                    <button name="action_twilio_retire_domain" type="object" string="Retire in Twilio"
+                            invisible="not twilio_provisioned or delete_protection"
+                            confirm="Delete this unused SIP domain and both mappings in Twilio? The empty credential list is also deleted if selected. This cannot be undone."/>
+                </header>
                 <sheet>
                     <div class="oe_title">
                         <h1>
@@ -39,11 +50,17 @@
                     </div>
                     <group>
                         <group>
-                            <field name="subdomain"/>
+                            <field name="sid" invisible="not sid"/>
+                            <field name="subdomain" readonly="sid != False"/>
+                            <field name="twilio_link_sid" groups="connect.group_admin" invisible="sid" placeholder="SD…"/>
                             <field name="application"/>
                         </group>
                         <group>
                             <field name="delete_protection"/>
+                            <field name="twilio_provisioned" invisible="not sid"/>
+                            <field name="cred_list_sid" invisible="not sid" groups="connect.group_admin"/>
+                            <field name="twilio_remove_empty_list" invisible="not twilio_provisioned or delete_protection"
+                                   groups="connect.group_admin"/>
                             <field name="domain_name" string="Global Hostname"/>
                             <field name="edge_domains" string="Edges"
                                 help="Twilio Edges are regional connection points for Twilio. Choose the one closest to your users or infrastructure to reduce latency and improve call quality."/>

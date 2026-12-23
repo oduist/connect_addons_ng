@@ -6,7 +6,7 @@ The module declares `twilio` as an external Python dependency. Install it in the
 same environment that runs Odoo:
 
 ```bash
-pip install twilio
+pip install 'twilio>=9.14.1,<10'
 ```
 
 If the package is missing, Odoo will refuse to install `connect_twilio` and

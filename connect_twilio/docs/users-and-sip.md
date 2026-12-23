@@ -21,17 +21,25 @@ per-user credentials.
 
 ![New SIP domain form](images/domain-form.png)
 
-*Creating a SIP domain — Connect provisions the Twilio domain, a credential list
-and per-user credentials automatically.*
+Save the domain as a local draft. For an existing domain enter its **SD**
+identifier and click **Link existing domain**. The account and hostname
+must match. REGISTER and INVITE must share exactly one credential list.
+Connect links matching enabled employees by username without changing
+passwords. Resolve inconsistent mappings in Twilio first.
 
-When you create a domain, Connect automatically:
+For a new domain, configure verified callbacks and enable **Allow routing
+changes in Twilio** under **Settings → Routing**. Use **Create in Twilio**
+to create the domain, a credential list and two mappings. No employee or
+regional route is created. If a step times out, inspect Twilio and finish
+any missing mappings before linking the result. Do not retry blindly.
+Use **Routing** to compare and publish later callback or regional changes.
 
-1. Creates the SIP domain on Twilio.
-2. Creates a credential list.
-3. Adds SIP credentials for every existing PBX user.
-
-Existing Twilio domains and their credentials can be imported by name during
-sync rather than recreated.
+Removing the local domain leaves the remote domain in place. **Retire in
+Twilio** is restricted to domains created by this version of Connect.
+Unassign employees, verify the list is empty and turn off deletion
+protection. The action removes both mappings and the domain. The empty
+list remains unless explicitly selected for cleanup in an account with
+no other SIP domain or trunk. Keep a record of the identifiers first.
 
 ## Per-user telephony setup
 
@@ -76,15 +84,19 @@ identity (ADR-058).
 |-------|-------------|
 | **Username** | Alphanumeric PBX username, **unique**. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
 | **Domain** | SIP domain for this user (`connect.twilio.domain`). Same conditional requirement as Username. |
-| **Password** | SIP password. Auto-generated with a strong policy (12+ characters). |
+| **Password** | Use 12 or more characters, uppercase and lowercase letters and a digit. |
 | **SIP URI** (`connect_uri`) | Computed `username@subdomain.sip.twilio.com`, or the edge-specific host (`username@subdomain.sip.<edge>.twilio.com`) when the user's **Edge** is not Global Low-latency Roaming. |
 
-!!! info "Automatic credential management"
-    Creating a user with the SIP phone enabled (or enabling it later) automatically
-    creates the matching SIP **credential** on Twilio — and only the credential;
-    the extension is a separate, manual step (see [Extension](#extension) above).
-    Changing the password updates the credential on Twilio; deleting the user
-    removes it. Existing Twilio credentials are imported rather than duplicated.
+Enable SIP and save. For an existing username use **Link existing
+credential**. For a new credential enable **Auto-sync managed changes**
+in Twilio settings, then save an individual password. Saving a new password
+on a linked employee updates the credential in Twilio. This can affect any
+other phone sharing it. Connect retains only a mask.
+
+Use **Remove credential in Twilio** before deleting an employee with a
+Connect-created credential. Imported and legacy credentials stay in
+Twilio on local removal. Revoke them separately in Twilio during offboarding.
+Create the user's [extension](#extension) separately.
 
 ### Other per-user fields
 
@@ -203,7 +215,26 @@ the grid tells you which number your outgoing calls present to the other end.
 
 The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
-users cannot register, verify those two credentials are set and correct.
+users cannot register, verify the Account SID and both key fields. During
+setup Odoo skips token generation until all three values are available.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.
+
+## Optional forwarding and SIP auto answer
+
+On the Connect user's **Twilio Phone** tab, enable **Mobile fallback**,
+enter an international number with its leading + and choose a ring
+timeout of 5–60 seconds (default 25). After the user's enabled SIP and
+browser devices, Connect tries this number once before user voicemail.
+The extra PSTN leg can incur charges. Use a short timeout to keep the
+mobile carrier's voicemail from picking up. This applies to direct user
+routing. Ring groups and queue fan-out keep their own routing.
+
+A user or default outgoing caller ID and verified webhooks are required.
+The route skips WhatsApp, a number already on the call and local Twilio
+numbers. Disable the option to remove the step.
+
+**SIP Auto Answer** requests automatic pickup on the operator's own SIP
+device for click-to-call. Enable only on a trusted handset with support
+for the X-AUTOANSWER header. Incoming calls ring normally.

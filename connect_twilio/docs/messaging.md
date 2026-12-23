@@ -1,11 +1,14 @@
-# Messaging (SMS & WhatsApp)
+# Messaging (SMS, MMS, WhatsApp and RCS)
 
-Twilio provides the SMS and WhatsApp implementation of the core
+Twilio provides the SMS, MMS, WhatsApp and RCS implementation of the core
 `connect.message` ledger. When a user's **message provider** is `twilio`,
 `connect.message.send()` dispatches to the Twilio API; otherwise it falls through
 to another installed messaging provider.
 
 Messaging screens live under **Connect ▸ Twilio ▸ Messages**.
+
+For RCS, see [service configuration](admin/messaging-services.md#rcs-for-this-company)
+and [sending with automatic fallback](user/messages.md#rcs-and-automatic-fallback).
 
 ## Sending SMS
 
@@ -17,17 +20,25 @@ user. Leave **From** empty to use your caller ID. If you change providers,
 review the sender again. A receipt linked
 to a Twilio account cannot be retried through Telnyx.
 
-Incoming SMS arrive on the
-`/twilio/webhook/message` route and are turned into `connect.message` records by
-`receive()`; delivery-status callbacks arrive on `/twilio/webhook/message_status`.
+Check the message card for the latest delivery status and any provider
+error. Queued means Twilio has accepted the request. A delivery receipt
+can arrive later. For **failed** or **undelivered** text or template messages,
+**Retry** starts a new send with the original account, sender, recipient and
+template variables. For SMS, it also retains customer action tracking.
+The original receipt stays in the ledger and allows only one retry.
+If the new receipt also fails, inspect it before trying again. Recompose
+scheduled messages and attachments explicitly. Check an unconfirmed
+send in Twilio before you send another copy.
 
 ## WhatsApp
 
 ### WhatsApp senders
 
 Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Senders**
-(`connect.whatsapp_sender`, admin-only). Click **Sync** to import senders from
-your Twilio account.
+(`connect.whatsapp_sender`). Administrators can use **Settings → Import →
+WhatsApp senders** to review and import senders. Use **Settings → Routing**
+to publish the messaging callbacks or voice application independently.
+The sender must be online and available in the active Twilio account.
 
 ![WhatsApp sender form](images/whatsapp-sender-form.png)
 
@@ -47,12 +58,78 @@ your Twilio account.
 Assign a sender to a user via the **WhatsApp Sender** field on the user form
 (see [Users, SIP & Web Phone](users-and-sip.md)).
 
+### Register an additional WhatsApp number
+
+Complete [Self Sign-up](https://www.twilio.com/docs/whatsapp/self-sign-up)
+for the first sender and finish Meta onboarding. Use the same WhatsApp
+Business Account (WABA) for later numbers. For the [Senders API](https://www.twilio.com/docs/whatsapp/api/senders),
+configure the active account Auth Token. The sender response omits the
+account SID. Connect checks ownership using the authenticated account.
+
+1. Enable **Manage WhatsApp senders** under **Twilio Settings → WhatsApp**.
+2. Open **WhatsApp Senders → New**. Enter the phone in international
+   format, the existing WABA ID, the display name and SMS or voice verification.
+   Check the phone is available for registration and can receive the code.
+3. Save, **Review Sender Change** and check the number and business.
+   Only **Apply Sender Change** starts registration. If the result is
+   uncertain, use sender import before making another request.
+4. **Refresh Sender**. If the status is `PENDING_VERIFICATION`, enter the
+   six digits in the verification control over HTTPS. The code is used for
+   this request and never saved in a form field or the review. Do not send
+   it to support. Refresh until Twilio reports the sender online.
+5. Assign the online sender to users and publish any required routes through
+   the separate routing review.
+
+For an existing sender, fill only the proposed public fields. The website
+and email inputs replace their corresponding lists. Submit the display name
+only when necessary. Meta reviews it separately. The active name can stay
+unchanged even when other fields were updated. Check **Name review** and
+**Requested display name** after refreshing.
+
+For removal, explicitly enable removal in settings, confirm the sender SID,
+review and confirm again. Only senders registered by this installation are
+eligible. Check external dependencies first. Connect checks assignments,
+pending messages, service membership and its voice application. Removal
+affects every integration using the sender. Odoo keeps the ignored record
+and its history. Removing a local row never deletes a Twilio registration.
+
+After re-registering a number, wait for a new incoming message or use an
+approved template. Collect calling permission again. Connect never carries
+a previous registration's consent or 24-hour window to the new sender.
+The same applies to older history that lacks a registration ID once an
+XE is known.
+
+### Typing and estimates
+
+Under **Twilio Settings → WhatsApp**, select v3 or v2 only if available on
+your account. The default is disabled. [WhatsApp typing](https://www.twilio.com/docs/whatsapp/api/typing-indicators-resource)
+marks the message as read. Operators must explicitly choose the action.
+Automatic fallback to another API version is disabled.
+
+For [Max Pricing estimates](https://www.twilio.com/docs/whatsapp/api/message-cost-estimate-resource),
+choose a country and historical window, then select **Get Estimate**.
+Read the sample size, currency and ranges returned by the provider. The
+bid is in minor units per 1,000 deliveries. Treat the results as indicative.
+This lookup does not submit a bid or send a campaign.
+
 ### WhatsApp content templates
 
-Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Templates**
-(`connect.message_content_template`, admin-only). WhatsApp requires templates to
-be approved before they can be used for outbound (business-initiated) messaging.
-Use **Sync** to import them from Twilio.
+Manage under **Connect ▸ Twilio ▸ Messages ▸ Content Templates**
+(`connect.message_content_template`). For existing templates choose
+**Settings → Import → Content templates**. Import refreshes approval metadata
+and leaves local content and drafts in place. Activate the corresponding
+Odoo language before importing an unavailable language.
+
+Save a local draft, then use **Create in Twilio**. For business-initiated
+messages use **Submit for approval** and refresh the approval status.
+In-session contact and voice permission requests only need creation.
+Editing the content of a rejected or unsubmitted template starts a new
+draft and keeps the original in Twilio. See [Content templates](admin/content.md)
+for rich messages, search, optional draft replacement and Max Pricing.
+Removing a local row leaves
+Twilio unchanged. Removing content in Twilio requires the remote removal
+option and explicit confirmation. Connect checks the account and Content SID
+again before approval submission or deletion. Check any use outside Odoo first.
 
 | Field | Description |
 |-------|-------------|
@@ -70,11 +147,51 @@ The **WhatsApp composer** (`connect.whatsapp_composer`) sends a message through
 number**, optionally a **template**, and a **body**. Sent and received messages
 are posted to the partner's chatter and stored in the `connect.message` ledger.
 
+### WhatsApp identity and contact sharing
+
+Connect accepts phone numbers, [business-scoped and parent IDs](https://www.twilio.com/docs/whatsapp/key-concepts).
+A verified inbound message can associate a number and either ID for the
+same business sender and account. A conflict leaves the message for review.
+Replies go to the exact address on the message. Authentication templates
+and calls require a phone number.
+
+To offer a [contact sharing button](https://www.twilio.com/docs/content/twilio-call-to-action),
+open **request_contact_info** and select **Create in Twilio**. This publishes
+only the template. The agent reviews each request in the composer. With no
+published template the request is a text draft. Send contact and calling
+requests separately within the active 24-hour window. Neither can be scheduled.
+The contact request does not confer voice permission.
+
 ### WhatsApp voice calls
 
-A WhatsApp sender with a **Voice Application** also carries WhatsApp calling.
-Users place one with the **WhatsApp Call** action next to any phone number
-(see [Making and Receiving Calls](../Core/user/calls.md)).
+Open an incoming message and use **Reply via WhatsApp** to retain its business
+sender and recipient, including a business-scoped user ID when the telephone
+number is hidden. Ask for the international telephone number before calling.
+
+For business-initiated calls, configure the sender's **Voice Application**.
+An administrator can open **voice_call_request** and click **Create in Twilio**.
+This special template needs no Meta approval. Send it within 24 hours of an
+incoming message to that sender. Requests are limited to one per day and two
+in seven days. Check **WhatsApp calling** on the message card. A signed
+acceptance allows calls from that sender to that recipient for seven days
+or until revoked for a permanent grant. A rejection blocks further calls.
+Permission granted before installation must be obtained again if it was
+never recorded here. Availability also depends on Twilio and the country.
+See [WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling).
+Use **Call via WhatsApp** on the incoming message to retain the sender.
+The **WhatsApp Call** action next to a phone number uses the employee's
+preferred or default sender (see [Making and Receiving Calls](../Core/user/calls.md)).
+
+For direct WebRTC calls, enable **WhatsApp calls from the dial pad** on the
+**Messages** tab of Twilio settings. Enable request verification, use a public
+HTTPS URL and set the registered browser user's voice application to the
+domain router. Reload the browser. The web phone checks permission before
+connecting. The signed domain request checks it again with the employee
+identity and same sender. For SIP devices start a call from the Odoo form.
+The [SIP From header](https://www.twilio.com/docs/voice/api/sip-twiml) alone
+cannot identify an employee. Keep WhatsApp destinations on browser or SIP
+endpoints. Avoid PSTN forwarding. Inbound WhatsApp calls bypass the
+conference option on the number.
 
 How the call is placed:
 
@@ -119,3 +236,62 @@ Upgrade Connect Twilio with the installed CRM bridge. The former
 `connect_crm_twilio` package hands its records to `connect_twilio_crm`.
 Do not uninstall the old package first. Verify an existing lead destination
 and its default values before resuming message delivery.
+
+## Message tools and retention
+
+Open **Twilio Settings → Messages**. Search by UTC send date, sender or
+destination. The first 50 results show identifiers, times and statuses.
+The report omits message text. To recover a missed incoming SMS, MMS or
+WhatsApp message, enter its SID and select **Recover incoming**. The
+destination must belong to this installation. Recovery applies normal
+routing and keeps the original timestamp. It cannot grant calling permission.
+A repeated recovery opens the existing receipt. Review messages marked
+**Needs routing review** before sharing them. An ambiguous reply does not
+create a chatter post or select a document automatically.
+
+If a send is **unconfirmed**, look up the receipt in Twilio before
+resending. For immediate text or files, compare the recipient, sender,
+creation time, file count and text. If there is a single matching send,
+enter its **Candidate Message SID** on the Odoo receipt and choose
+**Match existing send**. This links the existing entry and applies
+pending delivery events. It sends nothing. Check scheduled sends, templates
+and Feedback enrollment separately in Twilio. A fetched message alone
+cannot establish those options.
+
+During an automatic database retry, Connect reuses the acknowledgment
+of a matching synchronous request. A changed request stops for review.
+This protection ends when the transaction commits or the cursor closes.
+A second manual send or a new HTTP request can still incur another charge.
+After switching accounts, old cards retain their history and local files
+but do not offer remote actions. Recovery requires a destination in the
+current account or a locally configured number with no account binding.
+
+**Refresh from Twilio** updates the existing status. **Check media** reads
+the provider inventory without replacing local files. The minute job
+**Download Twilio message attachments** checks file metadata and downloads
+signed inbound files using the account credentials. Permit HTTPS to the
+configured Twilio API host and the [Twilio media CDN](https://help.twilio.com/articles/223183748).
+Three failed transfer attempts leave the file for manual review. **Retry
+download** queues a new check. The technical media model is admin-only.
+
+**Send file attachments** is off by default. Configure a public HTTPS
+Connect URL, enable request verification, and protect access logs before
+enabling it. Exclude **/twilio/media/fetch/** paths from request tracing
+and logs, including proxy and Odoo access logs. The path authorizes
+read-only access to one outgoing file for 15 minutes. Keep it private.
+Allow GET and HEAD without a login on this path. Odoo users download
+through a separate session-authenticated path. Budget for local
+filestore retention. Supported formats include JPEG, PNG, PDF, MP3,
+OGG and MP4, with channel-specific checks.
+
+To schedule text and approved templates, enter an existing
+[Messaging Service](https://www.twilio.com/docs/messaging/features/message-scheduling)
+SID with the selected senders already in its pool. Attaching a file to a
+scheduled send is disabled. See the [operator guide](user/messages.md).
+
+For approved retention operations, enable **Allow remote message and
+media removal** temporarily. Confirm the selected action on the receipt.
+Clearing text, removing a media resource and deleting a message in
+Twilio are distinct operations. These actions keep Odoo's local files,
+message text and chatter. Manage those separately under your retention
+policy. Disable remote removal after use.

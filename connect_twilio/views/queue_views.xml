@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_queue_list" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.list</field>
+        <field name="model">connect.twilio.queue</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="exten_number" string="Extension"/>
+                <field name="strategy"/>
+                <field name="agents" widget="many2many_tags" groups="connect.group_admin"/>
+                <field name="record_calls"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_twilio_queue_entry_form" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.entry.form</field>
+        <field name="model">connect.twilio.queue.entry</field>
+        <field name="arch" type="xml">
+            <form string="Queue entry" create="0" edit="0" delete="0">
+                <header groups="connect.group_admin">
+                    <field name="twilio_can_redirect" invisible="1"/>
+                    <button name="action_twilio_check_member" type="object" string="Check Caller"
+                            invisible="completed_at or connected_at or exit_reason"/>
+                    <button name="action_twilio_redirect_member" type="object" string="Send to Exit App"
+                            invisible="not twilio_can_redirect" class="btn-secondary"
+                            confirm="Remove this caller from the queue and send them to its exit application?"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Caller">
+                            <field name="queue_id" options="{'no_open': True}"/>
+                            <field name="caller_number"/>
+                            <field name="entered_at"/>
+                            <field name="position"/>
+                            <field name="wait_seconds" string="Wait (s)"/>
+                        </group>
+                        <group string="Routing">
+                            <field name="attempts"/>
+                            <field name="last_attempt"/>
+                            <field name="assigned_agent_id" options="{'no_open': True}"/>
+                            <field name="connected_at"/>
+                            <field name="completed_at"/>
+                            <field name="exit_reason" invisible="not exit_reason"/>
+                            <field name="exit_requested_at" invisible="not exit_requested_at"/>
+                            <field name="result"/>
+                            <field name="dispatch_error" invisible="not dispatch_error"/>
+                        </group>
+                    </group>
+                    <group string="Twilio" groups="connect.group_admin">
+                        <field name="caller_sid"/>
+                        <field name="reserved_sid"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_twilio_queue_form" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.form</field>
+        <field name="model">connect.twilio.queue</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button type="object" name="create_extension" string="Create Extension"
+                            groups="connect.group_admin" invisible="exten or not id"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Support" readonly="sid"/></h1>
+                        <field name="sid" invisible="1"/>
+                    </div>
+                    <group>
+                        <group string="Routing">
+                            <field name="exten" string="Extension"/>
+                            <field name="strategy"/>
+                            <field name="ring_timeout" string="Ring timeout (seconds)"/>
+                            <field name="wait_limit"/>
+                            <field name="exit_digit" placeholder="0–9"/>
+                            <field name="record_calls"/>
+                            <field name="agents" widget="many2many_tags" groups="connect.group_admin"
+                                   options="{'no_create': True}"/>
+                        </group>
+                        <group string="TwiML applications" groups="connect.group_admin">
+                            <field name="wait_app" string="While waiting"/>
+                            <field name="connect_app" string="Before connection"/>
+                            <field name="timeout_app"/>
+                            <field name="overflow_app"/>
+                            <field name="exit_app"/>
+                            <field name="disconnect_app" string="Other exits"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Queue history" name="history">
+                            <field name="entry_ids" readonly="1">
+                                <list decoration-danger="dispatch_error and not completed_at">
+                                    <field name="entered_at"/>
+                                    <field name="caller_number"/>
+                                    <field name="position" string="Position"/>
+                                    <field name="attempts"/>
+                                    <field name="assigned_agent_id" options="{'no_open': True}"/>
+                                    <field name="wait_seconds" string="Wait (s)"/>
+                                    <field name="completed_at"/>
+                                    <field name="exit_reason" optional="show"/>
+                                    <field name="result"/>
+                                    <field name="dispatch_error"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Twilio" name="twilio" groups="connect.group_admin">
+                            <field name="twilio_manage_queue" invisible="1"/>
+                            <group>
+                                <group string="Connection">
+                                    <field name="sid" invisible="not sid"/>
+                                    <field name="twilio_queue_lookup" invisible="sid" placeholder="QU..."/>
+                                    <div class="d-flex flex-wrap gap-2" colspan="2">
+                                        <button name="action_twilio_refresh_queue" string="Link Queue" type="object"
+                                                invisible="sid or not twilio_queue_lookup" class="btn-primary"/>
+                                        <button name="action_twilio_refresh_queue" string="Refresh" type="object"
+                                                invisible="not sid" class="btn-secondary"/>
+                                        <button name="action_twilio_members" string="Check Members" type="object"
+                                                invisible="not sid" class="btn-secondary"/>
+                                    </div>
+                                    <field name="wait_url" invisible="not id"/>
+                                    <field name="action_url" invisible="not id"/>
+                                </group>
+                                <group string="Last snapshot" invisible="not twilio_queue_checked">
+                                    <field name="twilio_queue_checked"/>
+                                    <field name="twilio_queue_size"/>
+                                    <field name="twilio_queue_limit"/>
+                                    <field name="twilio_queue_average"/>
+                                </group>
+                            </group>
+                            <field name="twilio_queue_members" invisible="not twilio_queue_members" nolabel="1"/>
+                            <group invisible="not twilio_manage_queue">
+                                <group string="Remote changes">
+                                    <field name="twilio_queue_rename" invisible="not sid"/>
+                                    <field name="twilio_queue_capacity"/>
+                                    <button name="action_twilio_create_queue" string="Create on Twilio" type="object"
+                                            class="btn-primary" invisible="sid or twilio_queue_lookup or not id"
+                                            confirm="Create this queue in the configured Twilio account?"/>
+                                    <button name="action_twilio_update_queue" string="Apply Changes" type="object"
+                                            class="btn-primary" invisible="not sid or (not twilio_queue_rename and not twilio_queue_capacity)"
+                                            confirm="Apply the new queue name or capacity to Twilio?"/>
+                                </group>
+                            </group>
+                            <div class="d-flex flex-wrap gap-2" invisible="not sid">
+                                <button name="action_twilio_detach_queue" string="Detach Queue" type="object"
+                                        class="btn-secondary" confirm="Clear the local SID and keep the remote queue? Enqueue still routes by name."/>
+                                <button name="action_twilio_delete_queue" string="Delete from Twilio" type="object"
+                                        class="btn-outline-danger" invisible="not twilio_manage_queue"
+                                        confirm="Permanently remove this empty queue from Twilio? Local history is kept."/>
+                            </div>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_twilio_queue" model="ir.actions.act_window">
+        <field name="name">Call Queues</field>
+        <field name="res_model">connect.twilio.queue</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_twilio_queue" name="Call Queues" parent="menu_connect_twilio"
+              action="action_twilio_queue" sequence="45" groups="connect.group_user"/>
+</odoo>
