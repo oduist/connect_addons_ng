@@ -46,6 +46,10 @@ run the sync again.
 
 ## Users and the web phone
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 Each Connect user needs an alphanumeric **Username**. The web phone
 (systray icon) logs into the Vonage Client SDK with a JWT minted by
 Odoo; enable/disable it per user with **Web Phone Enabled** on the
