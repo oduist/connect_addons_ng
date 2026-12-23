@@ -248,7 +248,7 @@ Extends core message with Twilio message handling - implements the abstract `sen
 
 ---
 
-### Receipt processing and calling permissions (ADR-104)
+### Receipt processing and calling permissions (ADR-127)
 
 The two message routes accept MessageSid or SmsSid and MessageStatus or
 SmsStatus for the configured account. An atomic insert claims each account,
@@ -334,7 +334,7 @@ message, company and document as the session user. A separate public GET/HEAD
 /twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound
 upload. Store only its digest. Remote removal preserves local copies.
 
-### WhatsApp session locations (ADR-104)
+### WhatsApp session locations (ADR-127)
 
 `whatsapp_location.py` adds `twilio_wa_locations` to the company-dependent
 settings. Require opt-in, US1, verification and an active verified session
@@ -407,6 +407,9 @@ current joined user IDs, state, time stamps and recording metadata.
 The customer can stay on the original business call after the first
 agent leaves. End-of-call registration runs once at room end. Ordinary
 Dial, blind transfer, recording controls and queue behavior are separate.
+For channels without a room, the adapter passes all call event options
+through to core, including a provider's UTC `started_at` when supplied.
+A new leg inside a room keeps the existing call and its original timestamp.
 
 `twilio_conferences` and a direct user number's `twilio_conference` flag
 enable inbound routing. Changing this flag alone does not publish number
@@ -1671,7 +1674,7 @@ SIDs and a requested phone mask. The sender checks still apply. The adapter
 never constructs a new binding from a mask, relaxes a write guard or replaces
 the destination in Odoo. Unconfirmed privacy requests exclude manual matching.
 
-### Existing phone exclusions (ADR-104)
+### Existing phone exclusions (ADR-127)
 
 SMS, MMS and RCS accept one E.164 destination. Before submission the adapter
 checks active `phone.blacklist` entries from Odoo's existing SMS dependency.
