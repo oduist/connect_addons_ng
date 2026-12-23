@@ -165,10 +165,10 @@ For a local source build, replace the pull and startup commands with
 Upgrade the module and image together. The
 [bridge firewall deployment](sip-firewall.md) requires its own image.
 
-The r4 image keeps AMI available while the agent finishes active HTTP
-requests during shutdown. It includes the call applications and
-[voice announcements](announcements.md) added in r3. Wait for the upgraded
-agent's status report before publishing a route that uses either feature.
+The PBX keeps AMI available while the agent finishes active HTTP
+requests during shutdown. Wait for the upgraded agent's status report
+before publishing a route that uses call applications or
+[voice announcements](announcements.md).
 Upgrading preserves active routes and does not start any outgoing calls.
 
 The example uses host networking. Reserve UDP and TCP 5060 for SIP,

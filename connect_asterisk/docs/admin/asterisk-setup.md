@@ -63,16 +63,17 @@ classes are deliberately not granted.
 
 ## 4. Run the agent
 
+Set `ODOO_URL`, `AGENT_TOKEN`, `AMI_HOST` and `AMI_PASSWORD` in the
+deployment environment. Set `AGENT_BIND_IP` to a private address on the
+Docker host that Odoo can reach. Use `127.0.0.1` for a proxy on that host.
+
 ```bash
 docker run -d --name connect-asterisk-agent \
-  -e ODOO_URL=https://odoo.example.com \
-  -e AGENT_TOKEN=<agent token> \
-  -e AMI_HOST=<asterisk host> \
-  -e AMI_PASSWORD=<ami password> \
+  -e ODOO_URL -e AGENT_TOKEN -e AMI_HOST -e AMI_PASSWORD \
   -v /var/spool/asterisk/monitor:/var/spool/asterisk/monitor:ro \
   -v connect-asterisk-state:/var/lib/connect-asterisk \
-  -p 8082:8082 \
-  oduist/asterisk-agent:latest
+  -p "${AGENT_BIND_IP:?Set AGENT_BIND_IP}:8082:8082" \
+  oduist/asterisk-agent:2.2.1
 ```
 
 Press **PING AGENT** in the settings form — the status fields should

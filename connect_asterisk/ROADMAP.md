@@ -15,7 +15,9 @@ PBX image `oduist/pbx:2.2.1` includes the managed agent for all
 scheduled milestones through 3.0, call applications and opt-in
 announcements on Linux AMD64 and ARM64. Upgrade Connect (4.6.4 or later)
 and Connect Asterisk together. Firewall and backup workers are optional
-deployments.
+deployments. The [2.2.1 verification report](../specs/oduist_pbx_2_2_1.md)
+records image digests, the Odoo test matrix, known co-installation
+failures, call load, firewall checks and recovery results.
 
 ## Baseline (2.2.0, PBX image 2.2.0-r1)
 
