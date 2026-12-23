@@ -249,3 +249,13 @@ class TestSipAccess(TwilioTestCommon):
             review.action_twilio_sip_apply()
         self.assertFalse(self.api.changes)
         self.assertFalse(any(path == SIP + 'Domains.json' for _, path, _, _ in self.api.calls))
+
+    def test_ip_mapping_accepted_then_verified_on_invite_path(self):
+        review = self._review('attach', ACL)
+        review.action_twilio_sip_apply()
+        self.assertIn('Verified', self.domain.twilio_sip_result)
+        self.assertEqual(self.api.changes, [('POST', ROOT + 'Auth/Calls/IpAccessControlListMappings.json',
+                                             {'IpAccessControlListSid': ACL})])
+        self.assertEqual(self.api.collections['Auth/Calls/' + DIRECT[1]], [ACL])
+        self.assertFalse(self.api.collections[DIRECT[1]])
+        self.assertEqual(self.api.collections['Auth/Registrations/' + DIRECT[0]], [LIST])
