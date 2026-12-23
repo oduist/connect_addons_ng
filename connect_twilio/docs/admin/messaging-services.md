@@ -112,8 +112,14 @@ network failure, read the service or find it by name before retrying.
   requires individual sender webhooks. To migrate a legacy short code,
   review the change to TwiML API **2010-04-01** before publishing.
 - Both routing actions need verified webhooks and permission to change
-  routing. Set a Connect fallback URL to publish a secondary destination for
-  inbound messages. If Twilio already has a fallback and Connect has none,
+  routing. Under **Settings → Routing**, enter **Twilio messaging fallback URL**
+  to publish a second HTTPS address for the same Connect database. Use the
+  base URL without a query string. The override applies to published SMS
+  webhooks for services, short codes, phone numbers and managed TwiML
+  applications. Voice and other providers keep their existing settings.
+  When blank, the shared Connect fallback applies if configured. Changing
+  Twilio account or region clears the override. Review it before publishing
+  new routes. If Twilio already has a fallback and Connect has none,
   review the existing destination in Twilio. Select **Keep existing fallback
   if Connect has none** only when that host may receive message content on
   failure. A changed destination invalidates the review even when the host

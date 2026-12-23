@@ -527,6 +527,9 @@ class Settings(models.Model):
             vals['twilio_search_to'] = False
             vals['twilio_recover_message_sid'] = False
             vals.setdefault('twilio_service_lookup', False)
+            vals.setdefault('twilio_short_code_filter', False)
+            vals.setdefault('twilio_short_label_filter', False)
+            vals.setdefault('twilio_message_fallback_url', False)
             vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)
         if secrets or set(vals).intersection({

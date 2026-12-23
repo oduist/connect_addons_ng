@@ -128,12 +128,12 @@ class ServicePool(models.Model):
     add_country = fields.Many2one('res.country', string='Destination', copy=False)
     selected_sender = fields.Many2one(MEMBER, string='Current member', copy=False, ondelete='set null')
 
-    def write(self, vals):
+    def _save_service(self, vals, notice=False):
         if any(('operation' in vals and vals['operation'] != rec.operation) or
                ('selected_sender' in vals and vals['selected_sender'] != rec.selected_sender.id) for rec in self):
-            vals = dict(dict(keep_fallback=False, short_label=False, short_current_api=False,
-                             publish_status=False, inbound_mode='keep'), **vals)
-        return super().write(vals)
+            vals = {'keep_fallback': False, 'short_label': False, 'short_current_api': False,
+                    'publish_status': False, 'inbound_mode': 'keep', **vals}
+        return super()._save_service(vals, notice)
 
     @api.onchange('operation', 'selected_sender')
     def _onchange_route_target(self):

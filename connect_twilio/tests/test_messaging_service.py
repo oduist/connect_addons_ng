@@ -23,7 +23,7 @@ class ServiceCommon(TwilioTestCommon):
                             'twilio_manage_services': True, 'twilio_service_lookup': MG,
                             'twilio_message_service_sid': False, 'twilio_service_query': False})
         cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://site.example.org/')
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_fallback_url', '')
+        cls.settings.write({'api_fallback_url': False, 'twilio_message_fallback_url': False})
         cls.settings.invalidate_model(['api_url', 'api_fallback_url'])
         cls.operator = new_test_user(cls.env, login='pooloperator', groups='base.group_user,connect.group_user')
         cls.manager = new_test_user(cls.env, login='poolmanager', groups='base.group_user,connect.group_admin')
@@ -295,8 +295,7 @@ class TestMessagingService(ServiceCommon):
         self.assertFalse(record.keep_fallback)
 
     def test_configured_fallback_is_reviewed_for_service_and_short_code(self):
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_fallback_url', 'https://backup.example.org/')
-        self.settings.invalidate_model(['api_fallback_url'])
+        self.settings.twilio_message_fallback_url = 'https://backup.example.org/'
         record = self.link(pool=True)
         code = record.sender_ids.filtered(lambda m: m.sid == SC)
         self.api.short.update(sms_fallback_url='https://old.example.org/private', api_version='2008-08-01')
@@ -314,6 +313,25 @@ class TestMessagingService(ServiceCommon):
             self.assertEqual(kind[prefix + 'FallbackMethod'], 'POST')
             self.assertEqual(kind[prefix + 'FallbackUrl'], 'https://backup.example.org/twilio/webhook/message#e=ashburn')
         self.assertNotIn('StatusCallback', service)
+
+    def test_fallback_is_validated_scoped_and_reset_when_switching_accounts(self):
+        service = self.link()
+        service.write({'operation': 'routing', 'inbound_mode': 'connect'})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.settings.twilio_message_fallback_url = 'https://backup.example.org/path?secret=1'
+        self.settings.api_fallback_url = 'https://shared.example.org/'
+        service.action_review_service()
+        self.assertIn('shared.example.org', service.review_preview)
+        self.settings.twilio_message_fallback_url = 'https://messages.example.org/'
+        with self.assertRaises(UserError):
+            self.apply()
+        self.assertFalse(self.api.changes)
+        self.assertEqual(self.settings.api_fallback_url, 'https://shared.example.org/')
+        service.action_review_service()
+        self.assertIn('messages.example.org', service.review_preview)
+        self.settings.account_sid = OTHER
+        self.assertFalse(self.settings.twilio_message_fallback_url)
+        self.assertEqual(self.settings.api_fallback_url, 'https://shared.example.org/')
 
     def test_short_code_search_and_rename_leave_routing_untouched(self):
         self.settings.write({'twilio_short_code_filter': '44220', 'twilio_short_label_filter': 'Orders'})

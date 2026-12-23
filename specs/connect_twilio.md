@@ -1450,7 +1450,12 @@ read for publishing, sending or deletion.
 The linked service defaults to `inbound_mode=keep` on every read. With
 `publish_status` enabled this updates only the delivery callback. When
 publishing Connect inbound routes, a configured fallback is an HTTPS POST.
-A prior fallback without a replacement requires an explicit `keep_fallback`
+The optional admin-only `twilio_message_fallback_url` overrides the shared
+base for SMS in Twilio service, short code, DID, regional and TwiML app
+publications. A change to the account or region clears the override. This
+setting does not rewrite any remote routes. A direct DID or regional
+publication stops if a previous SMS fallback is present without a replacement.
+For services and short codes a prior fallback requires an explicit `keep_fallback`
 decision and is bound by the review digest. Only its host is displayed.
 `action_twilio_short_inventory` filters account codes by label and digits.
 `short_name` only changes FriendlyName. The independent `short_route` can

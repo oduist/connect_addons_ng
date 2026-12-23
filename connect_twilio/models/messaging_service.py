@@ -8,8 +8,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import ADMIN, REVIEW_LIFETIME, check_rows, review_values
 from .routing import shown
 from .twilio_api import (
-    account_sid, callback_url, messaging_client, paid_request, read_pages,
-    request, require_admin, revision, valid_sid, verified_callbacks,
+    account_sid, callback_url, message_fallback, messaging_client, paid_request, read_pages,
+    request, require_admin, revision, valid_sid, validate_origin, verified_callbacks,
 )
 
 SERVICE = 'connect.twilio.messaging.service'
@@ -55,12 +55,22 @@ def describe(row):
 class ServiceSettings(models.Model):
     _inherit = 'connect.settings'
 
+    twilio_message_fallback_url = fields.Char(
+        'Twilio messaging fallback URL', groups=ADMIN, copy=False,
+        help='Public HTTPS base URL for a second endpoint serving the same Connect database. '
+             'If empty, use the shared Connect API fallback if configured.')
     twilio_manage_services = fields.Boolean('Allow Messaging Service changes in Twilio', groups=ADMIN)
     twilio_service_query = fields.Char('Service name or sender SID', groups=ADMIN, copy=False)
     twilio_short_code_filter = fields.Char('Short code', groups=ADMIN, copy=False)
     twilio_short_label_filter = fields.Char('Short code name', size=64, groups=ADMIN, copy=False)
     twilio_service_lookup = fields.Char('Service to link', groups=ADMIN, copy=False)
     twilio_service_inventory = fields.Text('Account inventory', readonly=True, copy=False, groups=ADMIN)
+
+    @api.constrains('twilio_message_fallback_url')
+    def _check_message_fallback(self):
+        for rec in self:
+            if rec.twilio_message_fallback_url:
+                validate_origin(rec.twilio_message_fallback_url)
 
     def action_twilio_service_inventory(self):
         require_admin(self)
@@ -280,7 +290,7 @@ class MessagingService(models.Model):
 
     def _message_fallback(self, wanted, old, prefix=''):
         url_key, method_key = prefix + 'fallback_url', prefix + 'fallback_method'
-        base = self.env['connect.settings'].get_param('api_fallback_url')
+        base = message_fallback(self.env)
         if base:
             wanted[url_key] = callback_url(self.env, 'message', base=base)
             wanted[method_key] = 'POST'
