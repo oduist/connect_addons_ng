@@ -56,3 +56,5 @@ insights_v1,UpdateAccountSettings,body,SubaccountSid,Изоляция,Подтв
 insights_v1,ListCallSummaries ListConference,query,Subaccount,Изоляция,Поиск не переключает аккаунт через фильтры.
 insights_v1,ListConferenceParticipant,query,Events Label ParticipantSid,Другой шаг,Для сопоставления по Call SID загружается полный состав конференции без ограничения по имени и событиям.
 insights_v1,FetchConferenceParticipant,query,Events Metrics,По умолчанию,Сохраняются только возвращённые числовые показатели и счётчики действий. Отдельные фильтры не передаются.
+api_v2010,CreateRealtimeTranscription,body,ConversationConfiguration ConversationId IntelligenceService,Изоляция,Живые субтитры не подключают Conversations и расширенный анализ содержания.
+api_v2010,CreateRealtimeTranscription,body,TranscriptionConfigurationId,Другой шаг,Для живого текста профиль задаёт параметры распознавания в самом запросе. Ссылка на внешнюю конфигурацию не передаётся.
