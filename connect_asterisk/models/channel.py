@@ -70,6 +70,11 @@ class Channel(models.Model):
         return self.sudo().search([('sid', '=', sid)], limit=1,
                                   order='id asc')
 
+    def _answering_user(self):
+        if self.asterisk_channel and self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            return self.called_user
+        return super()._answering_user()
+
     def _ready_for_registration(self):
         return super()._ready_for_registration() and not self.asterisk_identity_pending
 

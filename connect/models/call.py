@@ -417,7 +417,7 @@ class Call(models.Model):
             if answered_pbx_user:
                 channel.call.answered_pbx_user = answered_pbx_user
                 # The PBX user may have been reassigned while this call was live.
-                channel.call.answered_user = outcome.called_user
+                channel.call.answered_user = outcome._answering_user()
 
         # Copy partner from child channel if missing on call
         if not channel.call.partner and channel.partner:

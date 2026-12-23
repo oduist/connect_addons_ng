@@ -233,8 +233,9 @@ Order: `id desc`
 
 Set `resolve_pbx_users=False` on a normalized event when the adapter
 supplies explicit user IDs and bare numbers must not be interpreted as
-provider login names. Answer attribution uses the account saved on the
-answering leg even when its PBX user has since changed accounts.
+provider login names. `_answering_user()` prefers the account saved on
+the answering leg. Adapters that supply only a PBX user retain the
+linked-account fallback. An adapter may require historical attribution.
 
 **What `process_channel_event()` refuses to overwrite.** Click-to-call creates
 the outgoing leg itself and knows two things the provider's status callback for

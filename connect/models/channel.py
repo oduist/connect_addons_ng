@@ -221,6 +221,11 @@ class Channel(models.Model):
 
         return channel
 
+    def _answering_user(self):
+        """Prefer the captured account. Some providers only supply a PBX user."""
+        self.ensure_one()
+        return self.called_user or self.called_pbx_user.user
+
     def _ready_for_registration(self):
         """A provider can defer business actions until a root's parties are known."""
         self.ensure_one()

@@ -128,7 +128,8 @@ Managed endpoints store the last reassignment in admin-only
 account rotates its SIP secret. Browser credentials, click-to-call and
 AMI device attribution require matching current and applied owners.
 Replayed events predating a device reassignment cannot identify the new
-owner. Resolve dialed extensions against the acknowledged phone plan
+owner. Managed legs use only the captured account for answer attribution,
+even when the employee later leaves. Resolve dialed extensions against the acknowledged phone plan
 separately from device logins. A restore rejects retired devices and secrets.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
