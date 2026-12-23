@@ -141,14 +141,14 @@ both approval fields to withdraw permission, then publish again.
 
 ## Start the server
 
-1. Install or upgrade **Oduist Connect** (4.6.3 or later) and **Oduist
-   Connect Asterisk** together. Upgrade the two modules in the same Odoo
+1. Install or upgrade **Oduist Connect** (4.6.4 or later) and **Oduist
+   Connect Asterisk** (2.2.1) together. Upgrade the two modules in the same Odoo
    run to initialize the start times in the shared call history.
 2. Read `env['connect.settings'].sudo().get_param('asterisk_agent_token')`
    in a private Odoo shell. Store the value as `ASTERISK_AGENT_TOKEN` in
    your deployment secret store. Set `ODOO_URL` to the HTTPS origin that
    selects this database. Never put the token in a URL.
-3. Use `oduist/pbx:2.2.0-r4` on a dedicated Linux AMD64 or ARM64 host.
+3. Use `oduist/pbx:2.2.1` on a dedicated Linux AMD64 or ARM64 host.
    The standard image runs Asterisk and the AMI agent as the PBX user.
    Run these commands from the repository root.
 

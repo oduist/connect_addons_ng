@@ -111,7 +111,10 @@ class Channel(models.Model):
         if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
             return self.env['res.users']
         if self.parent_sid or self.parent_channel:
-            return self.called_user if self.asterisk_answered else self.env['res.users']
+            return self.called_user if self.asterisk_answered or self.status == 'completed' else self.env['res.users']
+        if self.call.channels.filtered(lambda leg: leg.asterisk_after_transfer or leg.asterisk_transferred_at):
+            # A later answer cannot own audio from the original bridge.
+            return self.env['res.users']
         return self.call.answered_user
 
     def _asterisk_relink_orphans(self):
@@ -149,9 +152,13 @@ class Channel(models.Model):
 
     def _asterisk_recording_values(self):
         self.ensure_one()
-        pending = self.status not in CALL_END_STATUSES or (
-            not self.parent_channel and any(
-                leg.status not in CALL_END_STATUSES for leg in self.call.channels))
+        managed = self.env['connect.settings'].sudo().get_param('asterisk_managed')
+        pending = (self.status not in CALL_END_STATUSES
+                   or (self.parent_sid and not self.parent_channel)
+                   or any(leg.status not in CALL_END_STATUSES for leg in self.call.channels))
+        scope = 'call'
+        if self.parent_sid or self.parent_channel:
+            scope = 'answerer' if self.asterisk_after_transfer or not self.asterisk_answered else 'leg'
         return {
             'channel': self.id,
             'call': self.call.id,
@@ -160,8 +167,8 @@ class Channel(models.Model):
             'caller_number': self.caller_number,
             'called_number': self.called_number,
             'called_user': self._asterisk_recording_owner().id,
-            'asterisk_link_pending': pending and bool(
-                self.env['connect.settings'].sudo().get_param('asterisk_managed')),
+            'asterisk_link_pending': bool(pending and managed),
+            'asterisk_scope': scope if managed else False,
         }
 
     def _asterisk_relink_media(self):
@@ -188,7 +195,7 @@ class Channel(models.Model):
         """Repair uploads committed concurrently with their AMI transaction."""
         self.env['connect.recording'].flush_model(['source', 'call_sid', 'asterisk_link_pending'])
         self.env['connect.asterisk.voicemail'].flush_model(['filename', 'call_id'])
-        self.flush_model(['sid', 'call', 'asterisk_channel', 'status'])
+        self.flush_model(['sid', 'call', 'asterisk_channel', 'status', 'parent_channel', 'parent_sid'])
         # Limit only rows that can be resolved. Missing events for one SID
         # must not starve other files. A SID may itself contain hyphens.
         self.env.cr.execute("""
@@ -202,9 +209,10 @@ class Channel(models.Model):
             SELECT min(c.id) FROM connect_channel c JOIN pending p ON c.sid = p.sid
              WHERE c.call IS NOT NULL AND c.asterisk_channel IS NOT NULL
                AND c.status = ANY(%s)
-               AND (c.parent_channel IS NOT NULL OR NOT EXISTS (
+               AND (c.parent_sid IS NULL OR c.parent_channel IS NOT NULL)
+               AND NOT EXISTS (
                     SELECT 1 FROM connect_channel leg
-                     WHERE leg.call = c.call AND (leg.status IS NULL OR NOT leg.status = ANY(%s))))
+                     WHERE leg.call = c.call AND (leg.status IS NULL OR NOT leg.status = ANY(%s)))
              GROUP BY c.sid ORDER BY min(c.id) LIMIT %s
         """, (CALL_END_STATUSES, CALL_END_STATUSES, limit))
         for channel in self.sudo().browse([row[0] for row in self.env.cr.fetchall()]):
@@ -354,8 +362,10 @@ class Channel(models.Model):
         params = channel._asterisk_update_params('in-progress')
         channel = self.process_channel_event(params)
         parent = channel.sudo().parent_channel
-        after_transfer = (parent and (parent.asterisk_transferred_at or parent.status in CALL_END_STATUSES)
-                          and self.env['connect.settings'].sudo().get_param('asterisk_managed'))
+        after_transfer = (parent and self.env['connect.settings'].sudo().get_param('asterisk_managed')
+                          and (parent.asterisk_transferred_at or parent.status in CALL_END_STATUSES
+                               or any(sibling.parent_channel == parent and sibling.asterisk_answered
+                                      for sibling in parent.call.channels)))
         channel.sudo().write({'asterisk_answered': _event_time(event),
                               'asterisk_after_transfer': bool(after_transfer)})
         self.env['connect.call'].process_call_event(channel)
@@ -420,6 +430,12 @@ class Channel(models.Model):
             duration = max(duration, 0)
         else:
             duration = 0
+        if (not channel.parent_channel and event.get('Cause-txt') == 'agent-reconciled'
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            # The original caller may have already left before the latest
+            # answer reached AMI. Never infer their presence across this gap.
+            channel.call.sudo().channels.filtered(
+                lambda ch: ch.parent_channel == channel).write({'asterisk_after_transfer': True})
         if (not channel.parent_channel and answered
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')
                 and len(channel.call.channels.filtered(
@@ -480,10 +496,14 @@ class Channel(models.Model):
             self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
-        if (parent and parent.status in CALL_END_STATUSES
-                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
-            # A root can finish before the answering leg supplies its final user.
-            parent._asterisk_relink_media()
+        if (self.env['connect.settings'].sudo().get_param('asterisk_managed')
+                and all(leg.status in CALL_END_STATUSES for leg in channel.call.sudo().channels)):
+            # Resolve all early uploads only after every participant is known.
+            pending = self.env['connect.recording'].sudo().search([
+                ('call', '=', channel.call.id), ('source', '=', 'asterisk'), ('asterisk_link_pending', '=', True),
+            ])
+            for leg in pending.channel:
+                leg._asterisk_relink_media()
         if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
             self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
         return channel.id

@@ -31,6 +31,8 @@ administrator moves a number, wait for confirmation before using it.
 Your recording may take a moment to appear while Odoo links the audio
 to the completed call. If you transfer a call and disconnect, only the
 employee who answers can play the new leg as an operator.
+Open the recording itself to see its transcript and summary. Separate
+conversations from a transfer do not share these results.
 
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.

@@ -166,7 +166,7 @@ class AsteriskWebhooksController(http.Controller):
                 [('call_sid', '=', uniqueid), ('source', '=', 'asterisk')], limit=1)
             if existing:
                 entry = existing._archive_entry()
-                if entry and (entry.archived_at or entry.state == 'expired'):
+                if existing.asterisk_audio_removed or (entry and (entry.archived_at or entry.state == 'expired')):
                     return Response('OK', status=200)
                 if not existing.with_context(bin_size=True).recording_attachment:
                     existing.write({

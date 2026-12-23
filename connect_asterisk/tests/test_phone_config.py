@@ -182,6 +182,18 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.assertFalse(Recording.with_user(employee).search([('id', 'in', (early | late).ids)]))
 
     def test_blind_transferor_cannot_play_the_new_conversation(self):
+        self._blind_transfer('normal')
+
+    def test_blind_transfer_reconciled_hangup_after_new_answer(self):
+        self._blind_transfer('reconciled')
+
+    def test_blind_transfer_missing_up_restricts_original_caller(self):
+        self._blind_transfer('lost-up')
+
+    def test_upgrade_preserves_audio_but_restricts_ambiguous_transfers(self):
+        self._blind_transfer('upgrade')
+
+    def _blind_transfer(self, scenario):
         employee = new_test_user(self.env, login='blind-answer', groups='base.group_user')
         owner = self.env['connect.user'].create({'user': employee.id})
         self.env['connect.asterisk.exten'].create(dict(name='Answer', number='102', user_id=owner.id))
@@ -202,21 +214,52 @@ class TestPhoneConfig(AsteriskTestCommon):
         wav = Recording.create(dict(leg._asterisk_recording_values(), source='asterisk', call_sid=leg.sid))
         self.assertTrue(wav.asterisk_link_pending)
         self.assertFalse(Recording.with_user(self.odoo_user).search([('id', '=', wav.id)]))
+        wav.write({'transcript': 'Private B conversation'})
+        self.assertFalse(wav.call.transcript)
         at = root['EventTime'] + 10
-        self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=at))
-        self.Channel._on_ami_new_state(dict(late, ChannelStateDesc='Up', EventTime=at))
+        if scenario == 'reconciled':
+            self.Channel._on_ami_new_state(dict(late, ChannelStateDesc='Up', EventTime=at))
+            self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=at + 2,
+                                              **{'Cause-txt': 'agent-reconciled'}))
+        else:
+            self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=at))
+            if scenario != 'lost-up':
+                self.Channel._on_ami_new_state(dict(late, ChannelStateDesc='Up', EventTime=at))
         for event in (trunk, late):
-            self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=at + 15))
+            self.Channel._on_ami_hangup(dict(event, Cause='16', ChannelStateDesc='Up', EventTime=at + 15))
         initial = Recording.create(dict(provider._asterisk_recording_values(), source='asterisk', call_sid=provider.sid))
         self.assertEqual(wav.call.caller_user, self.odoo_user)
-        self.assertFalse(wav.asterisk_link_pending or provider.asterisk_after_transfer)
-        self.assertTrue(leg.asterisk_after_transfer)
+        self.assertFalse(wav.asterisk_link_pending)
+        self.assertEqual(wav.asterisk_scope, 'answerer')
+        wav.write({'summary': '<p>Private B summary</p>'})
+        initial.write({'transcript': 'First bridge', 'summary': '<p>Private A summary</p>'})
+        self.assertFalse(wav.call.with_user(self.odoo_user).summary)
+        self.assertFalse(wav.call.with_user(self.odoo_user).transcript)
+        if scenario == 'upgrade':
+            (wav | initial).write({'asterisk_scope': False})
+            leg.asterisk_after_transfer = False
+            wav.call.write({'summary': wav.summary, 'summary_recording_id': wav.id,
+                            'transcript': 'Independent edit', 'transcript_recording_id': wav.id})
+            Recording._backfill_asterisk_recording_scope()
+            Recording._backfill_asterisk_recording_scope()
+            self.assertFalse(wav.call.summary)
+            self.assertEqual(wav.call.transcript, 'Independent edit')
+            self.assertEqual(wav.asterisk_scope, 'answerer')
+        self.assertEqual(wav.transcript, 'Private B conversation')
         recordings = [('id', 'in', (initial | wav).ids)]
-        self.assertEqual(Recording.with_user(self.odoo_user).search(recordings), initial)
+        visible = Recording.with_user(self.odoo_user).search(recordings)
+        if scenario in ('reconciled', 'upgrade'):
+            self.assertFalse(visible)
+        else:
+            self.assertEqual(visible, initial)
         self.assertEqual(Recording.with_user(employee).search(recordings), wav)
         self.assertEqual(Recording.with_user(self.env.ref('connect.user_connect_webhook')).search_count(recordings), 2)
         admin = new_test_user(self.env, login='transfer-auditor', groups='connect.group_admin')
         self.assertEqual(Recording.with_user(admin).search_count(recordings), 2)
+        leg.unlink()
+        self.assertFalse(wav.channel)
+        self.assertFalse(Recording.with_user(self.odoo_user).search([('id', '=', wav.id)]))
+        self.assertEqual(Recording.with_user(employee).search(recordings), wav)
 
     def test_account_reassignment_must_be_acknowledged_and_cannot_reuse_a_secret(self):
         self.endpoint.asterisk_sip_transport = 'webrtc'

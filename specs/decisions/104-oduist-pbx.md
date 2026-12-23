@@ -356,3 +356,14 @@ only infrastructure roles can read the WAV. When an answering channel
 starts after the originator left, only its own answering employee can
 read it as an operator. Capture this ordering on the channel at answer
 time because multiple AMI events can share the same timestamp.
+
+Persist the resulting audience on each recording. Deleting a channel
+must not restore access through the caller relation. A missing answer
+or an uncertain transfer boundary grants no caller access to that leg.
+Classify older managed recordings conservatively on upgrade. Retain the
+original WAV metadata and analysis. Remove only an exact, attributed
+copy of restricted analysis from the shared call, without posting any
+new message. Leg transcripts and summaries stay with the recording,
+including when processed audio is removed. A new participant can join
+the call after a leg has already ended, so the set of users visible at
+the time of transcription alone cannot authorize publication.

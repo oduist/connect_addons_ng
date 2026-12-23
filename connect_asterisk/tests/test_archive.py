@@ -171,6 +171,24 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.items._process()
         self.assertEqual(overdue.state, 'expired')
 
+    def test_private_transcription_keeps_results_and_retires_both_audio_copies(self):
+        self.store.write(dict(self.config, keep_local=True))
+        self.items._enqueue(self.rec)
+        item = self.rec._archive_entry()
+        self.items._process()
+        self.assertTrue(self.client.objects)
+        self.rec.write({'asterisk_scope': 'answerer', 'transcript': 'Private audio'})
+        self.assertTrue(self.rec._remove_processed_audio())
+        self.assertFalse(self.rec.recording_attachment)
+        self.assertTrue(self.rec.asterisk_audio_removed)
+        self.assertEqual(self.rec.transcript, 'Private audio')
+        self.assertFalse(item.recording_id)
+        self.items._process()
+        self.assertFalse(self.client.objects)
+        self.assertEqual(item.state, 'expired')
+        with self.assertRaises(ValidationError):
+            self.rec.action_fetch_from_asterisk()
+
     def test_backup_copy_and_recording_deletion(self):
         self.store.write(dict(self.config, keep_local=True, retention_days=0))
         self.items._enqueue(self.rec)

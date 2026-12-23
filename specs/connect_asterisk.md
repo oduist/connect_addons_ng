@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.2.0
+- **Version:** 19.0.2.2.1
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -22,7 +22,7 @@ AMI sidecar and ADR-104 for managed mode.
 
 ## Managed Oduist PBX (ADR-104)
 
-Install with Connect 4.6.3 or later. Asterisk supplies the UTC event time
+Install with Connect 4.6.4 or later. Asterisk supplies the UTC event time
 from the first Newchannel to `connect.call.process_call_event` as
 `started_at`. Missing or invalid timestamps and clock leads above one
 minute use Odoo's transaction time. Pre-created click-to-call timestamps
@@ -147,9 +147,17 @@ accounts, secrets and reassigned mailbox owners.
 The global `rule_pbx_recording_participants` intersects the shared media
 ACL. Ordinary users wait for final linkage (`asterisk_link_pending`) and
 cannot inherit a later leg through the original caller. The channel flag
-`asterisk_after_transfer` is set on Up when its parent is already final or
-has left the bridge. Only the answering employee can read that recording
-as an operator. Admin and webhook rights and company rules are unchanged.
+`asterisk_after_transfer` is set on a later answer, when the parent has
+left or if its hangup is reconstructed. Missing answer events also deny
+caller access. Persist `asterisk_scope` (call, leg, answerer) on the WAV
+independently of channel deletion. An answerer-only recording is readable
+by its answering employee. Admin and webhook rights and company rules
+are unchanged. During the 2.2.1 upgrade, ambiguous legacy transfers are
+restricted and exact attributed duplicates of private analysis are
+removed from the shared call. Original text on the recording stays intact.
+Pending and per-leg analysis is excluded by `_shareable_analysis`. Removing
+processed audio marks `asterisk_audio_removed`, keeps the private results
+and lets the archive worker retire the detached object.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts

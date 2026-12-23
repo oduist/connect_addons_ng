@@ -7,8 +7,7 @@
             ([(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
             else ['|', ('source', '!=', 'asterisk'),
                   '&amp;', ('asterisk_link_pending', '=', False),
-                  '|', ('called_user', '=', user.id),
-                  '|', ('channel', '=', False), ('channel.asterisk_after_transfer', '=', False)])
+                  '|', ('called_user', '=', user.id), ('asterisk_scope', '!=', 'answerer')])
         </field>
     </record>
     <record id="access_pbx_exten_user" model="ir.model.access">

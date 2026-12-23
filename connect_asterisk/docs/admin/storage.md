@@ -53,6 +53,13 @@ audio after the PBX confirms its call leg. For a blind transfer, the
 employee who left cannot play a separate recording that began after
 the transfer. Connect administrators retain access for review.
 
+The transcript and summary of a separate leg stay on that recording.
+They are excluded from the shared call and its chatter. Removing audio
+after transcription preserves these results. The retention worker removes
+the archived copy. On upgrade, recordings with uncertain transfer order
+are restricted. Only unedited copies of private results are removed from
+the shared call. Review any messages posted before the upgrade separately.
+
 Operators use the existing player on recordings they can access.
 Odoo reads and verifies the object before returning audio. The bucket
 stays private. To restore an Odoo attachment, open a verified item under
