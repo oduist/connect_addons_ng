@@ -60,6 +60,9 @@ Operators have read-only access to the queues they belong to and their journals.
 
 ## Consult a colleague and transfer
 
+The call history keeps the original conversation and start time when a
+colleague joins. A later connection does not restart the call clock.
+
 On a call routed through a conference, open **Conference** from the call
 card or use **Twilio → Conferences** while connected. The conference is
 visible to you only while you are a participant. The call stays in your
@@ -177,3 +180,11 @@ the Twilio tab means Connect requested the company's configured carrier
 for the external customer leg. It does not confirm that the carrier answered.
 Use the normal call status to check the outcome. A carrier configuration
 warning needs administrator attention.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The hint describes a call leg. An **ended** event without a reason only confirms that the leg ended.
+The administrator can investigate the technical event.
