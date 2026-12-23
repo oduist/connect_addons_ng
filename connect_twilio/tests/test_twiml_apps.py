@@ -130,9 +130,16 @@ class TestTwilioApplications(TwilioTestCommon):
         with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
             agent.with_user(agent.user).get_client_token()
             token.assert_called_once()
+            token.side_effect = ValueError('sensitive signing material')
+            with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
+                failure = agent.with_user(agent.user).get_client_token()
+            self.assertIn('error', failure)
+            self.assertNotIn('sensitive signing material', str(failure))
+            self.assertNotIn('sensitive signing material', '\n'.join(logs.output))
+            token.reset_mock()
             self.settings.account_sid = 'AC' + uuid4().hex
             self.assertEqual(agent.with_user(agent.user).get_client_token(), {'token': False})
-            token.assert_called_once()
+            token.assert_not_called()
 
     def test_account_permissions_and_https(self):
         local = self._link()

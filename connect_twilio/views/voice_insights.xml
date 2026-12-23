@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="twilio_insights_settings_form" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.insights</field>
+        <field name="model">connect.settings</field>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <field name="twilio_iv_review_revision" invisible="1"/>
+                    <button name="action_twilio_insights_check" type="object" string="Check account and review"
+                            class="btn-primary" invisible="twilio_region != 'us1'"/>
+                    <button name="action_twilio_insights_apply" type="object" string="Apply account change"
+                            invisible="not twilio_insights_changes or not twilio_iv_review_revision"
+                            context="{'twilio_review_revision': twilio_iv_review_revision}"
+                            confirm="Apply these settings to the whole Twilio account? Additional charges and collection of diagnostic data may apply."/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="twilio_region == 'us1'">
+                        Voice Insights in Connect requires a US1 account.
+                    </div>
+                    <group>
+                        <group string="Twilio account">
+                            <field name="account_sid" readonly="1"/>
+                            <field name="twilio_region" readonly="1"/>
+                            <field name="twilio_iv_status" invisible="not twilio_iv_status"/>
+                            <field name="twilio_iv_checked" invisible="not twilio_iv_checked"/>
+                        </group>
+                        <group string="Allow in Connect" invisible="twilio_region != 'us1'">
+                            <field name="twilio_insights_enabled"/>
+                            <field name="twilio_insights_annotations"/>
+                            <field name="twilio_insights_changes"/>
+                            <field name="twilio_insights_reports"/>
+                        </group>
+                    </group>
+                    <notebook invisible="twilio_region != 'us1'">
+                        <page string="Quality history" name="insights_history">
+                            <div class="text-muted my-2">
+                                Enable quality reads and check Advanced Features first. Leave both dates empty for the last four hours.
+                                Only matching, ended calls and conferences in Odoo are updated.
+                            </div>
+                            <group>
+                                <group string="Search window">
+                                    <field name="twilio_iv_start"/>
+                                    <field name="twilio_iv_end"/>
+                                </group>
+                                <group string="Call filters">
+                                    <field name="twilio_iv_kind"/>
+                                    <field name="twilio_iv_route"/>
+                                    <field name="twilio_iv_tag"/>
+                                </group>
+                            </group>
+                            <group string="Optional filters">
+                                <group>
+                                    <field name="twilio_iv_call_filters" placeholder="CallState=completed&#10;CallScoreAnnotation=1,2"/>
+                                </group>
+                                <group>
+                                    <field name="twilio_iv_room_filters" placeholder="MixerRegion=us1&#10;DetectedIssues=call_quality"/>
+                                </group>
+                            </group>
+                            <div class="text-muted mb-3">
+                                One filter per line. These fields are visible to other administrators and clear after a successful search.
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 mb-3" invisible="not twilio_insights_enabled">
+                                <button name="action_twilio_sync_quality" type="object" string="Refresh call quality" class="btn-primary"/>
+                                <button name="action_twilio_sync_conferences" type="object" string="Refresh conference quality"/>
+                            </div>
+                            <field name="twilio_iv_sync_status" nolabel="1" invisible="not twilio_iv_sync_status"/>
+                        </page>
+                        <page string="Account features" name="insights_features">
+                            <div class="alert alert-warning" role="alert">
+                                Changes apply to the entire account. Check pricing, tracing and data retention before enabling either feature.
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="twilio_iv_advanced"/>
+                                    <field name="twilio_iv_trace"/>
+                                    <field name="twilio_iv_approval" placeholder="Approval reference"/>
+                                </group>
+                                <group invisible="not twilio_iv_review_preview">
+                                    <field name="twilio_iv_review_preview" nolabel="1" colspan="2"/>
+                                    <field name="twilio_iv_review_checked" string="Reviewed at"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="twilio_insights_settings_action" model="ir.actions.server">
+        <field name="name">Voice Insights</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_twilio.twilio_insights_settings_form", "Voice Insights")</field>
+    </record>
+
+    <record id="twilio_insights_report_list" model="ir.ui.view">
+        <field name="name">connect.twilio.insights.report.list</field>
+        <field name="model">connect.twilio.insights.report</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="start"/>
+                <field name="end"/>
+                <field name="state" widget="badge" decoration-success="state == 'ready'"
+                       decoration-warning="state in ('empty','uncertain')" decoration-muted="state == 'expired'"/>
+                <field name="calls"/>
+                <field name="expires"/>
+                <field name="account_sid" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="twilio_insights_report_form" model="ir.ui.view">
+        <field name="name">connect.twilio.insights.report.form</field>
+        <field name="model">connect.twilio.insights.report</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <field name="review_revision" invisible="1"/>
+                    <field name="can_submit" invisible="1"/>
+                    <button name="action_review" type="object" string="Review request" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_submit" type="object" string="Request report" class="btn-primary"
+                            invisible="not can_submit or not review_revision or state != 'draft'"
+                            context="{'twilio_review_revision': review_revision}"
+                            confirm="Request this account-wide report from Twilio? Reports may contain personal data and incur charges."/>
+                    <button name="action_refresh" type="object" string="Fetch report" class="btn-primary"
+                            invisible="not can_submit or state not in ('created','running','empty')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,created,running,ready"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'draft'">
+                        Reports can include personal data across the entire account. Do not use for workflows subject to HIPAA.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="can_submit or state in ('expired','ready')">
+                        To request or fetch reports, enable reports in Voice Insights settings.
+                    </div>
+                    <div class="alert alert-danger" role="alert" invisible="state != 'uncertain'">
+                        Twilio did not confirm the job. Check Twilio before requesting another report.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="state != 'empty'">
+                        No phone rows returned yet. Fetch this report again later. This does not submit a new request.
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="state != 'draft'" placeholder="Report name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Scope">
+                            <field name="kind" readonly="state != 'draft'"/>
+                            <field name="start" readonly="state != 'draft'"/>
+                            <field name="end" readonly="state != 'draft'"/>
+                            <field name="size" invisible="kind == 'account'" readonly="state != 'draft'"/>
+                            <field name="filter_text" readonly="state != 'draft'" invisible="kind != 'account' and not filter_text"
+                                   placeholder="call_type=carrier,client&#10;caller_country_code=US"/>
+                            <field name="approval" readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Account">
+                            <field name="account_sid"/>
+                            <field name="region"/>
+                            <field name="report_id" invisible="not report_id"/>
+                            <field name="submitted" invisible="not submitted"/>
+                            <field name="checked" invisible="not checked"/>
+                            <field name="expires" invisible="not expires"/>
+                        </group>
+                    </group>
+                    <group string="Review" invisible="not review_preview">
+                        <field name="review_preview" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Downloads" invisible="state != 'ready'">
+                        <field name="calls"/>
+                        <field name="json_name" invisible="1"/>
+                        <field name="csv_name" invisible="1"/>
+                        <field name="json_file" filename="json_name"/>
+                        <field name="csv_file" filename="csv_name" invisible="kind == 'account'"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_twilio_insights_reports" model="ir.actions.act_window">
+        <field name="name">Voice reports</field>
+        <field name="res_model">connect.twilio.insights.report</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_twilio_insights" name="Voice Insights" parent="menu_connect_twilio"
+              groups="connect.group_admin" sequence="49"/>
+    <menuitem id="menu_twilio_iv_settings" name="Settings and quality"
+              parent="menu_twilio_insights" action="twilio_insights_settings_action" groups="connect.group_admin" sequence="1"/>
+    <menuitem id="menu_twilio_iv_reports" name="Reports" parent="menu_twilio_insights"
+              action="action_twilio_insights_reports" groups="connect.group_admin" sequence="2"/>
+</odoo>

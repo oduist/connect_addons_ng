@@ -7,12 +7,17 @@ from odoo.exceptions import UserError, ValidationError
 
 from .catalog import ADMIN
 from .messaging_service import MEMBER, SERVICE, current
-from .twilio_api import valid_sid, verified_callbacks
+from .twilio_api import messaging_client, valid_sid, verified_callbacks
 from .whatsapp import is_phone
 
 SMS_POLICIES = [('pool', 'Twilio selects the sender'), ('caller', 'Selected caller ID'),
                 ('fixed', 'One sender for this company')]
 PENDING = 'Awaiting sender'
+
+
+class DeliveryBlocked(ValidationError):
+    # Only use with fixed guidance safe to show on the shared receipt.
+    pass
 
 
 def ie_sender(value):
@@ -21,6 +26,11 @@ def ie_sender(value):
         is_phone(value) and not value.startswith('+1')
         or bool(re.fullmatch(r'[0-9]{2,10}', value))
         or bool(re.fullmatch(r'(?=.*[A-Za-z])[A-Za-z0-9 +_&-]{1,11}', value)))
+
+
+def has_rcs(rows):
+    return any((m['channel_type'] or '').strip().lower() == 'rcs'
+               or m['address'].strip().lower().startswith('rcs:') for m in rows)
 
 
 def sender_address(value, whatsapp):
@@ -80,6 +90,26 @@ class ServiceSelection(models.Model):
         return self.sudo().get_param('twilio_wa_service_id' if whatsapp else 'twilio_sms_service_id')
 
     @api.model
+    def _check_sms_channels(self, company, sid):
+        # A Console change since the last pool refresh can silently enable RCS.
+        settings = self.sudo().with_company(company)
+        service = settings._delivery_service(False)
+        if not service or service.sid != sid:
+            raise ValidationError('The SMS service changed. Open a new message.')
+        service._check_delivery_service(company)
+        if service.region == 'ie1':
+            return
+        try:
+            rows = service._read_members(messaging_client(settings), ('channel',))
+        except UserError:
+            raise DeliveryBlocked('Cannot verify the SMS service. No message was sent. '
+                                  'Ask your administrator to check the sender pool.') from None
+        if has_rcs(rows) or any((r['channel_type'] or '').strip().lower() not in ('whatsapp', 'messenger')
+                                for r in rows):
+            raise DeliveryBlocked('Automatic SMS selection is unavailable for this service. '
+                                  'Ask your administrator to check the sender pool.')
+
+    @api.model
     def _message_route(self, company, sender, whatsapp, scheduled, media=False):
         settings = self.sudo().with_company(company)
         service = settings._delivery_service(whatsapp)
@@ -102,7 +132,7 @@ class ServiceSelection(models.Model):
                 raise ValidationError('The selected WhatsApp sender must belong to this company’s service.')
         elif policy == 'pool':
             # Twilio ranks RCS ahead of SMS. Do not silently use that channel.
-            if any((m.channel_type or '').lower() == 'rcs' or m.address.startswith('rcs:') for m in members):
+            if has_rcs(members):
                 raise ValidationError('Choose a fixed SMS sender for a service with RCS senders.')
             if not any(m.kind != 'channel' and (not media or m.kind in ('phone', 'short')) for m in members):
                 raise ValidationError('Refresh the sender pool and check the available SMS or MMS senders.')
@@ -118,6 +148,57 @@ class ServiceSelection(models.Model):
 
 class DeliveryService(models.Model):
     _inherit = SERVICE
+
+    allow_sms_redaction = fields.Boolean('Offer SMS redaction', copy=False,
+        help='Only for a service with Twilio Message Redaction available. Requests do not change the Odoo copy.')
+    allow_text_mms = fields.Boolean('Offer text-only MMS', copy=False,
+        help='Allow a separate choice for each text message. MMS rates may apply.')
+
+    @api.constrains('allow_text_mms', 'region', 'sid')
+    def _check_text_mms_service(self):
+        for rec in self:
+            if rec.allow_text_mms and (rec.region != 'us1' or not valid_sid(rec.sid, 'MG')):
+                raise ValidationError('Link a US1 service before offering text-only MMS.')
+
+    @api.constrains('allow_sms_redaction', 'region', 'sid')
+    def _check_redaction_service(self):
+        for rec in self:
+            if rec.allow_sms_redaction and (rec.region != 'us1' or not valid_sid(rec.sid, 'MG')):
+                raise ValidationError('Link a US1 service before offering SMS redaction.')
+
+    def _clear_binding(self):
+        if self.allow_text_mms or self.allow_sms_redaction:
+            self._save_service({'allow_text_mms': False, 'allow_sms_redaction': False})
+        return super()._clear_binding()
+
+    def _check_sms_redaction(self, company, sid, obfuscate):
+        if not self or self.sid != sid or self.region != 'us1' or not self.allow_sms_redaction:
+            raise ValidationError('Twilio SMS redaction is not enabled for this service.')
+        self._check_delivery_service(company)
+        verified_callbacks(self.env)
+        if obfuscate:
+            # Account settings can change independently of the last pool review.
+            remote = self._remote(messaging_client(self.env['connect.settings'], services=True))
+            if remote.sticky_sender is not False:
+                raise ValidationError('Phone redaction requires Sticky Sender to be off at Twilio. '
+                                      'No settings were changed and no message was sent.')
+
+    def _check_text_mms(self, company, sid, sender):
+        if not self or self.sid != sid or not self.allow_text_mms:
+            raise ValidationError('Text-only MMS is not enabled for this service.')
+        self._check_delivery_service(company)
+
+        def eligible(member):
+            return (member['kind'] in ('phone', 'short') and 'MMS' in (member['capabilities'] or '').split(', ')
+                    and (not sender or sender == member['address']))
+
+        approved = {(row.kind, row.sid, row.address) for row in self.sender_ids.filtered('present') if eligible(row)}
+        if not approved:
+            raise ValidationError('Check the MMS-capable phone numbers and short codes in the service.')
+        rows = self._read_members(messaging_client(self.env['connect.settings']), ('phone', 'short'))
+        current_senders = {(row['kind'], row['sid'], row['address']) for row in rows if eligible(row)}
+        if current_senders != approved:
+            raise ValidationError('The MMS sender pool changed. Refresh the service before sending.')
 
     def _check_delivery_service(self, company):
         self.ensure_one()
@@ -155,6 +236,17 @@ class ServiceReceipt(models.Model):
                                              string='Sender selection', readonly=True, copy=False)
     twilio_actual_sender = fields.Char('Confirmed sender', readonly=True, copy=False)
 
+    @api.depends('status', 'sender_user', 'from_number', 'account_sid', 'twilio_sender_policy')
+    def _compute_direction(self):
+        # Only outbound requests store a sender policy. A pending pool may
+        # have no local number, and removing the author clears sender_user.
+        sent = self.filtered(lambda msg: msg.account_sid and msg.twilio_sender_policy and msg.status != 'received')
+        for msg in sent:
+            msg.direction = 'outgoing'
+        remaining = self - sent
+        if remaining:
+            super(ServiceReceipt, remaining)._compute_direction()
+
     @api.depends('from_number', 'create_date', 'message_type', 'twilio_sender_policy',
                  'twilio_actual_sender', 'twilio_service_name', 'status', 'twilio_delivery_channel')
     def _compute_name(self):
@@ -168,7 +260,17 @@ class ServiceReceipt(models.Model):
                 rec.name = '%s via %s · %s' % ((rec.message_type or 'SMS').upper(),
                                               rec.twilio_service_name or 'Messaging Service', rec.status)
 
-    def _service_identity(self, service_sid, source, destination, *, signed=False, status=None, count=None):
+    def _masked_sms_destination(self, service_sid, destination):
+        # This can confirm a status on an already bound message, never establish its SID.
+        self.ensure_one()
+        return (self.twilio_obfuscate_phone and self.message_type == 'sms' and self.direction == 'outgoing'
+                and self.twilio_message_region == 'us1' and self.twilio_sender_policy in dict(SMS_POLICIES)
+                and valid_sid(self.message_sid, '(?:SM|MM)') and valid_sid(service_sid, 'MG')
+                and service_sid == self.messaging_service_sid and is_phone(self.to_number)
+                and destination == self.to_number[:-4] + 'XXXX')
+
+    def _service_identity(self, service_sid, source, destination, *, signed=False, refresh=False,
+                          status=None, count=None):
         """Approve one sender binding for a known outgoing receipt."""
         self.ensure_one()
         if service_sid and self.messaging_service_sid and service_sid != self.messaging_service_sid:
@@ -177,7 +279,8 @@ class ServiceReceipt(models.Model):
             return self._rcs_identity(service_sid, source, destination, status, count, signed=signed)
         whatsapp = self.message_type == 'WhatsApp'
         expected = ('whatsapp:' if whatsapp else '') + self.to_number
-        if destination and destination != expected:
+        if destination and destination != expected and not (
+                (signed or refresh) and self._masked_sms_destination(service_sid, destination)):
             raise ValidationError('The recipient does not match the receipt.')
         if not self.twilio_sender_policy or not source:
             return {}

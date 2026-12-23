@@ -5,7 +5,6 @@ from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from twilio.twiml.voice_response import Gather, VoiceResponse, Client, Dial
 from odoo.addons.connect.models.settings import debug
-from .twiml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +112,7 @@ class CallFlow(models.Model):
                 (x.speech and request.get('SpeechResult') and x.speech in
                 request.get('SpeechResult', '')))
         if not choice:
-            logger.warning('Gather choice digits: %s, speech: %s not found in Call Flow %s',
-                request.get('Digits'), request.get('SpeechResult'), callflow.name)
+            logger.warning('No matching IVR choice in Twilio call flow %s', callflow.id)
             return callflow.render(request=request, params={'invalid_input': True})
         return choice[0].exten.render(request=request)
 
@@ -211,7 +209,7 @@ class CallFlow(models.Model):
                     return response
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,
-                    record='record-from-answer-dual', recordingStatusCallback=record_status_url)
+                    record='record-from-answer-dual', recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
             for user in self.ring_users:
@@ -238,16 +236,16 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    recordingStatusCallback=voicemail_record_status_url)
+                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url)
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
                 response.hangup()
-        debug(self, pretty_xml(str(response)))
+        debug(self, 'Rendered Twilio call flow %s' % self.id)
         return response
 
     def get_prompt_message(self, response):
-        debug(self, 'Saying prompt message for Call Flow {}'.format(self.name))
+        debug(self, 'Playing prompt for call flow %s' % self.id)
         response.say(self.prompt_message, language=self.language, voice=self.voice)
 
     def get_gather_invalid_input_message(self, response):
@@ -271,14 +269,14 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    recordingStatusCallback=record_status_url)
+                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')
                 response.pause(length=1)
                 response.hangup()
         else:
             response.hangup()
-        debug(self, pretty_xml(str(response)))
+        debug(self, 'Rendered dial result for call flow %s' % flow_id)
         return response
 
 

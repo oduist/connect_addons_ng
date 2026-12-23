@@ -4,6 +4,10 @@ A conference keeps the customer's line open while the operator talks to
 a colleague or leaves after a handoff. Twilio can charge for each
 participant and recording. All switches start off.
 
+On installations with several providers, only lines linked to a Twilio
+conference follow the room lifecycle. For example, an Asterisk event
+received late keeps its original start time when the core supports it.
+
 ## Select the calls
 
 1. Configure the Account SID, Auth Token, public HTTPS address and signed

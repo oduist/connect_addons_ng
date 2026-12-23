@@ -67,12 +67,16 @@ Connect never sends a second message through another region.
 1. Open **Connect → Twilio → Configuration → Settings → Messaging Services**.
 2. Select **List Services** to see names, MG identifiers and the account's
    short codes. Filter by part of a name (at least three characters) or by
-   a PN, SC, AI or XE sender SID to find its service.
+   a PN, SC, AI or XE sender SID to find its service. Use **Find Short Codes**
+   to query the account by the short code digits, its name, or both.
 3. Enter the MG identifier in **Service to link**. **Link or Open** reads the
    service into the current company. It leaves all Twilio settings intact.
 4. Open **Sender Pool → Read Sender Pool**. Choose a type first if one of
    the APIs is unavailable. A missing member stays in the list with **In pool**
-   cleared. A failed read leaves the existing list intact.
+   cleared. A failed read leaves the existing list intact. When you select
+   a destination-specific alphanumeric sender type you can limit the read
+   to one country. Other countries keep their current state. Clear the
+   filter to refresh all destinations.
 
 Reopen services under **Twilio → Messages → Messaging Services**.
 Use **Read from Twilio** to discard local edits and reload the service options.
@@ -84,7 +88,9 @@ and the message history.
 Enable **Allow Messaging Service changes in Twilio** only while managing
 the account. Save the draft, select **Review Change**, read the summary
 and select **Apply to Twilio**. A review is valid for 15 minutes for the
-same administrator. A changed service requires another review. After a
+same administrator. A changed service requires another review. To preview
+without applying changes, leave the switch off. The form explains why
+publication is unavailable. Reopen it after changing the settings. After a
 network failure, read the service or find it by name before retrying.
 
 - **New** creates a local draft. Publishing it creates an empty service
@@ -98,13 +104,28 @@ network failure, read the service or find it by name before retrying.
   to move an assigned number or sender between services.
 - **Remove a sender from the pool** removes the association only. Resolve
   pending sends before changing the pool. Number rentals are unaffected.
-- **Inbound routing and delivery callbacks** can retain each sender's own
-  webhooks or direct incoming messages to Connect. The latter affects the
-  entire pool. Check all listed senders. Select the delivery callback
-  separately. **Connect one short code** changes only that code's SMS route
-  and requires individual sender webhooks. Configure the fallback URL when
-  you also want to publish a fallback. These operations need verified
-  webhooks and permission to change routing.
+- **Inbound routing and delivery callbacks** starts with **Keep current
+  inbound routing**. Leave this selected to publish only the delivery
+  callback. To change inbound routing, select individual sender webhooks
+  or **Use Connect for the pool**. The latter affects the entire pool.
+  Check all listed senders.
+- **Rename one short code** changes only its account label (up to 64
+  characters). **Connect one short code** publishes its SMS webhooks and
+  requires individual sender webhooks. To migrate a legacy short code,
+  review the change to TwiML API **2010-04-01** before publishing.
+- Both routing actions need verified webhooks and permission to change
+  routing. Under **Settings → Routing**, enter **Twilio messaging fallback URL**
+  to publish a second HTTPS address for the same Connect database. Use the
+  base URL without a query string. The override applies to published SMS
+  webhooks for services, short codes, phone numbers and managed TwiML
+  applications. Voice and other providers keep their existing settings.
+  When blank, the shared Connect fallback applies if configured. Changing
+  Twilio account or region clears the override. Review it before publishing
+  new routes. If Twilio already has a fallback and Connect has none,
+  review the existing destination in Twilio. Select **Keep existing fallback
+  if Connect has none** only when that host may receive message content on
+  failure. A changed destination invalidates the review even when the host
+  stays the same. Read the service again to discard a draft.
 - **Delete the empty service from Twilio** is permanent. It is available
   only for a service created here, without a pool, active registration,
   shortened link domain, pending messages or local scheduling reference.
@@ -116,6 +137,8 @@ and the [Service resource](https://www.twilio.com/docs/messaging/api/service-res
 
 In the **Messaging Services** settings tab, select the active company
 and choose its SMS/MMS service and WhatsApp service independently.
+For staff with access to several companies, make the document company
+current before sending through a service.
 Leave a channel empty for ordinary direct sends. Scheduled sends without
 a selection use the fallback MG SID on the Messages tab. Check the
 account, region, signature verification and sender pool first.
@@ -126,11 +149,51 @@ Use a phone number or short code for MMS. Choose a fixed number for
 services with RCS senders. Use a separate service for automatic SMS.
 A WhatsApp sender must be online and present as a channel in the service.
 
+For automatic SMS or MMS in US1 the API credentials must also allow
+[listing channel senders](https://www.twilio.com/docs/messaging/api/messaging-service-channelsender-resource).
+Connect checks this list immediately before the send, including on manual
+retry and when scheduling. An RCS member, unknown type or failed read
+blocks automatic selection. The check never imports a membership. Keep the
+SMS service separate, including while scheduled messages are pending.
+Twilio can change the pool after the check.
+
+For files, Connect rechecks the sender’s access to the company and document
+after saving, along with the SMS provider or WhatsApp registration and
+conversation window. If these checks fail, the temporary links expire
+immediately and the receipt records a local failure.
+
+The **Twilio account** section in the administrator's message form shows
+the account and service identifiers for troubleshooting. The operator's
+form shows the service name and confirmed sender.
+
 Twilio may accept a request before choosing a sender. The delivery
 callback supplies that address. Use **Refresh from Twilio** on the
 message to recover from a missed update. A signed inbound message with
 a linked MG SID uses that company's routing. Confirm the sender, recipient
 and company in each test conversation before enabling the service for staff.
+
+## Per-message delivery options
+
+The US1 composer can override the
+[queue limit and SMS encoding](https://www.twilio.com/docs/messaging/services)
+for one text. With no override, service settings apply. The limit covers
+only Twilio's queue. A manual retry uses a fresh queue window.
+
+For [long text MMS](https://www.twilio.com/en-us/blog/developers/tutorials/product/mms-for-long-text-messages),
+confirm regional support, billing, sender registration and any conversion
+settings first. On the company's linked US1 Messaging Service, refresh the
+phone and short code pools and select **Offer text-only MMS**. It starts
+off. This local option never updates the Twilio service. The operator must
+choose it for each message. Before submitting, Connect checks that the
+eligible MMS senders still match. Refresh the pool after changes. Unlinking
+the service clears the option.
+
+On the message, use **Refresh from Twilio** to request a current
+[Message resource](https://www.twilio.com/docs/messaging/api/message-resource).
+The **Twilio account** section and an optional list column show **Twilio
+price** exactly as reported with its currency and sign. A blank price is
+unknown. A confirmed zero is shown explicitly. This value may arrive later
+or be revised. Use your Twilio invoice for reconciliation.
 
 ## Short links and certificates
 

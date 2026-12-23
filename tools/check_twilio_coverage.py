@@ -16,6 +16,9 @@ from pathlib import Path
 import re
 import sys
 
+import twilio_webhooks
+import twilio_twiml
+
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / 'specs/plans/2026-12-22-twilio-api.csv'
 EVIDENCE = BASELINE.with_name('2026-12-22-twilio-evidence.csv')
@@ -23,6 +26,7 @@ BASELINE_HASH = '13151c077a5b57304beb66bc0e34401ab3acd4652ab41a5c9d638dd577a3291
 # Sorted filenames and SHA-256 digests of the 30 referenced Twilio JSON files.
 SCHEMA_HASH = '790cef796516f44e39bf3c98fc0f15589df779e93923bd32b487a46f39431507'
 RESOURCES = BASELINE.with_name('2026-12-22-twilio-resources.csv')
+FIELDS = BASELINE.with_name('2026-12-22-twilio-fields.csv')
 SDK = '9.14.1'
 COLUMNS = ['spec', 'operation_id', 'sources', 'tests', 'body_fields', 'query_fields', 'http_statuses', 'sdk']
 
@@ -82,6 +86,14 @@ def evidence():
     return proofs
 
 
+def successful(key, code):
+    # These GETs return JSON redirect_to with HTTP 307 as their only
+    # success response. The SDK parses it with redirects disabled.
+    redirect = {('messaging_v1', 'FetchDeactivation'), ('bulkexports_v1', 'FetchDay'),
+                ('api_v2010', 'FetchRecordingAddOnResultPayloadData')}
+    return str(code) == '307' if key in redirect else str(code).startswith('2')
+
+
 def trace(log):
     proofs = defaultdict(Proof)
     results, versions = [], []
@@ -97,7 +109,7 @@ def trace(log):
                 spec, operation, source, test, fields, query, status = json.loads(line.split(' ', 1)[1])
                 proof = proofs[spec, operation]
                 proof.statuses.add(str(status))
-                if not 200 <= status < 300:
+                if not successful((spec, operation), status):
                     continue
                 proof.sources.add(source)
                 proof.tests.add(test)
@@ -132,7 +144,7 @@ def check(index, proofs):
                 if (not re.fullmatch(prefix + r'\w+\.py', path) or symbol not in symbols(path)
                         or references is proof.tests and not symbol.split('.')[-1].startswith('test_')):
                     raise ValueError(f'{key}: missing symbol {reference}')
-        if (not any(code.startswith('2') for code in proof.statuses)
+        if (not any(successful(key, code) for code in proof.statuses)
                 or not all(re.fullmatch('[2-5][0-9]{2}', code) for code in proof.statuses)):
             raise ValueError(f'{key}: expected a successful SDK response')
         if not all(re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]{0,80}[<>]?', name) for name in proof.fields | proof.query):
@@ -188,18 +200,59 @@ def schemas(directory, index, proofs):
                  if item.get('in') == 'query'}
         response = set()
         for code, result in op['responses'].items():
-            if code.startswith('2'):
+            if successful(key, code):
                 for item in result.get('content', {}).values():
                     response.update(properties(root, item.get('schema', {})))
         statuses = set(op['responses'])
         declared[key] = Contract(body, query, response, statuses)
         proof = proofs.get(key, Proof())
         unexpected = ((proof.fields - body) | (proof.query - query)
-                      | ({code for code in proof.statuses if code.startswith('2')} - statuses))
+                      | ({code for code in proof.statuses if successful(key, code)} - statuses))
         if unexpected:
             raise ValueError(f'{key}: fields or success codes absent from OpenAPI: {sorted(unexpected)}')
     print(f'OpenAPI: {len(roots)} files, {len(declared)} verified operations.')
     return declared
+
+
+def field_notes(index, proofs, declared):
+    """Explain the remaining names without inflating the successful request count."""
+    core = {key for key, row in index.items() if row[0] == 'Основные' and key in proofs}
+    notes = defaultdict(list)
+    annotated = set()
+    with FIELDS.open(encoding='utf-8', newline='') as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != ['spec', 'operations', 'location', 'fields', 'reason', 'note']:
+            raise ValueError('Unexpected field review format')
+        for record in reader:
+            if None in record or None in record.values():
+                raise ValueError(f'Invalid number of columns in field review at line {reader.line_num}')
+            part = record['location']
+            body = part == 'body'
+            reason, note = record['reason'], record['note']
+            names, operations = record['fields'].split(), record['operations'].split()
+            if (part not in ('body', 'query') or not reason.strip() or not note.strip()
+                    or not names or not operations or any(c in reason + note for c in '\r\n')):
+                raise ValueError(f'Incomplete field review: {record}')
+            for operation in operations:
+                key = record['spec'], operation
+                if key not in core:
+                    raise ValueError(f'Field review outside verified core: {key}')
+                used = proofs[key].fields if body else proofs[key].query
+                for name in names:
+                    tag = key, part, name
+                    if tag in annotated or name in used or not re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]*[<>]?', name):
+                        raise ValueError(f'Duplicate, invalid or already verified field: {tag}')
+                    annotated.add(tag)
+                notes[key].append(f'{reason} · {" ".join(names)} — {note}')
+    if declared:
+        expected = {(key, part, name) for key in core
+                    for part, missing in (('body', declared[key].body - proofs[key].fields),
+                                          ('query', declared[key].query - proofs[key].query))
+                    for name in missing}
+        if annotated != expected:
+            raise ValueError(f'Review the remaining request fields: {sorted(annotated ^ expected)}')
+    print(f'Field review: {len(annotated)} remaining body and query names in {len(notes)} operations.')
+    return {key: '\n'.join(lines) for key, lines in notes.items()}
 
 
 def save(proofs):
@@ -211,8 +264,9 @@ def save(proofs):
             writer.writerow([*key, *(' '.join(sorted(values)) for values in parts), SDK])
 
 
-def export(path, header, index, proofs, declared, notes):
-    if path.resolve() in (BASELINE, EVIDENCE, RESOURCES):
+def export(path, header, index, proofs, declared, notes, details):
+    protected = (BASELINE, EVIDENCE, RESOURCES, FIELDS, twilio_webhooks.EVIDENCE, twilio_twiml.EVIDENCE)
+    if path.exists() and any(path.samefile(source) for source in protected):
         raise ValueError('Choose an export path outside the baseline and evidence files')
     header[8] = 'В коде a0b5c0e9'
     header[11] = 'Комментарий исходного аудита'
@@ -221,8 +275,8 @@ def export(path, header, index, proofs, declared, notes):
         writer.writerow([*header[:8], header[8], 'Тест SDK', 'Проверено полей тела', 'Всего полей тела',
                          'Переданные поля', 'Остальные поля', 'Методы connect_twilio', 'Тесты Odoo',
                          'SDK', 'HTTP в тестах', 'HTTP в схеме', 'Параметры запроса', 'Остальные параметры',
-                         'Поля ответа 2xx', 'Статус продукта', 'Источник статуса', 'Регион', 'Условия',
-                         'Сверка справочника', 'Справочник Twilio', *header[9:]])
+                         'Поля успешного ответа', 'Статус продукта', 'Источник статуса', 'Регион', 'Условия',
+                         'Сверка справочника', 'Справочник Twilio', *header[9:], 'Почему остались параметры'])
         for key, row in index.items():
             proof = proofs.get(key, Proof())
             tested = key in proofs
@@ -233,7 +287,9 @@ def export(path, header, index, proofs, declared, notes):
             url = 'https://www.twilio.com/docs/' + note['reference'] if note else ''
             if row[3] == 'comms_v1':
                 url = row[12]
-            status = 'Есть ответ 2xx' if tested else 'Нет подтверждения'
+            status = 'Нет подтверждения'
+            if tested:
+                status = 'Есть ответ 307' if successful(key, 307) else 'Есть ответ 2xx'
             writer.writerow([*row[:9], status, len(proof.fields) if body and tested else '', len(body) or '',
                              ' '.join(sorted(proof.fields)), ' '.join(sorted(body - proof.fields)),
                              ' | '.join(sorted(proof.sources)), ' | '.join(sorted(proof.tests)), SDK if tested else '',
@@ -241,7 +297,7 @@ def export(path, header, index, proofs, declared, notes):
                              ' '.join(sorted(proof.query)), ' '.join(sorted(contract.query - proof.query)),
                              ' '.join(sorted(contract.response)), note.get('release', row[11] if row[3] == 'comms_v1' else ''),
                              'https://www.twilio.com/' + release if release else '', note.get('region', ''),
-                             note.get('account', ''), note.get('match', ''), url, *row[9:]])
+                             note.get('account', ''), note.get('match', ''), url, *row[9:], details.get(key, '')])
 
 
 def report(index, proofs, declared):
@@ -289,10 +345,13 @@ def main():
             changed = sorted(key for key, proof in proofs.items() if proof != saved.get(key))
             if changed:
                 raise ValueError(f'Trace differs from evidence, review before updating: {changed}')
+    details = field_notes(index, proofs, declared)
+    twilio_webhooks.verify(symbols, args.trace_log, args.update)
+    twilio_twiml.verify(symbols, args.trace_log, args.update)
     if args.update:
         save(proofs)
     if args.export:
-        export(args.export, header, index, proofs, declared, notes)
+        export(args.export, header, index, proofs, declared, notes, details)
     report(index, proofs, declared)
 
 

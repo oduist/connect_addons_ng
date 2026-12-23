@@ -15,6 +15,9 @@ import re
 import sys
 from urllib.parse import urlsplit
 
+import twilio_webhooks
+import twilio_twiml
+
 
 BASELINE = Path(__file__).resolve().parents[1] / 'specs/plans/2026-12-22-twilio-api.csv'
 
@@ -77,6 +80,7 @@ def main():
     from requests.sessions import Session
     from twilio import __version__
     from twilio.base.client_base import ClientBase
+    from twilio.twiml import TwiML
 
     print('TWILIO_SDK', __version__, flush=True)
     index = endpoints()
@@ -87,13 +91,25 @@ def main():
         host = (urlsplit(request.url).hostname or '').rstrip('.')
         if host == 'twilio.com' or host.endswith(('.twilio.com', '.twiliocdn.com')):
             raise AssertionError('The Twilio audit needs mocked HTTP responses.')
-        return send(session, request, **kwargs)
+        result = send(session, request, **kwargs)
+        if host in ('127.0.0.1', 'localhost', '::1') and request.method == 'POST':
+            template = twilio_webhooks.identify(urlsplit(request.url).path)
+            if template:
+                _, test = locations(sys._getframe().f_back)
+                if test:
+                    signed = bool(request.headers.get('X-Twilio-Signature'))
+                    print('TWILIO_HOOK', json.dumps([template, test, signed, result.status_code]), flush=True)
+        return result
 
     def trace(client, method, uri, *args, **kwargs):
         result = original(client, method, uri, *args, **kwargs)
         if not isinstance(result.status_code, int) or not 200 <= result.status_code < 600:
             return result
         location = urlsplit(uri)
+        # Client default removal is in the docs but has no operation in
+        # this schema. It is not a deletion of a profile named Default.
+        if method == 'DELETE' and location.path == '/v2/Configurations/Client/Default':
+            return result
         # A concrete Recording route must win over the generic {Type} alias.
         matches = sorted(((length, spec, op) for pattern, length, spec, op
                           in index.get((method, location.hostname), []) if pattern.fullmatch(location.path)),
@@ -110,11 +126,19 @@ def main():
                 print('TWILIO_TEST', json.dumps(row), flush=True)
         return result
 
+    catalog = twilio_twiml.sdk_catalog()
+    if twilio_twiml.catalog_id(catalog) != twilio_twiml.CATALOG_ID:
+        sys.exit('Review the installed TwiML builder catalog before collecting evidence')
+    for key, (method, fields) in sorted(catalog.items()):
+        print('TWILIO_XML_SCHEMA', json.dumps([*key, method, fields]), flush=True)
+    serialize = TwiML.to_xml
+    TwiML.to_xml = twilio_twiml.observe(catalog, serialize, locations)
     ClientBase.request = trace
     Session.send = offline
     try:
         odoo.cli.main()
     finally:
+        TwiML.to_xml = serialize
         ClientBase.request = original
         Session.send = send
 

@@ -73,3 +73,31 @@ and uploads against the provider by SID and receipt details. Do not infer
 a template, scheduled time or Feedback enrollment from a fetched body.
 The file activation and queue or conference dispatch paths retain their
 dedicated committed reservations.
+
+## Authorize both sides of the commit
+
+The post-commit worker uses a new cursor with elevated rights to read the
+private media registry. Recheck the originating user's active company,
+message and linked document permissions before releasing the file URLs.
+The WhatsApp sender must still be online, use the same registration and
+have an open service window. Access to the technical registry remains
+admin-only. A failed preflight follows the local rejection path in
+[ADR-111](111-twilio-messaging-services.md).
+
+## Keep the fetch credential out of Werkzeug access records
+
+The file URL itself grants access. A local Odoo HttpCase showed Werkzeug
+writing the path, including the grant, even with Connect debugging off.
+Expiration limits exposure but does not prevent reuse during delivery.
+A POST-only replacement would break the provider's GET and HEAD requests.
+
+Install a narrowly scoped filter on the Werkzeug logger when this controller
+loads. Mask the complete suffix of the Twilio fetch path before formatting
+for downstream handlers. Keep the method, HTTP status, other Odoo routes,
+the incoming request and the provider contract intact. The logger is shared
+by all databases in a worker, so installation must be idempotent and must
+not depend on a request environment or change the global log level.
+
+Reverse proxies, load balancers, custom loggers, monitoring tools and
+previously stored records are outside this filter. Exclude these paths
+there before enabling outbound media. Keep verbose request tracing off.
