@@ -116,6 +116,8 @@ and the [Service resource](https://www.twilio.com/docs/messaging/api/service-res
 
 In the **Messaging Services** settings tab, select the active company
 and choose its SMS/MMS service and WhatsApp service independently.
+For staff with access to several companies, make the document company
+current before sending through a service.
 Leave a channel empty for ordinary direct sends. Scheduled sends without
 a selection use the fallback MG SID on the Messages tab. Check the
 account, region, signature verification and sender pool first.

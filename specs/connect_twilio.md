@@ -1575,7 +1575,9 @@ fixed guidance and omit empty Twilio codes.
 (1–36000, a local zero omits it) and three-way `SmartEncoded` override.
 `sms.composer` presents these choices for single text messages. The
 web phone uses a single sanitized number from numbers mode. The document
-composer uses the editable recipient. The receipt stores `twilio_validity_period`, `twilio_smart_encoding` and
+composer uses the editable recipient. For MMS the composer omits the SMS
+counter. A service-bound send requires the document company to be current.
+The receipt stores `twilio_validity_period`, `twilio_smart_encoding` and
 `twilio_as_mms`. A manual retry supplies the previous record internally,
 increments `twilio_attempt` and sends `Attempt` for known repeat sends.
 Older receipts with unknown counts stay unknown. A transaction replay

@@ -208,3 +208,33 @@ class TestSmsOptions(ServiceCommon):
             msg = self.env['connect.message'].search([('message_sid', '=', sid)])
             self.assertEqual(msg.twilio_num_segments, 2 if verified else 0)
             self.assertFalse(msg.twilio_reported_price)
+
+    def test_direct_receipt_must_match_before_using_usage(self):
+        self.settings.twilio_sms_service_id = False
+        for wrong in ({'from': fixture_number(91)}, {'to': fixture_number(92)}):
+            self.api.on_send = lambda row: row.update(wrong, price='-2.825', price_unit='USD', num_segments='4')
+            msg = self.send(outgoing_callerid=PHONE)
+            self.assertEqual(msg.status, 'unconfirmed')
+            self.assertFalse(msg.message_sid or msg.sudo().twilio_reported_price or msg.twilio_num_segments)
+        self.api.on_send = lambda row: row.update(price='-0.0075', price_unit='USD', num_segments='1')
+        msg = self.send(outgoing_callerid=PHONE)
+        self.assertEqual(msg.sudo().twilio_reported_price, '-0.0075 USD')
+        self.assertEqual(msg.twilio_num_segments, 1)
+        self.assertEqual(len(self.api.changes), 3)
+
+    def test_two_active_companies_require_the_document_service_to_be_current(self):
+        company = self.env.company
+        second = self.env['res.company'].create({'name': 'Different SMS route'})
+        person = self.env['res.partner'].create({
+            'name': 'Second office', 'phone': DESTINATION, 'company_id': second.id})
+        messages = self.env['connect.message'].with_context(allowed_company_ids=[company.id, second.id])
+        with self.assertRaisesRegex(ValidationError, 'document company'):
+            messages.send(DESTINATION, TEXT, res_id=person.id, res_model='res.partner')
+        self.assertFalse(self.api.changes)
+        person.company_id = company
+        with self.assertRaisesRegex(ValidationError, 'document company'):
+            messages.with_company(second).send(DESTINATION, TEXT, res_id=person.id, res_model='res.partner')
+        self.assertFalse(self.api.changes)
+        msg = messages.send(DESTINATION, TEXT, res_id=person.id, res_model='res.partner')
+        self.assertEqual(msg.twilio_company_id, company)
+        self.assertEqual(msg.messaging_service_sid, SERVICE)

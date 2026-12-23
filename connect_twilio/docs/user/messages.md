@@ -93,8 +93,10 @@ on its own is insufficient.
 
 When your company uses a service, its name appears in the composer.
 You may see a From selector if your administrator lets you choose a
-number. Otherwise your company has a fixed sender or Twilio chooses
-one when sending. A WhatsApp reply always keeps the business sender.
+number. Otherwise your company has a fixed sender or Twilio chooses one
+when sending. If a document belongs to a different company, switch to
+that company and check its service. A WhatsApp reply always keeps the
+business sender.
 
 On the message, **Messaging Service** identifies the route in use at
 send time. **Confirmed sender** shows the actual address once available.
@@ -125,7 +127,9 @@ for one SMS.
   still deliver later. A scheduled send keeps its separate start time.
 - **Smart Encoding** can replace similar Unicode characters, such as curly
   quotes, with GSM equivalents. Leave the field empty to follow the
-  service setting. The message in Odoo keeps your original text.
+  service setting. The message in Odoo keeps your original text. The
+  composer estimates segments before replacements. When sending MMS,
+  the SMS counter is hidden.
 - **Send text as one MMS** appears if the administrator enabled it for
   the service. It requests immediate delivery of a single text-only MMS
   to a US, Canadian or Australian number. Check MMS pricing and coverage.

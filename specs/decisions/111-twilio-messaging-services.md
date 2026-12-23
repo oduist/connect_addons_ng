@@ -157,3 +157,9 @@ Keep the actual SMS segment count and send time when available, preserve
 the exact signed decimal amount and currency for administrators and
 avoid estimating charges from character counts. Do not rely on arbitrary
 webhook metadata for pricing. A missing value does not erase a known one.
+
+A user can have two active Odoo companies at once. If either the document
+company or the current company selects a service, require the user to
+switch to the document company before sending. This keeps the displayed
+service, allowed options and charged sender consistent. A direct send
+without a service keeps the original routing.

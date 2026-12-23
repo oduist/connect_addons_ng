@@ -75,22 +75,24 @@
                     <field name="twilio_smart_encoding" placeholder="Use the service default"
                            invisible="not twilio_delivery_options or twilio_as_mms"/>
                     <div class="text-muted" colspan="2" invisible="twilio_smart_encoding != 'on'">
-                        Twilio can replace characters such as curly quotes. Odoo keeps your original text.
+                        Twilio may replace curly quotes and similar characters. The counter estimates your original text. Check the receipt for the actual segment count.
                     </div>
                 </group>
             </xpath>
             <xpath expr="(//field[@name='body'])[1]" position="attributes">
-                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
             </xpath>
             <xpath expr="(//field[@name='body'])[2]" position="attributes">
-                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
             </xpath>
             <xpath expr="(//field[@name='body'])[3]" position="attributes">
-                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
             </xpath>
             <xpath expr="(//field[@name='body'])[3]" position="after">
                 <field name="body" invisible="not twilio_use_rcs or twilio_rcs_template_id"
                        placeholder="Write the RCS message and SMS fallback text…"/>
+                <field name="body" invisible="not twilio_can_send_sms or twilio_use_rcs or not (twilio_as_mms or twilio_upload_ids)"
+                       placeholder="Write an MMS message…"/>
             </xpath>
         </field>
     </record>

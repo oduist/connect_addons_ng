@@ -41,6 +41,9 @@ class MessageDelivery(models.Model):
         target = self._twilio_document(res_model, res_id)
         company = target and 'company_id' in target and target.company_id or self.env.company
         settings = self.env['connect.settings'].sudo()
+        if company != self.env.company and (settings._delivery_service(whatsapp)
+                                            or settings.with_company(company)._delivery_service(whatsapp)):
+            raise ValidationError('Switch to the document company to review its Messaging Service before sending.')
         account = account_sid(self.env)
         selected = region(self.env)
         if selected == 'au1':
@@ -198,12 +201,18 @@ class MessageDelivery(models.Model):
             return unknown
         identity = {}
         selected = payload.get('messaging_service_sid')
-        if selected:
+        to, source = getattr(sent, 'to', None), getattr(sent, 'from_', None)
+        if not selected:
+            # Even without a service, never pair another recipient's usage or
+            # address with this document. Omitted addresses do not prove a price.
+            if (isinstance(to, str) and to and to != payload['to']
+                    or isinstance(source, str) and source and source != payload.get('from_')):
+                return unknown
+        else:
             destinations = (payload['to'], 'rcs:' + payload['to']) if route else (None, '', payload['to'])
             if (getattr(sent, 'messaging_service_sid', None) not in ((selected,) if route else (None, '', selected))
-                    or getattr(sent, 'to', None) not in destinations):
+                    or to not in destinations):
                 return unknown
-            source = getattr(sent, 'from_', None)
             if source and route:
                 try:
                     identity = self._rcs_submission_identity(sent, route, media_fallback)
@@ -220,10 +229,12 @@ class MessageDelivery(models.Model):
         status = getattr(sent, 'status', None) or 'queued'
         if status not in ORDER and status not in TERMINAL:
             status = 'queued'
+        sms = not (route or payload.get('media_url') or payload.get('send_as_mms')
+                   or payload['to'].startswith('whatsapp:'))
+        if selected or (to == payload['to'] and source == payload.get('from_')):
+            identity.update(usage(sent, sms=sms))
         return {
-            **identity, **usage(sent, sms=not (route or payload.get('media_url') or payload.get('send_as_mms')
-                                             or payload['to'].startswith('whatsapp:'))),
-            'message_sid': sent.sid, 'status': status,
+            **identity, 'message_sid': sent.sid, 'status': status,
             'messaging_service_sid': (getattr(sent, 'messaging_service_sid', False)
                                       or payload.get('messaging_service_sid')),
             'num_media': len(payload.get('media_url', [])) or getattr(sent, 'num_media', 0) or 0,

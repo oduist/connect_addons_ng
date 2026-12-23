@@ -16,7 +16,7 @@ ENCODINGS = [('on', 'Replace similar Unicode characters'), ('off', 'Keep origina
 
 class SmsOptions(NamedTuple):
     validity: int
-    encoding: str
+    encoding: str | bool
     as_mms: bool
     attempt: int
 
