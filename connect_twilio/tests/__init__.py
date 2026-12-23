@@ -77,3 +77,5 @@ from . import test_port_in
 from . import test_usage_report
 
 from . import test_event_stream
+
+from . import test_bulk_export

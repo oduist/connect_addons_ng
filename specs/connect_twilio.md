@@ -2059,3 +2059,31 @@ differences and expires old journal rows. Both ledgers expose computed
 `twilio_stream_result` hints only on accessible cards. Message hints
 also check linked documents. Administrative refresh uses the existing
 REST adapters.
+
+## Account-wide log exports (ADR-126)
+
+`connect.twilio.bulk.export` holds an administrator-only US1 job,
+a read-only index of available UTC days and an optional status comparison.
+No user or webhook ACL. `twilio_manage_bulk_exports` and
+`twilio_read_bulk_files` are independent, off by default and reset on
+account or region changes. The bulkexports host is restricted to the
+resource, date, job and configuration routes used by the SDK.
+
+Use `action_status` for job or daily configuration reads, `action_review`
+and `action_apply` for a custom job, cancellation or daily configuration
+change. The current administrator must present the reviewed revision.
+A unique reservation protects equal active account/resource/range tuples.
+Recover an unconfirmed POST by its generated reference and scope. No
+external notification endpoint is provisioned. Completed and canceled
+jobs release their reservation. A confirmed absence after eight days
+can retire an unconfirmed submission without assuming success.
+
+`action_files` reads Day metadata. `action_compare` compares account
+and SID with existing ledger records and stores only counters and up to
+20 exception SIDs. `action_download` generates a URL bound to the
+current user, selection and file metadata.
+`GET /twilio/export/<int:record_id>/<string:day>/<string:digest>` checks
+the administrator session, current file switch and inventory, reads the
+307 through the SDK, downloads signed S3 data with no Twilio credentials,
+validates bounded gzip JSON lines and returns a private attachment.
+No Odoo attachment, signed URL or original record is persisted.
