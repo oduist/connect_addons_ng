@@ -131,6 +131,8 @@ AMI device attribution require matching current and published owners.
 Managed Newchannel and Pickup carry `PBXRevision`, sampled at AMI intake.
 Resolve dialed extensions separately from device logins against that
 revision, including for the first event of a pre-created originate.
+The same revision selects the group pickup code, so a replay after a
+code change still joins the ringing call.
 Zero denotes an unverified transition. Missing or unknown revisions
 do not grant new owners access to older calls. For legacy events without
 the field, use the acknowledged plan, exclude changed bindings during

@@ -38,7 +38,10 @@ class Settings(models.Model):
         return dict(codes, park=park, slots=slots, seconds=seconds)
 
     @api.model
-    def _active_pbx_features(self):
-        revision = self.sudo().get_param('asterisk_pbx_applied')
+    def _active_pbx_features(self, revision=None):
+        if revision is None:
+            revision = self.sudo().get_param('asterisk_pbx_applied')
+        elif type(revision) is not int or not 0 < revision <= 2147483647:
+            return DEFAULTS.copy()
         record = self.env[VERSION].sudo().browse(revision).exists() if revision else None
         return dict(DEFAULTS, **(record.feature_codes or {})) if record else DEFAULTS.copy()

@@ -234,7 +234,7 @@ class Channel(models.Model):
         settings = self.env['connect.settings'].sudo()
         if (linkedid == sid and (event.get('Exten') or '').startswith(('*', '#'))
                 and settings.get_param('asterisk_managed')
-                and event['Exten'] == settings._active_pbx_features()['pickup']):
+                and event['Exten'] == settings._active_pbx_features(event.get('PBXRevision'))['pickup']):
             # Pickup supplies the original root after the picking phone answers.
             return False
         existing = self._asterisk_get(sid)

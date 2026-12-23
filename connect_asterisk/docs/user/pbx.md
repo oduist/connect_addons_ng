@@ -34,7 +34,8 @@ Reload your web phone after a new set of codes goes live.
 
 - Dial **\*43** to check your microphone and speaker. Hang up to exit the echo test.
 - Dial **\*8** to pick up a ringing phone in your pickup group. Your
-  answer appears in the original call history.
+  answer stays with the original call even if the group pickup code
+  changes before the PBX delivers the call history.
 - Dial **##** and a number for a blind transfer. Use **\*7** and the
   number to consult first. End the number with **#** or wait for the
   dial timeout. Hang up to finish or press **\*\*** to cancel.

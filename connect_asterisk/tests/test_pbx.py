@@ -248,11 +248,21 @@ class TestOduistPBX(AsteriskTestCommon):
         self.settings.asterisk_managed = True
         self.settings.action_pbx_apply()
         self.settings.asterisk_pbx_applied = self.settings.asterisk_pbx_revision_id.id
+        first = self.settings.asterisk_pbx_applied
+        self.settings.asterisk_pickup_code = '*85'
+        self.settings.action_pbx_apply()
+        second = self.settings.asterisk_pbx_revision_id.id
+        # A pickup under the new plan can arrive before the first status report.
+        self.assertFalse(self.Channel._on_ami_new_channel(self._ami_event(
+            'Newchannel', 'early', exten='*85', PBXRevision=second)))
+        self.settings.asterisk_pbx_applied = second
+        # Replay the original call after confirmation of the new code.
         root = self._ami_event('Newchannel', 'incoming', channel='PJSIP/provider-3-001',
-                               caller='12025550123', exten='5551237')
+                               caller='12025550123', exten='5551237', PBXRevision=first)
         self.Channel._on_ami_new_channel(root)
         original = self.Channel._asterisk_get('incoming').call
-        phone = self._ami_event('Newchannel', 'picking', exten='*8', event_time=root['EventTime'] + 4)
+        phone = self._ami_event('Newchannel', 'picking', exten='*8', PBXRevision=first,
+                                event_time=root['EventTime'] + 4)
         self.assertFalse(self.Channel._on_ami_new_channel(phone))
         self.Channel._on_ami_new_state(dict(phone, ChannelStateDesc='Up'))
         pickup = dict(phone, Event='Pickup', TargetLinkedid='incoming')
