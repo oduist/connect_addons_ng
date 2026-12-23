@@ -11,7 +11,8 @@ from .common import TwilioTestCommon, response
 
 CALLER = '+12025550129'
 DESTINATION = '+12025550173'
-DATE = 'Wed, 09 Dec 2026 10:11:12 -0500'
+# The Call and Message 2010 resources return RFC 2822 timestamps in UTC.
+DATE = 'Wed, 09 Dec 2026 15:11:12 +0000'
 
 
 def key(prefix):
