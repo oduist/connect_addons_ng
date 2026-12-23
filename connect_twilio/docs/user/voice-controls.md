@@ -111,7 +111,7 @@ recordings, conferences and other features are separate.
 
 On a connected Twilio call you control, use **Pause recording** before a sensitive
 part of the conversation. Wait for the confirmation. Twilio inserts silence until
-you select **Resume recording**. If the operation fails or more than one live
+you select **Resume recording**. The pause indicator clears after confirmation. If the operation fails or more than one live
 recording is found, check with your administrator before continuing. Conferences
 use their own controls. A pause cannot remove audio already captured.
 

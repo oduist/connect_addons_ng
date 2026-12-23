@@ -1776,7 +1776,7 @@ or region. No routing, consent or operator access changes.
 `connect.recording` extends the core ledger with region, channels, confirmed track, source,
 error code, public key ID, voicemail flag, deletion receipt, per-file review requirement,
 reviewer, time, reference and resource fingerprint. `_twilio_audio_values` withholds
-the media location on failures, encryption and unconfirmed redaction. The same guard
+the media location on failures, encryption and unconfirmed redaction. An encrypted classification survives refresh. The same guard
 blocks proxy, direct player, S3 and recognition. `connect.call.twilio_voicemail_sid`
 ties the voicemail player to its file. Negative callbacks require request verification.
 The existing recording and voicemail routes receive completed, absent or failed events.

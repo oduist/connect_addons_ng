@@ -105,7 +105,7 @@ class Recording(models.Model):
         digest = revision(row.account_sid, selected, row.sid, row.call_sid, row.conference_sid,
                           row.source, row.duration, row.start_time, channels, location)
         reviewed = old and old.twilio_review_digest == digest and old.twilio_reviewed_at
-        if details:
+        if details or old and old.twilio_audio_state == 'encrypted':
             state = 'encrypted'
         elif not location:
             state = 'unavailable'
@@ -117,7 +117,7 @@ class Recording(models.Model):
             'twilio_audio_region': selected, 'twilio_audio_state': state,
             'twilio_audio_channels': int(channels) if channels in ('1', '2') else 0,
             'twilio_audio_error': error if re.fullmatch('[0-9]{3,6}', error) else False,
-            'twilio_audio_key': key if valid_sid(key, 'CR') else False,
+            'twilio_audio_key': key if valid_sid(key, 'CR') else old.twilio_audio_key or False,
             'twilio_review_required': bool(required),
             'media_url': location if state not in BLOCKED else False,
         }

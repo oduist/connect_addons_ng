@@ -17,7 +17,7 @@ known legs in the current account. A conference opens its own recovery path.
 A signed failure event can leave only an error code and status.
 
 Use **Refresh from Twilio** on the recording for a fresh media lookup.
-Encrypted recordings stay unavailable in Connect. The key SID can assist an
+Encrypted recordings stay unavailable in Connect, including after a refresh. The key SID can assist an
 administrator with [Twilio's recording workflow](https://www.twilio.com/docs/voice/api/recording).
 Do not enter private keys in Odoo.
 

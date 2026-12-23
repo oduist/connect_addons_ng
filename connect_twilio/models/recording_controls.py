@@ -1,6 +1,6 @@
 """Recording actions scoped to one verified call or recording."""
 
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .channel import TWILIO_LIVE_RECORDING_STATUSES
@@ -14,6 +14,7 @@ class Call(models.Model):
     twilio_paused_sid = fields.Char('Paused recording', readonly=True, copy=False, groups='connect.group_admin')
     twilio_audio_paused = fields.Boolean('Recording paused', compute='_compute_twilio_audio_paused')
 
+    @api.depends('twilio_paused_sid')
     def _compute_twilio_audio_paused(self):
         for call in self:
             call.twilio_audio_paused = bool(call.sudo().twilio_paused_sid)
