@@ -164,7 +164,8 @@ class TestWebhookRoutes(HttpCase):
 
     def test_queue_leg_answer_and_bridge(self):
         caller = self._root()
-        queue = self.env['connect.twilio.queue'].create({'name': 'HTTP bridge', 'sid': 'QU' + uuid4().hex})
+        queue = self.env['connect.twilio.queue'].create({'name': 'HTTP bridge'})
+        queue._observe_queue(dict(AccountSid=self.account, QueueSid='QU' + uuid4().hex))
         entry = self.env['connect.twilio.queue.entry'].create({'queue_id': queue.id, 'caller_sid': caller.sid})
         leg = self.env['connect.channel'].create({
             'call': caller.call.id, 'parent_sid': caller.sid, 'parent_channel': caller.id,
@@ -206,7 +207,8 @@ class TestWebhookRoutes(HttpCase):
         message = self.env['connect.message'].sudo().create({
             'account_sid': self.account, 'message_sid': sid, 'to_number': self.target,
             'from_number': 'Awaiting sender', 'messaging_service_sid': service, 'twilio_sender_policy': 'pool',
-            'twilio_message_region': 'us1', 'status': 'accepted', 'direction': 'outgoing', 'message_type': 'SMS'})
+            'twilio_message_region': 'us1', 'status': 'accepted', 'sender_user': self.env.uid, 'message_type': 'sms'})
+        self.assertEqual(message.direction, 'outgoing')
         body = dict(AccountSid=self.account, MessageSid=sid, MessagingServiceSid=service,
                     From=self.source, To=self.target, MessageStatus='delivered')
         for receipt in (body, body, dict(body, MessageStatus='sent'), dict(body, From=fixture_number(93))):
