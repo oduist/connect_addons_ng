@@ -91,12 +91,15 @@ class TestVonageMessage(VonageTestCommon):
             self.skipTest('Requires Twilio and Vonage together')
         user = self.env.user.connect_user
         user.write({'originate_provider': 'twilio', 'message_provider': 'twilio'})
-        # Stop at the Twilio SDK boundary, before any network call.
+        # Stub the selected adapter before the network boundary on both
+        # versions of the Twilio delivery pipeline.
+        messages = self.env['connect.message']
+        delivery = '_twilio_send' if hasattr(messages, '_twilio_send') else 'client_send'
         for model, method, action in (
             (self.settings, 'get_client',
              lambda: self.settings.originate_call('+15550002222')),
-            (self.env['connect.message'], 'client_send',
-             lambda: self.env['connect.message'].send(
+            (messages, delivery,
+             lambda: messages.send(
                  '+15550002222', 'Twilio route', outgoing_callerid='+15550001111')),
         ):
             with patch.object(
