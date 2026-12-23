@@ -14,7 +14,7 @@ from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.mimetypes import guess_mimetype
 
-from .twilio_api import account_sid, callback_url, reload_form, request, require_admin, valid_sid
+from .twilio_api import account_sid, callback_url, region, reload_form, request, require_admin, valid_sid
 
 _logger = logging.getLogger(__name__)
 
@@ -210,10 +210,11 @@ class TwilioMessageMedia(models.Model):
         self.search([('fetch_digest', '!=', False), ('expires_at', '<=', now)], limit=200).write({
             'fetch_digest': False})
         account = self.env['connect.settings'].get_param('account_sid')
-        if not account:
+        if not account or region(self.env) != 'us1':
             return
         items = self.search([
             ('message_id.account_sid', '=', account), ('message_id.twilio_deleted', '=', False),
+            ('message_id.twilio_message_region', 'in', [False, 'us1']),
             ('state', '=', 'pending'), ('removed', '=', False),
             '|', ('retry_at', '=', False), ('retry_at', '<=', now),
         ], order='id', limit=8)
@@ -232,6 +233,7 @@ class TwilioMessageMedia(models.Model):
         self.ensure_one()
         require_admin(self)
         if (self.state not in ('blocked', 'error') or not self.sid or self.removed or self.message_id.twilio_deleted
+                or region(self.env) != 'us1' or not self.message_id._twilio_same_region()
                 or self.message_id.account_sid != account_sid(self.env)):
             raise UserError('Review the media list before retrying.')
         self.write({'state': 'pending', 'attempts': 0, 'retry_at': False, 'mimetype': False})
@@ -303,6 +305,7 @@ class TwilioMessageMedia(models.Model):
     def _fetch_allowed(self, token):
         return bool(self and self.upload and self.state == 'ready' and self.fetch_digest
                     and self.expires_at and self.expires_at > fields.Datetime.now()
+                    and region(self.env) == 'us1' and self.message_id._twilio_same_region()
                     and self.message_id.account_sid == account_sid(self.env)
                     and not self.message_id.twilio_deleted
                     and self.env['connect.settings'].get_param('twilio_allow_uploads')

@@ -12,7 +12,7 @@ from twilio.twiml.voice_response import VoiceResponse
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 from .settings import MAX_EXTEN_LEN
-from .twilio_api import callback_url, paid_request, request as api_request, valid_sid
+from .twilio_api import paid_request, request as api_request, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -204,12 +204,7 @@ class Channel(models.Model):
         })
         try:
             settings = self.env['connect.settings'].sudo()
-            kwargs = {'recording_channels': 'dual'}
-            if settings.get_param('api_url'):
-                kwargs.update({
-                    'recording_status_callback': callback_url(self.env, 'recordingstatus'),
-                    'recording_status_callback_event': ['completed'],
-                })
+            kwargs = settings._twilio_capture_options()
 
             def start():
                 resource = settings.get_client().calls(channel.sid).recordings
@@ -251,6 +246,8 @@ class Channel(models.Model):
             row = api_request('stopping the recording', ref.update, status='stopped')
             expected = None if recording_ref == 'Twilio.CURRENT' else recording_ref
             channel._check_twilio_recording(row, call_sid, expected)
+            if channel.call.sudo().twilio_paused_sid == recording_ref:
+                channel.call.sudo().twilio_paused_sid = False
             channel.sudo().write({
                 'recording_state': 'off',
                 'recording_control_ref': 'manual-off',
@@ -324,7 +321,7 @@ class Channel(models.Model):
             return {'sid': other_sid}
 
         paid_request(self.env, 'UpdateCall', (channel.id, other_sid), options, forward)
-        debug(self, 'Forwarded channel %s' % other_sid)
+        debug(self, 'Forwarded channel for call %s' % self.call.id)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
     def _forward_target_sid(self, client):

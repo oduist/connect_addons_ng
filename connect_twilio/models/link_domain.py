@@ -306,6 +306,8 @@ class ServiceLinks(models.Model):
 
     def action_read_links(self):
         self._lock_service()
+        if self.region != 'us1':
+            raise ValidationError('Link Shortening is unavailable in this region.')
         client = self._check_service()
         self._remote(client)
         state = LinkDomain(self, client)
@@ -318,6 +320,8 @@ class ServiceLinks(models.Model):
     def _service_plan(self, client, row):
         if self.operation != 'links':
             return super()._service_plan(client, row)
+        if self.region != 'us1':
+            raise ValidationError('Link Shortening is unavailable in this region.')
         if not row:
             raise ValidationError('Link a service first.')
         return LinkDomain(self, client).plan()

@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN
 from .messaging_service import MEMBER, SERVICE
-from .twilio_api import messaging_client, revision, valid_sid, verified_callbacks
+from .twilio_api import messaging_client, require_us1, revision, valid_sid, verified_callbacks
 from .whatsapp import is_phone
 
 
@@ -59,6 +59,7 @@ class RcsSettings(models.Model):
     def _check_rcs_service(self):
         for rec in self.sudo():
             if rec.twilio_rcs_service_id:
+                require_us1(rec.env, 'RCS')
                 rec.twilio_rcs_service_id._check_delivery_service(rec.env.company)
                 rec.twilio_rcs_service_id._rcs_plan(rec.twilio_rcs_fallback_id)
             elif rec.twilio_rcs_fallback_id or rec.twilio_rcs_typing:
@@ -66,6 +67,7 @@ class RcsSettings(models.Model):
 
     @api.model
     def _rcs_service(self, company):
+        require_us1(self.env, 'RCS')
         settings = self.sudo().with_company(company)
         service = settings.get_param('twilio_rcs_service_id')
         if not service:

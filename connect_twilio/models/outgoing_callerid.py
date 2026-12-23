@@ -5,7 +5,7 @@ from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
-from .twilio_api import account_sid, callback_url, request, require_admin, valid_sid, verified_callbacks
+from .twilio_api import account_sid, callback_url, region, request, require_admin, require_us1, valid_sid, verified_callbacks
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ class OutgoingCallerID(models.Model):
         number = self.search([('number', '=', params['Called']), ('twilio_account_sid', 'in', [False, account]),
                               ('callerid_type', '=', 'outgoing_callerid')])
         if not number:
-            logger.error('Unknown validation request for number %s', params['Called'])
+            logger.warning('No local caller ID matches this Twilio validation')
             return False
         if params.get('VerificationStatus') == 'success':
             sid = params.get('OutgoingCallerIdSid')
@@ -124,14 +124,20 @@ class OutgoingCallerID(models.Model):
     def _active(self, preferred=None):
         account = self.env['connect.settings'].get_param('account_sid')
         if preferred:
+            if region(self.env) != 'us1' and preferred.callerid_type == 'outgoing_callerid':
+                return self.browse()
             if preferred.twilio_account_sid and preferred.twilio_account_sid != account:
                 return self.browse()
             return preferred
-        return self.search([('is_default', '=', True), ('twilio_account_sid', 'in', [False, account])], limit=1)
+        domain = [('is_default', '=', True), ('twilio_account_sid', 'in', [False, account])]
+        if region(self.env) != 'us1':
+            domain.append(('callerid_type', '!=', 'outgoing_callerid'))
+        return self.search(domain, limit=1)
 
     def _remote(self):
         self.ensure_one()
         require_admin(self)
+        require_us1(self.env, 'Verified caller IDs')
         account = account_sid(self.env)
         if (self.callerid_type != 'outgoing_callerid' or not valid_sid(self.sid, 'PN')
                 or self.twilio_account_sid and self.twilio_account_sid != account):

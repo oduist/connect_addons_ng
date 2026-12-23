@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="bulk_export_list" model="ir.ui.view">
+        <field name="name">connect.twilio.bulk.export.list</field>
+        <field name="model">connect.twilio.bulk.export</field>
+        <field name="arch" type="xml">
+            <list string="Log exports" duplicate="0">
+                <field name="name"/>
+                <field name="resource"/>
+                <field name="start"/>
+                <field name="end"/>
+                <field name="state" widget="badge" decoration-success="state == 'complete'"
+                       decoration-warning="state in ('failed','uncertain','canceling')"/>
+                <field name="summary"/>
+                <field name="daily" optional="hide"/>
+                <field name="files_checked"/>
+            </list>
+        </field>
+    </record>
+    <record id="bulk_export_form" model="ir.ui.view">
+        <field name="name">connect.twilio.bulk.export.form</field>
+        <field name="model">connect.twilio.bulk.export</field>
+        <field name="arch" type="xml">
+            <form string="Log export" duplicate="0">
+                <header>
+                    <button name="action_status" type="object" string="Read status"/>
+                    <button name="action_files" type="object" string="Refresh available days"/>
+                    <button name="action_review" type="object" string="Review change" class="btn-primary"
+                            invisible="uncertain or (operation == 'submit' and state != 'draft') or (operation == 'cancel' and state != 'active')"/>
+                    <button name="action_apply" type="object" string="Apply to Twilio" class="btn-primary"
+                            invisible="not changes or not review_revision or uncertain"
+                            context="{'twilio_review_revision':review_revision}"
+                            confirm="Apply this reviewed account-wide change? Twilio may notify owners and administrators."/>
+                </header>
+                <sheet>
+                    <field name="review_revision" invisible="1"/>
+                    <field name="changes" invisible="1"/>
+                    <field name="downloads" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" invisible="not uncertain">
+                        The result is unknown. Read status to check the original request before any other change.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="changes or uncertain">
+                        Changes are disabled. You can check availability and review a request without starting an export.
+                    </div>
+                    <group>
+                        <group string="Account scope">
+                            <field name="name"/>
+                            <field name="resource" readonly="state != 'draft' or uncertain"/>
+                            <field name="operation" readonly="uncertain"/>
+                            <field name="start" readonly="state != 'draft'" invisible="operation in ('enable','disable')"/>
+                            <field name="end" readonly="state != 'draft'" invisible="operation in ('enable','disable')"/>
+                            <field name="account_sid"/>
+                        </group>
+                        <group string="Provider status">
+                            <field name="state" widget="badge" invisible="operation in ('enable','disable')"/>
+                            <field name="summary" invisible="not summary"/>
+                            <field name="position" invisible="not position"/>
+                            <field name="estimate" invisible="not estimate"/>
+                            <field name="checked" invisible="not checked"/>
+                            <field name="daily" invisible="not daily"/>
+                            <field name="external" invisible="not external"/>
+                            <field name="uncertain" invisible="not uncertain"/>
+                            <field name="result" invisible="not result"/>
+                        </group>
+                    </group>
+                    <group string="Proposed change" invisible="not review_revision">
+                        <field name="review_preview" nolabel="1" colspan="2"/>
+                        <field name="review_checked" string="Checked"/>
+                    </group>
+                    <notebook>
+                        <page string="Daily files" name="files">
+                            <p class="text-muted">
+                                Each file covers the full account for one UTC day and may contain private messages or phone numbers.
+                                Twilio removes generated files after seven days.
+                            </p>
+                            <div class="alert alert-info" role="alert" invisible="downloads">
+                                Account-wide file access is disabled in Twilio settings.
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="files_checked" invisible="not files_checked"/>
+                                    <field name="available" invisible="not files_checked"/>
+                                </group>
+                                <group>
+                                    <field name="file_day"/>
+                                    <div colspan="2" class="d-flex gap-2 flex-wrap" invisible="not downloads or not file_day">
+                                        <button name="action_compare" type="object" string="Compare with ledger"
+                                                class="btn-secondary" invisible="resource not in ('Calls','Messages')"/>
+                                        <button name="action_download" type="object" string="Download JSON.gz"
+                                                class="btn-primary" confirm="Download all records for this account, resource and date? Store the file securely."/>
+                                    </div>
+                                </group>
+                            </group>
+                            <group string="Status comparison" invisible="not comparison">
+                                <field name="comparison" nolabel="1" colspan="2"/>
+                                <field name="compared"/>
+                            </group>
+                        </page>
+                        <page string="Custom job" name="job">
+                            <group>
+                                <field name="reference"/>
+                                <field name="job_sid"/>
+                            </group>
+                            <p>Use a date at least two UTC days in the past. The 366-day daily limit is shared by the parent account and its subaccounts.</p>
+                            <p>To stop an unfinished job, select Cancel unfinished job. Removing an Odoo record cannot delete the exported files.</p>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="bulk_export_action" model="ir.actions.act_window">
+        <field name="name">Log exports</field>
+        <field name="res_model">connect.twilio.bulk.export</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_bulk_export" name="Log exports" parent="menu_connect_twilio"
+              action="bulk_export_action" sequence="67" groups="connect.group_admin"/>
+</odoo>

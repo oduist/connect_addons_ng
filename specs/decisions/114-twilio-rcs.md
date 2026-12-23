@@ -41,3 +41,23 @@ access to sender configuration, or the Twilio Video scope.
 - [Channel sender addresses](https://www.twilio.com/docs/messaging/api/messaging-service-channelsender-resource)
 - [Content by channel](https://www.twilio.com/docs/content/content-types-overview)
 - [Incoming messages and button parameters](https://www.twilio.com/docs/messaging/guides/webhook-request)
+
+## Keep automatic SMS routes separate from RCS
+
+[Twilio gives RCS priority](https://www.twilio.com/docs/rcs/send-an-rcs-message)
+when it selects a sender. An administrator can add an agent in the Twilio
+Console after the last pool refresh. Checking only the saved members can
+then turn an ordinary SMS into an RCS attempt.
+
+For US1 SMS or MMS with automatic selection, read the service's
+[ChannelSenders](https://www.twilio.com/docs/messaging/api/messaging-service-channelsender-resource)
+immediately before submitting to Twilio. A local or remote RCS member or an
+inconclusive read blocks the request. This read runs with the selected
+service's credentials and only returns a decision to the operator. It
+does not import the pool. An explicit From already selects the sender.
+IE1 has no channel senders.
+
+This extra read increases latency. Twilio does not lock the pool between
+the check and submission or through the scheduled time. Administrators
+should keep a dedicated SMS service for automatic selection and drain
+scheduled work before changing channels.

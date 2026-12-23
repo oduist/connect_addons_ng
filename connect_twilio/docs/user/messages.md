@@ -6,6 +6,26 @@ its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
 
+Check **Messaging region** on the message. In Ireland (IE1) send immediate
+text messages outside +1. Scheduling, attachments, shortening links,
+WhatsApp and RCS are unavailable there. Australia (AU1) has no messaging.
+If you changed regions, return to the original region for remote actions.
+For an older SMS without a region, use **Refresh from Twilio** to verify it in IE1
+before retrying a failed send. Local files keep their normal access rules.
+
+Hover over the message in the discussion to open **SMS Reply**, **WhatsApp
+Reply** or **Reply via RCS**. The action opens a draft for review.
+**SMS Reply** addresses the customer on either side of
+the exchange. With an automatic pool, the service chooses the sender again.
+Reopen an SMS draft if the company, region or sending service has changed.
+If the messaging provider changed, reopen the composer and check the
+sender, delivery options and files before sending. Reload the web client to
+refresh the phone shortcuts. To retry a failed Twilio message, select
+Twilio as your provider first. A provider change does not cancel an
+existing schedule. Check the original receipt to cancel it.
+During a planned sender migration, pause sending. If a message fails while
+the route changes, ask your administrator to check its status before retrying.
+
 Select an online sender from the active account. After a change of account,
 older messages remain in the history. You can still open permitted local
 files. Switch back to the original account before using its Twilio actions.
@@ -20,6 +40,36 @@ once and check the new receipt. Tracking stays on when you retry a tracked
 SMS. A failed scheduled message needs a new time in the composer. For
 attachments, review and select the files again. Phone shortcuts are hidden
 on old-account and unconfirmed receipts.
+
+### Request less storage at Twilio
+
+If your administrator has enabled SMS redaction for the selected US1
+service, open **Delivery options** on an immediate text SMS.
+
+- **Hide text at Twilio** requests removal of the message body at Twilio.
+- **Mask recipient at Twilio** requests replacement of the final four
+  destination digits with `XXXX`. Sticky Sender must be off at Twilio.
+- You can select either option or both. Leave both clear to follow the
+  account policy. The options cannot be combined with attachments,
+  scheduling, templates, MMS, RCS, feedback or shortened links.
+
+The receipt shows what was requested. Odoo retains the original number
+and text. Twilio may retain data for processing and compliance. Retry
+keeps the original requests and checks the service again. If a submission
+is **unconfirmed**, ask an administrator to review it at Twilio before any
+new send. A partial phone number cannot identify a message.
+
+### When a send is blocked
+
+An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
+including fallback and retry. The warning on a failed receipt replaces
+**Retry** and hides contact shortcuts for that destination. If the receipt still says **scheduled**, use **Cancel** before
+the send time and check the returned status. Adding an exclusion in Odoo
+does not cancel a request already accepted by Twilio.
+
+A Twilio opt-out error **21610** disables retry on that attempt. Confirm
+renewed consent before composing any new message. A normal reply does not
+confirm renewed consent.
 
 ## Replying and calling on WhatsApp
 
@@ -43,6 +93,24 @@ international number on the web phone. Choose the WhatsApp icon labelled
 **Call**. The other WhatsApp icon opens the message composer. The dial pad
 uses your preferred or default business sender, so use the message card
 for a specific sender. A declined or expired permission blocks the call.
+
+## Share a WhatsApp location
+
+Open a WhatsApp reply and select **Share a location**. Enter the place name
+and decimal latitude and longitude, using a decimal point. Enter an optional
+address or delivery instruction. Review the recipient, choose **Share
+location**, and confirm. Connect uses the point you enter. It does not read
+your device's location.
+
+Your company must enable this feature. Use an active conversation within
+24 hours of a verified message to the selected business sender. Send files,
+templates and links in a separate message. If delivery fails, confirm the
+location again in a new message.
+
+Chatter shows **WhatsApp location**. Open the linked message to see
+the place and copy its coordinates. This requires access to the message
+and its linked record. Some messages have no saved coordinates, for
+example if location sharing was turned off when the place arrived.
 
 ## Sending files
 
@@ -77,15 +145,54 @@ on its own is insufficient.
 
 When your company uses a service, its name appears in the composer.
 You may see a From selector if your administrator lets you choose a
-number. Otherwise your company has a fixed sender or Twilio chooses
-one when sending. A WhatsApp reply always keeps the business sender.
+number. Otherwise your company has a fixed sender or Twilio chooses one
+when sending. If a document belongs to a different company, switch to
+that company and check its service. A WhatsApp reply always keeps the
+business sender.
 
 On the message, **Messaging Service** identifies the route in use at
 send time. **Confirmed sender** shows the actual address once available.
-An accepted or scheduled message can still be waiting for this address.
+You can also show both columns in the message list. An accepted or
+scheduled message can still be waiting for this address. It stays
+outgoing even if its author is removed from Odoo. This does not give
+another operator permission to resend it.
 Use **Refresh from Twilio** if the delivery update did not arrive.
 Do not resend to find out which sender was used. When settings change,
 review the new route before creating a new message.
+
+If Connect cannot verify automatic SMS selection, ask your administrator
+to check the sender pool. When a file message says **Files were not sent**,
+the check stopped it before submission. Confirm that you still have access
+to the document and, for WhatsApp, that the conversation window is open.
+The files remain in Odoo. Once
+the issue is resolved, attach them to a new message. For an **Unconfirmed**
+result, first verify delivery in Twilio to avoid a duplicate.
+
+## Delivery options for a single text
+
+From the web phone, check the single visible number before sending.
+Changing it changes the recipient. Clearing it or entering several numbers
+stops the send. In US1, open **Delivery options** to override the service
+for one SMS.
+
+- **Queue limit (seconds)** sets how long Twilio can hold the SMS in
+  its queue. Use 1 to 36,000 seconds or leave zero to use the service
+  default. Twilio recommends more than five seconds. The carrier may
+  still deliver later. A scheduled send keeps its separate start time.
+- **Smart Encoding** can replace similar Unicode characters, such as curly
+  quotes, with GSM equivalents. Leave the field empty to follow the
+  service setting. The message in Odoo keeps your original text. The
+  composer estimates segments before replacements. When sending MMS,
+  the SMS counter is hidden.
+- **Send text as one MMS** appears if the administrator enabled it for
+  the service. It requests immediate delivery of a single text-only MMS
+  to a US, Canadian or Australian number. Check MMS pricing and coverage.
+  Twilio may convert delivery to SMS. Do not send a second copy.
+
+A manual **Retry** keeps the original options and checks the service again.
+Use **Refresh from Twilio** to see the reported send time and number of
+SMS segments when available. They are also optional list columns.
+The segment count can take time to appear after the service accepts a send.
 
 ## Short links
 
@@ -146,3 +253,34 @@ Use **Reply via RCS** on an incoming message or on its document thread.
 The button a customer pressed appears on the message. It does not update
 orders or grant calling permission. **Show Typing**, if enabled, shows
 that you are preparing an answer. Opening a conversation does not trigger it.
+
+## When the recipient opts out
+
+For SMS, MMS and RCS, check **Delivery restriction** on your own failed
+or scheduled message. A STOP or an unconfirmed change to consent can
+block a new send, a retry or a file waiting to be sent. Ask an
+administrator to review consent. A new draft does not lift a restriction.
+
+If a message still shows **Scheduled**, cancel it before its send time
+and check that its status changes to **Canceled**. Twilio can keep it in
+the schedule after an opt-out. A rejected message with code 21610 stays
+closed even after consent is restored.
+
+Twilio handles automatic keyword replies. A verified STOP, START or HELP
+may be visible on a received message. Do not send a second confirmation.
+
+If US quiet hours apply, choose an eligible delivery time. If the check
+cannot be completed or a carrier has deactivated the number, contact the
+administrator before sending. Quiet hours and consent are separate checks.
+
+For a US carrier registration or verification rejection, ask a Connect
+administrator to check the brand, campaign or Toll-Free number. An approved
+application still requires the recipient's permission.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The message and its linked document must both be accessible. Refresh the message before considering a retry.
+The administrator can investigate the technical event.

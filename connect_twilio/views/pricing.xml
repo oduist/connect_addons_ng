@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="twilio_pricing_form" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.pricing</field>
+        <field name="model">connect.settings</field>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_twilio_rates" type="object" string="Get current rates"
+                            class="btn-primary" invisible="twilio_region != 'us1'"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1>Account rates</h1></div>
+                    <p class="text-muted">
+                        Published rates are estimates. Billing increments, carrier fees and additional services
+                        can affect your invoice. Looking up a rate does not place a call or buy a number.
+                    </p>
+                    <group>
+                        <group>
+                            <field name="twilio_rate_product"/>
+                            <field name="twilio_rate_mode"/>
+                            <field name="twilio_rate_iso" invisible="twilio_rate_mode != 'country'" placeholder="US"/>
+                            <field name="twilio_rate_number" invisible="twilio_rate_mode != 'number'" placeholder="+12025550144"/>
+                            <field name="twilio_rate_origin" invisible="twilio_rate_mode != 'number' or twilio_rate_product == 'legacy'"
+                                   placeholder="Optional E.164 caller"/>
+                        </group>
+                        <group>
+                            <field name="account_sid" readonly="1"/>
+                            <field name="twilio_region" readonly="1"/>
+                            <div colspan="2" class="text-muted" invisible="twilio_rate_mode != 'number'">
+                                Administrators share draft numbers. A successful lookup clears them.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="twilio_region == 'us1'">
+                                Pricing lookups are available in US1 only.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Last lookup" invisible="not twilio_rate_result">
+                        <field name="twilio_rate_result" colspan="2" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="twilio_pricing_action" model="ir.actions.server">
+        <field name="name">Account rates</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_twilio.twilio_pricing_form", "Account rates")</field>
+    </record>
+    <menuitem id="menu_twilio_pricing" name="Account rates" parent="menu_connect_twilio"
+              groups="connect.group_admin" sequence="52" action="twilio_pricing_action"/>
+</odoo>

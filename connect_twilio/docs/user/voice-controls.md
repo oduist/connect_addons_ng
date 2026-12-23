@@ -88,3 +88,103 @@ If **Hold unconfirmed** appears, stop discussing private information.
 Connect checks the customer line again, attempts to restore hold and
 cancels the consultation if it cannot confirm the hold. Check the
 participant state before continuing.
+
+## Reporting a web phone error
+
+Tell your administrator the time of the call and which action failed. If
+you see a five-digit Twilio error code, include it. For example, code
+31202 indicates that microphone permission was denied. To protect the
+customer's privacy, avoid copying full browser logs or private media
+links into a support ticket.
+
+## Check a call's connectivity cost
+
+If your administrator has enabled call prices, open the call and select
+**Twilio**. **Connectivity cost** combines the confirmed amounts for all
+known Twilio legs, including those added by a transfer. Charges for
+recordings, conferences and other features are separate.
+
+- **Waiting for charges** means a leg is active or its price is pending.
+- **No charge** means none of the legs established a billable connection.
+- **Incomplete charges** or **Different currencies** means Connect cannot
+  give one reliable total. Ask an administrator to review the individual legs.
+- **Legacy pricing** shows the amount previously saved for a single leg.
+
+## Pause, resume and review audio
+
+On a connected Twilio call you control, use **Pause recording** before a sensitive
+part of the conversation. Wait for the confirmation. Twilio inserts silence until
+you select **Resume recording**. The pause indicator clears after confirmation. If the operation fails or more than one live
+recording is found, check with your administrator before continuing. Conferences
+use their own controls. A pause cannot remove audio already captured.
+
+Open the **Twilio** tab of a call to see its recordings. The recorded track is
+relative to Twilio. A dual-channel file normally separates the two sides. Show the optional start time and status columns to distinguish several recordings. Missing
+track or channel information means it has not been reported. An unavailable,
+encrypted or pending-review recording has no player. A voicemail plays in the
+voicemail section. Your normal recording access rules apply.
+
+A transcript imported by an administrator appears on the recording and linked
+call under the normal access rules. **Text source** identifies Twilio text.
+A subsequent summary can use that text without recognizing the audio again.
+
+Batch recognition can show **Pending**, **Running**, **Waiting for transcript**,
+**Failed** or **Transcript available**. A completed Twilio job can still be
+waiting for its text. For an uncertain job ask the administrator to reconcile
+the existing attempt. The recording can show each speaker's channel as [1] or [2].
+Channel numbers depend on the recording settings.
+
+## Check the sound quality of a completed call
+
+If your administrator has retrieved Voice Insights, open the call and select
+**Twilio → Voice quality**. Each visible connection has a separate summary.
+For example, high packet loss may explain missing words, while high jitter
+means the spacing between arriving packets varied. A higher round-trip time
+(RTT) can make a conversation feel delayed. A higher mean opinion score (MOS)
+indicates better speech quality.
+
+**Partial** means Twilio is still processing the call. A missing measurement
+does not indicate good or poor quality. After a conference ends you can see your
+own connection's audio measurements if the administrator retrieved them.
+The closed conference and other participants' actions remain private. Detailed diagnostics, changes to
+Twilio and account-wide reports are managed by an administrator.
+
+## When a destination is blocked
+
+A country can allow ordinary calls while blocking some special service or
+high-cost destinations. If Twilio rejects a call, give the administrator
+the affected call and destination for review. A working SMS route does not
+confirm permission to call the same destination.
+
+### When a SIP phone stops connecting
+
+If a phone registers but cannot place calls, tell the administrator which
+phone and network you used and when the call failed. Registration and
+calling permissions are checked separately. Do not send your SIP password.
+
+### Checking call charges
+
+Ask your administrator for a current rate if you need an estimate before
+a call. A rate is a unit price. The call's final cost can include several
+legs. Give the administrator the call time and reference when a charge
+needs checking.
+
+If calls fail immediately after switching offices or VPNs, mention the
+network change when reporting the issue. Your administrator can check
+the allowed address range without changing your phone credentials.
+
+### Carrier routing
+
+On click-to-call and conference calls, **Carrier route requested** in
+the Twilio tab means Connect requested the company's configured carrier
+for the external customer leg. It does not confirm that the carrier answered.
+Use the normal call status to check the outcome. A carrier configuration
+warning needs administrator attention.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The hint describes a call leg. An **ended** event without a reason only confirms that the leg ended.
+The administrator can investigate the technical event.

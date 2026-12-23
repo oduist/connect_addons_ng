@@ -4,9 +4,9 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.5.2
+- **Version:** 19.0.2.31.0
 - **Depends:** `connect`
-- **Python deps:** `twilio`; optional `boto3` for S3 recording storage
+- **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -16,7 +16,7 @@
   `migrations/19.0.2.5.0/pre-migration.py` — folds the former `connect_s3`
   module into `connect_twilio` (moves its external ids, marks it uninstalled)
 - **S3 recording storage:** Twilio External S3 Storage (settings, bucket
-  provisioning, Twilio AWS credential, S3 read path) lives in
+  provisioning, staged AWS credential rotation with Console verification, S3 read path) lives in
   `models/s3_*.py`, `controllers/s3_media.py` and
   `views/s3_settings_views.xml`; it is specified separately in
   [connect_twilio_s3.md](connect_twilio_s3.md)
@@ -100,31 +100,31 @@ core settings form.
 
 ---
 
-### 2. call.py - `_inherit = 'connect.call'`
+### 2. call.py and voice_charges.py - `_inherit = 'connect.call'`
 
-Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
+`on_call_status()` adapts the public webhook and `on_vm_recording_status()`
+handles voicemail completion. Pricing uses ADR-106 and the authenticated
+`connect.channel` identity. On a terminal leg or late linkage, the channel
+adapter arms a price check when `fetch_call_prices` is enabled. Keep
+`twilio_charge_state`, `twilio_charge_amount` (signed decimal string),
+`twilio_charge_unit`, `twilio_charge_attempts`, `twilio_charge_checked` and
+`twilio_charge_due` on the leg, restricted to administrators.
 
-**Additional Fields:**
+`fetch_call_prices_batch()` handles at most 20 due legs per five-minute
+tick. Check the current account and exact leg SID, verify the expected
+parent for Dial legs and allow independently originated agent legs.
+Use the remote status for nonbillable legs. Delay missing prices and
+failures from five minutes up to six hours, at most twelve attempts.
+`action_twilio_retry_prices()` queues unresolved charges for an administrator.
 
-| Field | Type | Notes |
-|-------|------|-------|
-| `call_sid` | Char | Twilio CallSid |
-| `price` | Float | Call cost |
-| `price_unit` | Char | Currency code |
-| `price_currency` | Char | Currency symbol |
-| `is_price_fetched` | Boolean | Whether price has been retrieved |
-
-**Additional Methods:**
-
-| Method | Description |
-|--------|-------------|
-| `on_call_status()` | Twilio webhook handler: process call status callbacks |
-| `on_vm_recording_status()` | Twilio webhook handler: voicemail recording complete |
-| `save_call_price()` | Store CallSid for deferred price fetching |
-| `_fetch_call_price_from_api()` | Fetch call price from Twilio REST API |
-| `fetch_call_prices_batch()` | Cron: batch fetch prices for unfetched calls |
-| `action_twilio_cancel()` / `action_twilio_hangup()` | Recheck access, parent identity and remote state, then send canceled or completed |
-| `action_twilio_refresh()` | Recover root and child statuses for an accessible call |
+`twilio_price_state` distinguishes pending, priced, free, unavailable and
+mixed-currency calls. `twilio_connectivity_cost` is the exact magnitude of
+the sum of signed prices in one currency. `price` keeps its three-decimal
+compatibility format. `price_unit` and `price_currency` hold the currency
+code. `is_price_fetched` records finality, including nonbillable calls.
+`call_sid` identifies the root for new prices. Historical single-leg
+amounts stay intact. These fields are read-only to operators. Only the
+verified channels authorize remote reads, never a form's pricing SID.
 
 ### Voice controls and recovery (ADR-106)
 
@@ -135,7 +135,8 @@ user or connected recipient with record access can control a live call.
 For a recipient, both the root and their connected child must pass a live
 REST check. Independent queue legs must match the confirmed queue winner.
 An elevated TwiML preview cannot supply a trusted status event.
-`twilio_control` distinguishes cancel from hangup. The old fixed-target
+`twilio_control` distinguishes `action_twilio_cancel` from `action_twilio_hangup`.
+`action_twilio_refresh` reconciles a permitted call with its dial legs. The old fixed-target
 transfer prototype has been removed. The softphone still uses ADR-064.
 
 The channel has an admin-only `twilio_account_sid` and a unique account/SID
@@ -145,6 +146,21 @@ The last four are displayed on the call. `_twilio_originated` creates the
 queued call immediately. `_twilio_status` rejects stale progress and
 duplicates. Early AMD and child callbacks attach to the same conversation
 when its parent arrives. Queue agent outcomes use the existing bridge rule.
+
+`history_search.py` extends the admin-only settings with `action_twilio_search_calls`
+and `action_twilio_search_messages`. Require at least one filter per query.
+Calls accept addresses, status, parent SID and UTC start and end bounds.
+Messages accept addresses and a single UTC day or send-date bounds.
+Encode inclusive dates as `YYYY-MM-DD` and equal bounds as one exact date.
+Consume one SDK page of at most 50 entries. Validate account, SIDs, parent
+scope and duplicate rows before saving a preview. Results contain identifiers,
+UTC timestamps, direction and status only. Filters reset their preview.
+An account or region change clears both previews, filters and recovery SIDs.
+Neither action imports into the ledger or modifies a provider resource.
+The `twilio_history_preview` field renders a JSON preview with a local
+**Use SID** action for calls and received messages. It cannot initiate
+recovery. The separate confirmation passes the displayed account, region
+and SID to the server so stale selections cannot import a different record.
 
 The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
 `_twilio_recover` verifies the account and parent relationship before
@@ -227,12 +243,12 @@ Extends core message with Twilio message handling - implements the abstract `sen
 | `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
 | `_twilio_send()` | One message POST with status callback. Template requests omit Body and MediaUrl. Save the initial provider status, SID, error and template arguments |
-| `action_retry()` | Delegate unless Twilio is selected. Recheck the original sender, account, channel and template before retrying failed or undelivered text and template messages. Account or service identifiers prevent a retry through another participating provider. |
+| `action_retry()` | Check identified failed Twilio receipts before delegating to a different provider. A changed or ambiguous provider sets `twilio_exclusion_notice` for the owner and hides Retry. Existing opt-outs take priority. Other adapters must call the common preflight if they consume the action first. Recheck the original sender, account, channel and template before retrying failed or undelivered text and template messages. Account or service identifiers prevent a retry through another participating provider. |
 | `_owned_message_addresses()` | Add Twilio numbers and WhatsApp senders to the common direction fallback. |
 
 ---
 
-### Receipt processing and calling permissions (ADR-104)
+### Receipt processing and calling permissions (ADR-127)
 
 The two message routes accept MessageSid or SmsSid and MessageStatus or
 SmsStatus for the configured account. An atomic insert claims each account,
@@ -274,7 +290,7 @@ recheck account, document and sender eligibility. Authorized historical
 files remain readable after an account switch. Check account ownership of
 recovery destinations and inbound routing configurations.
 
-`message_api.py` provides bounded search, single inbound recovery, delivery
+`message_api.py` provides single inbound recovery, delivery
 refresh, cancellation, explicit recipient Feedback and remote redaction or
 deletion. Check account, SID, channel, addresses and service before remote
 message mutations. Require a second admin-only setting for irreversible
@@ -317,6 +333,25 @@ twilio_files field and GET/HEAD /twilio/media/file/<message>/<item> check
 message, company and document as the session user. A separate public GET/HEAD
 /twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound
 upload. Store only its digest. Remote removal preserves local copies.
+
+### WhatsApp session locations (ADR-127)
+
+`whatsapp_location.py` adds `twilio_wa_locations` to the company-dependent
+settings. Require opt-in, US1, verification and an active verified session
+for the sender, registration, company and recipient. `send_whatsapp`
+accepts an optional `location` with decimal latitude, longitude and
+optional label. The name goes in Body and one `geo:` action in
+`PersistentAction`. This path excludes uploads, templates, scheduling,
+link shortening, manual SID matching and Retry. Explicit selection in
+`connect.whatsapp_composer` is required for the UI.
+
+Store a marker in `body` and `twilio_has_location` on the receipt. Only
+signed inbound callbacks for a known online sender and a recognized service
+(if supplied), or explicit outgoing sends, can populate
+admin-only `twilio_location_data`. Compute `twilio_coordinates`,
+`twilio_place_name` and `twilio_place_label` with the message and
+document checks in `_twilio_can_read_files`. Keep coordinates out of
+chatter, logs, map requests and automatic contact updates.
 
 ### Queues (ADR-105)
 
@@ -901,21 +936,45 @@ a DELETE. In-session contact and call requests skip approval.
 
 ## Controllers (connect_twilio/controllers/)
 
+### Diagnostic boundaries
+
+The `werkzeug` logger masks the suffix of `/twilio/media/fetch/` before
+access records reach its handlers ([ADR-109](decisions/109-twilio-message-media.md)).
+This is process-wide and limited to the provider download route. Operators
+must separately exclude it from upstream traces. TwilioTransport limits its
+SDK debug records to method and status and preserves the logger's shared
+configuration. Voice actions trace routing decisions and local IDs. Raw
+forms, generated TwiML, recognized speech, digits, provider exception text
+and TwiPy error messages stay out of these diagnostics. Browser diagnostics
+use local hints and five-digit error codes. Raw Voice SDK logging is silent.
+Custom scripts, reverse proxies, SQL debugging and previously retained
+logs are outside these safeguards.
+
 ### twilio_webhooks.py
 
-All routes under `/twilio/webhook/` with Twilio request signature validation.
+All routes under `/twilio/webhook/` use the configured signature policy. The
+[webhook evidence](plans/2026-12-22-twilio-webhooks.csv) expands the public
+POST routes into the supported queue and conference actions and allowed
+model aliases. With verification enabled, each path has a signed HTTP
+success and three HTTP 403 checks in Odoo (missing signature, mismatched
+key, foreign account). See the [audit instructions](plans/2026-12-22-twilio-progress.md).
+This measures implemented entry points separately from individual event
+types, live provider delivery and outbound REST methods.
 
 | Route | Method | Description |
 |-------|--------|-------------|
 | `/twilio/webhook/amd` | POST | Signed, account-bound asynchronous Number AMD result |
 | `/twilio/webhook/callflow/<flow_id>/manager` | POST | Signed, account-bound IVR continuation after manager dial |
+| `/twilio/webhook/link_event` | POST | Signed link preview or click JSON. Does not change delivery or feedback. |
+| `/twilio/webhook/queue/<queue_id>/<action>[/<entry_id>]` | POST | Queue wait, exit and member callbacks for a verified queue and caller. |
+| `/twilio/webhook/conference/<room_id>/<action>[/<leg_id>]` | POST | Conference event, leg and recording callbacks. |
 | `/twilio/webhook/voice_message` | POST | Verified raw JSON acknowledgement of an active browser note |
 | `/twilio/webhook/callstatus` | POST | Call status callback → `connect.call.on_call_status()` |
 | `/twilio/webhook/callaction` | POST | Call action callback → `connect.call.on_call_action()` |
 | `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |
 | `/twilio/webhook/recordingstatus` | POST | Recording status callback → `connect.recording.on_recording_status()` |
 | `/twilio/webhook/vm_recordingstatus` | POST | Voicemail recording callback → `connect.call.on_vm_recording_status()` |
-| `/twilio/webhook/message` | POST | Incoming SMS/WhatsApp and receipts → `connect.message._receive_twilio()` |
+| `/twilio/webhook/message` | POST | Incoming SMS, MMS, WhatsApp, RCS and receipts → `connect.message._receive_twilio()` |
 | `/twilio/webhook/message_status` | POST | Message delivery status → `connect.twilio.message.event._ingest()` |
 | `/twilio/webhook/outgoing_callerid` | POST | Caller ID validation status → `connect.twilio.outgoing_callerid.update_status()` |
 | `/twilio/webhook/number` | POST | Inbound call to a Twilio number → `connect.twilio.number.route_call()` |
@@ -945,12 +1004,19 @@ configured separately in Twilio. See [ADR-110](decisions/110-twilio-account-sync
 |-------|------|-------|
 | `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
 | `twilio_can_send_sms` | Boolean | Computed per user to show the labeled From group only for the chosen transport |
+| `twilio_service_label`, `twilio_auto_sender` | Char, Boolean | Show the current company's service and whether the pool supplies the sender. |
+| `twilio_send_at`, `twilio_feedback`, `twilio_shorten_urls` | Datetime, Boolean | Schedule, request explicit conversion feedback, or enable verified short links where supported. |
+| `twilio_upload_ids` | Many2many | Odoo attachments to stage for this message. |
+| `twilio_use_rcs`, `twilio_rcs_template_id`, `twilio_rcs_variables` | Boolean, Many2one, Text | Explicit opt-in to immediate RCS and optional Content with operator-supplied variables. |
+| `twilio_rcs_preview`, `twilio_rcs_alternatives` | Text | Primary and fallback previews. The initial text survives a change back to SMS. |
 
 **Methods:**
 
 | Method | Description |
 |--------|-------------|
 | `_list_all_numbers()` | Return available outgoing numbers for selection |
+| `action_send_sms()` | Check the draft before dispatch to a private provider method. Also covers Odoo's immediate bulk shortcut. |
+| `_has_twilio_draft()`, `_check_twilio_draft()` | Require Twilio for a bound SMS or RCS route and for any Twilio delivery option, upload, redaction choice, template or saved draft text. The shared provider hook uses the same predicate. |
 | `_action_send_sms()` | Delegate unless Twilio is selected. Format the visible single-recipient number with the source record's country. Reject a cleared destination. |
 
 ### whatsapp_composer.py - `connect.whatsapp_composer` (TransientModel)
@@ -960,10 +1026,12 @@ WhatsApp message sending wizard. Uses `whatsapp_sender.send_whatsapp()` to send 
 | Field | Type | Notes |
 |-------|------|-------|
 | `whatsapp_sender_id` | Many2one | `connect.whatsapp_sender` |
-| `phone` | Char | Recipient; rendered with `widget="phone"` |
+| `phone` | Char | E.164 recipient or WhatsApp user identifier, without a phone dial action |
 | `body` | Text | |
 | `content_template_id` | Many2one | `connect.message_content_template` |
 | `content_variables` | Text | Template variables as JSON |
+| `twilio_service_label`, `twilio_request` | Char, Boolean | Selected service and exclusive contact or calling request. |
+| `twilio_send_at`, `twilio_shorten_urls`, `twilio_upload_ids` | Datetime, Boolean, Many2many | Schedule eligible templates, shorten free-text URLs or upload one eligible in-window attachment. |
 
 ---
 
@@ -987,7 +1055,11 @@ Uses core `group_webhook` for webhook access to Twilio-created records.
 | `connect.twilio.message_configuration` | - | Full | - |
 | `connect.twilio.queue` | Read assigned | Full | Internal only |
 | `connect.twilio.queue.entry` | Read for assigned queues | Full | Internal only |
+| `connect.twilio.conference` | Read while participating in an active conference | Full | Internal only |
 | `connect.twilio.message.event` | - | Full | Internal only |
+| `connect.twilio.message.media` | - | Full | Internal only |
+| `connect.twilio.messaging.service` | - | Full | - |
+| `connect.twilio.messaging.sender` | - | Full | - |
 | `connect.twilio.whatsapp.permission` | - | Full | Internal only |
 | `connect.twilio.twiml` | Read | Full | Read |
 | `connect.twilio.domain` | Read | Full | Read |
@@ -1035,7 +1107,7 @@ a current service window and reject scheduling.
 | File | Inherits | Changes |
 |------|----------|---------|
 | `views/user_views.xml` | `connect.view_connect_user_form`, `connect.view_connect_user_tree` | Add SIP/Client phone tab, username, domain, edge, whatsapp_sender, application, twilio_exten; list adds sip_enabled/client_enabled columns |
-| `views/call_views.xml` | `connect.view_connect_call_form` | Adds a **Twilio** page to the call form: `call_sid`, `price`, `price_unit`, `price_currency`, `is_price_fetched` |
+| `views/call_views.xml` | `connect.view_connect_call_form` | Adds a **Twilio** page with call controls, recovery, connectivity totals, admin-only leg details and legacy pricing |
 
 ### New Views
 
@@ -1368,7 +1440,52 @@ an unavailable recording returns HTTP 503. The account field
 account. Manual sync requires Connect Admin. Voicemail accepts only
 `RecordVerb`. See ADR-106.
 
+## Regional messaging (ADR-111)
+
+`models/twilio_api.py` routes US1 Messages through the configured edge and
+US1 service APIs through their global hosts. IE1 uses the regional key pair,
+Dublin edge and IE1 for Messages, Services, sender pools and SMS route
+management. Only immediate SMS outside +1 is enabled. Service options are
+limited to name and sticky sender. Pool operations cover phone numbers,
+alphanumeric IDs and short codes. AU1 blocks SMS. Both non-US regions
+exclude verified caller IDs, WhatsApp and Content from preview and import.
+AU1 also disables Voice SDK user-defined messages.
+
+`connect.message.twilio_message_region` scopes new messages, outgoing
+requests, retries and conversation matching. A legacy SMS can be bound
+by a successful checked refresh. Signed delivery callbacks may still
+reconcile the original account and SID. Incompatible inbound messages are
+administrator-only and do not update a document, caller identity or grant.
+Changing region keeps access to authorized local files. The session exposes
+shortcut flags via `ir.http`. `originate_twilio_whatsapp` rechecks
+the Twilio voice provider and US1 on the server. `sms.composer` verifies
+the company, region, account, service and sender policy against a revision
+of its initial route. `mail.message.get_message_numbers` checks Twilio
+receipt and document access and selects the customer for both directions.
+For a service-selected sender, the reply omits a prefilled caller ID.
+The message action adapter supports Odoo 18 `onClick` and Odoo 19
+`onSelected` for SMS, WhatsApp and RCS. All three actions open a composer
+through `connect.message.action_twilio_chatter_reply`.
+
+`models/sms_region.py` extends the reviewed settings route workflow with
+`sms_number_region` and `sms_short_region`. V3 reads and writes run only
+from US1 with account credentials. A separate, optional admin-entered
+`twilio_sms_ie_key` and protected `twilio_sms_ie_secret` enable regional
+preflight and take precedence over the normal IE1 SMS pair. The pair is
+cleared on an account change unless a complete replacement is supplied.
+A review targets one PN or one SC with its
+country. It prepares the target webhook or changes `messagingRegion`.
+Publication requires a fresh comparison of ownership, target webhooks,
+both pools, the Voice region and local pending sends. A separate action
+is required for each change. The control response can precede cutover.
+
 ## Messaging Services (ADR-111)
+
+`ServiceReceipt._compute_direction` treats a stored Twilio account and
+outbound sender policy as evidence of an outgoing service request. This
+survives removal of the author, an unknown From and later assignment of a
+short code. Received and unrelated rows continue through the ledger.
+Direction alone grants no permission to act on an ownerless receipt.
 
 The administrator-only models `connect.twilio.messaging.service` and
 `connect.twilio.messaging.sender` store account, region, company, MG SID,
@@ -1376,6 +1493,27 @@ selected options, and a snapshot of five sender types. The service key is
 (account, region, SID). The membership key is (service, kind, SID).
 Only verified API reads populate a membership. Missing members are retained
 as absent. Pool refresh can cover a single type, with bounded pagination.
+A destination-specific alpha refresh applies `pool_country` to the matching
+collection and its missing-row detection. It never limits a complete pool
+read for publishing, sending or deletion.
+
+The linked service defaults to `inbound_mode=keep` on every read. With
+`publish_status` enabled this updates only the delivery callback. When
+publishing Connect inbound routes, a configured fallback is an HTTPS POST.
+The optional admin-only `twilio_message_fallback_url` overrides the shared
+base for SMS in Twilio service, short code, DID, regional and TwiML app
+publications. A change to the account or region clears the override. This
+setting does not rewrite any remote routes. The non-stored `review_blocker`
+explains unavailable publication controls for read-only mode, another
+reviewer or an expired comparison. Server-side revalidation remains
+mandatory on every apply. A direct DID or regional
+publication stops if a previous SMS fallback is present without a replacement.
+For services and short codes a prior fallback requires an explicit `keep_fallback`
+decision and is bound by the review digest. Only its host is displayed.
+`action_twilio_short_inventory` filters account codes by label and digits.
+`short_name` only changes FriendlyName. The independent `short_route` can
+also explicitly select TwiML API 2010-04-01 for a legacy code. Changing the
+target or applying the review clears the one-time selections.
 
 The settings inventory can filter by name or sender. Linking reads the
 existing service. All Twilio writes require a matching revalidated review
@@ -1499,3 +1637,460 @@ Ignore unknown routes for automatic contact creation. Use an RCS selection
 on the existing mail message and notification fields and a distinct RCS
 reply action. Only retain bounded button text, category and an admin-only
 postback value for verified live messages. See `tests/test_rcs.py`.
+
+### Automatic SMS selection and deferred files
+
+`_check_sms_channels` reads all ChannelSenders pages under the selected
+company's US1 service inside the paid request guard, or before post-commit
+MMS submission. RCS, an unknown channel type or an incomplete check
+blocks the request. No pool records are imported or exposed. A pinned
+From and IE1 SMS do not use this US1 list. Membership can still change
+after the check, especially between scheduling and delivery.
+
+`_twilio_prepare_files` rechecks the author’s company and document access,
+the WhatsApp registration and service window or selected message provider,
+the account, current route and sender,
+callback, destination and per-file download URLs before creating a Message.
+On a known preflight failure the private files remain, fetch tokens are
+invalidated and the receipt is failed. On a submission timeout keep the
+reservation unconfirmed and prevent a second attempt.
+
+The message form groups account and service SIDs in the administrator
+section. This is a presentation change. The service and sender registry
+ACLs and existing receipt fields are unchanged. Service name and confirmed
+sender are optional columns in the message list. Local failures show only
+fixed guidance and omit empty Twilio codes.
+
+### Service-scoped SMS privacy (ADR-111)
+
+`allow_sms_redaction` is local to a linked US1 service, defaults off and
+resets on unbinding. The SMS composer maps `twilio_hide_text` and `twilio_mask_recipient` to
+`twilio_discard_body` and `twilio_obfuscate_phone` on the send request and receipt. The dispatcher requires a verified service and an
+immediate SMS without attachments, tracking, scheduling, templates or MMS.
+It requests only `ContentRetention=discard` and/or `AddressRetention=obfuscate`.
+A live service read must report Sticky Sender off for obfuscation. Retry
+preserves the original choices and performs the checks again.
+
+The ordinary recipient comparison remains exact. A verified status callback
+or the read-only outbound API refresh can accept an exact four-digit mask
+on an existing US1 SMS receipt with the same account, message and service
+SIDs and a requested phone mask. The sender checks still apply. The adapter
+never constructs a new binding from a mask, relaxes a write guard or replaces
+the destination in Odoo. Unconfirmed privacy requests exclude manual matching.
+
+### Existing phone exclusions (ADR-127)
+
+SMS, MMS and RCS accept one E.164 destination. Before submission the adapter
+checks active `phone.blacklist` entries from Odoo's existing SMS dependency.
+The lookup is global, read-only and returns only a decision. A fresh check
+precedes the post-commit upload request. The ordinary send checks inside
+`paid_request` so a database replay retains the earlier acknowledgment.
+New exclusions never trigger a remote write. Scheduling checks apply at
+submission. The original sender and administrators with document access see
+`twilio_exclusion_notice` on a blocked failure or pending schedule. Cancellation
+is still explicit. A Twilio 21610 error also prevents retry of that attempt.
+The existing list does not express sender-scoped consent and is never
+rewritten by this integration.
+
+### SMS delivery options and reported usage
+
+`sms_options.py` validates the optional US1 per-message `ValidityPeriod`
+(1–36000, a local zero omits it) and three-way `SmartEncoded` override.
+`sms.composer` presents these choices for single text messages. The
+web phone uses a single sanitized number from numbers mode. The document
+composer uses the editable recipient. For MMS the composer omits the SMS
+counter. A service-bound send requires the document company to be current.
+The receipt stores `twilio_validity_period`, `twilio_smart_encoding` and
+`twilio_as_mms`. A manual retry supplies the previous record internally,
+increments `twilio_attempt` and sends `Attempt` for known repeat sends.
+Older receipts with unknown counts stay unknown. A transaction replay
+uses the existing paid-request guard.
+
+`allow_text_mms` belongs to a linked US1 service and defaults off. Sending
+`SendAsMms` requires explicit immediate text to a US, Canadian or Australian
+number with no files, SMS overrides or feedback. Compare eligible live
+phone numbers and short codes with the selected service, respecting pinned
+senders. Never retry as SMS automatically.
+
+`twilio_sent_at` stores the SDK's reported time in UTC and
+`twilio_num_segments` stores positive SMS counts from an SDK response
+or a verified incoming callback. The admin-only `twilio_reported_price`
+keeps a signed decimal and the currency from the SDK. No usage computation
+or exchange rate is applied. Missing fields never erase confirmed values.
+
+## Messaging consent (ADR-115)
+
+`connect.twilio.messaging.consent` has a unique account, region, E.164
+recipient and sender address or service SID. Only Connect Admin has CRUD.
+No public hook, Connect User or webhook ACL grants direct access. Admin
+actions record an evidence reference. A signed inbound decision retains
+its minimal event key past the seven-day queue cleanup. Only verified
+Advanced Opt-Out START can clear a provider hold via webhook. Exact signed
+STOP variants also block. REST history, buttons and HELP cannot opt in.
+
+`twilio_require_consent` adds positive opt-in checks to the independent
+phone blacklist and scope checks. Check on reservation and just before a
+new Messages POST, including a fresh committed snapshot. The receipt owner
+or admin sees `twilio_exclusion_notice` after document and company checks.
+A Twilio 21610 rejection without a SID is persisted separately from the
+failed send transaction. Accepted responses, authenticated refresh and
+signed callbacks record known scopes. Cancellation remains explicit.
+
+`twilio_manage_consent` gates US1 Accounts v1 BulkConsents and BulkContacts.
+Use one to 25 distinct entries, correlate individual responses, store
+numeric failures or uncertainty and keep failed opt-ins blocked. Contact
+fields and confirmation are independent. Never send local evidence notes.
+
+### US1 recipient protection
+
+`connect.settings` owns the review fields under `twilio_protection_*` and
+`twilio_pump_*`. Only admins can read or change them. The 15-minute review
+and a fresh comparison gate Accounts v1 GeoPermissions, inheritance,
+SMS Pumping Protection and SafeList mutations. The account-level switch
+is `twilio_manage_protection`. Read and update responses are verified
+separately. A reviewed Messaging v1 Deactivations report applies only
+to known recipients. Require the documented HTTP 307 JSON response.
+Stream the signed Twilio S3 file without credentials
+or redirects, require a valid complete report and keep a per-number
+`carrier_date` on the `*` scope for idempotent local holds.
+
+`twilio_quiet_rule` defaults to off. New US SMS/MMS/RCS sends can require
+a ComplianceSignals Check with QUIET_HOURS, an intent or the message
+body and any scheduled time. An ambiguous response blocks delivery.
+Admins also have a manual use-case check on a saved consent with a ZIP,
+time and channel. Recheck consent after a remote quiet hours evaluation.
+No signal acts as consent.
+
+### US messaging registrations (ADR-116)
+
+The Connect Admin form `connect_settings_form_twilio_registrations` on
+`connect.settings` owns one shared draft (`twilio_reg_*`). All input,
+review and receipt fields require Connect Admin. US1 reads cover brands,
+vetting, service purposes, eligible campaign use cases, service campaigns
+and Toll-Free verification with account-only filters. Brand vetting has\nonly a provider filter. An unexpected next page blocks submission. Normalize identifiers,
+states, edit eligibility and rejection reasons. Use linked services in
+active companies and verify number ownership before new applications.
+
+`twilio_manage_registration` gates writes after a fee review and 15-minute
+comparison. The action maps named inputs to one SDK mutation for a brand,
+OTP, vetting, managed or external campaign or Toll-Free application.
+A mismatched or uncertain response blocks new submissions until explicit
+reconciliation. Clear the draft after submission and when changing account
+or region. No routing, consent or operator access changes.
+
+### Recording lifecycle (ADR-117)
+
+`connect.recording` extends the core ledger with region, channels, confirmed track, source,
+error code, public key ID, voicemail flag, deletion receipt, per-file review requirement,
+reviewer, time, reference and resource fingerprint. `_twilio_audio_values` withholds
+the media location on failures, encryption and unconfirmed redaction. An encrypted classification survives refresh. The same guard
+blocks proxy, direct player, S3 and recognition. `connect.call.twilio_voicemail_sid`
+ties the voicemail player to its file. Negative callbacks require request verification.
+The existing recording and voicemail routes receive completed, absent or failed events.
+An older negative event cannot displace completed audio.
+
+`action_twilio_pause_audio` and `action_twilio_resume_audio` use the active call
+participant gate and one verified live recording across authorized legs.
+`action_twilio_recover_audio` uses account recording history filtered by call SID and
+a per-leg track lookup. Administrator-only removal uses a fresh call recording for
+ordinary calls, an account recording for voicemail and a separate room operation.
+Independent S3 copies survive. The recording cost combines amount and currency for administrators. Recording charges stay under the core pricing ACL.
+See [recording controls](../connect_twilio/docs/admin/recordings.md).
+
+The legacy transcription and Marketplace selections and result listings on
+`connect.recording` are administrator-only. `_twilio_result_access` checks the call,
+account, region, review state and privileges. `_twilio_receive_text` refuses
+double analysis and sets `twilio_text_source` for the core summary-only hook.
+GET `/twilio/recording/<id>/payload/<result>/<payload>` requires an authenticated
+administrator and a fresh matching selection. A bounded server download resolves
+the SDK's HTTP 307 JSON data pointer. No third-party data or temporary URL is stored.
+Remote result removal is controlled separately from recording deletion.
+
+### Voice configurations and batch processing (ADR-118)
+
+`connect.twilio.recording.configuration` is an administrator-only typed catalog
+for US1 account defaults, recording, transcription, Client and redaction profiles.
+There is no direct operator or webhook ACL. The settings selectors reference
+verified profiles. `_twilio_capture_options` sends explicit parameters, a named
+RecordingConfigurationId or no overrides. A 15-minute digest, row lock, remote
+check and reviewer binding gate writes. Redaction additionally uses If-Match.
+The Client beta, publishing, automatic processing and S3 transfer are opt-in.
+After an ambiguous delete, only a 404 with code 20404 on the original resource
+allows a refresh to mark it removed. Other failures leave it pending.
+
+`connect.recording` stores a unique job per account, profile ID, state, error code,
+external media fingerprint, optional conversation and the review reference.
+`action_twilio_start_batch` submits once with an idempotency key. A timeout
+requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
+expected or existing job. `POST /twilio/webhook/batch_transcription` validates
+signed JSON and account, region, job, configuration, call and recording before
+using sentences. A missing recording initially returns 503. Replays cannot
+overwrite a final result. Unavailable audio receives no text. A verified
+Conversation Orchestrator copy can be recovered with `action_twilio_recover_text`.
+The two named Voice recording and transcription creates use the SDK client directly.
+SDK 9.14.1 attempts to read an unset id_or_unique_name on a 201 response.
+No second create is attempted to recover that response.
+Paginated v3 and communication queries use the SDK client with only the documented
+lower-camel-case page keys. See [setup and limits](../connect_twilio/docs/admin/recordings.md).
+
+### Voice Insights (ADR-119)
+
+`connect.settings` separates reads, annotation changes, account features and
+report submissions. All are disabled by default and reset on account/region
+changes. V1 quality reads require current Advanced Features on the configured
+US1 account. Remote updates check a 15-minute, administrator-bound revision
+and current remote settings or annotation. The transport permits the Insights
+hostname and validates page cursors before rebuilding the next SDK request.
+
+`connect.channel` retains filtered summaries, event and metric aggregates,
+annotation feedback and the Insights CP identifier for matched conference
+legs. `connect.twilio.conference` keeps room quality and membership counts.
+`connect.call.twilio_iv_card` evaluates channel and room read rules before
+extracting sanitized results. Active-only conference rules keep the ended room
+private. Only matched audio on a readable own leg survives on the employee card.
+Search by time range enriches current records
+only. Complete summaries cannot regress to partial. Raw device metadata,
+external links, account reports and provider notes stay out of call cards.
+
+`connect.twilio.insights.report` is an administrator-only export job.
+A reviewed request submits once. Status and downloads use the returned ID
+and account, the exact period and filters for account reports, and per-page
+path and direction checks for numbers. The local payload is private database
+data. Computed JSON and CSV downloads expire after five days. The hourly
+`_cron_expire_insights` clears expired results. No public media link, new
+webhook or operator access to the report model is provided.
+
+Insights list refreshes use typed optional search dimensions. The account,
+paging and time window cannot be overridden through these filters. `HasTag`
+is a boolean, followed by an exact local tag comparison. Additional filters
+clear after a successful query or account change.
+
+### Voice geographic permissions (ADR-110)
+
+The administrator-only `connect.settings` form supports Voice v1 country
+search, country and high-risk prefix reads, subaccount inheritance and
+explicit country bulk updates. Search filters never select a write target.
+`action_twilio_dialing_review` binds an exact country set, preserved flags
+and effective risk values to the account, region, administrator and review.
+A separate opt-in and 15-minute confirmed revision guard
+`action_twilio_dialing_apply`. Inherited country updates, broadened scope
+and unacknowledged high-risk or inheritance changes are rejected.
+`action_twilio_dialing_verify` reads unresolved changes without submitting.
+A country code is insufficient to predict whether a call is permitted.
+Voice and SMS permission controls remain independent.
+
+### SIP domain authentication (ADR-110)
+
+`connect.twilio.domain.action_twilio_sip_review` validates the domain,
+primary REGISTER/INVITE mappings, directory and, for one proposed change,
+the exact list and member set. A changed membership, duplicate username,
+cross-account mapping, invalid address or change of review owner stops
+confirmation. `action_twilio_sip_apply` requires administrator rights,
+verified callbacks, routing permission and `twilio_manage_sip_access`.
+The latter resets on account/region change or routing disable. Only a
+primary list rename or one secondary mapping change is submitted. The
+direct domain compatibility path requires a domain SID match. The
+documented Auth/Calls path is the default. Never mirror writes across paths.
+Protect list identifiers and review fields from operator and webhook RPC.
+Retirement checks actual IP mappings and any used compatibility bindings.
+The SIP password workflow and routes are independent of these actions.
+
+### Account rates (ADR-120)
+
+`connect.settings.action_twilio_rates` is a US1 administrator-only read.
+Pricing v1 SMS, phone numbers and legacy Voice plus v2 Voice and Trunking
+cover country directories, country details and applicable E.164 number
+lookups. Validate market, currency and origin/destination before displaying
+the full rate bands. Restrict the Pricing transport to GET on the exact
+host. Keep masked output separate from `connect.channel` charges and
+`connect.message` receipts. Reset shared draft numbers on success and scope
+change. An incomplete directory or failed lookup produces no partial result.
+
+### SIP IP access lists (ADR-121)
+
+`connect.twilio.sip.access.list` and `connect.twilio.sip.address` have
+full administrator ACLs. Neither model is exposed to operators or webhooks.
+A parent record tracks one account/region/AL and supplies the authorized
+create, import, add, edit and delete workflow. Load child IP rows only from
+verified responses. Preserve a list revision and repeat dependency checks
+against SIP domains and Elastic SIP trunks. Reject conflicting target SIDs,
+stale reviews, malformed or overlapping ranges, removal of the final
+attached entry and deletion of a list without verified Connect provenance.
+No write on local unlink. `twilio_manage_sip_access`, routing changes and
+verified callbacks gate publishing. Submitted changes require readback.
+A timeout or conflicting result leaves the draft locked for reconciliation.
+
+### BYOC carrier routes (ADR-122)
+
+Administrator-only `connect.twilio.byoc.route` owns BY, NY, termination SD,
+IL and IB entries. `connect.twilio.byoc.target` stores the verified NE
+members of a policy. `ByocAPI` validates account and parent SIDs and reads
+the two parents for mappings. `ByocPlan` binds the requested change and
+remote dependencies to the administrator review. `action_apply` requires
+verified callbacks and the routing and BYOC switches. Publication writes
+one resource or one target and reads it back. Activation separately
+sets `twilio_byoc_route_id` on settings. Scope changes reset selection.
+A From domain contributes an outbound identity, preserving its inbound
+trunk. The reviewed return to the default is local only. It also works
+when the selected trunk has an unconfirmed remote update.
+The telephone customer gets the BYOC trunk via Dial/Number or the conference
+participant option. The initial employee invitation has no BYOC argument.
+`twilio_byoc_sid` is private on channel records. The call projects the
+boolean `twilio_byoc_requested` to readers without granting registry access.
+
+### Number orders (ADR-123)
+
+Only Connect administrators have CRUD on `connect.twilio.number.order`.
+`Inventory` limits reads to the active US1 account, typed number inventory,
+basic Lookup without fields, a current monthly rental and referenced address
+and bundle records. `NumberPlan` checks exact E.164, capabilities, approval
+and dependencies. Account or region changes turn off `twilio_buy_numbers`
+and `twilio_release_numbers`. One-number linking delegates to `Catalog`,
+preserving local labels, non-default caller ID behavior and route ownership.
+
+`action_confirm` locks a reviewed record. Remote changes reserve a unique
+account/phone pair. A postcommit callback commits the transition from
+queued to submitted in a fresh cursor before revalidating and executing
+one SDK change. Ambiguity retains the reservation. `action_reconcile`
+only reads inventory and the exact PN resource. Release needs a confirmed
+absence on both. Only queued orders are cancellable. Never retry a paid
+request in a transaction retry loop or use area code provisioning. `action_close_rejected` requires
+a case reference for a confirmed provider refusal without a positive receipt
+and repeat checks of unchanged inventory. It records `closed_by`.
+
+### Transcription in shared installations
+
+`connect.recording.get_transcript` checks the Twilio hold locally only
+for withheld audio. It enforces transcription access before silently
+skipping or raising on those records. All other recordings delegate
+with the original `fail_silently` flag. Another provider can therefore
+apply its own policy in the correct order.
+
+### Twilio usage reports (ADR-124)
+
+`connect.twilio.usage.report` is an administrator-only, US1 account-bound
+usage snapshot. `action_refresh` selects one of nine Usage Record endpoints
+and explicitly sets `IncludeSubaccounts`. Collect at most 20 pages and
+10,000 normalized rows before writing. Reject mismatched account, category
+or custom dates, unsafe unit names, invalid amounts and overlapping periods.
+Changing filters clears the snapshot. An in-memory CSV is available only
+through the report ACL. No raw API responses or message content are saved.
+
+`usage_ledger.compare` checks continuous single-account calls, SMS and MMS
+against up to 25,000 accessible rows. Match on account and unique provider
+SID, prefer provider start/sent timestamps and explicitly count fallbacks
+to local creation time. Separate category amounts and currencies. Unknown
+prices and conflicting observations suppress the difference. Comparison
+uses signed ledger debits and never updates operational or accounting data.
+
+One optional UsageTrigger is bound by account and UT SID. Directory reads
+preserve callback ownership. Create, rename and removal require the
+`twilio_manage_usage_triggers` switch, verified callbacks and a fresh review.
+The only permitted destination is POST `/twilio/webhook/usage`. Strict
+signature verification, account and threshold matching precede an update
+of the latest firing and token digest. Older and duplicate events have no
+effects. The webhook group has no report ACL.
+
+Account diagnostics in `connect.settings.action_twilio_diagnostics` read
+a UTC day or NO SID in US1. Monitor is the default. The separate
+`twilio_diagnostic_legacy` filter enables account Notifications. Check
+the account, SID and dates before retaining the latest 100 sanitized
+entries. The legacy filter and result reset on scope changes.
+
+### Number registration and ordinary addresses (ADR-123)
+
+Purchase drafts can query filtered regulations and bundle status,
+field descriptions by type, item references and evaluation codes.
+`number_registration` verifies the market and parent SIDs and keeps
+identity documents, personal attributes and free-text failures out of
+the result. The selected end user also constrains the purchase review.
+
+`number_address.AddressPlan` extends the same administrator-only order
+with address creation, update and deletion. It reads a selected accessible
+partner, binds its values to the review and explicitly disables correction.
+Updates cannot change country. Emergency addresses, dependent numbers
+and outstanding local orders block edits and deletion. Address changes
+require `twilio_manage_addresses` which resets on account or region change.
+`request_before` and `request_target` are read-only fingerprints. Reserve
+the account and AD SID, or the new address fingerprint, before dispatch.
+Recover a lost create by order label, exact address fingerprint and
+account. A failed removal needs confirmation by individual and directory
+reads. No customer data is duplicated into receipts.
+
+### US port-in (ADR-123)
+
+`twilio_porting` gates US1 Public Beta reads. `twilio_manage_porting`
+also gates submissions and cancellations. `porting` validates the selected
+number, KW parent, PU member, account, carrier window and portability.
+The SDK's version fetch sends Size and Token on a fixed resource because
+the port-in directory uses `meta.next_token` without a standard page URL.
+Only the exact create path and KW or KW/PU delete paths accept writes on
+`numbers.twilio.com`. All provider credentials use the usual transport.
+
+`PortPlan` binds the quote, subscriber, representative, RD bill reference,
+carrier billing number, date and current directory to the review.
+`POST /twilio/number/order/<id>/port` is an authenticated Odoo form action
+with CSRF, a current review and a separate authorization. It is not a
+Twilio webhook. The masked OWL widget never puts carrier credentials on
+the model. The same request passes them in memory to postcommit dispatch.
+No credentials are stored for retry. The account/number is reserved while
+`state=tracking`. `action_reconcile` reads the carrier status, checks the
+bill, time and number on recovery and verifies ownership on completion.
+Single-number cancellation and removal from a larger request share a
+separate reservation per KW SID. Neither starts another transfer.
+A terminal provider outcome opposite to the instruction closes it as
+unfulfilled and frees its local reservation after reconciliation.
+
+## Event Streams (ADR-125)
+
+`connect.twilio.event.stream` owns a US1 webhook sink and a subscription
+to a subset of 12 Voice and Messaging events. Admin-only ACLs on the
+configuration and `connect.twilio.stream.event` journal. The
+`twilio_manage_event_streams` settings flag resets after a region or
+account change. Read and review use SDK catalog pages and scoped resource
+fetches. A remote change requires the same administrator, the displayed
+revision and fresh ownership checks. An unconfirmed change blocks further
+operations until readback. Test IDs come only from the signed receiver.
+
+`POST /twilio/webhook/streams/<int:stream_id>` verifies the signed raw
+JSON and account even if other callbacks permit unsigned traffic. Limit
+2 MiB and 500 CloudEvents, validate the entire batch before any insert.
+Use the normal webhook identity with a narrow elevated private call.
+An event without an explicit account can match only a known Voice leg in
+the configured account. Deduplicate in SQL by account and event ID.
+Use only selected types, versions, times and normalized states.
+No raw payloads and no automatic ledger mutations. The local comparison
+uses the provider account and resource SID, with a separate status for
+unqualified terminal call notifications. The cron rechecks recent
+differences and expires old journal rows. Both ledgers expose computed
+`twilio_stream_result` hints only on accessible cards. Message hints
+also check linked documents. Administrative refresh uses the existing
+REST adapters.
+
+## Account-wide log exports (ADR-126)
+
+`connect.twilio.bulk.export` holds an administrator-only US1 job,
+a read-only index of available UTC days and an optional status comparison.
+No user or webhook ACL. `twilio_manage_bulk_exports` and
+`twilio_read_bulk_files` are independent, off by default and reset on
+account or region changes. The bulkexports host is restricted to the
+resource, date, job and configuration routes used by the SDK.
+
+Use `action_status` for job or daily configuration reads, `action_review`
+and `action_apply` for a custom job, cancellation or daily configuration
+change. The current administrator must present the reviewed revision.
+A unique reservation protects equal active account/resource/range tuples.
+Recover an unconfirmed POST by its generated reference and scope. No
+external notification endpoint is provisioned. Completed and canceled
+jobs release their reservation. A confirmed absence after eight days
+can retire an unconfirmed submission without assuming success.
+
+`action_files` reads Day metadata. `action_compare` compares account
+and SID with existing ledger records and stores only counters and up to
+20 exception SIDs. `action_download` generates a URL bound to the
+current user, selection and file metadata.
+`GET /twilio/export/<int:record_id>/<string:day>/<string:digest>` checks
+the administrator session, current file switch and inventory, reads the
+307 through the SDK, downloads signed S3 data with no Twilio credentials,
+validates bounded gzip JSON lines and returns a private attachment.
+No Odoo attachment, signed URL or original record is persisted.

@@ -3,10 +3,12 @@ from datetime import timedelta
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
+from .twilio_api import require_us1
 from .whatsapp import is_phone
 
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
          'sent': 5, 'delivered': 6, 'read': 7}
+UNSUBSCRIBED = 'Twilio reported an opt-out (21610). Do not retry. Confirm renewed consent before a new message.'
 ERRORS = ('failed', 'undelivered')
 TERMINAL = (*ERRORS, 'canceled', 'read')
 
@@ -26,6 +28,7 @@ class MessageEvent(models.Model):
     sender = fields.Char()
     recipient = fields.Char()
     verified = fields.Boolean()
+    keep_decision = fields.Boolean(index=True)
 
     if release.version_info[0] >= 19:
         _event_unique = models.Constraint('UNIQUE(account_sid, message_sid, status)',
@@ -115,13 +118,13 @@ class MessageEvent(models.Model):
                     continue
                 if binding:
                     message.write(binding)
-            message._apply_twilio_status(event.status, event.error_code, event.error_message)
+            message._apply_twilio_status(event.status, event.error_code, event.error_message, verified=event.verified)
             event.write({'processed': True, 'sender': False, 'recipient': False})
 
     @api.model
     def _reconcile(self):
         cutoff = fields.Datetime.now() - timedelta(days=7)
-        self.search([('create_date', '<', cutoff)], limit=2000).unlink()
+        self.search([('create_date', '<', cutoff), ('keep_decision', '=', False)], limit=2000).unlink()
         pending = self.search([('processed', '=', False), ('create_date', '>=', cutoff)],
                               order='write_date, id', limit=200)
         pending._apply()
@@ -177,6 +180,7 @@ class WhatsAppPermission(models.Model):
 
     @api.model
     def _require_grant(self, sender, recipient):
+        require_us1(self.env, 'WhatsApp Business Calling')
         account = self.env['connect.settings'].get_param('account_sid')
         if not is_phone(sender) or not is_phone(recipient):
             raise ValidationError('WhatsApp calling requires two international phone numbers.')

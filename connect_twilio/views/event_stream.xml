@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="stream_event_list" model="ir.ui.view">
+        <field name="name">connect.twilio.stream.event.list</field>
+        <field name="model">connect.twilio.stream.event</field>
+        <field name="arch" type="xml">
+            <list string="Stream events" create="0" duplicate="0"
+                  decoration-warning="outcome in ('different','ambiguous')" decoration-muted="outcome == 'older'">
+                <field name="occurred"/>
+                <field name="event_type"/>
+                <field name="resource_sid"/>
+                <field name="lag"/>
+                <field name="state_seen"/>
+                <field name="state_local"/>
+                <field name="outcome" widget="badge" decoration-success="outcome == 'match'"
+                       decoration-warning="outcome in ('missing', 'different', 'ambiguous')"/>
+                <field name="reviewed" optional="show"/>
+                <field name="received" optional="hide"/>
+                <field name="stream_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="stream_event_search" model="ir.ui.view">
+        <field name="name">connect.twilio.stream.event.search</field>
+        <field name="model">connect.twilio.stream.event</field>
+        <field name="arch" type="xml">
+            <search string="Stream events">
+                <field name="resource_sid"/>
+                <field name="event_id"/>
+                <field name="event_type"/>
+                <field name="stream_id"/>
+                <filter name="check" string="Needs review" domain="[('reviewed','=',False), ('outcome','in',['missing','different','ambiguous'])]"/>
+                <filter name="late" string="Delayed over a minute" domain="[('lag','&gt;',60)]"/>
+                <separator/>
+                <filter name="by_result" string="Comparison" context="{'group_by':'outcome'}"/>
+                <filter name="by_type" string="Event type" context="{'group_by':'event_type'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="stream_event_form" model="ir.ui.view">
+        <field name="name">connect.twilio.stream.event.form</field>
+        <field name="model">connect.twilio.stream.event</field>
+        <field name="arch" type="xml">
+            <form string="Stream event" create="0" duplicate="0">
+                <header>
+                    <button name="action_compare" string="Compare" type="object" class="btn-primary"/>
+                    <button name="action_refresh_record" string="Refresh record from Twilio" type="object"
+                            invisible="not message_id and not call_id"
+                            confirm="Fetch the current resource and apply Twilio’s latest information to this ledger record?"/>
+                    <field name="outcome" widget="badge"/>
+                </header>
+                <sheet>
+                    <h2><field name="event_type"/></h2>
+                    <group>
+                        <group string="Comparison">
+                            <field name="resource_sid"/>
+                            <field name="state_seen"/>
+                            <field name="state_local"/>
+                            <field name="call_id" invisible="not call_id"/>
+                            <field name="channel_id" invisible="not channel_id"/>
+                            <field name="message_id" invisible="not message_id"/>
+                            <field name="reviewed"/>
+                        </group>
+                        <group string="Timing">
+                            <field name="occurred"/>
+                            <field name="received"/>
+                            <field name="lag"/>
+                            <field name="checked"/>
+                        </group>
+                    </group>
+                    <group string="Source">
+                        <field name="stream_id"/>
+                        <field name="account_sid"/>
+                        <field name="event_id"/>
+                        <field name="version"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="event_stream_list" model="ir.ui.view">
+        <field name="name">connect.twilio.event.stream.list</field>
+        <field name="model">connect.twilio.event.stream</field>
+        <field name="arch" type="xml">
+            <list string="Event Streams" duplicate="0">
+                <field name="name"/>
+                <field name="enabled"/>
+                <field name="sink_state"/>
+                <field name="validated_at"/>
+                <field name="subscription_sid"/>
+                <field name="result"/>
+            </list>
+        </field>
+    </record>
+    <record id="event_stream_form" model="ir.ui.view">
+        <field name="name">connect.twilio.event.stream.form</field>
+        <field name="model">connect.twilio.event.stream</field>
+        <field name="arch" type="xml">
+            <form string="Event Streams" duplicate="0">
+                <header>
+                    <button name="action_read" type="object" string="Read Twilio"/>
+                    <button name="action_review" type="object" string="Review change" class="btn-primary" invisible="uncertain"/>
+                    <button name="action_apply" type="object" string="Apply to Twilio" class="btn-primary"
+                            context="{'twilio_review_revision':review_revision}" invisible="not changes or not review_revision or uncertain"
+                            confirm="Apply only the reviewed change to this Twilio account? Removing a subscription stops its deliveries."/>
+                    <button name="action_events" type="object" string="Stream events"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="not uncertain">
+                        The last operation is unconfirmed. Read Twilio and check the destination before retrying.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="changes">
+                        Remote changes are disabled. Enable Event Streams changes in Twilio settings to apply a reviewed change.
+                    </div>
+                    <field name="changes" invisible="1"/>
+                    <field name="review_revision" invisible="1"/>
+                    <group>
+                        <group string="Receiver">
+                            <field name="name" placeholder="Omit personal data"/>
+                            <field name="enabled"/>
+                            <field name="sink_state" invisible="not sink_state"/>
+                            <field name="test_at" invisible="not test_at"/>
+                            <field name="validated_at" invisible="not validated_at"/>
+                        </group>
+                        <group string="Next change">
+                            <field name="operation"/>
+                            <field name="profile" invisible="operation != 'subscribe'"/>
+                            <field name="selected" invisible="operation not in ('add','update','remove') and (operation != 'subscribe' or profile != 'one')"/>
+                            <field name="schema_version" invisible="operation not in ('add','update') and (operation != 'subscribe' or profile != 'one')"/>
+                            <button name="action_schemas" type="object" string="Check schema versions" class="btn-link" colspan="2"
+                                    invisible="operation not in ('add','update') and (operation != 'subscribe' or profile != 'one')"/>
+                            <field name="result" invisible="not result"/>
+                        </group>
+                    </group>
+                    <group invisible="not schema_info"><field name="schema_info"/></group>
+                    <group string="Review" invisible="not review_revision">
+                        <field name="review_preview" nolabel="1" colspan="2"/>
+                        <field name="review_checked" string="Checked"/>
+                    </group>
+                    <group string="Twilio configuration">
+                        <field name="destination" widget="CopyClipboardChar"/>
+                        <field name="account_sid"/>
+                        <field name="sink_sid"/>
+                        <field name="sink_label" invisible="not sink_label"/>
+                        <field name="subscription_sid"/>
+                        <field name="subscription_label" invisible="not subscription_label"/>
+                        <field name="events" invisible="not events"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="event_stream_action" model="ir.actions.act_window">
+        <field name="name">Event Streams</field>
+        <field name="res_model">connect.twilio.event.stream</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="stream_event_action" model="ir.actions.act_window">
+        <field name="name">Stream events</field>
+        <field name="res_model">connect.twilio.stream.event</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_event_stream" name="Event Streams" parent="menu_connect_twilio"
+              action="event_stream_action" sequence="65" groups="connect.group_admin"/>
+    <menuitem id="menu_stream_event" name="Stream events" parent="menu_connect_twilio"
+              action="stream_event_action" sequence="66" groups="connect.group_admin"/>
+</odoo>

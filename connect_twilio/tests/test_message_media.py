@@ -18,6 +18,8 @@ from .common import TwilioTestCommon, fixture_number, response
 PDF = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
 BUSINESS = fixture_number(10)
 CUSTOMER = fixture_number(11)
+# Odoo validates the numbering plan when adding a phone blacklist entry.
+EXCLUDED_PHONE = '+12025550183'
 
 
 def key(prefix):
@@ -81,7 +83,7 @@ class Transport:
                 self.rows[sid]['body'] = body['Body']
             return response(self.rows[sid])
         if parts[2] == 'Feedback':
-            return response(dict(message_sid=sid, account_sid=self.account, outcome=body['Outcome']), 201)
+            return response(dict(message_sid=sid, account_sid=self.account, outcome=body['Outcome']))
         if parts[2] == 'Media':
             if len(parts) == 3:
                 return response({'media_list': self.files[sid]})
@@ -151,8 +153,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(len(msg), 1)
         return msg
 
-    def _send(self, **kw):
-        return self.messages.with_user(self.alice).send(CUSTOMER, 'Test', outgoing_callerid=BUSINESS, **kw)
+    def _send(self, customer=CUSTOMER, **kw):
+        return self.messages.with_user(self.alice).send(customer, 'Test', outgoing_callerid=BUSINESS, **kw)
 
     def test_incoming_two_files_once_and_no_chatter_urls(self):
         msg = self._receive()
@@ -309,7 +311,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertNotIn('private', self.panel.twilio_search_result)
         self.assertFalse(self.messages.search([('message_sid', '=', sid)]))
         self.panel.twilio_recover_message_sid = sid
-        action = self.panel.action_twilio_recover_message()
+        action = self.panel.with_context(
+            twilio_recovery=[self.account, 'us1', sid]).action_twilio_recover_message()
         self.assertEqual(action['res_id'], self.panel.action_twilio_recover_message()['res_id'])
         self.assertEqual(self.panel.twilio_recover_sid, call_sid)
         msg = self.messages.browse(action['res_id'])
@@ -379,9 +382,9 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(msg.partner or msg.res_id)
         self.assertFalse(self.env['mail.message'].search([('connect_message', '=', msg.id)]))
 
-    def _wizard(self, count=2):
+    def _wizard(self, count=2, customer=CUSTOMER):
         wizard = self.env['sms.composer'].with_user(self.alice).create({
-            'composition_mode': 'numbers', 'recipient_single_number_itf': CUSTOMER,
+            'composition_mode': 'numbers', 'recipient_single_number_itf': customer,
             'outgoing_callerid': BUSINESS, 'body': 'Test'})
         files = self.env['ir.attachment'].with_user(self.alice).create([{
             'name': 'upload-%s.pdf' % index, 'raw': PDF, 'res_model': wizard._name, 'res_id': wizard.id,
@@ -389,13 +392,47 @@ class TestMessageMedia(TwilioTestCommon):
         wizard.twilio_upload_ids = files
         return wizard, files
 
-    def _stage(self, wizard):
+    def _stage(self, wizard, customer=CUSTOMER):
         with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
-            msg = self._send(twilio_composer_id=wizard.id)
+            msg = self._send(customer=customer, twilio_composer_id=wizard.id)
         self.assertFalse(self.api.requests)
         self.assertFalse(msg.message_sid)
         self.assertEqual(msg.status, 'unconfirmed')
         return msg.sudo(), staged.call_args.args[-1]
+
+    def test_verified_opt_out_between_staging_and_delivery(self):
+        wizard, _ = self._wizard(customer=EXCLUDED_PHONE)
+        msg, payload = self._stage(wizard, customer=EXCLUDED_PHONE)
+        self.messages._receive_twilio(dict(AccountSid=msg.account_sid, MessageSid=key('SM'), From=EXCLUDED_PHONE,
+                                           To=BUSINESS, SmsStatus='received', Body='STOP'), verified=True)
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual(msg.status, 'failed')
+        self.assertNotIn('opted out', msg.error_message)
+        self.assertIn('opted out', msg.with_user(self.alice).twilio_exclusion_notice)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def test_new_phone_exclusion_between_staging_and_delivery(self):
+        wizard, _ = self._wizard(customer=EXCLUDED_PHONE)
+        msg, payload = self._stage(wizard, customer=EXCLUDED_PHONE)
+        self.env['phone.blacklist'].sudo().create({'number': EXCLUDED_PHONE})
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual(msg.status, 'failed')
+        self.assertNotIn('phone blacklist', msg.error_message)
+        self.assertIn('phone blacklist', msg.with_user(self.alice).twilio_exclusion_notice)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertEqual(len(msg.twilio_media_ids), 2)
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def test_phone_exclusion_prevents_reservation(self):
+        wizard, files = self._wizard(customer=EXCLUDED_PHONE)
+        self.env['phone.blacklist'].sudo().create({'number': EXCLUDED_PHONE})
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            self._send(customer=EXCLUDED_PHONE, twilio_composer_id=wizard.id)
+        self.assertEqual(len(files.exists()), 2)
+        self.assertFalse(self.api.requests)
 
     def test_uploads_reserve_then_post_once(self):
         wizard, files = self._wizard()
@@ -431,7 +468,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.api.fail_send = None
         msg.action_retry()
         self.assertTrue(msg.twilio_retried)
-        self.assertEqual(self.api.requests[0], self.api.requests[-1])
+        method, path, original, params = self.api.requests[0]
+        self.assertEqual(self.api.requests[-1], (method, path, dict(original, Attempt=2), params))
         self.assertTrue(self.api.requests[-1][2]['ProvideFeedback'])
         with self.assertRaisesRegex(ValidationError, 'was retried'):
             msg.action_retry()
@@ -568,6 +606,65 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'delivered')
         msg._twilio_submit_files(payload)
         self.assertTrue(all(call[0] == 'GET' for call in self.api.requests))
+
+    def test_deleted_document_stops_files_even_for_a_privileged_worker(self):
+        wizard, _ = self._wizard()
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            msg = self._send(res_id=self.partner.id, res_model='res.partner', twilio_composer_id=wizard.id)
+        self.partner.unlink()
+        msg = msg.sudo()
+        msg._twilio_submit_files(staged.call_args.args[-1])
+        self.assertEqual(msg.status, 'failed')
+        self.assertIn('linked document', msg.error_message)
+        self.assertFalse(msg.twilio_media_ids.filtered('fetch_digest'))
+        self.assertFalse(self.api.requests)
+
+    def test_inactive_author_stops_files(self):
+        wizard, _ = self._wizard()
+        msg, payload = self._stage(wizard)
+        self.alice.active = False
+        msg._twilio_submit_files(payload)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(self.api.requests)
+
+    def test_provider_change_stops_files(self):
+        wizard, _ = self._wizard()
+        msg, payload = self._stage(wizard)
+        with patch.object(type(self.settings), '_get_message_provider', return_value='other'):
+            msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(self.api.requests)
+
+    def _stage_whatsapp_file(self):
+        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({
+            'whatsapp_sender_id': sender.id, 'phone': CUSTOMER})
+        wizard.twilio_upload_ids = self.env['ir.attachment'].with_user(self.alice).create({
+            'name': 'invoice.pdf', 'raw': PDF, 'res_model': wizard._name, 'res_id': wizard.id})
+        sid = key('SM')
+        self.messages._receive_twilio(dict(inbound(self.account, sid),
+            From='whatsapp:' + CUSTOMER, To='whatsapp:' + BUSINESS), verified=True)
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            wizard.action_send_whatsapp()
+        return sender, self.messages.search([('message_sid', '=', sid)]), staged.call_args.args
+
+    def test_new_whatsapp_registration_stops_reserved_upload(self):
+        sender, incoming, (msg, payload) = self._stage_whatsapp_file()
+        sender.sid = key('XE')
+        msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(msg.twilio_media_ids.fetch_digest)
+        self.assertFalse(self.api.requests)
+
+    def test_closed_whatsapp_window_stops_reserved_upload(self):
+        sender, incoming, (msg, payload) = self._stage_whatsapp_file()
+        incoming.twilio_received_at = fields.Datetime.now() - timedelta(days=1)
+        msg._twilio_submit_files(payload)
+        self.assertIn('24-hour WhatsApp window', msg.error_message)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(msg.twilio_media_ids.fetch_digest)
+        self.assertFalse(self.api.requests)
 
     def test_whatsapp_media_only_in_window_and_scheduled_template(self):
         sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})

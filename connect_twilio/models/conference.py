@@ -233,7 +233,7 @@ class Conference(models.Model):
                 options.update(label=leg.twilio_label, early_media=False, beep=leg == self.supervisor_id,
                                end_conference_on_exit=leg == self.customer_id, start_conference_on_enter=True)
                 if leg == self.customer_id:
-                    detection = settings._twilio_number_options(options['status_callback'])
+                    detection = settings._twilio_number_options(options['status_callback'], target)
                     options.update({k: v for k, v in detection.items() if not k.startswith('status_callback')})
                 if leg == self.supervisor_id:
                     options.update(self._supervisor_options(self.supervision))
@@ -241,6 +241,8 @@ class Conference(models.Model):
                 if result.conference_sid != self.sid:
                     raise ValueError('Unexpected conference')
                 sid = result.call_sid
+                if options.get("byoc") and result.account_sid == self.account_sid:
+                    leg.sudo().twilio_byoc_sid = options["byoc"]
             if result.account_sid != self.account_sid or not self._bind_leg(leg, sid):
                 raise ValueError('Unconfirmed participant')
             return

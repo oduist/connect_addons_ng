@@ -134,3 +134,28 @@ external-id names are unchanged.
 - The Option 2 note above still holds: a provider-agnostic offload would be a
   new module, and `s3_utils.py` remains free of Odoo, boto3 and Twilio imports.
 
+
+## Amendment · rotation of the Twilio AWS credential
+
+Deleting every resource named `connect-s3-recordings` before creating its
+replacement can leave Twilio with no working upload credential. A friendly
+name does not prove which SID the Console uses. The [AWS credential
+API](https://www.twilio.com/docs/iam/credentialaws-resource) can rename
+a credential. Changing the AWS secret requires a second credential.
+
+Keep the current and pending SIDs separately on the settings singleton.
+Management is disabled by default. A Connect administrator may adopt a
+unique verified credential on the authenticated account, or create one.
+Preparing a replacement leaves the current SID alone. A label derived from
+that SID lets the administrator find a candidate after a lost response.
+The credentials API cannot verify a Console selection or the stored secret.
+Require an explicit switch and upload check in the Console, confirmation
+of the exact SID pair and the old SID typed by the administrator. Only
+then remove the old SID and restore the canonical name. Resume an interrupted
+finish only with the same verified candidate. Ambiguous names, stale forms,
+unverified ownership and a different account stop changes. Forgetting the
+local binding makes no remote request.
+
+Use the same bounded Twilio SDK transport, error handling and masked settings
+fields as the rest of the adapter. Keep credential values out of the rotation
+state. No change to mixed S3/Twilio playback or lifecycle rules.

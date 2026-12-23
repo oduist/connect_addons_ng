@@ -41,6 +41,54 @@ protection. The action removes both mappings and the domain. The empty
 list remains unless explicitly selected for cleanup in an account with
 no other SIP domain or trunk. Keep a record of the identifiers first.
 
+### Review SIP access
+
+On a linked **SIP Domain**, choose **Inspect lists and mappings** and click
+**Review SIP access**. Verify the employee credential list on both REGISTER
+and INVITE. The review also shows the account's credential lists and the IP
+lists associated with calls. No phone password is requested or displayed.
+
+To grant or remove calling access, select one secondary credential list (CL)
+or IP access list (AL) by SID. Check the effect on other applications,
+acknowledge it and review again. A new credential list allows its members
+to place calls. A change to IP ranges can prevent phones from connecting
+or broaden access. The primary list cannot be detached. To change only
+its display name, choose **Rename employee list**. Renaming a shared list
+affects other applications and can prevent its automatic cleanup later.
+
+Enable both **Allow routing changes in Twilio** and **Allow SIP list and
+mapping changes** in **Settings → Routing**, with webhook verification
+configured, to use **Apply SIP change**. The same administrator must confirm
+within 15 minutes. Check the result after confirmation. An unconfirmed
+outcome requires inspection in Twilio before attempting another change.
+
+Leave **Use direct domain mappings** off unless an existing deployment
+uses the older domain-level endpoints. Check their availability in that
+account first. A change uses one API path only. The compatibility option
+is cleared after application.
+
+### Manage SIP IP access lists
+
+In **Twilio → SIP IP access lists**, click **New**. Use **Find lists** and
+**Load from Twilio** with a specific AL identifier for an existing list.
+A load replaces your draft with the verified remote list and its members.
+For a new list, give it a name and a change reference. Choose **Review
+change**, inspect the scope and click **Apply to Twilio**. Publication
+uses the same settings and callback checks as SIP domain access.
+
+Add or edit one IPv4 host or CIDR range at a time. Use a network boundary
+such as 192.0.2.0/28. A single host uses /32. The review shows the address
+count and affected SIP domains and trunks. Check every consumer before
+confirming. An address change affects every associated endpoint.
+Read access to these resources in Twilio is needed to verify the impact.
+
+To stop using a list on a particular domain, remove the mapping on the
+domain. An attached list cannot lose its last entry. Only an empty,
+unattached list created by Connect can be deleted in Twilio. A local
+deletion has no remote effect. If a change is unconfirmed, check Twilio
+and reload the list. When creation timed out, identify the exact AL SID
+in Twilio. Never repeat a creation just because the name was not found.
+
 ## Per-user telephony setup
 
 Editing a PBX user, the Twilio integration adds these fields.

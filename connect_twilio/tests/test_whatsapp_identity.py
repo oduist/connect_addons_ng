@@ -9,13 +9,13 @@ from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import Form, tagged
 
-from .common import TwilioTestCommon
+from .common import TwilioTestCommon, fixture_number
 
 
 @tagged('at_install', '-post_install')
 class TestWhatsAppIdentity(TwilioTestCommon):
     account = 'AC' + '1' * 32
-    customer = '+12025550183'
+    customer = fixture_number(83)
     external = 'US.Example001'
     parent = 'US.ENT.Customer012'
 
