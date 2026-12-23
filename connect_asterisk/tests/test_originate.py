@@ -30,9 +30,10 @@ class TestOriginate(AsteriskTestCommon):
                 number, **kwargs)
             if self.Settings.get_param('asterisk_managed'):
                 mock.assert_not_called()
-                self.env.flush_all()
-                self.env.cr.postcommit.run()
-                self.env.invalidate_all()
+                # The registry cursors used by the postcommit callback must
+                # share this test's uncommitted fixtures and savepoint.
+                with self.enter_registry_test_mode(), patch('requests.post'):
+                    self.env.cr.postcommit.run()
         return mock
 
     def test_originate_creates_outbound_channel(self):
