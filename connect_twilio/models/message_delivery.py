@@ -227,6 +227,14 @@ class MessageDelivery(models.Model):
         self.env.cr.postcommit.add(submit)
 
     def _twilio_prepare_files(self, settings, payload):
+        author, company = self.sender_user, self.twilio_company_id
+        if not author or not company or (author.id != SUPERUSER_ID and (
+                not author.active or company not in author.company_ids)):
+            raise ValidationError('The sender no longer has access to this company.')
+        original = self.with_user(author).with_context({}, allowed_company_ids=[company.id])
+        original.env['connect.message'].check_access('create')
+        original.check_access('read')
+        original._twilio_document(self.res_model, self.res_id)
         if (account_sid(self.env) != self.account_sid or region(self.env) != 'us1'
                 or not self._twilio_same_region() or not settings.get_param('twilio_allow_uploads')):
             raise ValidationError('The upload configuration changed.')
@@ -243,6 +251,15 @@ class MessageDelivery(models.Model):
                 raise ValidationError('The file reservation expired or changed.')
 
         whatsapp = self.message_type == 'WhatsApp'
+        if whatsapp:
+            registration = self.env['connect.whatsapp_sender']._registration(self.account_sid, self.from_number)
+            if (not registration or registration.sid != self.twilio_wa_registration
+                    or registration.no_sync or registration.status != 'ONLINE'):
+                raise ValidationError('The WhatsApp sender changed.')
+            registration.with_user(author).check_access('read')
+            registration._check_service_window(self.account_sid, self.to_number, fields.Datetime.now())
+        elif original.env['connect.settings']._get_message_provider() != 'twilio':
+            raise ValidationError('The messaging provider changed.')
         prefix = 'whatsapp:' if whatsapp else ''
         sid = self.messaging_service_sid
         if (payload.get('to') != prefix + self.to_number or payload.get('messaging_service_sid', False) != sid

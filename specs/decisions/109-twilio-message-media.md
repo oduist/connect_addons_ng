@@ -73,3 +73,13 @@ and uploads against the provider by SID and receipt details. Do not infer
 a template, scheduled time or Feedback enrollment from a fetched body.
 The file activation and queue or conference dispatch paths retain their
 dedicated committed reservations.
+
+## Authorize both sides of the commit
+
+The post-commit worker uses a new cursor with elevated rights to read the
+private media registry. Recheck the originating user's active company,
+message and linked document permissions before releasing the file URLs.
+The WhatsApp sender must still be online, use the same registration and
+have an open service window. Access to the technical registry remains
+admin-only. A failed preflight follows the local rejection path in
+[ADR-111](111-twilio-messaging-services.md).

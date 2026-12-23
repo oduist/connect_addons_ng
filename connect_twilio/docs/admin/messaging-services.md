@@ -134,6 +134,11 @@ blocks automatic selection. The check never imports a membership. Keep the
 SMS service separate, including while scheduled messages are pending.
 Twilio can change the pool after the check.
 
+For files, Connect rechecks the sender’s access to the company and document
+after saving, along with the SMS provider or WhatsApp registration and
+conversation window. If these checks fail, the temporary links expire
+immediately and the receipt records a local failure.
+
 Twilio may accept a request before choosing a sender. The delivery
 callback supplies that address. Use **Refresh from Twilio** on the
 message to recover from a missed update. A signed inbound message with

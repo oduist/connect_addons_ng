@@ -159,6 +159,21 @@ class ConnectWhatsappSender(models.Model):
         # 3) Any
         return self.search(available_domain, limit=1)
 
+    def _conversation_domain(self, account):
+        self.ensure_one()
+        return [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
+                ('twilio_wa_registration', '=', self.sid)]
+
+    def _check_service_window(self, account, recipient, now):
+        since = now - timedelta(hours=24)
+        window = self._conversation_domain(account) + [
+            ('from_number', '=', recipient), ('to_number', '=', self.number),
+            ('direction', '=', 'incoming'), ('status', '=', 'received'), ('twilio_unmatched', '=', False),
+            '|', ('twilio_received_at', '>', since),
+            '&', ('twilio_received_at', '=', False), ('create_date', '>', since)]
+        if not self.env['connect.message'].sudo().search_count(window, limit=1):
+            raise ValidationError('The 24-hour WhatsApp window is closed. Select an approved template.')
+
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True,
                       content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False):
         self.ensure_one()
@@ -190,19 +205,11 @@ class ConnectWhatsappSender(models.Model):
             if template.status != 'approved' and not (session and template.status == 'unsubmitted'):
                 raise ValidationError('Select an approved WhatsApp template.')
         messages = self.env['connect.message']
-        pair = [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
-                ('twilio_wa_registration', '=', self.sid)]
         now = fields.Datetime.now()
         if not content_sid or template.is_call_request or template.is_contact_request:
-            window = pair + [('from_number', '=', recipient), ('to_number', '=', self.number),
-                             ('direction', '=', 'incoming'), ('status', '=', 'received'), ('twilio_unmatched', '=', False),
-                             '|', ('twilio_received_at', '>', now - timedelta(hours=24)),
-                             '&', ('twilio_received_at', '=', False),
-                             ('create_date', '>', now - timedelta(hours=24))]
-            if not messages.sudo().search_count(window):
-                raise ValidationError('The 24-hour WhatsApp window is closed. Select an approved template.')
+            self._check_service_window(account, recipient, now)
         if template.is_call_request:
-            requests_sent = messages.sudo().search(pair + [
+            requests_sent = messages.sudo().search(self._conversation_domain(account) + [
                 ('from_number', '=', self.number), ('to_number', '=', recipient),
                 ('twilio_call_request', '=', True), ('direction', '=', 'outgoing'),
                 ('create_date', '>', now - timedelta(days=7))], order='create_date desc', limit=2)

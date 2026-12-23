@@ -569,6 +569,63 @@ class TestMessageMedia(TwilioTestCommon):
         msg._twilio_submit_files(payload)
         self.assertTrue(all(call[0] == 'GET' for call in self.api.requests))
 
+    def test_deleted_document_stops_files_even_for_a_privileged_worker(self):
+        wizard, _ = self._wizard()
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            msg = self._send(res_id=self.partner.id, res_model='res.partner', twilio_composer_id=wizard.id)
+        self.partner.unlink()
+        msg = msg.sudo()
+        msg._twilio_submit_files(staged.call_args.args[-1])
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(msg.twilio_media_ids.filtered('fetch_digest'))
+        self.assertFalse(self.api.requests)
+
+    def test_inactive_author_stops_files(self):
+        wizard, _ = self._wizard()
+        msg, payload = self._stage(wizard)
+        self.alice.active = False
+        msg._twilio_submit_files(payload)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(self.api.requests)
+
+    def test_provider_change_stops_files(self):
+        wizard, _ = self._wizard()
+        msg, payload = self._stage(wizard)
+        with patch.object(type(self.settings), '_get_message_provider', return_value='other'):
+            msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(self.api.requests)
+
+    def _stage_whatsapp_file(self):
+        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({
+            'whatsapp_sender_id': sender.id, 'phone': CUSTOMER})
+        wizard.twilio_upload_ids = self.env['ir.attachment'].with_user(self.alice).create({
+            'name': 'invoice.pdf', 'raw': PDF, 'res_model': wizard._name, 'res_id': wizard.id})
+        sid = key('SM')
+        self.messages._receive_twilio(dict(inbound(self.account, sid),
+            From='whatsapp:' + CUSTOMER, To='whatsapp:' + BUSINESS), verified=True)
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            wizard.action_send_whatsapp()
+        return sender, self.messages.search([('message_sid', '=', sid)]), staged.call_args.args
+
+    def test_new_whatsapp_registration_stops_reserved_upload(self):
+        sender, incoming, (msg, payload) = self._stage_whatsapp_file()
+        sender.sid = key('XE')
+        msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(msg.twilio_media_ids.fetch_digest)
+        self.assertFalse(self.api.requests)
+
+    def test_closed_whatsapp_window_stops_reserved_upload(self):
+        sender, incoming, (msg, payload) = self._stage_whatsapp_file()
+        incoming.twilio_received_at = fields.Datetime.now() - timedelta(days=1)
+        msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(msg.twilio_media_ids.fetch_digest)
+        self.assertFalse(self.api.requests)
+
     def test_whatsapp_media_only_in_window_and_scheduled_template(self):
         sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
         wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({

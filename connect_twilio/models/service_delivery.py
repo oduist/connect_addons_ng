@@ -99,7 +99,8 @@ class ServiceSelection(models.Model):
         except UserError:
             raise ValidationError('Cannot verify the SMS service. No message was sent. '
                                   'Ask your administrator to check the sender pool.') from None
-        if has_rcs(rows) or any(not r['channel_type'] for r in rows):
+        if has_rcs(rows) or any((r['channel_type'] or '').strip().lower() not in ('whatsapp', 'messenger')
+                                for r in rows):
             raise ValidationError('Automatic SMS selection is unavailable for this service. '
                                   'Ask your administrator to check the sender pool.')
 

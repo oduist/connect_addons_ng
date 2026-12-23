@@ -1555,7 +1555,9 @@ blocks the request. No pool records are imported or exposed. A pinned
 From and IE1 SMS do not use this US1 list. Membership can still change
 after the check, especially between scheduling and delivery.
 
-`_twilio_prepare_files` rechecks the account, current route and sender,
+`_twilio_prepare_files` rechecks the author’s company and document access,
+the WhatsApp registration and service window or selected message provider,
+the account, current route and sender,
 callback, destination and per-file download URLs before creating a Message.
 On a known preflight failure the private files remain, fetch tokens are
 invalidated and the receipt is failed. On a submission timeout keep the
