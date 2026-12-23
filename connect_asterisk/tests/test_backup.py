@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import tarfile
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 from odoo.tests import TransactionCase, tagged
@@ -15,6 +16,93 @@ from ..deploy.backup import snapshot
 
 @tagged('post_install', '-at_install', 'connect_asterisk')
 class TestBackup(TransactionCase):
+
+    def test_recovery_verifies_the_receipt_before_decryption_and_restore(self):
+        body = b'opaque backup bytes'
+        args = SimpleNamespace(command='verify', key=snapshot.PREFIX + '20261213T123456Z-' + 'e' * 32 + '.tar.gz.age',
+                               identity='/offline/key', database='drill', sha256=hashlib.sha256(body).hexdigest())
+        client = MagicMock()
+        client.get_object.side_effect = lambda **_: {'Body': io.BytesIO(body)}
+
+        def fake_decrypt(argv, **kwargs):
+            self.assertEqual(argv[:5], ['age', '--decrypt', '-i', args.identity, '-o'])
+            self.assertEqual(Path(argv[-1]).read_bytes(), body)
+            with tarfile.open(argv[5], 'w:gz') as archive:
+                item = tarfile.TarInfo('manifest.json')
+                item.size = 2
+                archive.addfile(item, io.BytesIO(b'{}'))
+
+        def check(folder):
+            self.assertEqual((folder / 'manifest.json').read_text(), '{}')
+            return dict(revision=7, filestore_files=5)
+
+        with tempfile.TemporaryDirectory() as home, patch.object(snapshot, 'TARGET', Path(home)), \
+                patch.dict('os.environ', {'BACKUP_BUCKET': 'test', 'PBX_OWNER': '999:999', 'ODOO_OWNER': '100:101'}), \
+                patch.object(snapshot, 'storage', return_value=client), \
+                patch.object(snapshot.subprocess, 'run', side_effect=fake_decrypt) as decrypt, \
+                patch.object(snapshot, 'check_snapshot', side_effect=check), \
+                patch.object(snapshot, 'restore') as restore, patch('builtins.print') as report:
+            snapshot.recover(args)
+            restore.assert_not_called()
+            self.assertEqual(json.loads(report.call_args.args[0])['operation'], 'verify')
+            args.command = 'restore'
+            with self.assertRaises(ValueError):
+                snapshot.recover(args)
+            decrypt.assert_called_once()
+            for name in ('state', 'spool', 'filestore', 'firewall'):
+                (Path(home) / name).mkdir()
+            snapshot.recover(args)
+            self.assertEqual(restore.call_args.args[1], 'drill')
+            self.assertEqual(json.loads(report.call_args.args[0])['operation'], 'restore')
+            args.sha256 = 'f' * 64
+            with self.assertRaises(ValueError):
+                snapshot.recover(args)
+            self.assertEqual(decrypt.call_count, 2)
+            restore.assert_called_once()
+            self.assertEqual(report.call_count, 2)
+
+    def test_scheduler_retries_twelve_times_without_logging_sensitive_paths(self):
+        class EndOfDay(Exception):
+            pass
+
+        attempts = 0
+        def wait(seconds):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 13:
+                raise EndOfDay()
+            if attempts > 1:
+                self.assertEqual(seconds, 300)
+
+        with patch.object(snapshot.time, 'sleep', side_effect=wait), patch.object(
+                snapshot, 'backup', side_effect=OSError('/private/secret.env')) as backup, \
+                patch('sys.stderr', new_callable=io.StringIO) as errors, patch('sys.stdout', new_callable=io.StringIO):
+            with self.assertRaises(EndOfDay):
+                snapshot.schedule(2)
+            self.assertEqual(backup.call_count, 12)
+            snapshot.report_failure(KeyError('AGE_RECIPIENT'))
+            snapshot.report_failure(snapshot.Busy('Active calls'))
+            log = errors.getvalue()
+            self.assertIn('Daily backup failed', log)
+            self.assertIn('Missing AGE_RECIPIENT', log)
+            self.assertIn('Active calls', log)
+            self.assertNotIn('secret.env', log)
+
+    def test_cli_dispatch_and_error_output(self):
+        with patch.object(snapshot.os, 'umask'), patch.object(snapshot, 'backup') as backup, \
+                patch.object(snapshot, 'schedule') as schedule, patch.object(snapshot, 'recover') as recover:
+            with patch('sys.argv', ['worker', 'backup']):
+                snapshot.main()
+                backup.assert_called_once()
+            with patch('sys.argv', ['worker', 'schedule', '--utc-hour', '3']):
+                snapshot.main()
+                schedule.assert_called_once_with(3)
+            with patch('sys.argv', ['worker', 'verify', '--key', 'receipt', '--sha256', 'hash',
+                                    '--identity', '/offline/key']), patch('sys.stderr', new_callable=io.StringIO) as err:
+                recover.side_effect = ValueError('sensitive path')
+                self.assertEqual(snapshot.main(), 1)
+                self.assertEqual(recover.call_args.args[0].identity, '/offline/key')
+                self.assertNotIn('sensitive path', err.getvalue())
 
     def test_schedule_and_restore_boundaries(self):
         time = datetime(2026, 12, 31, 23, 58, tzinfo=timezone.utc)

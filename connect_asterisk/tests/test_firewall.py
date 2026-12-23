@@ -1,7 +1,10 @@
 """SIP filtering uses no Odoo privileges and never touches the test host firewall."""
 import asyncio
 from ipaddress import IPv4Address
-from unittest.mock import patch
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import TransactionCase, tagged
 
@@ -120,6 +123,71 @@ class TestSIPFirewall(TransactionCase):
             with self.assertRaises(OSError):
                 firewall.replace_blocks(nets)
             self.assertNotIn('swap', [args[0][0] for args in command.call_args_list])
+
+    def test_policy_cache_trusted_release_and_atomic_update(self):
+        values = {'SIP_MAX_FAILURES': 8, 'SIP_WINDOW_SECONDS': 30, 'SIP_BAN_SECONDS': 120,
+                  'SIP_TRUSTED_NETWORKS': '192.0.2.0/24', 'SIP_BLOCKED_NETWORKS': '198.51.100.0/24'}
+        payload = {'revision': 'a' * 32, 'policy': values}
+        policy = firewall.Policy({})
+        policy.observe(event(), 15)
+        bans = 'add %s 192.0.2.10 timeout 18\nadd %s 203.0.113.8 timeout 20' % ((firewall.BAN_SET,) * 2)
+        with tempfile.TemporaryDirectory() as home, patch.object(
+                firewall, 'CACHE', Path(home) / 'policy.json'), patch.object(
+                firewall, 'replace_blocks') as blocks, patch.object(firewall, 'ipset', return_value=bans) as ipset:
+            firewall.apply_policy(policy, payload)
+            self.assertEqual(json.loads(firewall.CACHE.read_text()), payload)
+            self.assertFalse(policy.failures)
+            self.assertEqual((policy.threshold, policy.window, policy.duration), (8, 30, 120))
+            self.assertTrue(policy.exempt(IPv4Address('192.0.2.200')))
+            ipset.assert_any_call('del', firewall.BAN_SET, '192.0.2.10', '-exist')
+            self.assertEqual(ipset.call_count, 2)
+            blocks.assert_called_once_with(policy.blocked)
+            restored = firewall.Policy({})
+            firewall.apply_policy(restored, json.loads(firewall.CACHE.read_text()), persist=False)
+            self.assertEqual(restored.revision, policy.revision)
+            for bad in (dict(payload, revision=''), dict(payload, policy={}),
+                        dict(payload, policy=dict(values, SIP_BLOCKED_NETWORKS='192.0.2.1'))):
+                with self.assertRaises(ValueError):
+                    firewall.apply_policy(policy, bad)
+            blocks.side_effect = OSError('kernel unavailable')
+            with self.assertRaises(OSError):
+                firewall.apply_policy(policy, dict(payload, revision='b' * 32))
+            self.assertEqual(policy.revision, payload['revision'])
+            self.assertEqual(json.loads(firewall.CACHE.read_text()), payload)
+
+    def test_report_current_release_and_recovery_of_service_rules(self):
+        policy = firewall.Policy({})
+        policy.revision = 'b' * 32
+        ip = '192.0.2.10'
+        acl = MagicMock()
+        acl.report.return_value = {'active': '', 'trial': ''}
+        payload = {'revision': policy.revision, 'release': [ip], 'acl': {'rules': {}}}
+        active = f'create {firewall.BAN_SET} hash:ip\nadd {firewall.BAN_SET} {ip} timeout 15\n'
+        active += f'add {firewall.BAN_SET} 203.0.113.9 timeout 0'
+        acl.reconcile.side_effect = [OSError('not ready'), None]
+        with patch.object(firewall, 'exchange', return_value=payload) as exchange, patch.object(
+                firewall, 'ipset', return_value=active) as ipset:
+            firewall.sync(policy, False, acl)
+            self.assertTrue(acl.error)
+            self.assertEqual(exchange.call_args.args[0], {
+                'ami': False, 'applied': policy.revision, 'total': 1, 'acl': acl.report.return_value,
+                'bans': [{'ip': ip, 'ttl': 15, 'reason': 'Authentication failure'}]})
+            ipset.assert_any_call('del', firewall.BAN_SET, ip, '-exist')
+            firewall.sync(policy, True, acl)
+            self.assertFalse(acl.error)
+
+    def test_exchange_posts_to_the_configured_database_without_redirects(self):
+        with patch.dict('os.environ', {'ODOO_URL': 'https://office.example/', 'AGENT_TOKEN': 'test-token'}), \
+                patch.object(firewall, 'build_opener') as opener:
+            reply = opener.return_value.open.return_value.__enter__.return_value
+            reply.read.return_value = b'{"ok": true}'
+            self.assertEqual(firewall.exchange({'ami': True}), {'ok': True})
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, 'https://office.example/asterisk/api/firewall')
+            self.assertEqual(request.get_header('Authorization'), 'Bearer test-token')
+            self.assertEqual(json.loads(request.data), {'ami': True})
+            self.assertIsNone(opener.call_args.args[1].redirect_request())
+            reply.read.assert_called_once_with(131072)
 
     def test_stale_release_never_releases_new_ban(self):
         policy = firewall.Policy({})

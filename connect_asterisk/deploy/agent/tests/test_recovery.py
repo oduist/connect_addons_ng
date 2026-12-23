@@ -235,11 +235,16 @@ async def test_external_agent_forwards_events_and_stops_cleanly(tmp_path, monkey
                 else:
                     writer.write(b"Response: Success\r\n" + identifier + b"\r\n")
                 await writer.drain()
-        except asyncio.IncompleteReadError:
+        except (asyncio.IncompleteReadError, ConnectionResetError):
             pass
         finally:
             writer.close()
-            await writer.wait_closed()
+            try:
+                await writer.wait_closed()
+            except ConnectionResetError:
+                # The peer can stop with a loopback Ping reply in flight.
+                # A reset before the requested shutdown is still a failure.
+                assert stop.is_set()
             closed.set()
 
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as listener:

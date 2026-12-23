@@ -108,6 +108,33 @@ class TestServiceAccess(TransactionCase):
         with self.assertRaises(ValueError):
             service_acl.render({}, rules, 121)
 
+    def test_worker_restart_and_failed_confirmation_restore_the_last_committed_policy(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(
+                service_acl, 'CACHE', Path(home) / 'access.json'), patch.object(
+                service_acl, 'install') as install:
+            saved = {'id': 'a' * 32, 'rules': {'ws': '192.0.2.5/32'}}
+            service_acl.CACHE.write_text(json.dumps(saved))
+            worker = service_acl.Access()
+            worker.reconcile(saved)
+            install.assert_called_once_with(saved['rules'])
+            self.assertEqual(worker.report()['active'], saved['id'])
+            trial = {'id': 'b' * 32, 'session': worker.session, 'rules': {'ws': '192.0.2.9/32'},
+                     'expires': time.time() + 120, 'commit': False}
+            worker.reconcile(dict(saved, test=trial))
+            self.assertEqual(worker.report()['trial'], trial['id'])
+            with patch.object(Path, 'replace', side_effect=OSError('volume unavailable')), self.assertRaises(OSError):
+                worker.reconcile(dict(saved, test=dict(trial, commit=True)))
+            install.assert_called_with(saved['rules'])
+            worker.reconcile(saved)
+            self.assertEqual(worker.report()['trial'], '')
+            self.assertEqual(json.loads(service_acl.CACHE.read_text()), saved)
+            worker.reconcile(dict(saved, test=dict(trial, session='retired')))
+            self.assertFalse(worker.report()['trial'])
+            with self.assertRaises(ValueError):
+                worker.reconcile(dict(saved, id='invalid'))
+            with self.assertRaises(ValueError):
+                worker.reconcile(dict(saved, test=dict(trial, id='invalid')))
+
     def test_worker_trial_cache_and_late_confirmation(self):
         with tempfile.TemporaryDirectory() as home, patch.object(
                 service_acl, 'CACHE', Path(home) / 'access.json'), patch.object(
