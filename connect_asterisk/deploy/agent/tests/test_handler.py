@@ -2,7 +2,22 @@
 from unittest.mock import MagicMock
 
 from connect_asterisk_agent.ami_handler import AMIHandler
+from connect_asterisk_agent.ami import AMIClient
 from connect_asterisk_agent.call_state import CallState
+
+
+async def test_event_uses_revision_at_intake_even_when_the_ami_consumer_is_delayed():
+    ami = AMIClient('localhost', 5038, 'test', 'test')
+    handler = AMIHandler(odoo=MagicMock(), call_state=CallState(), recordings=None, managed=True)
+    revision = 41
+    ami.pbx_revision = lambda: revision
+    for revision in (41, 0, 42):
+        ami._dispatch(dict(Event='Newchannel', Uniqueid=str(revision), Channel='PJSIP/desk-01'))
+    revision = 43
+    events = ami.events()
+    for expected in (41, 0, 42):
+        handler.handle(await anext(events))
+        assert handler.odoo.enqueue_event.call_args.args[0]['PBXRevision'] == expected
 
 
 def _handler(recordings=None):

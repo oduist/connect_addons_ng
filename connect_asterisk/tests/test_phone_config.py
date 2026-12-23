@@ -22,6 +22,7 @@ class TestPhoneConfig(AsteriskTestCommon):
 
     def test_replayed_device_and_number_from_before_confirmation_do_not_change_owner(self):
         s = self._activate_phone()
+        first = s.asterisk_pbx_applied
         other = new_test_user(self.env, login='pending-phone-owner', groups='base.group_user')
         self.connect_user.user = other
         s.action_pbx_apply()
@@ -36,9 +37,69 @@ class TestPhoneConfig(AsteriskTestCommon):
         leg = self.Channel._asterisk_get('late-old')
         self.assertFalse(leg.called_user or leg.caller_user)
         self.assertNotIn(other, leg.call.called_users)
+        ahead = dict(event, Uniqueid='fast-clock', Linkedid='fast-clock',
+                     PBXRevision=first, EventTime=before + 30)
+        self.Channel._on_ami_new_channel(ahead)
+        self.assertFalse(self.Channel._asterisk_get('fast-clock').caller_user)
         self.Channel._on_ami_new_channel(dict(event, Uniqueid='new-owner', Linkedid='new-owner',
                                                EventTime=time.time() + 2))
         self.assertEqual(self.Channel._asterisk_get('new-owner').caller_user, other)
+
+    def test_managed_numbers_do_not_resolve_on_another_providers_channels(self):
+        self._activate_phone()
+        for field in ('called', 'caller'):
+            params = {'sid': 'external-' + field, 'caller': '205', 'called': '205',
+                      'technical_direction': 'inbound', 'status': 'completed'}
+            params[field] = '101'
+            channel = self.Channel.process_channel_event(params)
+            self.Call.process_call_event(channel)
+            self.assertFalse(channel.called_user or channel.caller_user)
+            self.assertNotIn(self.odoo_user, channel.call.called_users)
+            self.assertNotEqual(channel.call.answered_user, self.odoo_user)
+
+    def test_events_before_status_use_their_own_revision_when_numbers_swap(self):
+        E = self.env['connect.asterisk.exten']
+        self.endpoint.asterisk_channel = 'PJSIP/deskA'
+        employees = {}
+        for login, number in [('deskB', '102'), ('deskC', '103')]:
+            actor = new_test_user(self.env, login=login, groups='base.group_user')
+            user = self.env['connect.user'].create({'user': actor.id, 'originate_provider': 'asterisk'})
+            employees[login] = E.create(dict(name=login, number=number, user_id=user.id))
+            self.env['connect.asterisk.endpoint'].create({
+                'name': login, 'connect_user_id': user.id, 'asterisk_channel': 'PJSIP/' + login,
+                'asterisk_sip_transport': 'udp'})
+        settings = self._activate_phone()
+        a = E.search([('user_id', '=', self.connect_user.id)])
+        for ext, number in [(a, '999'), (employees['deskB'], '101'), (a, '102')]:
+            ext.number = number
+            ext.flush_recordset(['number'])
+        settings.action_pbx_apply()
+        current = settings.asterisk_pbx_revision_id.id
+        self.assertNotEqual(current, settings.asterisk_pbx_applied)
+        for sid, attrs in [('switching', {'PBXRevision': 0}), ('legacy', {}), ('missing', {'PBXRevision': 2147483647})]:
+            self.Channel._on_ami_new_channel(self._ami_event(
+                'Newchannel', sid, channel='PJSIP/deskC-01', caller='103', exten='101', **attrs))
+            self.assertFalse(self.Channel._asterisk_get(sid).called_user)
+        event = self._ami_event('Newchannel', 'direct', channel='PJSIP/deskC-01',
+                                caller='103', exten='101', PBXRevision=current)
+        self.Channel._on_ami_new_channel(event)
+        self.Settings.with_user(employees['deskC'].user_id.user).originate_call('101')
+        self.env.cr.postcommit.clear()
+        queued = self.Channel.search([('called', '=', '101'), ('status', '=', 'queued')])
+        self.assertFalse(queued.called_user)
+        self.Channel._on_ami_new_channel(dict(event, Uniqueid=queued.sid, Linkedid=queued.sid))
+        for root in (self.Channel._asterisk_get('direct'), queued):
+            child = self._ami_event('Newchannel', root.sid + '-answer', channel='PJSIP/deskB-01',
+                                    linkedid=root.sid, exten='s', PBXRevision=current)
+            self.Channel._on_ami_new_channel(child)
+            leg = self.Channel._asterisk_get(child['Uniqueid'])
+            self.assertEqual(leg.called, '101')
+            self.assertEqual(leg.called_user, employees['deskB'].user_id.user)
+            self.assertEqual(root.called_user, leg.called_user)
+            self.assertNotIn(self.odoo_user, root.call.called_users)
+            self.assertFalse(self.Call.with_user(self.odoo_user).search([('id', '=', root.call.id)]))
+        settings.asterisk_pbx_applied = current
+        self.assertNotIn(self.odoo_user, queued.call.called_users)
 
     def test_directory_tracks_only_confirmed_numbers_including_rollback(self):
         E = self.env['connect.asterisk.exten']
@@ -94,6 +155,31 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.Channel._asterisk_reconcile_media()
         self.assertEqual(audio.called_user, self.odoo_user)
         self.assertFalse(audio.asterisk_link_pending)
+
+    def test_transfer_does_not_assign_a_provider_recording_to_the_later_employee(self):
+        employee = new_test_user(self.env, login='late-answer', groups='base.group_user')
+        owner = self.env['connect.user'].create({'user': employee.id})
+        self.env['connect.asterisk.exten'].create(dict(name='Answer', number='102', user_id=owner.id))
+        self.env['connect.asterisk.endpoint'].create({
+            'name': 'Answer', 'connect_user_id': owner.id, 'asterisk_channel': 'PJSIP/102',
+            'asterisk_sip_transport': 'udp'})
+        self._activate_phone()
+        first = self._ami_event('Newchannel', 'desk', exten='+12025550123')
+        trunk = self._ami_event('Newchannel', 'outside', channel='PJSIP/provider-3-01', linkedid='desk')
+        last = self._ami_event('Newchannel', 'later', channel='PJSIP/102-01', linkedid='desk')
+        for event in (first, trunk, last):
+            self.Channel._on_ami_new_channel(event)
+            self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        for event in (first, trunk):
+            self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=first['EventTime'] + 15))
+        provider = self.Channel._asterisk_get('outside')
+        Recording = self.env['connect.recording']
+        early = Recording.create(dict(provider._asterisk_recording_values(), source='asterisk', call_sid='outside'))
+        self.Channel._on_ami_hangup(dict(last, Cause='16', EventTime=first['EventTime'] + 16))
+        self.assertEqual(provider.call.answered_user, employee)
+        late = Recording.create(dict(provider._asterisk_recording_values(), source='asterisk', call_sid='outside'))
+        self.assertFalse(early.called_user or late.called_user)
+        self.assertFalse(Recording.with_user(employee).search([('id', 'in', (early | late).ids)]))
 
     def test_account_reassignment_must_be_acknowledged_and_cannot_reuse_a_secret(self):
         self.endpoint.asterisk_sip_transport = 'webrtc'
@@ -166,6 +252,9 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.Channel._on_ami_new_channel(event)
         self.Settings.with_user(extra[1]).originate_call('101')
         self.env.cr.postcommit.clear()
+        queued = self.Channel.search([('called', '=', '101'), ('status', '=', 'queued')])
+        self.assertFalse(queued.called_user)
+        self.Channel._on_ami_new_channel(dict(event, Uniqueid=queued.sid, Linkedid=queued.sid))
         channels = self.Channel.search([('caller_user', '=', extra[1].id), ('called', '=', '101')])
         self.assertEqual(len(channels), 2)
         for channel in channels:

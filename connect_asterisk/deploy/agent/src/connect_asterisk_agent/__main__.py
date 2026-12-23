@@ -189,6 +189,9 @@ async def run(settings: AgentSettings, stop: asyncio.Event | None = None) -> Non
         reconciler.trigger("channels")
 
     ami.on_connect = _on_ami_connect
+    if settings.managed_pbx:
+        ami.on_drop = call_state.lost_event
+        ami.pbx_revision = reconciler.publisher.event_revision
 
     started_at = time.time()
     app = build_app(settings, ami, odoo, handler, call_state,

@@ -71,20 +71,17 @@ class User(models.Model):
         matches the SIP user of an Asterisk endpoint first, then the
         user extension number.
         """
-        if not isinstance(userinfo, str) or not userinfo:
+        # Managed AMI legs resolve their own identities explicitly. The
+        # shared lookup is also called for channels from other providers.
+        if (not isinstance(userinfo, str) or not userinfo
+                or self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             return super().get_user_by_uri(userinfo)
         match = RE_SIP_URI.search(userinfo)
         name = match.group(1) if match else userinfo
         phones = self.env['connect.asterisk.endpoint'].sudo()
-        plan = phones._applied_phone_plan()
-        if plan is not None and not match:
-            owner = phones._managed_destination(plan, name)
-            return self.sudo().browse(owner) if owner else super().get_user_by_uri(userinfo)
-        endpoint = phones.search([('asterisk_sip_user', '=', name)], limit=1)._owned_phones(plan)
+        endpoint = phones.search([('asterisk_sip_user', '=', name)], limit=1)
         if endpoint and endpoint.connect_user_id:
             return endpoint.connect_user_id
-        if plan is not None:
-            return super().get_user_by_uri(userinfo)
         user = self.sudo().search([('asterisk_exten_number', '=', name)], limit=1)
         if user:
             return user

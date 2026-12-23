@@ -122,6 +122,23 @@ class CallState:
             info.stop_acknowledged = True
             self._save()
 
+    def lost_event(self, event: dict) -> None:
+        """A saturated FIFO cannot prove where a selective recording ended."""
+        sid = event.get("Uniqueid")
+        name = event.get("Event")
+        if not sid:
+            return
+        if name == "VarSet" and event.get("Variable") == "PBX_SCOPED_RECORD" and event.get("Value") == "1":
+            # The flag itself may be evicted before the consumer sees it.
+            self.scoped_recording(event)
+        elif name not in ("BridgeLeave", "BridgeEnter", "MixMonitorStop"):
+            return
+        info = self._channels.get(sid)
+        if info and info.scoped and not info.withhold_recording:
+            info.withhold_recording = True
+            self._save()
+            logger.warning("Lost AMI recording boundary for %s", sid)
+
     def interrupt_recordings(self) -> None:
         """A missing interval in the AMI stream can hide an entire transfer."""
         for info in self._channels.values():

@@ -97,6 +97,8 @@ class AMIHandler:
         self.call_state.on_event(event)
         trimmed = {key: event[key] for key in FORWARDED_FIELDS
                    if key in event}
+        if self.managed and type(event.get("_pbx_revision")) is int:
+            trimmed["PBXRevision"] = event["_pbx_revision"]
         trimmed["EventTime"] = time.time()
         self.odoo.enqueue_event(trimmed)
         self.forwarded_count += 1

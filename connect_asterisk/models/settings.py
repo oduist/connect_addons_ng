@@ -370,6 +370,8 @@ class Settings(models.Model):
         for endpoint in endpoints:
             channel_id = str(uuid.uuid4())
             other_channel_id = str(uuid.uuid4())
+            # The first AMI event identifies the actual destination plan.
+            # A publication may switch numbers after this transaction.
             channel = Channel.process_channel_event({
                 "sid": channel_id,
                 "caller": connect_user.asterisk_exten_number or endpoint.asterisk_sip_user,
@@ -378,7 +380,6 @@ class Settings(models.Model):
                 "status": "queued",
                 "caller_pbx_user_id": connect_user.id,
                 "resolve_pbx_users": not managed,
-                "called_pbx_user_id": endpoints._managed_destination(plan, number) if managed else False,
             })
             channel.asterisk_channel = endpoint.asterisk_channel
             Call.process_call_event(channel)

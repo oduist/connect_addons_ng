@@ -76,6 +76,8 @@ class AMIClient:
         self.is_connected = False
         self.asterisk_banner = ""
         self.on_connect: Optional[Callable[[], Awaitable[None]]] = None
+        self.on_drop: Callable[[dict], None] | None = None
+        self.pbx_revision: Callable[[], int] | None = None
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._events: asyncio.Queue[dict] = asyncio.Queue(maxsize=EVENT_QUEUE_MAX)
@@ -192,18 +194,17 @@ class AMIClient:
                 pending.events.append(message)
                 return
         if "Event" in message:
+            if self.pbx_revision and message["Event"] in ("Newchannel", "Pickup"):
+                message["_pbx_revision"] = self.pbx_revision()
             try:
                 self._events.put_nowait(message)
             except asyncio.QueueFull:
-                # Shed the oldest event; the reconciler heals state gaps.
-                try:
-                    self._events.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-                try:
-                    self._events.put_nowait(message)
-                except asyncio.QueueFull:
-                    logger.error("AMI event queue saturated; event dropped")
+                # The reconciler can recover a hangup, but not a lost
+                # recording boundary. Report the exact loss synchronously.
+                dropped = self._events.get_nowait()
+                self._events.put_nowait(message)
+                if self.on_drop:
+                    self.on_drop(dropped)
 
     async def _ping_loop(self) -> None:
         """Detect half-open TCP (NAT/conntrack timeouts) proactively."""

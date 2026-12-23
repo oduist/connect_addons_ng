@@ -82,6 +82,25 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertEqual(json.loads(restored.snapshot)['destinations'][0]['timeout'], 25)
         self.assertEqual(self.settings._asterisk_get_agent_config()['pbx_revision'], restored.id)
 
+    def test_retired_mailbox_owner_cannot_return_on_restore_or_refresh(self):
+        actor = new_test_user(self.env, login='mailbox-only', groups='base.group_user')
+        user = self.env['connect.user'].create({'user': actor.id})
+        box = self.Ext.create(dict(name='Back office', number='900', kind='mailbox', user_id=user.id))
+        self.settings.asterisk_managed = True
+        self.settings.action_pbx_apply()
+        old = self.settings.asterisk_pbx_revision_id
+        self.assertTrue(old._current_phones(json.loads(old.snapshot)))
+        box.user_id = self.connect_user
+        with self.assertRaisesRegex(ValidationError, 'mailbox owner'):
+            old.action_restore()
+        box.user_id = user
+        actor.active = False
+        old.calendar_ids = {'0': 1}
+        old._cron_refresh()
+        self.assertEqual(self.settings.asterisk_pbx_revision_id, old)
+        with self.assertRaisesRegex(ValidationError, 'mailbox owner'):
+            old.action_restore()
+
     def test_queue_and_route(self):
         self.settings.asterisk_managed = True
         q = self.Ext.create({'name': 'Sales', 'number': '700', 'kind': 'queue',
@@ -233,13 +252,13 @@ class TestOduistPBX(AsteriskTestCommon):
                                caller='12025550123', exten='5551237')
         self.Channel._on_ami_new_channel(root)
         original = self.Channel._asterisk_get('incoming').call
-        phone = self._ami_event('Newchannel', 'picking', exten='*8')
+        phone = self._ami_event('Newchannel', 'picking', exten='*8', event_time=root['EventTime'] + 4)
         self.assertFalse(self.Channel._on_ami_new_channel(phone))
         self.Channel._on_ami_new_state(dict(phone, ChannelStateDesc='Up'))
         pickup = dict(phone, Event='Pickup', TargetLinkedid='incoming')
         for _ in range(2):
             self.Channel._on_ami_pickup(pickup)
-        self.Channel._on_ami_new_state(dict(root, ChannelStateDesc='Up'))
+        self.Channel._on_ami_new_state(dict(root, ChannelStateDesc='Up', EventTime=phone['EventTime']))
         self.Channel._on_ami_hangup(dict(phone, Cause='16', EventTime=phone['EventTime'] + 6))
         self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=phone['EventTime'] + 6))
         leg = self.Channel._asterisk_get('picking')

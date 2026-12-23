@@ -519,6 +519,11 @@ class Revision(models.Model):
     def _current_phones(self, spec):
         phones = {e.asterisk_sip_user: e for e in self.env['connect.asterisk.endpoint'].sudo().search([])}
         for dest in spec['destinations']:
+            if dest['kind'] == 'mailbox' and not self.env[EXT].sudo().search_count([
+                ('kind', '=', 'mailbox'), ('number', '=', dest['number']),
+                ('user_id.user', '=', dest.get('owner')), ('user_id.user.active', '=', True),
+            ]):
+                return False
             for peer in dest.get('peers', []):
                 phone = phones.get(peer['login'])
                 if (not phone or not phone.connect_user_id.active
@@ -536,7 +541,7 @@ class Revision(models.Model):
         spec = json.loads(self.snapshot)
         settings._check_capabilities(spec)
         if not self._current_phones(spec):
-            raise ValidationError('This revision contains a retired phone or credential. '
+            raise ValidationError('This revision contains a retired phone, credential or mailbox owner. '
                                   'Publish the current employee and device settings instead.')
         self._publish(spec, self.calendar_ids, f'Restore #{self.id}')
 

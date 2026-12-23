@@ -262,6 +262,14 @@ on the same SIP or RTP ports needs a dedicated server.
 
 ## Operations
 
+When moving a number between employees, publish the change and wait for
+the active revision to match. The agent identifies the revision on each
+new channel so delayed events keep the original assignment. During a
+configuration switch an unverified channel may have no employee listed.
+Other providers can use the same internal numbers independently. After a
+mailbox changes hands, publish a fresh plan. Restoring a revision with
+the previous mailbox owner is blocked.
+
 Saved edits are drafts. The agent waits for an idle PBX, replaces the
 generated files, reloads modules and checks the active configuration.
 A failed check restores the previous files. If recovery fails, inspect the
@@ -346,8 +354,9 @@ route. For a queue the employee is the member who answers. For a mobile
 forward, the employee and the outgoing provider both participate.
 Selective recording starts on the answering leg and stops when it leaves
 the bridge. It covers direct calls, queue answers and outgoing calls.
-If the agent misses part of the call during an AMI outage or cannot
-confirm that recording stopped before a transfer,
+If the agent misses part of the call during an AMI outage, loses a
+recording boundary to queue overflow or cannot confirm that recording
+stopped before a transfer,
 it leaves the file on the PBX and logs **Withholding local recording**.
 Review access to the local file and remove it under your retention policy.
 Conferences, unrecognized endpoints and unanswered attempts do not start

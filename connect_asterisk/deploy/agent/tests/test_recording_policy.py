@@ -11,6 +11,34 @@ from connect_asterisk_agent.call_state import CallState
 from connect_asterisk_agent.dialplan import generate, Snapshot
 
 
+@pytest.mark.parametrize("lost", ["scope", "BridgeEnter", "BridgeLeave", "MixMonitorStop"])
+async def test_fifo_overflow_blocks_only_audio_with_missing_boundaries(tmp_path, lost):
+    state = CallState(path=tmp_path / 'channels.json')
+    ami = AMIClient('localhost', 5038, 'test', 'test')
+    ami._events = asyncio.Queue(maxsize=2)
+    ami.on_drop = state.lost_event
+    channel = dict(Uniqueid='1700.1', Linkedid='1700.1', Channel='PJSIP/desk-0001')
+    flag = dict(channel, Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1')
+    if lost == 'scope':
+        ami._dispatch(flag)
+    else:
+        state.scoped_recording(flag)
+        ami._dispatch(dict(channel, Event=lost))
+    for _ in range(5):
+        ami._dispatch(dict(channel, Event='Newexten'))
+    assert ami._events.qsize() == 2
+    state = CallState(path=state.path)
+    state.on_event(dict(channel, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value='1700.1.wav'))
+    state.scoped_recording(dict(channel, Event='BridgeEnter'))
+    state.scoped_recording(dict(channel, Event='BridgeLeave'))
+    state.acknowledge_stop('1700.1')
+    state.scoped_recording(dict(channel, Event='MixMonitorStop'))
+    state.on_event(dict(channel, Event='Hangup'))
+    assert not state.pop_recording('1700.1')
+    state.on_event(dict(Event='VarSet', Uniqueid='1700.2', Variable='MIXMONITOR_FILENAME', Value='1700.2.wav'))
+    assert state.pop_recording('1700.2') == '1700.2.wav'
+
+
 def test_selective_bridged_policy(tmp_path):
     phone = dict(number='201', kind='user', recording='never',
                  peers=[dict(login='desk', transport='udp', password='pass')])

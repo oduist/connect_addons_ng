@@ -138,13 +138,29 @@ class ConnectEndpoint(models.Model):
             })
 
     @api.model
-    def _applied_phone_plan(self, *, event_time=None):
+    def _applied_phone_plan(self, *, event_time=None, revision=None):
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('asterisk_managed'):
             return None
+        revisions = self.env['connect.asterisk.revision'].sudo()
+        if revision is not None:
+            # Events and status reports travel independently. Use the plan in
+            # force at AMI intake even before its acknowledgement reaches Odoo.
+            if type(revision) is not int or not 0 < revision <= 2147483647:
+                return {}
+            rev = revisions.browse(revision).exists()
+            return (rev.phone_plan or {}) if rev else {}
         applied = settings.get_param('asterisk_pbx_applied')
-        rev = self.env['connect.asterisk.revision'].sudo().browse(applied).exists() if applied else None
+        rev = revisions.browse(applied).exists() if applied else None
         plan = (rev.phone_plan or {}) if rev else {}
+        target = settings.get_param('asterisk_pbx_revision_id')
+        if plan and target and target.id > applied:
+            # Older agents cannot identify an intermediate publication.
+            # Only bindings shared by all possible plans are unambiguous.
+            for pending in revisions.search([('id', '>', applied), ('id', '<=', target.id)]):
+                proposed = pending.phone_plan or {}
+                plan = {login: item for login, item in plan.items() if login in proposed
+                        and all(proposed[login].get(k) == item.get(k) for k in ('owner', 'number'))}
         if type(event_time) in (float, int):
             # An outbox can drain after a new revision has already taken effect.
             return {login: item for login, item in plan.items() if item.get('since', 0) <= event_time}

@@ -332,3 +332,19 @@ link changes. Do not reactivate retired credentials by restoring an old
 plan. The recorded user on a call leg remains historical, even if the
 employee changes before Hangup. A SIP login identifies a device only on
 its own channel. Numeric destinations belong to the published dialplan.
+
+The agent reports the active `PBXRevision` with managed Newchannel and
+Pickup events. It samples the revision at AMI intake, before events can
+queue behind other work. Zero means the dialplan was switching or could
+not be verified. No personal access is inferred in that case. Status
+reports and the event outbox travel independently, so a report can arrive
+on either side of the event. Wall clocks alone cannot identify the plan.
+Use the immutable number and owner from the event's revision, subject to
+current account and device checks. Older agents omit the field. For
+these agents keep only stable bindings during publication and filter
+replayed events by the acknowledgement time.
+
+Managed numbers are local to Asterisk. Generic lookups made for other
+providers must never grant access to an Asterisk subscriber. An audio
+file follows its own call leg. Losing a recording boundary in the AMI
+queue withholds the affected file from upload.

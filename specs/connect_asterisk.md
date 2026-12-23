@@ -127,13 +127,20 @@ permissions. Extension-level routing defaults remain in the draft.
 Managed endpoints store the last reassignment in admin-only
 `owner_changed_at`. Moving a phone or relinking the Connect user's Odoo
 account rotates its SIP secret. Browser credentials, click-to-call and
-AMI device attribution require matching current and applied owners.
-Replayed events predating a device reassignment cannot identify the new
-owner. Managed legs use only the captured account for answer attribution,
-even when the employee later leaves. Resolve dialed extensions against the
-acknowledged phone plan separately from device logins. Each changed
-binding carries its acknowledgement time for delayed events. A restore
-or scheduled refresh rejects retired devices, accounts and secrets.
+AMI device attribution require matching current and published owners.
+Managed Newchannel and Pickup carry `PBXRevision`, sampled at AMI intake.
+Resolve dialed extensions separately from device logins against that
+revision, including for the first event of a pre-created originate.
+Zero denotes an unverified transition. Missing or unknown revisions
+do not grant new owners access to older calls. For legacy events without
+the field, use the acknowledged plan, exclude changed bindings during
+publication and filter events older than each binding's acknowledgement.
+Other providers' generic URI lookups skip the managed Asterisk plan.
+Answer attribution follows the account captured on the leg. A provider
+leg's recording never inherits a later transfer recipient. A missing
+selective recording flag or bridge boundary on FIFO overflow withholds
+that leg's audio. A restore or scheduled refresh rejects retired devices,
+accounts, secrets and reassigned mailbox owners.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts

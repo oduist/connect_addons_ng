@@ -109,7 +109,9 @@ class Channel(models.Model):
         self.ensure_one()
         if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
             return self.env['res.users']
-        return self.called_user if self.parent_channel and self.asterisk_answered else self.call.answered_user
+        if self.parent_sid or self.parent_channel:
+            return self.called_user if self.asterisk_answered else self.env['res.users']
+        return self.call.answered_user
 
     def _asterisk_relink_orphans(self):
         """Link channels and recordings that arrived before this channel.
@@ -239,17 +241,23 @@ class Channel(models.Model):
         if existing and (existing.status in CALL_END_STATUSES
                          or existing.status == 'in-progress'):
             return existing.id
+        phones = self.env['connect.asterisk.endpoint'].sudo()
+        plan = phones._applied_phone_plan(event_time=event.get('EventTime'), revision=event.get('PBXRevision'))
         if existing and existing.technical_direction == 'outbound-api':
             # Click-to-call leg pre-created by originate_call(): keep its
             # direction and numbers, just record progress and the channel.
+            precreated = existing.status == 'queued'
             params = existing._asterisk_update_params('ringing')
             channel = self.process_channel_event(params)
             channel.sudo().asterisk_channel = channel_name
+            if precreated and plan is not None and not channel.called_pbx_user:
+                target = phones._managed_destination(plan, channel.called)
+                if target:
+                    owner = self.env['connect.user'].sudo().browse(target)
+                    channel.sudo().write({'called_pbx_user': owner.id, 'called_user': owner.user.id})
             self.env['connect.call'].process_call_event(channel)
             return channel.id
 
-        phones = self.env['connect.asterisk.endpoint'].sudo()
-        plan = phones._applied_phone_plan(event_time=event.get('EventTime'))
         endpoint = phones.get_endpoint_by_channel(channel_name)._owned_phones(plan, at=_event_time(event))
         connect_user = endpoint.connect_user_id if endpoint else None
         params = {
@@ -471,10 +479,6 @@ class Channel(models.Model):
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             # A root can finish before the answering leg supplies its final user.
             parent._asterisk_relink_media()
-        if channel.call and channel.call.answered_user and self.env['connect.settings'].sudo().get_param('asterisk_managed'):
-            self.env['connect.recording'].sudo().search([
-                ('call', '=', channel.call.id), ('source', '=', 'asterisk'), ('called_user', '=', False),
-            ]).write({'called_user': channel.call.answered_user.id})
         if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
             self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
         return channel.id

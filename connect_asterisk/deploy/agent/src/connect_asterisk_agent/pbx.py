@@ -136,6 +136,7 @@ class Publisher:
         self.stopping = False
         self.status = 'Recovery required' if self.blocked else 'Ready'
         self.revision = 0
+        self.switching = False
         self.disk = DiskUsage(HOME, MAIL.parent)
         self.capture = Capture()
         self.session = secrets.token_hex(16)
@@ -147,6 +148,9 @@ class Publisher:
             checks = json.loads(meta.read_text())
             self.revision = checks['revision']
             self.announcements = checks.get('announcements', {})
+
+    def event_revision(self):
+        return 0 if self.switching or self.blocked else self.revision
 
     def apply(self, payload, digest):
         if self.blocked:
@@ -185,6 +189,7 @@ class Publisher:
                 'queues': [d.number for d in spec.destinations if d.kind == 'queue'],
             }
             (staging / 'checks.json').write_text(json.dumps(checks))
+            self.switching = True
             switch('current', staging)
             try:
                 reload_and_verify(staging)
@@ -202,6 +207,7 @@ class Publisher:
             self.status = 'Applied'
             self.warming_until = time.monotonic() + 20
         finally:
+            self.switching = False
             if staging != (HOME / 'stable').resolve():
                 shutil.rmtree(staging, ignore_errors=True)
         if previous.name.startswith('revision-'):

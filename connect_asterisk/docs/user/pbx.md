@@ -25,6 +25,10 @@ If you see **Awaiting PBX confirmation**, your call may already be ringing.
 Wait for the call history to update before dialing again to avoid calling
 the same person twice.
 
+After a transfer, receiving the call does not give you access to a
+separate recording of the previous employee's conversation. If an
+administrator moves a number, wait for confirmation before using it.
+
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.
 
