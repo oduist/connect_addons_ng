@@ -12,7 +12,7 @@ from .twilio_api import account_sid, reload_form, request, require_admin, valid_
 
 ADMIN = 'connect.group_admin'
 ROUTES = frozenset({
-    'amd', 'callaction', 'callflow', 'callstatus', 'domain', 'number', 'queue',
+    'amd', 'callaction', 'callflow', 'callstatus', 'domain', 'number', 'queue', 'conference',
     'recordingstatus', 'twiml', 'vm_recordingstatus', 'connect.user', 'connect.twilio.callflow',
 })
 

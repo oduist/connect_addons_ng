@@ -1,7 +1,9 @@
 # Managing a Twilio call
 
 Open **Connect → Calls** and select the call. For a click-to-call you can
-open the record as soon as Twilio accepts the request.
+open the record as soon as Twilio accepts the request. If Connect cannot
+confirm a call, check the call history before dialing again. A new click
+can start a separate call.
 
 - **Cancel Call** stops a pending call. In a click-to-call this first rings
   your device. Once you answer, the call is active even while the customer
@@ -17,6 +19,13 @@ connected to it. For an incoming call, Connect checks with Twilio that
 you are still connected before ending the conversation. Seeing a missed
 call or hearing several phones ring does not give every operator control. If Twilio reports that a pending
 call has already connected, Connect updates the record and skips cancellation.
+
+Use the phone's **Forward** button once the other party is connected.
+If several destinations are still ringing, wait for the other lines to
+close before transferring. For a consultation, use the conference controls.
+After an account change, the phone cannot transfer or change the recording
+of a call in the previous account. If stopping a recording fails, check
+its status with your administrator. It may still be recording.
 
 The **Twilio** tab shows the root Call SID and the last REST check. The
 pricing SID can belong to a different leg. If your administrator enabled
@@ -35,3 +44,44 @@ During a browser call, a Connect administrator can send you a short note.
 Select **Acknowledge** to let them know you saw it. The customer cannot
 hear or see the note. A new note replaces the previous one. The notice
 closes when the call ends. Closing it manually leaves it unacknowledged.
+
+## Follow a waiting caller
+
+Open **Twilio → Call Queues** and select one of your assigned queues.
+In **Queue history**, open a caller to see their position, waiting time,
+attempts and connected agent. **Exit reason** shows a keypad request,
+a wait timeout or an administrator's redirect. **Result** is the final
+outcome from Twilio. A blank result means the final event has not arrived.
+A full queue can produce a result without any ringing attempts.
+If the caller leaves or another agent connects while your phone starts
+ringing, Connect asks Twilio to cancel your call. A late answer hangs up
+without picking up the next caller.
+Operators have read-only access to the queues they belong to and their journals.
+
+## Consult a colleague and transfer
+
+On a call routed through a conference, open **Conference** from the call
+card or use **Twilio → Conferences** while connected. The conference is
+visible to you only while you are a participant. The call stays in your
+usual history according to your access rights.
+
+- **Mute Me** silences your microphone. **Hold Customer** puts the
+  customer on music. Use **Resume Customer** when you are ready.
+- To consult, enter a colleague's Twilio user extension and choose
+  **Hold and Consult**. Wait for **Private consultation**. The customer
+  remains on hold. If recording is active, ask an administrator to pause
+  it first when the discussion must be excluded from the recording.
+- Use **Return to Customer** to cancel or leave the consultation. If the
+  colleague is busy, Connect checks the remaining participants and
+  returns the customer to you. If the state is uncertain, use **Refresh**.
+- After the colleague answers, **Complete Transfer** leaves the colleague
+  with the customer and removes you from the room. Keep your phone
+  connected until the transfer is confirmed. **End Conference** ends the
+  call for everyone.
+- The supervisor's name and mode appear when supervision is in use.
+  Wait for the supervisor to leave before starting a consultation.
+
+If **Hold unconfirmed** appears, stop discussing private information.
+Connect checks the customer line again, attempts to restore hold and
+cancels the consultation if it cannot confirm the hold. Check the
+participant state before continuing.

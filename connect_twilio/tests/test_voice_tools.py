@@ -7,14 +7,9 @@ from uuid import uuid4
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
-from twilio.http.response import Response
 from twilio.rest import Client
 
-from .common import TwilioTestCommon
-
-
-def response(payload=None, status=200):
-    return Response(status, json.dumps(payload) if payload is not None else '', {})
+from .common import TwilioTestCommon, response
 
 
 @tagged('at_install', '-post_install')

@@ -44,3 +44,32 @@ detection and polling options are opt-in. No new Odoo model is needed.
 [Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource) ·
 [Number and AMD](https://www.twilio.com/docs/voice/twiml/number) ·
 [SIP headers](https://www.twilio.com/docs/api/errors/13252)
+
+### Synchronous click-to-call
+
+Apply the per-cursor replay guard from ADR-109 to a direct CreateCall.
+Keep synchronous visibility of the accepted SID. Reject a response for a
+different account. Reuse an existing signed event for the same leg even
+when it committed before the originating transaction saw its HTTP reply.
+
+### Recording and transfer controls on the softphone
+
+Enforce the current account and active companies on the existing browser
+actions as well. Use the channel's account binding to validate returned
+recordings, the selected peer, and remote changes. Preserve control of
+older, unbound Twilio channels while they finish. Never jump to a
+different account while following parent relationships. Reuse an accepted
+recording start or transfer on an Odoo transaction retry. A missing
+acknowledgment must be checked before the operator tries again.
+
+## Ordinary recording completion and voicemail
+
+Accept callbacks only as the webhook principal. Use the current account and
+the provider snapshot for the call, recording and audio location. A submitted
+RecordingUrl or duration cannot direct the authenticated player. Process
+completed recordings only. Pin the account on the recording and use a
+nullable (account, SID) key on the shared ledger to serialize duplicate
+deliveries without imposing a constraint on other providers or rewriting
+historical rows. Keep legacy rows on their original call. A previously saved
+row and a recording from another account cannot be relinked by a callback.
+Conference callbacks still use their own conference identity (ADR-108).

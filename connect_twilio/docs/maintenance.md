@@ -47,8 +47,8 @@ the audio back from the bucket.
 
 | Symptom | Check |
 |---------|-------|
-| Sync fails with *"Error authenticating requests to the Twilio API"* | Wrong Account SID / Auth Token (Twilio error `20003`). Re-enter credentials. |
-| Sync refuses to run | Account SID / Auth Token empty, or the core **API URL** is invalid. |
+| Preview reports an API error | Check the Account SID, credentials, region and permissions. Select a smaller import scope to isolate an unavailable resource. |
+| Import or publication stops | Preview again after a failed page or a change. Apply within 15 minutes as the reviewer. Check the public HTTPS URL and webhook credentials before publication. |
 | Webhooks do nothing / log *"Twilio request is not valid!"* | Signature mismatch — confirm the Auth Token matches the account and that Odoo is reachable over the exact public HTTPS URL configured as **API URL**. |
 | Webhooks log *"Twilio requires HTTPS to be setup!"* | Odoo is being reached over plain HTTP. Terminate TLS in front of Odoo and use an `https://` API URL. |
 | Web phone will not register | Verify **API Key SID / Secret** in settings and that **Web Phone Enabled** is on for the user. |
