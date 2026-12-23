@@ -1545,3 +1545,18 @@ Ignore unknown routes for automatic contact creation. Use an RCS selection
 on the existing mail message and notification fields and a distinct RCS
 reply action. Only retain bounded button text, category and an admin-only
 postback value for verified live messages. See `tests/test_rcs.py`.
+
+### Automatic SMS selection and deferred files
+
+`_check_sms_channels` reads all ChannelSenders pages under the selected
+company's US1 service inside the paid request guard, or before post-commit
+MMS submission. RCS, an unknown channel type or an incomplete check
+blocks the request. No pool records are imported or exposed. A pinned
+From and IE1 SMS do not use this US1 list. Membership can still change
+after the check, especially between scheduling and delivery.
+
+`_twilio_prepare_files` rechecks the account, current route and sender,
+callback, destination and per-file download URLs before creating a Message.
+On a known preflight failure the private files remain, fetch tokens are
+invalidated and the receipt is failed. On a submission timeout keep the
+reservation unconfirmed and prevent a second attempt.

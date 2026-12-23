@@ -126,6 +126,14 @@ Use a phone number or short code for MMS. Choose a fixed number for
 services with RCS senders. Use a separate service for automatic SMS.
 A WhatsApp sender must be online and present as a channel in the service.
 
+For automatic SMS or MMS in US1 the API credentials must also allow
+[listing channel senders](https://www.twilio.com/docs/messaging/api/messaging-service-channelsender-resource).
+Connect checks this list immediately before the send, including on manual
+retry and when scheduling. An RCS member, unknown type or failed read
+blocks automatic selection. The check never imports a membership. Keep the
+SMS service separate, including while scheduled messages are pending.
+Twilio can change the pool after the check.
+
 Twilio may accept a request before choosing a sender. The delivery
 callback supplies that address. Use **Refresh from Twilio** on the
 message to recover from a missed update. A signed inbound message with

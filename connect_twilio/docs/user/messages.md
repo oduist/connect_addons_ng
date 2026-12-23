@@ -103,6 +103,12 @@ Use **Refresh from Twilio** if the delivery update did not arrive.
 Do not resend to find out which sender was used. When settings change,
 review the new route before creating a new message.
 
+If Connect cannot verify automatic SMS selection, ask your administrator
+to check the sender pool. When a file message says **Files were not sent**,
+the check stopped it before submission. The files remain in Odoo. Once
+the issue is resolved, attach them to a new message. For an **Unconfirmed**
+result, first verify delivery in Twilio to avoid a duplicate.
+
 ## Short links
 
 When enabled for your company, select **Shorten links**

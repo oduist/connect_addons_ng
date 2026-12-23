@@ -5,7 +5,7 @@ import logging
 from datetime import timedelta
 
 from odoo import SUPERUSER_ID, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL
@@ -143,9 +143,12 @@ class MessageDelivery(models.Model):
             payload['media_url'] = media.sudo().with_context({})._reserve_uploads(message, files)
             message._twilio_after_commit(payload)
         else:
-            result = paid_request(
-                self.env, 'CreateMessage', (company.id, res_model, res_id), payload,
-                lambda: self._twilio_submit(client, payload, account, route, media_fallback))
+            def submit():
+                if policy == 'pool':
+                    settings._check_sms_channels(company, service)
+                return self._twilio_submit(client, payload, account, route, media_fallback)
+
+            result = paid_request(self.env, 'CreateMessage', (company.id, res_model, res_id), payload, submit)
             message = ledger.create(dict(values, **result))
             if message.status == 'unconfirmed':
                 settings.connect_notify(message.error_message, title='Twilio', notify_uid=self.env.uid,
@@ -223,41 +226,71 @@ class MessageDelivery(models.Model):
                 _logger.warning('Unconfirmed Twilio send %s (%s)', msg_id, type(exc).__name__)
         self.env.cr.postcommit.add(submit)
 
-    def _twilio_submit_files(self, payload):
-        self._twilio_lock()
-        settings = self.env['connect.settings'].sudo()
-        if (self.message_sid or self.twilio_upload_attempted or self.status != 'unconfirmed'
-                or account_sid(self.env) != self.account_sid or region(self.env) != 'us1'
-                or not self._twilio_same_region()
-                or not settings.get_param('twilio_allow_uploads') or self.twilio_deleted):
-            return
+    def _twilio_prepare_files(self, settings, payload):
+        if (account_sid(self.env) != self.account_sid or region(self.env) != 'us1'
+                or not self._twilio_same_region() or not settings.get_param('twilio_allow_uploads')):
+            raise ValidationError('The upload configuration changed.')
         verified_callbacks(self.env)
-        if (not self.twilio_media_ids or len(self.twilio_media_ids) != len(payload['media_url'])
-                or any(not item._fetch_allowed(url.rsplit('/', 1)[-1])
-                       for item, url in zip(self.twilio_media_ids, payload['media_url']))):
-            return
+        callback = callback_url(self.env, 'message_status') + '&rp=ct,rt,5xx&rc=2'
+        root = callback_url(self.env, 'message_status', edge=False).removesuffix('webhook/message_status')
+        links = payload.get('media_url') or []
+        if (not links or len(self.twilio_media_ids) != len(links)
+                or payload.get('status_callback') != callback):
+            raise ValidationError('The file reservation changed.')
+        for item, link in zip(self.twilio_media_ids, links):
+            token = link.rsplit('/', 1)[-1]
+            if link != '%smedia/fetch/%d/%s' % (root, item.id, token) or not item._fetch_allowed(token):
+                raise ValidationError('The file reservation expired or changed.')
+
         whatsapp = self.message_type == 'WhatsApp'
-        route = None
+        prefix = 'whatsapp:' if whatsapp else ''
+        sid = self.messaging_service_sid
+        if (payload.get('to') != prefix + self.to_number or payload.get('messaging_service_sid', False) != sid
+                or bool(payload.get('shorten_urls')) != self.twilio_shorten_urls):
+            raise ValidationError('The file delivery route changed.')
         if self.twilio_sender_policy == 'rcs':
             route = settings.with_company(self.twilio_company_id)._rcs_route(
                 self.twilio_company_id, media=True, live=True, expected=self.twilio_rcs_route)
-            if (route.sid != self.messaging_service_sid or route.sid != payload.get('messaging_service_sid')
-                    or payload.get('fallback_from', False) != route.fallback or 'from_' in payload
-                    or self.to_number != payload.get('to')):
-                return
-        else:
-            sender, sid, policy, _name = settings._message_route(
-                self.twilio_company_id, self.from_number, whatsapp, False, media=True)
-            if (sid != self.messaging_service_sid or policy != self.twilio_sender_policy
-                    or sender and sender != self.from_number):
-                return
+            if (route.sid != sid or payload.get('fallback_from', False) != route.fallback
+                    or 'from_' in payload or self.twilio_shorten_urls):
+                raise ValidationError('The RCS route changed.')
+            return route
+
+        sender, selected, policy, _name = settings._message_route(
+            self.twilio_company_id, self.from_number, whatsapp, False, media=True)
+        if (selected != sid or policy != self.twilio_sender_policy or sender and sender != self.from_number
+                or payload.get('from_', False) != (prefix + sender if sender else False)):
+            raise ValidationError('The sender changed.')
         if self.twilio_shorten_urls:
             domain = self._check_shortening(self.twilio_company_id, whatsapp, sid, self.body, False)
-            if domain != self.twilio_link_domain_sid or not payload.get('shorten_urls'):
-                return
+            if domain != self.twilio_link_domain_sid:
+                raise ValidationError('The short link domain changed.')
+        if policy == 'pool':
+            settings._check_sms_channels(self.twilio_company_id, sid)
+        return None
+
+    def _twilio_submit_files(self, payload):
+        self._twilio_lock()
+        if (self.message_sid or self.twilio_upload_attempted or self.status != 'unconfirmed'
+                or self.twilio_deleted or not self.twilio_media_ids):
+            return
+        settings = self.env['connect.settings'].sudo()
+        try:
+            route = self._twilio_prepare_files(settings, payload)
+            client = settings.get_client()
+        except UserError:
+            # No create request has started. Invalidate the tokens and leave
+            # the local copy available to the operator under its normal ACL.
+            self.write({'status': 'failed', 'has_error': True, 'error_message':
+                        'Files were not sent. Check the service and upload settings, then compose a new message.'})
+            self.twilio_media_ids.write({'fetch_digest': False})
+            settings.connect_notify(self.error_message, title='Twilio', notify_uid=self.sender_user.id,
+                                    warning=True, sticky=True)
+            settings.connect_reload_view('connect.message')
+            return
         self.twilio_upload_attempted = True
         try:
-            values = self._twilio_submit(settings.get_client(), payload, self.account_sid, route, bool(route))
+            values = self._twilio_submit(client, payload, self.account_sid, route, bool(route))
         except ValidationError:
             self.write({'has_error': True, 'error_message': 'Send unconfirmed. Check Twilio before resending.'})
         else:

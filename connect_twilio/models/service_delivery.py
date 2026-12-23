@@ -7,7 +7,7 @@ from odoo.exceptions import UserError, ValidationError
 
 from .catalog import ADMIN
 from .messaging_service import MEMBER, SERVICE, current
-from .twilio_api import valid_sid, verified_callbacks
+from .twilio_api import messaging_client, valid_sid, verified_callbacks
 from .whatsapp import is_phone
 
 SMS_POLICIES = [('pool', 'Twilio selects the sender'), ('caller', 'Selected caller ID'),
@@ -21,6 +21,11 @@ def ie_sender(value):
         is_phone(value) and not value.startswith('+1')
         or bool(re.fullmatch(r'[0-9]{2,10}', value))
         or bool(re.fullmatch(r'(?=.*[A-Za-z])[A-Za-z0-9 +_&-]{1,11}', value)))
+
+
+def has_rcs(rows):
+    return any((m['channel_type'] or '').strip().lower() == 'rcs'
+               or m['address'].strip().lower().startswith('rcs:') for m in rows)
 
 
 def sender_address(value, whatsapp):
@@ -80,6 +85,25 @@ class ServiceSelection(models.Model):
         return self.sudo().get_param('twilio_wa_service_id' if whatsapp else 'twilio_sms_service_id')
 
     @api.model
+    def _check_sms_channels(self, company, sid):
+        # A Console change since the last pool refresh can silently enable RCS.
+        settings = self.sudo().with_company(company)
+        service = settings._delivery_service(False)
+        if not service or service.sid != sid:
+            raise ValidationError('The SMS service changed. Open a new message.')
+        service._check_delivery_service(company)
+        if service.region == 'ie1':
+            return
+        try:
+            rows = service._read_members(messaging_client(settings), ('channel',))
+        except UserError:
+            raise ValidationError('Cannot verify the SMS service. No message was sent. '
+                                  'Ask your administrator to check the sender pool.') from None
+        if has_rcs(rows) or any(not r['channel_type'] for r in rows):
+            raise ValidationError('Automatic SMS selection is unavailable for this service. '
+                                  'Ask your administrator to check the sender pool.')
+
+    @api.model
     def _message_route(self, company, sender, whatsapp, scheduled, media=False):
         settings = self.sudo().with_company(company)
         service = settings._delivery_service(whatsapp)
@@ -102,7 +126,7 @@ class ServiceSelection(models.Model):
                 raise ValidationError('The selected WhatsApp sender must belong to this company’s service.')
         elif policy == 'pool':
             # Twilio ranks RCS ahead of SMS. Do not silently use that channel.
-            if any((m.channel_type or '').lower() == 'rcs' or m.address.startswith('rcs:') for m in members):
+            if has_rcs(members):
                 raise ValidationError('Choose a fixed SMS sender for a service with RCS senders.')
             if not any(m.kind != 'channel' and (not media or m.kind in ('phone', 'short')) for m in members):
                 raise ValidationError('Refresh the sender pool and check the available SMS or MMS senders.')

@@ -6,8 +6,10 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
-from .common import fixture_number
+from ..models.twilio_api import TwilioTransport
+from .common import fixture_number, response
 from .service_http import ACCOUNT, AI, OTHER, PHONE, PN, SERVICE, WA, ServiceSendHTTP
+from .test_message_media import PDF
 from .test_messaging_service import ServiceCommon
 
 
@@ -217,3 +219,98 @@ class TestServiceDelivery(ServiceCommon):
         msg = self.send(outgoing_callerid=PHONE)
         self.assertEqual(msg.twilio_actual_sender, PHONE)
         self.assertEqual(len(self.api.changes), 1)
+
+    def test_remote_rcs_added_after_refresh_blocks_sms_schedule_and_retry(self):
+        failed = self.send()
+        self.receipt(failed.message_sid, MessageStatus='failed')
+        self.api.members['ChannelSenders'].update(sender='rcs:registered', sender_type='RCS')
+        for action in (self.send, lambda: self.send(twilio_send_at=fields.Datetime.now() + timedelta(days=1)),
+                       failed.action_retry):
+            with self.assertRaisesRegex(ValidationError, 'Automatic SMS'):
+                action()
+        self.assertEqual(len(self.api.changes), 1)
+        self.assertFalse(failed.twilio_retried)
+        self.assertEqual(self.service.sender_ids.filtered(lambda m: m.kind == 'channel').address, WA)
+        self.settings.twilio_sms_policy = 'caller'
+        direct = self.send(outgoing_callerid=PHONE)
+        self.assertEqual(direct.twilio_actual_sender, PHONE)
+        self.assertEqual(len(self.api.changes), 2)
+
+    def test_unavailable_channel_list_stops_before_submission(self):
+        self.api.failure = '/v1/Services/%s/ChannelSenders' % SERVICE
+        with self.assertRaisesRegex(ValidationError, 'No message was sent') as exc:
+            self.send()
+        self.assertNotIn('private', str(exc.exception))
+        self.assertNotIn(SERVICE, str(exc.exception))
+        self.assertFalse(self.api.changes)
+        self.api.failure = None
+        self.api.members['ChannelSenders'].update(sender_type=None)
+        with self.assertRaisesRegex(ValidationError, 'Automatic SMS'):
+            self.send()
+        self.assertFalse(self.api.changes)
+
+    def test_rcs_sender_on_second_page_stops_automatic_sms(self):
+        rows = self.api.members['ChannelSenders']
+        calls = []
+
+        def pages(method, url, **kw):
+            if not url.endswith('/ChannelSenders'):
+                return self.api(method, url, **kw)
+            self.assertEqual(method, 'GET')
+            page = kw['params'].get('PageToken')
+            calls.append(page)
+            row = dict(rows, sid='XE' + uuid4().hex, sender_type='RCS', sender='rcs:late') if page else rows
+            return response({'senders': [row], 'meta': {
+                'key': 'senders', 'next_page_url': None if page else url + '?PageToken=second'}})
+
+        with patch.object(TwilioTransport, 'request', side_effect=pages):
+            with self.assertRaisesRegex(ValidationError, 'Automatic SMS'):
+                self.send()
+        self.assertEqual(calls, [None, 'second'])
+        self.assertFalse(self.api.changes)
+
+    def _stage_mms(self):
+        self.settings.twilio_allow_uploads = True
+        wizard = self.env['sms.composer'].with_user(self.operator).create({
+            'composition_mode': 'numbers', 'numbers': self.customer, 'body': 'File'})
+        wizard.twilio_upload_ids = self.env['ir.attachment'].with_user(self.operator).create({
+            'name': 'attachment.pdf', 'raw': PDF, 'res_model': wizard._name, 'res_id': wizard.id})
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            msg = self.send(twilio_composer_id=wizard.id)
+        return msg.sudo(), staged.call_args.args[-1]
+
+    def test_mms_checks_live_channels_after_commit_and_revokes_unused_urls(self):
+        msg, payload = self._stage_mms()
+        token = payload['media_url'][0].rsplit('/', 1)[-1]
+        self.assertTrue(msg.twilio_media_ids._fetch_allowed(token))
+        self.api.members['ChannelSenders'].update(sender='rcs:registered', sender_type='RCS')
+        msg._twilio_submit_files(payload)
+        self.assertFalse(msg.twilio_media_ids._fetch_allowed(token))
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertTrue(msg.has_error)
+        self.assertEqual(msg.status, 'failed')
+        self.assertIn('not sent', msg.error_message)
+        self.assertNotIn(SERVICE, msg.error_message)
+        self.api.pool.remove('ChannelSenders')
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.changes)
+        ready, valid = self._stage_mms()
+        ready._twilio_submit_files(valid)
+        self.assertEqual(ready.status, 'accepted')
+        self.assertEqual(len(self.api.changes), 1)
+        self.assertNotIn('From', self.api.changes[0][2])
+
+    def test_mms_stops_if_recipient_url_or_policy_changes(self):
+        msg, payload = self._stage_mms()
+        msg._twilio_submit_files(dict(payload, to=fixture_number(74)))
+        self.assertEqual(msg.status, 'failed')
+        msg, payload = self._stage_mms()
+        link = payload['media_url'][0]
+        msg._twilio_submit_files(dict(payload, media_url=[link.replace('site.example.org', 'other.example.org')]))
+        self.assertFalse(msg.twilio_media_ids.fetch_digest)
+        self.assertEqual(msg.status, 'failed')
+        msg, payload = self._stage_mms()
+        self.settings.twilio_sms_policy = 'caller'
+        msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'failed')
+        self.assertFalse(self.api.changes)

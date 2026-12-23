@@ -125,3 +125,13 @@ or change Odoo's active region as a side effect. During
 [SMS migration](https://www.twilio.com/docs/global-infrastructure/migrate-sms-us1-to-ie1)
 the control plane can report the target before routing takes effect.
 A timeout or conflicting result requires inspection, never a repeated POST.
+
+## Receipt when a file submission is blocked
+
+A file reservation commits before the Twilio request. If the route changes
+or a required read fails **before** the create request, record a local
+failure and expire the fetch links. A timeout **during** submission leaves
+the result unconfirmed. Keep the one-attempt guard in both cases. This
+distinction lets the operator act on an explicit rejection without
+encouraging a duplicate send when the carrier may have accepted it.
+See [ADR-114](114-twilio-rcs.md) for automatic SMS selection.
