@@ -3,6 +3,7 @@ site_name: Asterisk
 nav:
   - Asterisk Integration: admin/asterisk-setup.md
   - Oduist PBX: admin/oduist-pbx.md
+  - First Call with Telnyx: admin/telnyx-first-call.md
   - SIP Profiles: admin/sip-profiles.md
   - Desk Phone Provisioning: admin/provisioning.md
   - Voice Announcements: admin/announcements.md
