@@ -30,6 +30,61 @@ class TestManagedRouting(AsteriskTestCommon):
         self.employee = self.E.create(dict(name='Desk', number='101', user_id=self.connect_user.id))
         self.audio = self.env['connect.asterisk.sound'].create(dict(name='Welcome', audio=greeting()))
 
+    def test_reassignment_resets_private_overrides_but_preserves_admin_routes(self):
+        target = self.E.create(dict(name='Office', number='102', kind='conference'))
+        route = self.R.create(dict(name='Mobile', direction='out', trunk_id=self.trunk.id,
+                                   caller_id='+12025550199'))
+        self.employee.write(dict(mobile_number='+12025550123', mobile_route_id=route.id,
+                                 supervisor=True, coachable=True, fallback_id=target.id))
+        pref = self.env['connect.asterisk.forwarding'].create(dict(
+            extension_id=self.employee.id, ring_mobile=True, no_answer_id=target.id,
+            busy_id=target.id, unavailable_id=target.id))
+        self.employee.write({'user_id': self.connect_user.id, 'kind': 'user'})
+        self.assertTrue(pref.ring_mobile and self.employee.coachable)
+        other = new_test_user(self.env, login='next-owner', groups='base.group_user')
+        self.employee.user_id = self.env['connect.user'].create({'user': other.id})
+        self.assertFalse(pref.ring_mobile or pref.no_answer_id or pref.busy_id or pref.unavailable_id)
+        self.assertFalse(self.employee.mobile_number or self.employee.mobile_route_id)
+        self.assertFalse(self.employee.supervisor or self.employee.coachable)
+        self.assertEqual(self.employee.fallback_id, target)
+        self.assertFalse(self.connect_user.asterisk_exten_number)
+
+    def test_relinking_the_odoo_account_also_revokes_personal_approvals(self):
+        target = self.E.create(dict(name='Office', number='102', kind='conference'))
+        pref = self.env['connect.asterisk.forwarding'].create(dict(
+            extension_id=self.employee.id, busy_id=target.id))
+        self.employee.write(dict(supervisor=True, coachable=True))
+        other = new_test_user(self.env, login='next-account', groups='base.group_user')
+        self.connect_user.user = other
+        self.assertFalse(pref.busy_id)
+        self.assertFalse(self.employee.supervisor or self.employee.coachable)
+        self.assertEqual(self.connect_user.asterisk_exten_number, self.employee.number)
+
+    def test_managed_directories_respect_listed_and_remove_obsolete_numbers(self):
+        colleague = new_test_user(self.env, login='directory-caller', groups='base.group_user,connect.group_user')
+        directory = self.env['connect.user'].with_user(colleague)
+        self.assertEqual(directory.get_user_by_exten_number('101')['id'], self.connect_user.id)
+        self.employee.listed = False
+        for search in (directory.search_directory, directory.search_pbx_users):
+            for query in ('101', self.connect_user.name):
+                self.assertNotIn(self.connect_user.id, [row['id'] for row in search(query)])
+        self.assertFalse(directory.get_user_by_exten_number('101'))
+        self.employee.listed = True
+        self.assertEqual(directory.search_pbx_users('101')[0]['id'], self.connect_user.id)
+        self.employee.number = '109'
+        self.assertFalse(directory.get_user_by_exten_number('101'))
+        self.s.action_pbx_apply()
+        self.assertEqual(directory.get_user_by_exten_number('109')['id'], self.connect_user.id)
+        self.employee.unlink()
+        self.assertFalse(directory.get_user_by_exten_number('109'))
+
+    def test_external_pbx_keeps_independent_directory_numbers(self):
+        self.s.asterisk_managed = False
+        self.employee.listed = False
+        self.assertTrue(self.env['connect.user'].with_user(self.odoo_user).search_pbx_users('101'))
+        self.employee.unlink()
+        self.assertEqual(self.connect_user.asterisk_exten_number, '101')
+
     def test_map_requires_admin_and_projects_only_the_selected_revision(self):
         admin = new_test_user(self.env, login='map-admin', groups='base.group_user,connect.group_admin')
         user = new_test_user(self.env, login='map-staff', groups='base.group_user,connect.group_user')

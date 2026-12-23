@@ -102,6 +102,13 @@ status is stale. An Odoo outage leaves local queue routing in place.
 
 ## Approve a mobile fallback
 
+When assigning an extension to a new employee or linking the Connect user
+to another Odoo account, review the extension and publish again. The change
+clears personal forwarding, the approved mobile destination and coaching
+permissions. The administrator's default destinations remain in place.
+Clear **Listed** to hide an employee's Asterisk number from the phone
+directories. Anyone who already knows the number can still dial it.
+
 Select an employee under **Extensions**. Enter the mobile number in E.164
 format with a leading plus, select an active outgoing route with a caller
 ID and set the ring time. A prefix starting with a plus matches the full

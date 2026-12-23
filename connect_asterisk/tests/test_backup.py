@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import hashlib
 import io
+import json
 from pathlib import Path
 import sqlite3
 import tarfile
@@ -104,7 +105,7 @@ class TestBackup(TransactionCase):
             f.parent.mkdir(parents=True)
             f.write_bytes(b'123')
             (snapshot.FIREWALL / 'policy.json').write_text('{"revision":"demo"}')
-            acl = '{"id":"demo","rules":{"sip":["192.0.2.0/24"]}}'
+            acl = json.dumps({'id': 'a' * 32, 'rules': {'sip': '192.0.2.0/24'}})
             (snapshot.FIREWALL / 'access.json').write_text(acl)
             for name in ('monitor', 'voicemail'):
                 (snapshot.SPOOL / name).mkdir()
@@ -119,7 +120,7 @@ class TestBackup(TransactionCase):
             cr.fetchone.return_value = ('snapshot',)
             cr.fetchall.return_value = [(8, 8)]
             cr.__iter__.return_value = [(f.relative_to(snapshot.FILESTORE / 'example').as_posix(), 3)]
-            self.patch(snapshot, 'archive_stream', lambda path, _: tarfile.open(path, 'w|gz'))
+            self.patch(snapshot, 'archive_stream', lambda path, _: tarfile.open(str(path), 'w|gz'))
             path = root / 'archive.tar.gz'
 
             def run(args, **kw):

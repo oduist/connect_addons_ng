@@ -117,6 +117,12 @@ several devices. The initial parking range is 7000–7020. Inbound
 provider contexts can only reach PBX destinations. Outbound calls need an
 explicit matching rule. Backup trunks handle congestion and unavailability.
 
+In managed mode the phone directories exclude unlisted employee numbers,
+including exact transfer lookups. Changing or removing an employee extension
+clears its matching number mirror. Reassigning the extension or the linked
+Odoo account clears personal overrides, mobile approval and supervision
+permissions. Extension-level routing defaults remain in the draft.
+
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts
 (`ivr_attempts`). Each successful key jumps to a literal internal extension.

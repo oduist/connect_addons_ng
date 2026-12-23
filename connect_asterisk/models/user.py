@@ -37,9 +37,28 @@ class User(models.Model):
         for rec in self:
             rec.asterisk_endpoint_count = len(rec.asterisk_endpoint_ids)
 
+    def write(self, vals):
+        changed = self.filtered(lambda u: u.user.id != vals['user']) if 'user' in vals else self.browse()
+        result = super().write(vals)
+        if changed:
+            self.env['connect.asterisk.exten'].sudo().search([
+                ('user_id', 'in', changed.ids), ('kind', '=', 'user'),
+            ])._reset_personal_settings()
+        return result
+
     @api.model
     def _pbx_number_fields(self):
         return super()._pbx_number_fields() + ['asterisk_exten_number']
+
+    @api.model
+    def _directory_hidden_numbers(self):
+        hidden = super()._directory_hidden_numbers()
+        if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            private = self.env['connect.asterisk.exten'].sudo().search([
+                ('kind', '=', 'user'), ('listed', '=', False),
+            ])
+            hidden['asterisk_exten_number'] = set(private.user_id.ids)
+        return hidden
 
     @api.model
     def get_user_by_uri(self, userinfo):
@@ -73,6 +92,9 @@ class User(models.Model):
         domain = [('asterisk_exten_number', '!=', False),
                   '|', ('name', 'ilike', search_query),
                   ('asterisk_exten_number', 'ilike', search_query)]
+        hidden = self._directory_hidden_numbers().get('asterisk_exten_number')
+        if hidden:
+            domain.append(('id', 'not in', list(hidden)))
         results = self.sudo().search_read(
             domain, ['id', 'name', 'asterisk_exten_number', 'user'],
             limit=10, order='asterisk_exten_number asc')

@@ -170,15 +170,49 @@ class Extension(models.Model):
             raise ValidationError(f'The approved mobile number for {self.number} does not match {route.name}.')
         return dict(number=self.mobile_number, route=routes.ids.index(route.id), timeout=self.mobile_timeout)
 
+    def _reset_personal_settings(self):
+        """A new owner cannot inherit another employee's choices or approvals."""
+        if not self:
+            return
+        self.env['connect.asterisk.forwarding'].sudo().search([
+            ('extension_id', 'in', self.ids),
+        ]).write(dict(no_answer_id=False, busy_id=False, unavailable_id=False, ring_mobile=False))
+        super(Extension, self.sudo()).write(dict(
+            mobile_number=False, mobile_route_id=False, supervisor=False, coachable=False))
+
+    def _mirrored_users(self):
+        if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            return self.env['connect.user']
+        return self.sudo().filtered(
+            lambda d: d.kind == 'user' and d.user_id.asterisk_exten_number == d.number
+        ).user_id
+
     def write(self, vals):
+        changed = self.browse()
         if {'user_id', 'kind'} & vals.keys():
-            vals = dict(vals, supervisor=False, coachable=False)
+            changed = self.filtered(lambda d: (
+                ('user_id' in vals and d.user_id.id != vals['user_id'])
+                or ('kind' in vals and d.kind != vals['kind'])))
+        detached = changed
+        if 'number' in vals:
+            detached |= self.filtered(lambda d: d.number != vals['number'])
+        mirrored = detached._mirrored_users() if detached else None
         result = super().write(vals)
-        if {'user_id', 'kind', 'mobile_number', 'mobile_route_id'} & vals.keys():
-            # A reassignment cannot carry consent to a different number or employee.
+        if mirrored:
+            mirrored.write({'asterisk_exten_number': False})
+        changed._reset_personal_settings()
+        if {'mobile_number', 'mobile_route_id'} & vals.keys():
+            # A change in the approved destination requires fresh consent.
             self.env['connect.asterisk.forwarding'].sudo().search([
                 ('extension_id', 'in', self.ids), ('ring_mobile', '=', True)
             ]).write({'ring_mobile': False})
+        return result
+
+    def unlink(self):
+        mirrored = self._mirrored_users()
+        result = super().unlink()
+        if mirrored:
+            mirrored.write({'asterisk_exten_number': False})
         return result
 
     @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id', 'ivr_attempts', 'pickup_group')
