@@ -171,7 +171,11 @@ calendar to find a call by date.
 Use the search menu to narrow the period, select a direction or show calls
 with recordings. Search by phone, contact, caller, answering employee,
 status or the contact's current country. A call with no linked contact has
-no contact country. Times use the creation date of the call in Odoo.
+no contact country. **Date** shows when the conversation started in your
+Odoo time zone. The dashboard, calendar and daily groups use the same
+time. If your provider delivers events late, enable **Logged in Odoo**
+in the call list to see when the record arrived. Existing calls and
+providers without a start time keep their original Odoo dates.
 Duration follows the original call and includes any waiting time the provider counts. A later update from an individual phone does not replace it with that phone's talk time.
 
 Your selected companies and your role determine which calls and recordings

@@ -159,3 +159,7 @@ Explicit sender users and received statuses take precedence when deriving
 direction. For remaining rows the ledger asks the adapters for the union
 of owned addresses once per batch. Do not select one provider based on
 registry order or on the identity of the person viewing the history.
+
+## Oduist PBX (ADR-104)
+
+Managed Asterisk owns its numbering plan, provider credentials, forwarding, routes and revisions inside connect_asterisk. The shared ledger and provider selection remain unchanged.

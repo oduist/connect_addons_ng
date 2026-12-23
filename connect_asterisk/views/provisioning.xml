@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pbx_provisioning_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.provisioning.list</field>
+        <field name="model">connect.asterisk.provisioning</field>
+        <field name="arch" type="xml">
+            <list delete="false" decoration-muted="state in ('expired','revoked')">
+                <field name="name"/>
+                <field name="phone_model"/>
+                <field name="detected_mac"/>
+                <field name="endpoint_id"/>
+                <field name="state" widget="badge" decoration-success="state == 'delivered'"
+                       decoration-info="state in ('approved','detected')"/>
+                <field name="expires_at"/>
+                <field name="approved_by"/>
+                <field name="delivered_at"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_provisioning_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.provisioning.form</field>
+        <field name="model">connect.asterisk.provisioning</field>
+        <field name="arch" type="xml">
+            <form delete="false" duplicate="false">
+                <header>
+                    <button name="action_issue" type="object" string="Start discovery" class="btn-primary" invisible="state != 'draft'"/>
+                    <button name="action_refresh" type="object" string="Refresh" invisible="state not in ('waiting','detected','approved')"/>
+                    <button name="action_approve" type="object" string="Approve phone" class="btn-primary" invisible="state != 'detected'"
+                            confirm="Allow this phone to download the selected SIP account once?"/>
+                    <button name="action_revoke" type="object" string="Revoke" invisible="state not in ('waiting','detected','approved')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,waiting,detected,approved,delivered"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" readonly="state not in ('draft','waiting','detected')" placeholder="Reception desk"/></h1>
+                    </div>
+                    <p class="text-muted" invisible="state != 'draft'">Supported Yealink phones include SIP-T46S, SIP-T46U, SIP-T53W and SIP-T54W. Start discovery to get a temporary login.</p>
+                    <p class="alert alert-info" role="status" invisible="state != 'waiting'">Run Auto Provision on the phone and click Refresh. Revoke this request if you lost the temporary password.</p>
+                    <p class="alert alert-info" role="status" invisible="state != 'detected'">Enter the MAC address printed on the phone. Check the SIP account and server before approval.</p>
+                    <p class="alert alert-info" role="status" invisible="state != 'approved'">Run Auto Provision again before the login expires. Then refresh to check delivery.</p>
+                    <p class="alert alert-success" role="status" invisible="state != 'delivered'">The phone downloaded its configuration. Remove the temporary login from the phone and check registration under PBX Health.</p>
+                    <group>
+                        <group string="Device">
+                            <field name="phone_model"/>
+                            <field name="detected_mac"/>
+                            <field name="physical_mac" placeholder="00:15:65:12:34:56" readonly="state not in ('draft','waiting','detected')"/>
+                        </group>
+                        <group string="Account 1">
+                            <field name="endpoint_id" readonly="state not in ('draft','waiting','detected')" options="{'no_create':True}"/>
+                            <field name="server" placeholder="pbx.example.com" readonly="state not in ('draft','waiting','detected')"/>
+                            <field name="revision_id" invisible="not revision_id"/>
+                        </group>
+                    </group>
+                    <group string="Enrollment history" invisible="state == 'draft'">
+                        <group>
+                            <field name="issued_by"/><field name="issued_at"/><field name="expires_at"/>
+                        </group>
+                        <group>
+                            <field name="detected_at"/><field name="approved_by"/><field name="approved_at"/>
+                            <field name="delivered_at"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_provisioning" model="ir.actions.act_window">
+        <field name="name">Desk Phone Provisioning</field>
+        <field name="res_model">connect.asterisk.provisioning</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Connect a Yealink desk phone</p>
+            <p>Discover the device, confirm its MAC address and approve a single download of its SIP account.</p>
+        </field>
+    </record>
+    <menuitem id="menu_pbx_provisioning" name="Desk Phone Provisioning" parent="menu_pbx"
+              action="action_pbx_provisioning" groups="connect.group_admin" sequence="66"/>
+</odoo>

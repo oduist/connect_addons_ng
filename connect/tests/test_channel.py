@@ -121,6 +121,19 @@ class TestChannel(ConnectTestCommon):
         child = self.env['connect.channel'].process_channel_event(child_params)
         self.assertEqual(child.parent_channel.id, parent.id)
 
+    def test_duplicate_parent_sids_link_to_the_original_leg(self):
+        channel = self.env['connect.channel']
+        data = dict(sid='duplicate-parent', caller='101', called='102',
+                    technical_direction='inbound', status='ringing')
+        first = channel.process_channel_event(data)
+        channel.sudo().create(dict(data))
+        for late in (False, True):
+            child = dict(data, sid='dial-%s' % late, technical_direction='outbound-dial')
+            if late:
+                channel.process_channel_event(child)
+            leg = channel.process_channel_event(dict(child, parent_sid=data['sid']))
+            self.assertEqual(leg.parent_channel, first)
+
     def test_process_channel_event_no_pbx_user_from_uri(self):
         """Core: a SIP URI does not resolve a PBX user.
 
