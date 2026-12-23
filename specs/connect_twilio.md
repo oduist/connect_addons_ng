@@ -1798,3 +1798,25 @@ GET `/twilio/recording/<id>/payload/<result>/<payload>` requires an authenticate
 administrator and a fresh matching selection. A bounded server download resolves
 the SDK's HTTP 307 JSON data pointer. No third-party data or temporary URL is stored.
 Remote result removal is controlled separately from recording deletion.
+
+### Voice configurations and batch processing (ADR-118)
+
+`connect.twilio.recording.configuration` is an administrator-only typed catalog
+for US1 account defaults, recording, transcription, Client and redaction profiles.
+There is no direct operator or webhook ACL. The settings selectors reference
+verified profiles. `_twilio_capture_options` sends explicit parameters, a named
+RecordingConfigurationId or no overrides. A 15-minute digest, row lock, remote
+check and reviewer binding gate writes. Redaction additionally uses If-Match.
+The Client beta, publishing, automatic processing and S3 transfer are opt-in.
+
+`connect.recording` stores a unique job per account, profile ID, state, error code,
+external media fingerprint, optional conversation and the review reference.
+`action_twilio_start_batch` submits once with an idempotency key. A timeout
+requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
+expected or existing job. `POST /twilio/webhook/batch_transcription` validates
+signed JSON and account, region, job, configuration, call and recording before
+using sentences. A missing recording initially returns 503. Replays cannot
+overwrite a final result. Unavailable audio receives no text. A verified
+Conversation Orchestrator copy can be recovered with `action_twilio_recover_text`.
+Paginated v3 and communication queries use the SDK client with only the documented
+lower-camel-case page keys. See [setup and limits](../connect_twilio/docs/admin/recordings.md).

@@ -39,7 +39,8 @@ class TestAudioLifecycle(AudioCommon):
         self.assertTrue(all(c.args[0] == 'GET' for c in self.http.call_args_list))
 
     def test_single_track_always_uses_mono(self):
-        self.settings.write({'twilio_recording_track': 'inbound', 'twilio_recording_mono': False})
+        self.settings.write({'twilio_recording_track': 'inbound', 'twilio_recording_mono': False,
+                             'twilio_recording_trim': 'do-not-trim'})
         self.assertEqual(self.settings._twilio_capture_options()['recording_channels'], 'mono')
         self.http.side_effect = [response(dict(self.audio, status='in-progress'), 201)]
         self.env['connect.channel'].with_user(self.owner).start_softphone_recording({

@@ -53,3 +53,6 @@ from . import test_log_privacy
 from . import test_audio_lifecycle
 
 from . import test_recording_results
+
+from . import test_voice_configuration
+from . import test_batch_transcription

@@ -37,6 +37,8 @@ from . import conference_recording
 from . import recording_access
 from . import recording_controls
 from . import recording_results
+from . import voice_configuration
+from . import batch_transcription
 from . import catalog
 from . import content_admin
 from . import routing

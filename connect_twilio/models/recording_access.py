@@ -23,7 +23,7 @@ class Settings(models.Model):
     twilio_delete_recordings = fields.Boolean('Allow call recording removal on Twilio', groups=ADMIN)
     twilio_delete_audio_results = fields.Boolean('Allow transcription and add-on removal on Twilio', groups=ADMIN)
 
-    def _twilio_capture_options(self):
+    def _twilio_explicit_capture(self):
         track = self.get_param('twilio_recording_track') or 'both'
         mono = self.get_param('twilio_recording_mono') or track != 'both'
         return {
@@ -188,6 +188,8 @@ class Recording(models.Model):
         self.write(values)
 
     def _auto_transcribe(self):
+        if self.twilio_audio_state and self.env['connect.settings'].sudo().get_param('twilio_batch_mode') == 'expect':
+            return False
         return self.twilio_audio_state not in BLOCKED and not self.twilio_voicemail and super()._auto_transcribe()
 
     def _get_media_src(self, proxy_recordings):

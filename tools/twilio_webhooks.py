@@ -11,7 +11,7 @@ import re
 
 PREFIX = '/twilio/webhook/'
 STATIC = (
-    'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/<int:flow_id>/manager',
+    'domain', 'callstatus', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/<int:flow_id>/manager',
     'number', 'outgoing_callerid', 'callflow/<int:flow_id>/gather', 'vm_recordingstatus',
     'recordingstatus', 'callaction', 'twiml/<int:twiml_id>', 'message', 'message_status',
 )
@@ -101,7 +101,7 @@ def from_log(log):
     for path in sorted(catalog):
         if not successes[path] or checks[path] != {(GUARD, True), (GUARD, False), (WRONG_KEY, True)}:
             raise ValueError(f'Missing signed success or identity checks: {path}')
-        rows.append(['POST', PREFIX + path, 'json' if path in ('voice_message', 'link_event') else 'form',
+        rows.append(['POST', PREFIX + path, 'json' if path in ('voice_message', 'link_event', 'batch_transcription') else 'form',
                      catalog[path], ' '.join(sorted(successes[path])), GUARD, GUARD, WRONG_KEY,
                      ' '.join(sorted(statuses[path]))])
     return rows
@@ -125,7 +125,7 @@ def verify(symbols, log=None, update=False):
     for key, row in zip(sorted(catalog), rows):
         method, url, kind, handler, tests, unsigned, foreign, bad_key, statuses = row
         if (method != 'POST' or url != PREFIX + key or handler != catalog[key]
-                or kind != ('json' if key in ('voice_message', 'link_event') else 'form')
+                or kind != ('json' if key in ('voice_message', 'link_event', 'batch_transcription') else 'form')
                 or not tests.split() or unsigned != GUARD or foreign != GUARD or bad_key != WRONG_KEY
                 or '403' not in statuses.split()
                 or not any(re.fullmatch('2[0-9]{2}', s) for s in statuses.split())
