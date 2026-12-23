@@ -7,6 +7,10 @@ uses mono. Both sides default to dual channels unless mixed. Dial plans,
 voicemail and conferences choose their own recording options. Observe the
 consent and retention requirements that apply to your calls.
 
+In databases with several providers, each provider controls which of its
+recordings background transcription can process. A blocked Twilio recording
+is skipped automatically. A manual request shows the restriction.
+
 ## Check the recording
 
 Open the call's **Twilio** tab and use **Check recordings** for a missing

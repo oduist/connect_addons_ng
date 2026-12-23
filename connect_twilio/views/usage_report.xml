@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="usage_report_list" model="ir.ui.view">
+        <field name="name">connect.twilio.usage.report.list</field>
+        <field name="model">connect.twilio.usage.report</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="category"/>
+                <field name="period"/>
+                <field name="include_subaccounts"/>
+                <field name="rows"/>
+                <field name="trigger_fired" optional="show"/>
+                <field name="through"/>
+                <field name="checked"/>
+                <field name="account_sid" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="usage_report_form" model="ir.ui.view">
+        <field name="name">connect.twilio.usage.report.form</field>
+        <field name="model">connect.twilio.usage.report</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_refresh" string="Refresh usage" type="object" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Scope">
+                            <field name="category" readonly="trigger_sid or trigger_uncertain"/>
+                            <field name="other_category" readonly="trigger_sid or trigger_uncertain" invisible="category != 'other'" placeholder="calls-inbound"/>
+                            <field name="period"/>
+                            <field name="start" invisible="period not in ('range','daily','monthly','yearly')"/>
+                            <field name="end" invisible="period not in ('range','daily','monthly','yearly')"/>
+                            <field name="include_subaccounts" readonly="trigger_sid or trigger_uncertain"/>
+                        </group>
+                        <group string="Account snapshot">
+                            <field name="account_sid"/>
+                            <field name="checked" invisible="not checked"/>
+                            <field name="through" invisible="not through"/>
+                            <field name="rows" invisible="not checked"/>
+                            <field name="csv_name" invisible="1"/>
+                            <field name="csv_file" filename="csv_name" readonly="1" invisible="not csv_file"/>
+                            <div class="text-muted" colspan="2">
+                                Times are shown in your time zone. Usage periods use UTC.
+                                Check the latest invoice for final costs.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Usage" invisible="not summary">
+                        <field name="summary" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="Connect ledger" invisible="not comparison">
+                        <field name="comparison" colspan="2" nolabel="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Usage threshold" name="usage_threshold">
+                            <field name="threshold_revision" invisible="1"/>
+                            <field name="trigger_enabled" invisible="1"/>
+                            <field name="trigger_uncertain" invisible="1"/>
+                            <div class="alert alert-warning" role="alert" invisible="not trigger_uncertain">
+                                Check the result in Twilio. Load the exact threshold before making another change.
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="trigger_op" readonly="not trigger_sid or trigger_uncertain"/>
+                                    <field name="trigger_name" readonly="trigger_uncertain or trigger_op == 'delete'"/>
+                                    <field name="trigger_by" readonly="trigger_sid or trigger_uncertain"/>
+                                    <field name="trigger_value" readonly="trigger_sid or trigger_uncertain" placeholder="100"/>
+                                    <field name="trigger_recurring" readonly="trigger_sid or trigger_uncertain"/>
+                                </group>
+                                <group>
+                                    <field name="trigger_lookup" invisible="not trigger_uncertain or trigger_sid"/>
+                                    <field name="trigger_sid" invisible="not trigger_sid"/>
+                                    <field name="trigger_status" invisible="not trigger_status"/>
+                                    <field name="trigger_fired" invisible="not trigger_fired"/>
+                                    <field name="trigger_observed" invisible="not trigger_fired"/>
+                                    <div class="text-muted" colspan="2">
+                                        Twilio alerts run independently of the report dates. They do not limit spending.
+                                    </div>
+                                    <div class="text-muted" colspan="2" invisible="trigger_enabled">
+                                        Review only. Enable usage threshold changes in Twilio Settings → Routing.
+                                    </div>
+                                </group>
+                            </group>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button name="action_trigger_list" type="object" string="Find thresholds" class="btn-secondary"/>
+                                <button name="action_trigger_refresh" type="object" string="Load threshold" class="btn-secondary"
+                                        invisible="not trigger_sid and not trigger_lookup"/>
+                                <button name="action_trigger_review" type="object" string="Review threshold" class="btn-secondary"
+                                        invisible="trigger_uncertain"/>
+                                <button name="action_trigger_apply" type="object" string="Apply threshold" class="btn-primary"
+                                        context="{'twilio_review_revision':threshold_revision}"
+                                        invisible="not trigger_enabled or not threshold_revision or trigger_uncertain"
+                                        confirm="Apply this threshold change to the selected Twilio account?"/>
+                            </div>
+                            <group string="Threshold review" invisible="not threshold_preview">
+                                <field name="threshold_preview" nolabel="1" colspan="2"/>
+                            </group>
+                            <group string="Matching thresholds" invisible="not trigger_directory">
+                                <field name="trigger_directory" nolabel="1" colspan="2"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="usage_report_action" model="ir.actions.act_window">
+        <field name="name">Usage reports</field>
+        <field name="res_model">connect.twilio.usage.report</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_usage_reports" name="Usage reports" parent="menu_connect_twilio"
+              action="usage_report_action" sequence="64" groups="connect.group_admin"/>
+</odoo>

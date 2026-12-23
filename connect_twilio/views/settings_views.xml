@@ -171,7 +171,18 @@
                                             class="btn-secondary" colspan="2"/>
                                 </group>
                                 <group string="Publication">
+                                    <field name="twilio_manage_usage_triggers"/>
+                                    <field name="twilio_manage_event_streams"/>
+                                    <field name="twilio_manage_bulk_exports"/>
+                                    <field name="twilio_read_bulk_files"/>
+                                    <field name="twilio_buy_numbers"/>
+                                    <field name="twilio_release_numbers"/>
+                                    <field name="twilio_manage_addresses"/>
+                                    <field name="twilio_porting"/>
+                                    <field name="twilio_manage_porting" invisible="not twilio_porting"/>
                                     <field name="twilio_allow_routing"/>
+                                    <field name="twilio_manage_byoc" invisible="not twilio_allow_routing"/>
+                                    <field name="twilio_byoc_route_id" invisible="not twilio_byoc_route_id"/>
                                     <field name="twilio_manage_sip_access" invisible="not twilio_allow_routing"/>
                                     <field name="twilio_message_fallback_url" placeholder="https://backup.example.org/"/>
                                     <div colspan="2" class="text-muted">
@@ -456,6 +467,25 @@
                                 </group>
                             </group>
                             <field name="twilio_queue_inventory" nolabel="1" invisible="not twilio_queue_inventory"/>
+                        </page>
+                        <page string="Account alerts" name="twilio_account_alerts" groups="connect.group_admin">
+                            <group>
+                                <group>
+                                    <field name="twilio_diagnostic_day" invisible="twilio_diagnostic_sid"/>
+                                    <field name="twilio_diagnostic_sid" placeholder="Optional NO…"/>
+                                    <field name="twilio_diagnostic_legacy"/>
+                                    <button name="action_twilio_diagnostics" type="object" string="Read account alerts"
+                                            class="btn-primary" invisible="twilio_region != 'us1'"/>
+                                </group>
+                                <group>
+                                    <div colspan="2" class="text-muted">
+                                        Read a UTC day or one alert SID. Monitor Alerts are the default.
+                                        Only identifiers, timestamps, levels, codes and recognized Connect routes are shown.
+                                        The account must use US1.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_diagnostic_result" invisible="not twilio_diagnostic_result" nolabel="1"/>
                         </page>
                         <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
                             <separator string="Search Twilio calls"/>

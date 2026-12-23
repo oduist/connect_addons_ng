@@ -60,6 +60,9 @@ Operators have read-only access to the queues they belong to and their journals.
 
 ## Consult a colleague and transfer
 
+The call history keeps the original conversation and start time when a
+colleague joins. A later connection does not restart the call clock.
+
 On a call routed through a conference, open **Conference** from the call
 card or use **Twilio → Conferences** while connected. The conference is
 visible to you only while you are a participant. The call stays in your
@@ -158,3 +161,30 @@ confirm permission to call the same destination.
 If a phone registers but cannot place calls, tell the administrator which
 phone and network you used and when the call failed. Registration and
 calling permissions are checked separately. Do not send your SIP password.
+
+### Checking call charges
+
+Ask your administrator for a current rate if you need an estimate before
+a call. A rate is a unit price. The call's final cost can include several
+legs. Give the administrator the call time and reference when a charge
+needs checking.
+
+If calls fail immediately after switching offices or VPNs, mention the
+network change when reporting the issue. Your administrator can check
+the allowed address range without changing your phone credentials.
+
+### Carrier routing
+
+On click-to-call and conference calls, **Carrier route requested** in
+the Twilio tab means Connect requested the company's configured carrier
+for the external customer leg. It does not confirm that the carrier answered.
+Use the normal call status to check the outcome. A carrier configuration
+warning needs administrator attention.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The hint describes a call leg. An **ended** event without a reason only confirms that the leg ended.
+The administrator can investigate the technical event.

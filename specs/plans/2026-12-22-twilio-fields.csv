@@ -4,12 +4,12 @@ api_v2010,CreateApplication UpdateApplication,body,ApiVersion,Ограничен
 api_v2010,CreateCall,body,ApplicationSid,Другой шаг,Начальные инструкции задаёт TwiML или URL. Публикация приложения и его использование телефоном проверены отдельно.
 api_v2010,CreateMessage,body,ApplicationSid,Другой шаг,"Статусы возвращаются в Odoo по StatusCallback. Когда он задан, Twilio игнорирует ApplicationSid."
 api_v2010,UpdateParticipant,body,BeepOnExit EndConferenceOnExit WaitMethod WaitUrl,Расширение,"Для текущего участника проверены удержание, звук и подсказки. Дополнительные настройки выхода и ожидания не проверены."
-api_v2010,CreateCall CreateParticipant,body,Byoc CallReason CallToken CallerDisplayName CallerId ClientNotificationUrl Passports,Особый случай,"Дополнительная маршрутизация, идентификация, брендирование и уведомления клиентских устройств требуют отдельных сценариев."
-api_v2010,CreateSipDomain UpdateSipDomain,body,ByocTrunkSid EmergencyCallerSid EmergencyCallingEnabled Secure VoiceFallbackMethod VoiceFallbackUrl,Особый случай,"Транк, параметры экстренных звонков, обязательное защищённое соединение и резервный URL требуют проверки существующего домена и устройств."
+api_v2010,CreateCall,body,Byoc,Другой шаг,Первый запрос набирает SIP- или Client-устройство сотрудника. BYOC передаётся только внешнему телефонному плечу в TwiML или Participants.
+api_v2010,CreateCall CreateParticipant,body,CallReason CallToken CallerDisplayName CallerId ClientNotificationUrl Passports,Особый случай,"Идентификация, брендирование и уведомления клиентских устройств требуют отдельных сценариев."
+api_v2010,CreateSipDomain UpdateSipDomain,body,EmergencyCallerSid EmergencyCallingEnabled,Особый случай,Экстренные вызовы требуют предварительной настройки и проверки адреса. При подключении домена эти параметры не меняются.
 api_v2010,CreateValidationRequest,body,CallDelay Extension,Расширение,Задержка проверочного звонка и набор добавочного номера не настроены.
 api_v2010,CreateParticipant,body,CallSidToCoach,Другой шаг,Назначение конкретного сотрудника при подсказке проверено через UpdateParticipant.
 api_v2010,CreateParticipant,body,ConferenceRecord ConferenceRecordingStatusCallback ConferenceRecordingStatusCallbackEvent ConferenceRecordingStatusCallbackMethod ConferenceStatusCallback ConferenceStatusCallbackEvent ConferenceStatusCallbackMethod ConferenceTrim JitterBufferSize MaxParticipants Region WaitMethod WaitUrl,Другой шаг,Участник добавляется в уже созданную комнату. Настройки комнаты при приглашении не переопределяются. Наличие каждого такого параметра в TwiML проверяется отдельно.
-api_v2010,UpdateSipDomain,body,DomainName FriendlyName SipRegistration,Ограничение модуля,Обновление имён и политики регистрации SIP не подтверждено этими запросами.
 api_v2010,CreateParticipant,body,EmergencyAddress EmergencyCallerLocation EmergencyCallerPosition EmergencyCity EmergencyCountry EmergencyName EmergencyState EmergencyZipCode,Особый случай,Ввод адресов и местоположения для экстренных вызовов в приглашении не поддерживается.
 api_v2010,CreateCall UpdateCall,body,FallbackUrl FallbackMethod,Расширение,Резервный обработчик на уровне конкретного вызова не публикуется. Маршруты приложения настраиваются отдельно.
 api_v2010,CreateMessage,body,ForceDelivery,Twilio,Параметр зарезервирован.
@@ -36,7 +36,7 @@ api_v2010,ListConference,query,DateUpdated DateUpdated< DateUpdated> Status,Ра
 api_v2010,ListOutgoingCallerId,query,FriendlyName PhoneNumber,Расширение,Отдельная фильтрация по номеру и имени не проверена.
 api_v2010,FetchRecording,query,IncludeSoftDeleted,Ограничение модуля,Модуль не запрашивает скрытые после удаления записи через этот флаг.
 api_v2010,ListCallNotification,query,Log MessageDate MessageDate< MessageDate>,Особый случай,Фильтры старого журнала не проверены. Уведомления доступны только при поддержке прежнего API.
-api_v2010,ListApplication ListCall ListCallEvent ListCallNotification ListCallRecording ListConference ListConferenceRecording ListMedia ListMember ListMessage ListOutgoingCallerId ListParticipant ListQueue ListShortCode ListSipDomain,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
+api_v2010,ListApplication ListCall ListCallEvent ListCallNotification ListCallRecording ListConference ListConferenceRecording ListMedia ListMember ListMessage ListOutgoingCallerId ListParticipant ListQueue ListShortCode,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
 content_v1,CreateApprovalCreate,body,bid_amount,Другой шаг,Для допущенного аккаунта цена маркетингового шаблона задаётся отдельно через UpdateApprovalCreate.
 content_v1,CreateApprovalCreate,body,send_ttl_seconds,Расширение,Отдельный срок действия отправки через одобрение шаблона пока не задан.
 content_v1,ListContent ListContentAndApprovals ListLegacyContent,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
@@ -50,9 +50,7 @@ messaging_v1,ListAlphaSender ListDestinationAlphaSender ListPhoneNumber ListServ
 messaging_v2,CreateChannelsSender UpdateChannelsSender,body,friendly_name,Расширение,В панели настраивается профиль отправителя. Отдельное внутреннее имя Twilio не публикуется.
 messaging_v2,CreateChannelsSender,body,webhook,Другой шаг,Привязка маршрута к уже зарегистрированному отправителю подтверждается отдельно в UpdateChannelsSender.
 messaging_v2,ListChannelsSender,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
-
 voice_v3,ListV3Transcriptions,query,createdAfter createdBefore languageCode status,Другой шаг,Для поиска потерянного ответа проверяются все состояния и языки заданий по источнику. Ограничение периода может скрыть нужную запись.
-
 insights_v1,FetchAccountSettings,query,SubaccountSid,Изоляция,Настройки читаются для настроенного аккаунта без переключения на дочерний.
 insights_v1,UpdateAccountSettings,body,SubaccountSid,Изоляция,Подтверждённое изменение действует только в настроенном аккаунте.
 insights_v1,ListCallSummaries ListConference,query,Subaccount,Изоляция,Поиск не переключает аккаунт через фильтры.

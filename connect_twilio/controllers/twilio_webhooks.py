@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.http import request, Controller, route
 from twilio.request_validator import RequestValidator
 
@@ -88,6 +88,18 @@ class ConnectTwilioController(Controller):
         request.env['connect.call'].with_user(user).on_call_status(data)
         return 'OK'
 
+    @route('/twilio/webhook/usage', methods=['POST'], type='http', auth='public', csrf=False)
+    def usage_webhook(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
+                or request.httprequest.args):
+            return self._reject()
+        data = request.httprequest.form.to_dict()
+        webhook = request.env.ref('connect.user_connect_webhook')
+        if not request.env['connect.twilio.usage.report'].with_user(webhook).sudo()._usage_fired(data):
+            return self._reject()
+        return 'OK'
+
     def _signed_voice_data(self):
         settings = request.env['connect.settings'].sudo()
         data = request.httprequest.form.to_dict()
@@ -119,6 +131,26 @@ class ConnectTwilioController(Controller):
         except (ValueError, RecursionError):
             return None, request.make_response('Invalid JSON', status=400)
         return data, None
+
+    @route('/twilio/webhook/streams/<int:stream_id>', methods=['POST'], type='http', auth='public', csrf=False)
+    def event_stream_webhook(self, stream_id, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if (not settings.get_param('twilio_verify_requests')
+                or set(request.httprequest.args) != {'bodySHA256'}):
+            return request.make_response('Forbidden', status=403)
+        data, error = self._signed_json(settings, 2 * 1024 * 1024)
+        if error is not None:
+            return error
+        user = request.env.ref('connect.user_connect_webhook')
+        stream = request.env['connect.twilio.event.stream'].with_user(user).sudo().browse(stream_id).exists()
+        try:
+            with request.env.cr.savepoint():
+                stream._receive(data)
+        except AccessError:
+            return request.make_response('Forbidden', status=403)
+        except UserError:
+            return request.make_response('Invalid event', status=400)
+        return 'OK'
 
     @route('/twilio/webhook/batch_transcription', methods=['POST'], type='http', auth='public', csrf=False)
     def batch_transcription(self, **kw):
