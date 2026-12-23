@@ -1839,7 +1839,9 @@ hostname and validates page cursors before rebuilding the next SDK request.
 annotation feedback and the Insights CP identifier for matched conference
 legs. `connect.twilio.conference` keeps room quality and membership counts.
 `connect.call.twilio_iv_card` evaluates channel and room read rules before
-extracting sanitized results. Search by time range enriches current records
+extracting sanitized results. Active-only conference rules keep the ended room
+private. Only matched audio on a readable own leg survives on the employee card.
+Search by time range enriches current records
 only. Complete summaries cannot regress to partial. Raw device metadata,
 external links, account reports and provider notes stay out of call cards.
 

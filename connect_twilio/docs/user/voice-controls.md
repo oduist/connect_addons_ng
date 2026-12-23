@@ -141,6 +141,7 @@ means the spacing between arriving packets varied. A higher round-trip time
 indicates better speech quality.
 
 **Partial** means Twilio is still processing the call. A missing measurement
-does not indicate good or poor quality. A conference summary appears only
-when you have access to that conference. Detailed diagnostics, changes to
+does not indicate good or poor quality. After a conference ends you can see your
+own connection's audio measurements if the administrator retrieved them.
+The closed conference and other participants' actions remain private. Detailed diagnostics, changes to
 Twilio and account-wide reports are managed by an administrator.

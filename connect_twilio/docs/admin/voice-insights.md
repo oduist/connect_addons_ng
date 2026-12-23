@@ -42,7 +42,9 @@ and [metrics](https://www.twilio.com/docs/voice/voice-insights/api/call/call-met
 may arrive before the [final summary](https://www.twilio.com/docs/voice/voice-insights/api/call/call-summary-resource).
 Allow up to 30 minutes for processing. Review [quality tags](https://www.twilio.com/docs/voice/voice-insights/api/call/details-call-tags)
 with the affected connection and direction in mind. The call card shows a
-limited summary to employees with access to that connection or conference.
+limited summary to employees with access to that connection. Ended conference
+summaries are private to administrators. Operators can still see their own
+matched participant's audio metrics without seeing room or moderation events.
 
 To refresh multiple records, choose an elapsed window on **Quality history**
 or leave both dates blank for the last four hours. Call type, direction and

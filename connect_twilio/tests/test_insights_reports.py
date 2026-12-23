@@ -175,7 +175,7 @@ class TestInsightsDownload(HttpCase):
                               groups='base.group_user,connect.group_admin')
         employee = new_test_user(self.env, login='iv-member', password='local',
                                  groups='base.group_user,connect.group_user')
-        with patch.object(TwilioTransport, 'request', side_effect=InsightsHTTP(account, None)):
+        with patch.object(TwilioTransport, 'request', side_effect=InsightsHTTP(account, 'CA' + uuid4().hex)):
             job = submit(self.env[REPORT].create({'name': 'HTTP access', 'kind': 'outbound', 'approval': 'QA'}))
             job.action_refresh()
         path = '/web/content/%s/%s/csv_file/report.csv?download=true' % (REPORT, job.id)

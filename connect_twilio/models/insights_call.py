@@ -224,7 +224,8 @@ class Call(models.Model):
             call.twilio_iv_can_refresh = bool(call._twilio_root().twilio_iv_available)
 
     @api.depends_context('uid', 'company')
-    @api.depends('channels.twilio_iv_at', 'channels.twilio_iv_quality', 'channels.call')
+    @api.depends('channels.twilio_iv_at', 'channels.twilio_iv_quality', 'channels.call',
+                 'channels.twilio_insights_member_audio', 'channels.twilio_member_user')
     def _compute_insights_card(self):
         # Apply the employee's channel and conference rules before reading
         # the allowlisted text. No raw SID, address or event detail is exposed.
@@ -233,9 +234,13 @@ class Call(models.Model):
         if account and self.ids:
             legs = self.env['connect.channel'].search([('call', 'in', self.ids)], order='id')
             for leg in legs.sudo():
-                if leg.twilio_account_sid == account and leg.twilio_iv_quality:
+                if leg.twilio_account_sid != account:
+                    continue
+                audio = leg.twilio_insights_member_audio if leg.twilio_member_user.id == self.env.uid else False
+                metrics = '\n'.join(filter(None, (leg.twilio_iv_quality, audio)))
+                if metrics:
                     lines = summaries[leg.call.id]
-                    lines.append('Connection %d · %s' % (len(lines) + 1, leg.twilio_iv_quality))
+                    lines.append('Connection %d · %s' % (len(lines) + 1, metrics))
             rooms = self.env['connect.twilio.conference'].search([('call_id', 'in', self.ids)])
             for room in rooms.sudo():
                 if room.account_sid == account and room.twilio_iv_room:

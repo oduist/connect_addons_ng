@@ -193,7 +193,9 @@ class TestVoiceInsights(AudioCommon):
         room = self._room()
         self.service.second_page = True
         self.settings.action_twilio_sync_conferences()
-        self.assertIn('High jitter', self.call.with_user(self.owner).twilio_iv_card)
+        self.assertIn('High jitter', self.call.twilio_iv_card)
+        self.assertFalse(room.with_user(self.owner).has_access('read'))
+        self.assertFalse(self.call.with_user(self.owner).twilio_iv_card)
         self.assertFalse(room.with_user(self.other).has_access('read'))
         self.assertEqual(self.service.requests[-1][3]['PageToken'], 'second')
         with self.assertRaises(AccessError):
@@ -204,6 +206,10 @@ class TestVoiceInsights(AudioCommon):
         self.leg.action_twilio_participant_quality()
         self.assertIn('Loss 0.3%', self.leg.twilio_insights_member_quality)
         self.assertIn('Mute · 1', self.leg.twilio_insights_member_quality)
+        card = self.call.with_user(self.owner).twilio_iv_card
+        self.assertIn('Loss 0.3%', card)
+        self.assertNotIn('Mute', card)
+        self.assertNotIn('High jitter', card)
         self.assertNotIn('secret', self.leg.twilio_insights_member_quality)
         self.service.member['call_sid'] = 'CA' + uuid4().hex
         with self.assertRaises(UserError):

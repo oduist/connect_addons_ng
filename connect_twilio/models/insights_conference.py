@@ -88,7 +88,8 @@ class Conference(models.Model):
         for leg in local:
             key = matches[leg.sid]
             if key != leg.twilio_insights_participant:
-                leg.write({'twilio_insights_participant': key, 'twilio_insights_member_quality': False})
+                leg.write({'twilio_insights_participant': key, 'twilio_insights_member_quality': False,
+                           'twilio_insights_member_audio': False})
         self.twilio_iv_count = '%s of %s participants matched local connections' % (len(local), len(matches))
         return reload_form()
 
@@ -98,6 +99,7 @@ class Channel(models.Model):
 
     twilio_insights_participant = fields.Char('Insights participant', groups=ADMIN, readonly=True, copy=False)
     twilio_insights_member_quality = fields.Text('Participant quality', groups=ADMIN, readonly=True, copy=False)
+    twilio_insights_member_audio = fields.Text('Participant audio', groups=ADMIN, readonly=True, copy=False)
 
     def action_twilio_participant_quality(self):
         self._twilio_admin_leg(ended=True)
@@ -112,11 +114,13 @@ class Channel(models.Model):
             raise UserError('The participant does not belong to this call.')
         lines = [ROOM_STATES.get(selected(row.processing_state, ROOM_STATES), 'Status unavailable')]
         lines.extend(streams(row.metrics, 'Participant'))
+        audio = '\n'.join(lines[1:])
         for kind in ('hold', 'unhold', 'mute', 'unmute', 'coach'):
             events = obj(row.events).get(kind)
             if isinstance(events, list):
                 lines.append('%s · %d' % (kind.title(), len(events)))
-        self.twilio_insights_member_quality = '\n'.join(lines)
+        self.write({'twilio_insights_member_quality': '\n'.join(lines), 'twilio_insights_member_audio': audio})
+        self.call.invalidate_recordset(['twilio_iv_card'])
         return reload_form()
 
 
