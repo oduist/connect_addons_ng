@@ -1887,3 +1887,14 @@ documented Auth/Calls path is the default. Never mirror writes across paths.
 Protect list identifiers and review fields from operator and webhook RPC.
 Retirement checks actual IP mappings and any used compatibility bindings.
 The SIP password workflow and routes are independent of these actions.
+
+### Account rates (ADR-120)
+
+`connect.settings.action_twilio_rates` is a US1 administrator-only read.
+Pricing v1 SMS, phone numbers and legacy Voice plus v2 Voice and Trunking
+cover country directories, country details and applicable E.164 number
+lookups. Validate market, currency and origin/destination before displaying
+the full rate bands. Restrict the Pricing transport to GET on the exact
+host. Keep masked output separate from `connect.channel` charges and
+`connect.message` receipts. Reset shared draft numbers on success and scope
+change. An incomplete directory or failed lookup produces no partial result.

@@ -158,3 +158,10 @@ confirm permission to call the same destination.
 If a phone registers but cannot place calls, tell the administrator which
 phone and network you used and when the call failed. Registration and
 calling permissions are checked separately. Do not send your SIP password.
+
+### Checking call charges
+
+Ask your administrator for a current rate if you need an estimate before
+a call. A rate is a unit price. The call's final cost can include several
+legs. Give the administrator the call time and reference when a charge
+needs checking.

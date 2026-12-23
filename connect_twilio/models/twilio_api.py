@@ -111,7 +111,9 @@ class TwilioTransport(TwilioHttpClient):
         try:
             parsed = urlsplit(url)
             valid = (parsed.scheme == 'https' and not parsed.fragment
-                     and re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc))
+                     and (parsed.netloc == 'pricing.twilio.com' and method == 'GET'
+                          or re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|'
+                                          r'conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc)))
         except ValueError:
             valid = False
         if not valid:
