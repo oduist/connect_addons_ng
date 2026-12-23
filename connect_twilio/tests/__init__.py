@@ -41,3 +41,4 @@ from . import test_sender_admin
 from . import test_rcs
 from . import test_regions
 from . import test_sms_region
+from . import test_webhook_routes

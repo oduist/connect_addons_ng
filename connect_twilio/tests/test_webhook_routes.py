@@ -1,0 +1,220 @@
+"""Exercise the actual HTTP dispatch and the effects of signed Twilio callbacks."""
+import json
+from unittest.mock import patch
+from uuid import uuid4
+from xml.etree import ElementTree
+
+from twilio.request_validator import RequestValidator
+from twilio.rest import Client
+
+from odoo.tests import HttpCase, tagged
+
+from .common import fixture_number, response
+
+
+@tagged('post_install', '-at_install')
+class TestWebhookRoutes(HttpCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.account = 'AC' + uuid4().hex
+        cls.token = uuid4().hex
+        cls.validator = RequestValidator(cls.token)
+        for key, value in (
+                ('twilio_signature_mode', 'token'), ('twilio_auto_sync', False),
+                ('account_sid', cls.account), ('auth_token', cls.token),
+                ('twilio_verify_requests', True), ('twilio_sdk_messages', True)):
+            cls.settings.set_param(key, value)
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        cls.settings.invalidate_model(['api_url'])
+        cls.source, cls.target = fixture_number(91), fixture_number(92)
+
+    def setUp(self):
+        super().setUp()
+        self.client = Client(self.account, self.token)
+        self.startPatcher(patch.object(type(self.settings), 'get_client', return_value=self.client))
+        self.http = self.startPatcher(patch.object(
+            self.client.http_client, 'request', side_effect=AssertionError('Unexpected REST request')))
+        self.voice = dict(AccountSid=self.account, CallSid='CA' + uuid4().hex, CallStatus='in-progress',
+                          From=self.source, Caller=self.source, To=self.target, Called=self.target,
+                          Direction='inbound')
+
+    def _post(self, path, form, *, signed=True, code=200):
+        url = self.base_url() + '/twilio/webhook/' + path
+        headers = {}
+        payload = form
+        if path in ('voice_message', 'link_event'):
+            headers['Content-Type'] = 'application/json'
+            payload = json.dumps(form)
+            url += '?bodySHA256=' + self.validator.compute_hash(payload)
+            form = {}
+        if signed:
+            headers['X-Twilio-Signature'] = self.validator.compute_signature(
+                url.replace('http:', 'https:'), form)
+        result = self.url_open(url, data=payload, headers=headers)
+        self.assertEqual(result.status_code, code, path)
+        return result.text
+
+    def test_require_signature_and_account_on_every_route(self):
+        # No record lookup, TwiML rendering or network access before authentication.
+        for path in (
+                'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/1/manager',
+                'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
+                'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
+                'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',
+                'connect.callflow/call_action/1', 'callaction', 'twiml/1', 'message', 'message_status',
+                'queue/1/render_wait_app', 'queue/1/on_action', 'queue/1/answer/1', 'queue/1/leg_status/1',
+                'queue/1/bridge/1', 'queue/1/digit/1', 'queue/1/redirect/1'):
+            data = {'account_sid': self.account} if path == 'link_event' else self.voice
+            account_key = 'account_sid' if path == 'link_event' else 'AccountSid'
+            with self.subTest(path=path, check='unsigned'):
+                self._post(path, data, signed=False, code=403)
+            with self.subTest(path=path, check='foreign_account'):
+                self._post(path, {**data, account_key: 'AC' + uuid4().hex}, code=403)
+        self.http.assert_not_called()
+
+    def _app(self):
+        return self.env['connect.twilio.twiml'].create({
+            'name': 'HTTP test', 'twiml': '<Response><Say>Selected destination</Say></Response>'})
+
+    def test_did_gather_and_legacy_dial_action(self):
+        app = self._app()
+        exten = self.env['connect.twilio.exten'].create({
+            'number': str(uuid4().int % 10000000 + 10000000), 'dst': 'connect.twilio.twiml,%s' % app.id})
+        flow = self.env['connect.twilio.callflow'].create({
+            'name': 'HTTP test', 'gather_input': True, 'voicemail_enabled': True,
+            'voicemail_prompt': 'Please leave a message',
+            'choices': [(0, 0, {'choice_digits': '3', 'exten': exten.id, 'speech': 'sales'})]})
+        self.env['connect.twilio.number'].create({
+            'phone_number': self.target, 'destination': 'callflow', 'callflow': flow.id,
+            'twilio_account_sid': self.account})
+        initial = ElementTree.fromstring(self._post('number', self.voice))
+        path = 'callflow/%s/gather' % flow.id
+        self.assertIn('/twilio/webhook/' + path, initial.find('Gather').get('action'))
+        for answer in (dict(Digits='3'), dict(SpeechResult='sales')):
+            twiml = ElementTree.fromstring(self._post(path, dict(self.voice, **answer)))
+            self.assertEqual(twiml.findtext('Say'), 'Selected destination')
+        for model in ('connect.twilio.callflow', 'connect.callflow'):
+            path = '%s/call_action/%s' % (model, flow.id)
+            reply = ElementTree.fromstring(self._post(path, dict(self.voice, DialCallStatus='busy')))
+            self.assertIn('/twilio/webhook/vm_recordingstatus', reply.find('Record').get('recordingStatusCallback'))
+            self.assertEqual(reply.findtext('Say'), flow.voicemail_prompt)
+        self.assertIsNotNone(ElementTree.fromstring(self._post('callaction', self.voice)).find('Hangup'))
+        self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', self.voice['CallSid'])]), 1)
+        self.http.assert_not_called()
+
+    def test_caller_id_verification_only_updates_the_local_request(self):
+        number = self.env['connect.twilio.outgoing_callerid'].create({
+            'number': self.target, 'friendly_name': 'HTTP test', 'validation_code': '251043'})
+        sid = 'PN' + uuid4().hex
+        reply = dict(self.voice, VerificationStatus='success', OutgoingCallerIdSid=sid)
+        self._post('outgoing_callerid', reply)
+        self._post('outgoing_callerid', dict(reply, OutgoingCallerIdSid='PN' + uuid4().hex))
+        number.invalidate_recordset()
+        self.assertEqual((number.status, number.sid, number.twilio_account_sid), ('validated', sid, self.account))
+        self.assertFalse(number.validation_code)
+        self.http.assert_not_called()
+
+    def _root(self):
+        leg = self.env['connect.channel'].create({
+            'sid': self.voice['CallSid'], 'status': 'ringing', 'technical_direction': 'inbound',
+            'twilio_account_sid': self.account, 'called': self.target, 'caller': self.source})
+        self.env['connect.call'].process_call_event(leg)
+        return leg
+
+    def test_conference_progress_and_recording_callbacks(self):
+        leg = self._root()
+        room = self.env['connect.twilio.conference'].create({
+            'root_id': leg.id, 'customer_id': leg.id, 'call_id': leg.call.id,
+            'account_sid': self.account, 'caller_id': self.target, 'record': True, 'sid': 'CF' + uuid4().hex})
+        leg.write({'twilio_room_id': room.id, 'twilio_role': 'customer', 'twilio_label': uuid4().hex})
+        root = 'conference/%s/' % room.id
+        path = root + 'leg/%s' % leg.id
+        self._post(path, dict(self.voice, CallSid='CA' + uuid4().hex), code=403)
+        self._post(path, dict(self.voice, SequenceNumber='3'))
+        self._post(path, dict(self.voice, CallStatus='ringing', SequenceNumber='2'))
+        leg.invalidate_recordset()
+        self.assertEqual((leg.status, leg.twilio_sequence), ('in-progress', 4))
+        recording = dict(AccountSid=self.account, ConferenceSid=room.sid,
+                         RecordingSid='RE' + uuid4().hex, RecordingStatus='in-progress')
+        self._post(root + 'recording', dict(recording, ConferenceSid='CF' + uuid4().hex), code=403)
+        self._post(root + 'recording', recording)
+        self._post(root + 'recording', dict(recording, RecordingStatus='absent'))
+        self._post(root + 'recording', recording)
+        room.invalidate_recordset()
+        self.assertEqual((room.recording_sid, room.recording_status), (recording['RecordingSid'], 'absent'))
+        self.http.assert_not_called()
+
+    def test_recording_lookup_retry_then_replay(self):
+        leg = self._root()
+        sid = 'RE' + uuid4().hex
+        source = 'https://api.twilio.com/2010-04-01/Accounts/%s/Recordings/%s' % (self.account, sid)
+        body = dict(self.voice, RecordingSid=sid, RecordingStatus='completed',
+                    RecordingUrl='https://invalid.example/file', RecordingDuration='999')
+        remote = dict(account_sid=self.account, sid=sid, call_sid=leg.sid, source='DialVerb',
+                      media_url=source, duration='16', status='completed')
+        self.http.side_effect = [TimeoutError(), response(remote)]
+        for code in (503, 200, 200):
+            self._post('recordingstatus', body, code=code)
+        saved = self.env['connect.recording'].search([('sid', '=', sid)])
+        self.assertEqual((saved.call, saved.channel, saved.media_url, saved.duration), (leg.call, leg, source, 16))
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_queue_leg_answer_and_bridge(self):
+        caller = self._root()
+        queue = self.env['connect.twilio.queue'].create({'name': 'HTTP bridge', 'sid': 'QU' + uuid4().hex})
+        entry = self.env['connect.twilio.queue.entry'].create({'queue_id': queue.id, 'caller_sid': caller.sid})
+        leg = self.env['connect.channel'].create({
+            'call': caller.call.id, 'parent_sid': caller.sid, 'parent_channel': caller.id,
+            'sid': 'CA' + uuid4().hex, 'status': 'queued', 'twilio_account_sid': self.account,
+            'twilio_queue_entry_id': entry.id, 'technical_direction': 'outbound-api'})
+        path = 'queue/%s/' % queue.id
+        agent = dict(self.voice, QueueSid=queue.sid, CallSid=leg.sid, CallStatus='ringing', Direction='outbound-api')
+        self._post(path + 'leg_status/%s' % leg.id, dict(agent, SequenceNumber='1'))
+        leg.invalidate_recordset()
+        self.assertEqual((leg.status, leg.twilio_queue_sequence), ('ringing', 2))
+        self.http.side_effect = [response(dict(queue_sid=queue.sid, call_sid=caller.sid, position=1, wait_time=7))]
+        answer = self._post(path + 'answer/%s' % leg.id, agent)
+        bridge = 'bridge/%s' % entry.id
+        dial = ElementTree.fromstring(answer).find('Dial/Queue')
+        self.assertEqual(dial.text, queue.name)
+        self.assertIn('/twilio/webhook/' + path + bridge, dial.get('url'))
+        for seconds in ('8', '15'):
+            self._post(path + bridge, dict(self.voice, DequeingCallSid=leg.sid, QueueTime=seconds))
+        entry.invalidate_recordset()
+        leg.invalidate_recordset()
+        self.assertTrue(entry.connected_at)
+        self.assertEqual((entry.reserved_sid, entry.wait_seconds, leg.status), (leg.sid, 8, 'in-progress'))
+        self.http.assert_called_once()
+
+    def test_queue_exit_requires_matching_decision_and_caller(self):
+        queue = self.env['connect.twilio.queue'].create({'name': 'Local exit', 'exit_app': self._app().id})
+        entry = self.env['connect.twilio.queue.entry'].create({
+            'queue_id': queue.id, 'caller_sid': self.voice['CallSid']})
+        path = 'queue/%s/redirect/%s' % (queue.id, entry.id)
+        self.assertIn('Hangup', self._post(path, self.voice))
+        entry.exit_reason = 'admin'
+        self.assertIn('Hangup', self._post(path, dict(self.voice, CallSid='CA' + uuid4().hex)))
+        self.assertEqual(ElementTree.fromstring(self._post(path, self.voice)).findtext('Say'), 'Selected destination')
+        self.http.assert_not_called()
+
+    def test_service_receipt_and_replays(self):
+        sid = 'SM' + uuid4().hex
+        service = 'MG' + uuid4().hex
+        message = self.env['connect.message'].sudo().create({
+            'account_sid': self.account, 'message_sid': sid, 'to_number': self.target,
+            'from_number': 'Awaiting sender', 'messaging_service_sid': service, 'twilio_sender_policy': 'pool',
+            'twilio_message_region': 'us1', 'status': 'accepted', 'direction': 'outgoing', 'message_type': 'SMS'})
+        body = dict(AccountSid=self.account, MessageSid=sid, MessagingServiceSid=service,
+                    From=self.source, To=self.target, MessageStatus='delivered')
+        for receipt in (body, body, dict(body, MessageStatus='sent'), dict(body, From=fixture_number(93))):
+            self._post('message_status', receipt)
+        message.invalidate_recordset()
+        self.assertEqual((message.status, message.twilio_actual_sender, message.from_number),
+                         ('delivered', self.source, self.source))
+        events = self.env['connect.twilio.message.event'].search([('message_sid', '=', sid)])
+        self.assertCountEqual(events.mapped('status'), ['sent', 'delivered'])
+        self.assertTrue(all(e.processed and not e.sender and not e.recipient for e in events))
+        self.http.assert_not_called()
