@@ -357,6 +357,7 @@ class TestMessagingService(ServiceCommon):
             self.settings.with_user(self.operator).action_twilio_short_inventory()
         self.settings.action_twilio_short_inventory()
         self.assertIn('44220', self.settings.twilio_service_inventory)
+        self.assertIn('Short codes found · 1', self.settings.twilio_service_inventory)
         self.assertEqual(self.api.calls[-1][3], {'PageSize': 50, 'ShortCode': '44220', 'FriendlyName': 'Orders'})
         self.settings.twilio_short_code_filter = 'bad'
         with self.assertRaises(ValidationError):

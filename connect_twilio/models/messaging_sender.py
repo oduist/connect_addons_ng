@@ -137,6 +137,7 @@ class ServicePool(models.Model):
 
     @api.onchange('operation', 'selected_sender')
     def _onchange_route_target(self):
+        self.review_revision = self.review_preview = False
         self.keep_fallback = self.short_label = self.short_current_api = False
         self.publish_status = False
         self.inbound_mode = 'keep'
@@ -165,7 +166,7 @@ class ServicePool(models.Model):
         self.env[MEMBER]._record_pool(self, rows, kinds, country=country)
         scope = ' for %s' % country if country else ''
         self._save_service({'selected_sender': False, 'short_label': False, 'short_current_api': False,
-                            'keep_fallback': False}, 'Read %s memberships%s from Twilio.' % (len(rows), scope))
+                            'keep_fallback': False}, 'Sender count%s · %s' % (scope, len(rows)))
         return True
 
     def _sender_plan(self, client, row):

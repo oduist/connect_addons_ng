@@ -87,7 +87,7 @@ class ServiceSettings(models.Model):
             filters['friendly_name_query'] = query
         rows = read_pages(client.messaging.v1.services, 'Messaging Services', **filters)
         codes = [] if query else read_pages(client.short_codes, 'account short codes')
-        lines = ['%s · %s · %s services' % (account, region, len(rows))]
+        lines = ['%s · %s · Services found · %s' % (account, region, len(rows))]
         lines.extend('%s   %s' % (r.sid, r.friendly_name) for r in check_rows(rows, 'MG', account, 'service'))
         if not query:
             lines.append('Short codes in this account')
@@ -112,7 +112,7 @@ class ServiceSettings(models.Model):
         client = messaging_client(self, services=True)
         rows = read_pages(client.short_codes, 'account short codes', **filters)
         codes = check_rows(rows, 'SC', account, 'short code')
-        lines = ['%s · %s · %s short codes' % (account, region, len(codes))]
+        lines = ['%s · %s · Short codes found · %s' % (account, region, len(codes))]
         lines.extend('%s   %s   %s' % (r.sid, r.short_code, r.friendly_name) for r in codes)
         self.twilio_service_inventory = '\n'.join(lines)
         return True
@@ -372,7 +372,7 @@ class MessagingService(models.Model):
         members = self._read_members(client) if self.operation == 'routing' else []
         report = changes(delta, before) + note
         if self.operation == 'routing':
-            report += '\nApplies to %s current memberships.' % len(members)
+            report += '\nCurrent pool size · %s' % len(members)
             report += ''.join('\n%s   %s' % (m['kind'], m['address']) for m in members)
         return report, (delta, members), lambda: self._publish_options(services, delta)
 
