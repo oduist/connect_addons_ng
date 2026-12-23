@@ -115,8 +115,10 @@ class TestServiceDelivery(ServiceCommon):
         self.assertEqual((msg.status, msg.twilio_actual_sender), ('delivered', PHONE))
         self.assertEqual((msg.body, msg.to_number), ('Your order is ready.', self.customer))
         self.settings.twilio_allow_message_removal = True
+        with self.assertRaises(AccessError):
+            msg.action_twilio_redact()
         with self.assertRaisesRegex(UserError, 'addresses'):
-            msg.sudo().action_twilio_redact()
+            msg.with_user(self.manager).action_twilio_redact()
         for key, bad in [('sid', 'SM' + uuid4().hex), ('from', '+12025550144'), ('to', '+9999999XXXX'),
                          ('account_sid', 'AC' + uuid4().hex), ('messaging_service_sid', 'MG' + uuid4().hex),
                          ('direction', 'outbound-call')]:
@@ -130,10 +132,13 @@ class TestServiceDelivery(ServiceCommon):
         self.api.on_send = lambda row: row.update(to=self.customer[:-4] + 'XXXX')
         msg = self.send(twilio_obfuscate_phone=True)
         self.assertEqual(msg.status, 'unconfirmed')
-        self.assertFalse(msg.message_sid or msg.twilio_can_match)
-        msg.sudo().twilio_candidate_sid = next(iter(self.api.sent))
+        with self.assertRaises(AccessError):
+            msg.action_twilio_match_send()
+        admin = msg.with_user(self.manager)
+        self.assertFalse(admin.message_sid or admin.twilio_can_match)
+        admin.twilio_candidate_sid = next(iter(self.api.sent))
         with self.assertRaises(ValidationError):
-            msg.sudo().action_twilio_match_send()
+            admin.action_twilio_match_send()
 
     def test_private_retry_must_keep_flags_and_still_be_allowed(self):
         self.api.service['sticky_sender'] = False
