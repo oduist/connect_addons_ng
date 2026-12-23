@@ -34,6 +34,11 @@ from . import conference
 from . import conference_controls
 from . import conference_routes
 from . import conference_recording
+from . import recording_access
+from . import recording_controls
+from . import recording_results
+from . import voice_configuration
+from . import batch_transcription
 from . import catalog
 from . import content_admin
 from . import routing
@@ -54,3 +59,10 @@ from . import rcs_route
 from . import rcs_content
 from . import rcs
 from . import shortcuts
+
+from . import insights_settings
+from . import insights_call
+from . import insights_conference
+from . import insights_report
+
+from . import dialing_permissions

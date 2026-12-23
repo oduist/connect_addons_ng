@@ -120,6 +120,27 @@ class ConnectTwilioController(Controller):
             return None, request.make_response('Invalid JSON', status=400)
         return data, None
 
+    @route('/twilio/webhook/batch_transcription', methods=['POST'], type='http', auth='public', csrf=False)
+    def batch_transcription(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if not settings.get_param('twilio_verify_requests'):
+            return request.make_response('Forbidden', status=403)
+        data, error = self._signed_json(settings, 1024 * 1024)
+        if error is not None:
+            return error
+        if not isinstance(data, dict) or data.get('accountId') != settings.get_param('account_sid'):
+            return request.make_response('Forbidden', status=403)
+        try:
+            with request.env.cr.savepoint():
+                accepted = request.env['connect.recording'].sudo()._twilio_batch_callback(data)
+        except UserError:
+            return request.make_response('Unmatched transcription', status=400)
+        if accepted is None:
+            return request.make_response('Recording not ready', status=503)
+        if not accepted:
+            return request.make_response('Unknown transcription', status=400)
+        return 'OK'
+
     @route('/twilio/webhook/link_event', methods=['POST'], type='http', auth='public', csrf=False)
     def link_event_webhook(self, **kw):
         settings = request.env['connect.settings'].sudo()

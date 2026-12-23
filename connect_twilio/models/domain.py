@@ -331,7 +331,7 @@ class Domain(models.Model):
                 callerId=callerId,
                 timeLimit=call_duration_limit,
                 record="record-from-answer",
-                recordingStatusCallback=record_status_url,
+                recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url,
             )
         else:
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
@@ -383,7 +383,7 @@ class Domain(models.Model):
             options = {'timeout': 60}
             if employee.record_calls:
                 options.update(record='record-from-answer',
-                               recording_status_callback=callback_url(self.env, 'recordingstatus'))
+                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus'))
             return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
         except ValidationError:
             return denied

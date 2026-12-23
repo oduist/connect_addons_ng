@@ -106,6 +106,10 @@ def main():
         if not isinstance(result.status_code, int) or not 200 <= result.status_code < 600:
             return result
         location = urlsplit(uri)
+        # Client default removal is in the docs but has no operation in
+        # this schema. It is not a deletion of a profile named Default.
+        if method == 'DELETE' and location.path == '/v2/Configurations/Client/Default':
+            return result
         # A concrete Recording route must win over the generic {Type} alias.
         matches = sorted(((length, spec, op) for pattern, length, spec, op
                           in index.get((method, location.hostname), []) if pattern.fullmatch(location.path)),

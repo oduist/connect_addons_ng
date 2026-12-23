@@ -125,7 +125,7 @@ class TestTwilioRecordingControls(TransactionCase):
         root = 'https://api.twilio.com/2010-04-01/Accounts/%s/Calls/%s/Recordings' % (account, channel.sid)
         self.assertEqual(start.args, ('POST', root + '.json'))
         self.assertEqual(start.kwargs['data']['RecordingChannels'], 'dual')
-        self.assertEqual(start.kwargs['data']['RecordingStatusCallbackEvent'], ['completed'])
+        self.assertEqual(start.kwargs['data']['RecordingStatusCallbackEvent'], ['completed', 'absent'])
         self.assertEqual(find.args, ('GET', root + '.json'))
         self.assertEqual(stop.args, ('POST', root + '/' + active['sid'] + '.json'))
         self.assertEqual(stop.kwargs['data']['Status'], 'stopped')
@@ -393,7 +393,7 @@ class TestTwilioRecordingControls(TransactionCase):
         with patch.object(type(self.Settings), 'get_client', return_value=client), \
                 patch.object(client.http_client, 'request') as http:
             for bad in [dict(AccountSid='ACother'), dict(RecordingSid='RE../../'),
-                        dict(RecordingStatus='absent'), dict(RecordingStatus='in-progress')]:
+                        dict(RecordingStatus='invalid'), dict(RecordingStatus='in-progress')]:
                 self.assertFalse(records.on_recording_status(dict(form, **bad)))
             http.assert_not_called()
             for bad in [dict(account_sid='ACother'), dict(call_sid='CAother'), dict(sid='REother'),

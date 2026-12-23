@@ -34,5 +34,13 @@
             <field name="code">model._cron_twilio_reconcile()</field>
             <field name="state">code</field>
         </record>
+        <record id="twilio_expire_insights" model="ir.cron">
+            <field name="name">Expire Twilio Voice Insights exports</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">hours</field>
+            <field name="model_id" ref="model_connect_twilio_insights_report"/>
+            <field name="code">model._cron_expire_insights()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>
