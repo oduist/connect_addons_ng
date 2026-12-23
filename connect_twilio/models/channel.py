@@ -12,7 +12,7 @@ from twilio.twiml.voice_response import VoiceResponse
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 from .settings import MAX_EXTEN_LEN
-from .twilio_api import callback_url, paid_request, request as api_request, valid_sid
+from .twilio_api import paid_request, request as api_request, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -205,13 +205,6 @@ class Channel(models.Model):
         try:
             settings = self.env['connect.settings'].sudo()
             kwargs = settings._twilio_capture_options()
-            if settings.get_param('api_url'):
-                kwargs.update({
-                    'recording_status_callback': callback_url(self.env, 'recordingstatus'),
-                })
-
-            else:
-                kwargs.pop('recording_status_callback_event')
 
             def start():
                 resource = settings.get_client().calls(channel.sid).recordings

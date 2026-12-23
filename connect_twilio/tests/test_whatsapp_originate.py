@@ -35,6 +35,8 @@ class TestWhatsappOriginate(TwilioTestCommon):
             'twilio_account_sid': 'ACtest', 'is_default': True})
         cls.settings = cls.env['connect.settings'].sudo()
 
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://pbx.example.com/')
+        cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('account_sid', 'ACtest')
         cls.grant = cls.env['connect.twilio.whatsapp.permission'].create({
             'account_sid': 'ACtest', 'sender': '+19990001111', 'recipient': '+37360681783',

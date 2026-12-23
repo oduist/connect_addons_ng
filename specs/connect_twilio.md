@@ -1798,3 +1798,76 @@ GET `/twilio/recording/<id>/payload/<result>/<payload>` requires an authenticate
 administrator and a fresh matching selection. A bounded server download resolves
 the SDK's HTTP 307 JSON data pointer. No third-party data or temporary URL is stored.
 Remote result removal is controlled separately from recording deletion.
+
+### Voice configurations and batch processing (ADR-118)
+
+`connect.twilio.recording.configuration` is an administrator-only typed catalog
+for US1 account defaults, recording, transcription, Client and redaction profiles.
+There is no direct operator or webhook ACL. The settings selectors reference
+verified profiles. `_twilio_capture_options` sends explicit parameters, a named
+RecordingConfigurationId or no overrides. A 15-minute digest, row lock, remote
+check and reviewer binding gate writes. Redaction additionally uses If-Match.
+The Client beta, publishing, automatic processing and S3 transfer are opt-in.
+After an ambiguous delete, only a 404 with code 20404 on the original resource
+allows a refresh to mark it removed. Other failures leave it pending.
+
+`connect.recording` stores a unique job per account, profile ID, state, error code,
+external media fingerprint, optional conversation and the review reference.
+`action_twilio_start_batch` submits once with an idempotency key. A timeout
+requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
+expected or existing job. `POST /twilio/webhook/batch_transcription` validates
+signed JSON and account, region, job, configuration, call and recording before
+using sentences. A missing recording initially returns 503. Replays cannot
+overwrite a final result. Unavailable audio receives no text. A verified
+Conversation Orchestrator copy can be recovered with `action_twilio_recover_text`.
+The two named Voice recording and transcription creates use the SDK client directly.
+SDK 9.14.1 attempts to read an unset id_or_unique_name on a 201 response.
+No second create is attempted to recover that response.
+Paginated v3 and communication queries use the SDK client with only the documented
+lower-camel-case page keys. See [setup and limits](../connect_twilio/docs/admin/recordings.md).
+
+### Voice Insights (ADR-119)
+
+`connect.settings` separates reads, annotation changes, account features and
+report submissions. All are disabled by default and reset on account/region
+changes. V1 quality reads require current Advanced Features on the configured
+US1 account. Remote updates check a 15-minute, administrator-bound revision
+and current remote settings or annotation. The transport permits the Insights
+hostname and validates page cursors before rebuilding the next SDK request.
+
+`connect.channel` retains filtered summaries, event and metric aggregates,
+annotation feedback and the Insights CP identifier for matched conference
+legs. `connect.twilio.conference` keeps room quality and membership counts.
+`connect.call.twilio_iv_card` evaluates channel and room read rules before
+extracting sanitized results. Active-only conference rules keep the ended room
+private. Only matched audio on a readable own leg survives on the employee card.
+Search by time range enriches current records
+only. Complete summaries cannot regress to partial. Raw device metadata,
+external links, account reports and provider notes stay out of call cards.
+
+`connect.twilio.insights.report` is an administrator-only export job.
+A reviewed request submits once. Status and downloads use the returned ID
+and account, the exact period and filters for account reports, and per-page
+path and direction checks for numbers. The local payload is private database
+data. Computed JSON and CSV downloads expire after five days. The hourly
+`_cron_expire_insights` clears expired results. No public media link, new
+webhook or operator access to the report model is provided.
+
+Insights list refreshes use typed optional search dimensions. The account,
+paging and time window cannot be overridden through these filters. `HasTag`
+is a boolean, followed by an exact local tag comparison. Additional filters
+clear after a successful query or account change.
+
+### Voice geographic permissions (ADR-110)
+
+The administrator-only `connect.settings` form supports Voice v1 country
+search, country and high-risk prefix reads, subaccount inheritance and
+explicit country bulk updates. Search filters never select a write target.
+`action_twilio_dialing_review` binds an exact country set, preserved flags
+and effective risk values to the account, region, administrator and review.
+A separate opt-in and 15-minute confirmed revision guard
+`action_twilio_dialing_apply`. Inherited country updates, broadened scope
+and unacknowledged high-risk or inheritance changes are rejected.
+`action_twilio_dialing_verify` reads unresolved changes without submitting.
+A country code is insufficient to predict whether a call is permitted.
+Voice and SMS permission controls remain independent.

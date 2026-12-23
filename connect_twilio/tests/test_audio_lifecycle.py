@@ -39,7 +39,8 @@ class TestAudioLifecycle(AudioCommon):
         self.assertTrue(all(c.args[0] == 'GET' for c in self.http.call_args_list))
 
     def test_single_track_always_uses_mono(self):
-        self.settings.write({'twilio_recording_track': 'inbound', 'twilio_recording_mono': False})
+        self.settings.write({'twilio_recording_track': 'inbound', 'twilio_recording_mono': False,
+                             'twilio_recording_trim': 'do-not-trim'})
         self.assertEqual(self.settings._twilio_capture_options()['recording_channels'], 'mono')
         self.http.side_effect = [response(dict(self.audio, status='in-progress'), 201)]
         self.env['connect.channel'].with_user(self.owner).start_softphone_recording({
@@ -77,7 +78,7 @@ class TestAudioLifecycle(AudioCommon):
             rec.sync()
 
     def test_s3_copy_survives_removal_and_cannot_rebind(self):
-        self.settings.set_param('aws_s3_bucket_name', 'audio-example')
+        self.settings.write({'aws_s3_bucket_prefix': 'audio-', 'aws_s3_bucket': 'example'})
         self.settings.write({'s3_recordings_enabled': True, 'twilio_delete_recordings': True})
         location = 'https://audio-example.s3.us-east-1.amazonaws.com/private/audio.mp3'
         rec = self._record(media_url=location)
@@ -143,7 +144,7 @@ class TestAudioLifecycle(AudioCommon):
         self.http.side_effect = [response(dict(self.audio, duration='601'))]
         with self.assertRaises(UserError):
             rec.action_twilio_release_audio()
-        self.settings.set_param('aws_s3_bucket_name', 'audio-example')
+        self.settings.write({'aws_s3_bucket_prefix': 'audio-', 'aws_s3_bucket': 'example'})
         self.settings.s3_recordings_enabled = True
         external = dict(self.audio, media_url='https://audio-example.s3.amazonaws.com/test.mp3')
         self.http.side_effect = [response(external), response(external)]

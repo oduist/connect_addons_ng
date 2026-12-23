@@ -17,7 +17,8 @@ class TestVoiceRouting(TwilioTestCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
-        cls.settings.set_param('api_url', 'https://pbx.example.com/')
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://pbx.example.com/')
+        cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('account_sid', 'AC' + 'a' * 32)
         cls.settings.set_param('auth_token', 'voice_test_token')
         cls.settings.set_param('twilio_verify_requests', True)
@@ -35,7 +36,27 @@ class TestVoiceRouting(TwilioTestCommon):
         cls.data = {'Caller': '+12025550128', 'Called': '+12025550129', 'Direction': 'inbound',
                     'CallStatus': 'in-progress'}
 
+    def test_record_with_profile_omits_composition_and_callbacks(self):
+        from .voice_profile_http import VoiceHTTP
+        self.agent.record_calls = True
+        self.settings.set_param('twilio_conference_outbound', False)
+        self.settings.set_param('twilio_publish_voice_profiles', True)
+        service = VoiceHTTP(self.settings.get_param('account_sid'))
+        profile = self.env['connect.twilio.recording.configuration'].create({
+            'name': 'calls', 'kind': 'Recording', 'change_note': 'Costs reviewed'})
+        with patch.object(TwilioTransport, 'request', side_effect=service):
+            profile.action_review()
+            profile.with_context(twilio_review_revision=profile.review_revision).action_publish()
+        self.settings.set_param('twilio_capture_profile_id', profile)
+        result = {'sid': 'CA' + '8' * 32, 'account_sid': service.account}
+        with patch.object(TwilioTransport, 'request', return_value=response(result, 201)) as http:
+            self.settings.with_user(self.agent.user).originate_call(self.data['Caller'])
+        data = http.call_args.kwargs['data']
+        self.assertEqual(data['RecordingConfigurationId'], profile.remote_id)
+        self.assertFalse(set(data).intersection({'RecordingChannels', 'RecordingTrack', 'RecordingStatusCallback'}))
+
     def test_sdk_originating_call_preserves_leg_and_recording_parameters(self):
+        self.settings.set_param('twilio_recording_trim', 'trim-silence')
         self.agent.record_calls = True
         self.settings.set_param('twilio_conference_outbound', False)
         result = {'sid': 'CA' + '8' * 32, 'account_sid': self.settings.get_param('account_sid')}

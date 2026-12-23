@@ -379,9 +379,6 @@ class Settings(models.Model):
                 user.connect_user.sudo(), number, callerId, partner_id, to)
             return
         record = user.connect_user.record_calls
-        record_status_url = urljoin(
-            api_url, "twilio/webhook/recordingstatus#e={}".format(edge)
-        )
         # The leg created here is an ordinary voice call to the agent's
         # browser client; only the TwiML it executes talks WhatsApp. A
         # "whatsapp:" caller ID is meaningless as the From of that voice leg
@@ -403,8 +400,7 @@ class Settings(models.Model):
             from_=client_leg_caller_id,
             status_callback=status_url,
             record=record,
-            recording_status_callback=record_status_url,
-            **self.sudo()._twilio_capture_options(),
+            **(self.sudo()._twilio_capture_options() if record else {}),
             status_callback_event=["initiated", "ringing", "answered", "completed"],
         )
 

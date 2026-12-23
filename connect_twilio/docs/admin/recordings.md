@@ -63,3 +63,64 @@ Data stays out of the Odoo database. Selections are shared by administrators.
 [whole result](https://www.twilio.com/docs/marketplace/api/recording-add-on-results)
 purges all its payloads. Removing a single payload deletes its data. Deleting a
 remote transcript leaves the imported text and analysis in Odoo.
+
+## Manage Voice configurations
+
+Use **Twilio → Configuration → Voice configurations** in US1 as a Connect
+administrator. **List this type** reads a bounded catalog. To work with an existing
+resource, enter a label, select the type, supply its ID or unique name and choose
+**Load from Twilio**. A recording account default has no lookup key. Load linked
+processors first. A profile with a foreign callback or unsupported options stays
+external and cannot be published over. Local edits and deletions do not write to Twilio.
+
+| Type | Scope and checks |
+|---|---|
+| Recording | Set track, channel count, silence trimming and optional processors. The call callback points to this installation. |
+| Recording account default | Review the impact on every application using the account. Unspecified options in other workflows can inherit this default. |
+| Transcription | Choose the model, language and customer channel. The other channel is a human or AI agent. Multi-language detection requires Deepgram. Add a conversation configuration if a durable copy is authorized and needed. |
+| Redaction | Use the [supported field and category codes](https://www.twilio.com/docs/configurations/redaction/supported-fields). A partial update replaces both lists. A version check prevents a stale change. Enable the local hold before linking. |
+| Client notifications | Enable the Client Configurations switch only with [Private Beta access](https://www.twilio.com/docs/voice/api/clientconfiguration-resource). Use an authorized HTTPS URL without credentials or a query. Check the existing default before changing it. |
+
+**Review change** compares local intent with the remote resource. Record the impact
+and fee review first. Only the same administrator can apply the change within
+15 minutes, with **Allow Voice configuration changes** enabled. Confirm the
+effect before applying. A timeout requires reconciliation. Look up the result by
+name or ID and reload it. After an uncertain deletion, **Load from Twilio**
+checks the same ID. A confirmed missing profile closes the local entry without
+a second deletion. Avoid resubmission when the outcome is uncertain.
+Unlink dependants and the active capture selection before updates or removal.
+Review dependencies outside Odoo separately.
+
+For REST capture choose a verified **Capture profile** on the **Recordings** tab.
+With no selection, local options and the public HTTPS Odoo callback are sent. Selecting a named
+recording sends just its configuration ID. Selecting the recording account default
+omits the options. [These modes cannot be combined](https://www.twilio.com/docs/configurations/recording).
+Refresh profiles after editing them in Twilio or changing the public Odoo origin.
+
+## Batch transcription
+
+Keep Twilio processing off until the account and workflow are eligible. Review
+[provider limits](https://www.twilio.com/docs/configurations/batch-transcriptions),
+consent, retention, charges and access to any stored conversation. Automatic
+processing is incompatible with external storage, encryption, PCI, HIPAA
+workflows and Conversation Intelligence (classic). Connect links one recognition
+profile per capture to keep a single text owner.
+
+* For automatic transcription, choose **Expect automatic Twilio processing**
+  before linking the processor. This suppresses core recognition for newly
+  received Twilio recordings across this installation. Other providers are unchanged.
+* For **manual** jobs, open an available two-channel recording from 2 seconds to
+  8 hours long. Select a verified transcription configuration, record the review
+  and confirm **Start transcription**. Existing analysis or a pending task blocks
+  submission. For [external media](https://www.twilio.com/docs/voice/api/batch-transcription-resource)
+  additionally authorize S3 transfer. Check the sample rate and format first.
+  Connect permits WAV, MP3 and FLAC up to 3 GB from the configured bucket and
+  gives Twilio a one-hour read link. Do not copy this link into the case.
+* The generated callback is `POST /twilio/webhook/batch_transcription`. Keep
+  signature verification enabled. A completed status without sentences is not
+  text. **Check transcription** reconciles by job ID or a unique job for the
+  recording. For a lost S3 acknowledgement use the job ID from Twilio.
+* For a skipped callback over 1 MB, **Import stored text** requires an authorized
+  Conversation Orchestrator copy. Mixed or unidentifiable speech stops import.
+  A configured webhook alone cannot recover omitted text. A held file can
+  accept status but not text. Check the stored copy only after reviewing masking.
