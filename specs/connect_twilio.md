@@ -900,7 +900,14 @@ a DELETE. In-session contact and call requests skip approval.
 
 ### twilio_webhooks.py
 
-All routes under `/twilio/webhook/` with Twilio request signature validation.
+All routes under `/twilio/webhook/` use the configured signature policy. The
+[webhook evidence](plans/2026-12-22-twilio-webhooks.csv) expands the public
+POST routes into the supported queue and conference actions and allowed
+model aliases. With verification enabled, each path has a signed HTTP
+success and three HTTP 403 checks in Odoo (missing signature, mismatched
+key, foreign account). See the [audit instructions](plans/2026-12-22-twilio-progress.md).
+This measures implemented entry points separately from individual event
+types, live provider delivery and outbound REST methods.
 
 | Route | Method | Description |
 |-------|--------|-------------|
