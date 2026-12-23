@@ -95,7 +95,8 @@ class ConnectTwilioController(Controller):
                 or request.httprequest.args):
             return self._reject()
         data = request.httprequest.form.to_dict()
-        if not request.env['connect.twilio.usage.report'].sudo()._usage_fired(data):
+        webhook = request.env.ref('connect.user_connect_webhook')
+        if not request.env['connect.twilio.usage.report'].with_user(webhook).sudo()._usage_fired(data):
             return self._reject()
         return 'OK'
 

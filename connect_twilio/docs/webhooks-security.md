@@ -13,8 +13,8 @@ external host and query string when forwarding requests through a proxy.
 ## Webhook routes
 
 All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`,
-`csrf=False`, and run as the dedicated webhook user
-(`connect.user_connect_webhook`).
+`csrf=False`, and use narrowly scoped event handlers. The dedicated webhook identity
+is `connect.user_connect_webhook`.
 
 | Route | Purpose |
 |-------|---------|
@@ -28,6 +28,9 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/domain` | Inbound SIP-domain call routing. |
 | `POST /twilio/webhook/recordingstatus` | Recording status callback. |
 | `POST /twilio/webhook/vm_recordingstatus` | Voicemail recording callback. |
+| `POST /twilio/webhook/usage` | Signed UsageTrigger delivery to a matching administrator report. |
+| `POST /twilio/webhook/link_event` | Signed JSON event for a tracked Messaging Service link. |
+| `POST /twilio/webhook/batch_transcription` | Signed JSON update for a matched transcription job. |
 | `POST /twilio/webhook/message` | Incoming SMS / WhatsApp. |
 | `POST /twilio/webhook/message_status` | Message delivery status. |
 | `POST /twilio/webhook/outgoing_callerid` | Caller-ID validation status. |
@@ -42,7 +45,7 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/queue/<id>/redirect/<entry>` | Run the selected exit app after an administrator requested a dequeue for this caller. |
 | `POST /twilio/webhook/queue/<id>/on_action` | Queue exit result. |
 
-Queue callbacks require a matching account and valid signature even in
+Usage and queue callbacks require a matching account and valid signature even in
 development. Turning off verification disables queue processing and
 prevents WhatsApp replies from granting permission to call. Missing tokens
 fail verification. Both message endpoints accept delivery status events.
@@ -83,8 +86,8 @@ Connect never creates keys or changes signing rules in Twilio.
 
 The module reuses the core Connect groups:
 
-- **Connect User** (`connect.group_user`) — read access to Twilio config models.
-- **Connect Administrator** (`connect.group_admin`) — full CRUD; required for the
+- **Connect User** (`connect.group_user`) — read access to the permitted Twilio models listed below.
+- **Connect Administrator** (`connect.group_admin`) — full CRUD, required for the
   Configuration menu, WhatsApp senders/templates, and message configuration.
 - **Connect Webhook** (`connect.group_webhook`) — the identity of the public
   webhook controllers.
@@ -109,6 +112,13 @@ Model access (`security/access_rules.xml`):
 | `connect.twilio.queue` and `connect.twilio.queue.entry` | Read assigned queues and their history | Full | Internal handlers only |
 | `connect.twilio.message.media` | Files and status via authorized message cards only | Full | Internal handlers only |
 | `connect.twilio.message.event` and `connect.twilio.whatsapp.permission` | — | Full | Internal handlers only |
+| `connect.twilio.messaging.service` and `connect.twilio.messaging.sender` | — | Full | — |
+| `connect.twilio.messaging.consent` | — | Full | Internal handlers only |
+| `connect.twilio.recording.configuration` and `connect.twilio.insights.report` | — | Full | — |
+| `connect.twilio.sip.access.list` and `connect.twilio.sip.address` | — | Full | — |
+| `connect.twilio.byoc.route` and `connect.twilio.byoc.target` | — | Full | — |
+| `connect.twilio.number.order` | — | Full | — |
+| `connect.twilio.usage.report` | — | Full | Signed threshold handler only |
 
 The **Auth Token** and **API Secret** are additionally protected at the field
 level (`base.group_erp_manager` only) and are never returned to the webhook
@@ -146,3 +156,16 @@ of a completed recording do not create extra copies.
 current Account SID. Check that the domain callback in Twilio points to
 the public HTTPS endpoint. Keep URL targets and user agents out of request
 logging. Unsigned or modified payloads cannot update the message.
+
+## Account alerts
+
+Use **Twilio Settings → Account alerts** on US1 to check a UTC day or
+one NO SID in [Monitor Alerts](https://www.twilio.com/docs/usage/monitor-alert).
+Use **Use deprecated account Notifications** only when checking an
+existing [legacy notification](https://www.twilio.com/docs/usage/api/notifications-deprecated).
+This selection is independent of per-call notifications. Up to 100
+entries are displayed, with recognized routes and identifiers only.
+Check Twilio directly if a day exceeds the read limit. HTTP headers,
+bodies, query strings and raw diagnostic text are excluded.
+
+For a signed spending or activity threshold see [Usage reports](admin/usage-reports.md).

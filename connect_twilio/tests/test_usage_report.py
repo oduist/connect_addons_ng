@@ -316,3 +316,65 @@ class TestUsageTrigger(TwilioTestCommon):
             with self.assertRaises(UserError):
                 self.rec.action_trigger_review()
         self.assertFalse(self.api.posts)
+
+
+
+@tagged('at_install', '-post_install')
+class TestAccountAlerts(TwilioTestCommon):
+    def setUp(self):
+        super().setUp()
+        self.account = 'AC' + uuid4().hex
+        self.settings = self.env['connect.settings'].search([], limit=1)
+        self.settings.write(dict(account_sid=self.account, auth_token=uuid4().hex, twilio_region='us1'))
+        self.settings.twilio_diagnostic_day = DAY
+        self.sid = 'NO' + uuid4().hex
+        self.row = dict(account_sid=self.account, sid=self.sid, error_code='11200', message_text='sensitive',
+                        request_url='https://owner.example.org/twilio/webhook/message_status?token=sensitive',
+                        request_variables='sensitive', response_body='sensitive')
+        self.http = self.startPatcher(patch.object(TwilioTransport, 'request', side_effect=self._request))
+
+    def _request(self, method, url, **kw):
+        self.assertEqual(method, 'GET')
+        route, query = urlsplit(url).path, kw.get('params') or {}
+        if route.startswith('/v1/Alerts'):
+            item = dict(self.row, date_generated='2026-02-01T10:00:00Z', log_level='error', resource_sid='SM' + '1' * 32)
+            if route == '/v1/Alerts':
+                self.assertEqual(query['StartDate'], DAY + 'T00:00:00Z')
+                self.assertEqual(query['EndDate'], DAY + 'T23:59:59Z')
+                return response({'alerts': [item]})
+            self.assertEqual(route, '/v1/Alerts/' + self.sid)
+            return response(item)
+        base = '/2010-04-01/Accounts/%s/Notifications' % self.account
+        item = dict(self.row, message_date='Sun, 01 Feb 2026 10:00:00 +0000', log='1', call_sid='CA' + '2' * 32)
+        if route == base + '.json':
+            self.assertEqual(str(query['MessageDate']), DAY)
+            return response({'notifications': [item]})
+        self.assertEqual(route, base + '/' + self.sid + '.json')
+        return response(item)
+
+    def test_monitor_default_and_legacy_opt_in(self):
+        for legacy in (False, True):
+            self.settings.twilio_diagnostic_legacy = legacy
+            for sid in (False, self.sid):
+                self.settings.twilio_diagnostic_sid = sid
+                self.assertFalse(self.settings.twilio_diagnostic_result)
+                self.settings.action_twilio_diagnostics()
+                result = self.settings.twilio_diagnostic_result
+                self.assertIn('Legacy Notifications' if legacy else 'Monitor Alerts', result)
+                self.assertIn('message_status', result)
+                self.assertIn(self.sid, result)
+                self.assertNotIn('sensitive', result)
+                self.assertNotIn('owner.example.org', result)
+        self.settings.account_sid = 'AC' + uuid4().hex
+        self.assertFalse(self.settings.twilio_diagnostic_legacy or self.settings.twilio_diagnostic_result)
+
+    def test_reject_foreign_details_and_non_admin(self):
+        self.row.update(account_sid='AC' + uuid4().hex)
+        with self.assertRaises(UserError):
+            self.settings.action_twilio_diagnostics()
+        with self.assertRaises(AccessError):
+            self.settings.twilio_diagnostic_result = 'override'
+        user = new_test_user(self.env, login='no-account-alerts', groups='base.group_user,connect.group_user')
+        with self.assertRaises(AccessError):
+            self.settings.with_user(user).action_twilio_diagnostics()
+        self.assertEqual(self.http.call_count, 1)

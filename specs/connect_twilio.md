@@ -1975,3 +1975,9 @@ The only permitted destination is POST `/twilio/webhook/usage`. Strict
 signature verification, account and threshold matching precede an update
 of the latest firing and token digest. Older and duplicate events have no
 effects. The webhook group has no report ACL.
+
+Account diagnostics in `connect.settings.action_twilio_diagnostics` read
+a UTC day or NO SID in US1. Monitor is the default. The separate
+`twilio_diagnostic_legacy` filter enables account Notifications. Check
+the account, SID and dates before retaining the latest 100 sanitized
+entries. The legacy filter and result reset on scope changes.
