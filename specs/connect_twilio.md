@@ -1930,3 +1930,21 @@ The telephone customer gets the BYOC trunk via Dial/Number or the conference
 participant option. The initial employee invitation has no BYOC argument.
 `twilio_byoc_sid` is private on channel records. The call projects the
 boolean `twilio_byoc_requested` to readers without granting registry access.
+
+### Number orders (ADR-123)
+
+Only Connect administrators have CRUD on `connect.twilio.number.order`.
+`Inventory` limits reads to the active US1 account, typed number inventory,
+basic Lookup without fields, a current monthly rental and referenced address
+and bundle records. `NumberPlan` checks exact E.164, capabilities, approval
+and dependencies. Account or region changes turn off `twilio_buy_numbers`
+and `twilio_release_numbers`. One-number linking delegates to `Catalog`,
+preserving local labels, non-default caller ID behavior and route ownership.
+
+`action_confirm` locks a reviewed record. Remote changes reserve a unique
+account/phone pair. A postcommit callback commits the transition from
+queued to submitted in a fresh cursor before revalidating and executing
+one SDK change. Ambiguity retains the reservation. `action_reconcile`
+only reads inventory and the exact PN resource. Release needs a confirmed
+absence on both. Only queued orders are cancellable. Never retry a paid
+request in a transaction retry loop or use area code provisioning.

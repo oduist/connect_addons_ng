@@ -69,3 +69,5 @@ from . import test_pricing
 from . import test_sip_lists
 
 from . import test_byoc
+
+from . import test_number_order

@@ -8,6 +8,7 @@ nav:
   - Account Configuration: configuration.md
   - Users, SIP & Web Phone: users-and-sip.md
   - Numbers & Call Routing: numbers-and-routing.md
+  - Number Orders: admin/number-orders.md
   - Call Flows & TwiML Apps: call-flows-twiml.md
   - Conference Routing: admin/conferences.md
   - Recordings: admin/recordings.md

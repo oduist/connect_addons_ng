@@ -2,6 +2,9 @@
 
 ## Phone numbers
 
+Use [Number orders](admin/number-orders.md) to search, buy, link or release
+an individual number. Review incoming handlers separately after linking.
+
 Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 (`connect.twilio.number`).
 

@@ -69,4 +69,5 @@ from . import dialing_permissions
 from . import sip_domain_access
 from . import sip_access_list
 from . import byoc
+from . import number_order
 from . import pricing
