@@ -1,5 +1,7 @@
 """Explicit administration of Twilio Messaging Services."""
 
+import re
+
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -55,6 +57,8 @@ class ServiceSettings(models.Model):
 
     twilio_manage_services = fields.Boolean('Allow Messaging Service changes in Twilio', groups=ADMIN)
     twilio_service_query = fields.Char('Service name or sender SID', groups=ADMIN, copy=False)
+    twilio_short_code_filter = fields.Char('Short code', groups=ADMIN, copy=False)
+    twilio_short_label_filter = fields.Char('Short code name', size=64, groups=ADMIN, copy=False)
     twilio_service_lookup = fields.Char('Service to link', groups=ADMIN, copy=False)
     twilio_service_inventory = fields.Text('Account inventory', readonly=True, copy=False, groups=ADMIN)
 
@@ -79,6 +83,27 @@ class ServiceSettings(models.Model):
             lines.append('Short codes in this account')
             lines.extend('%s   %s   %s' % (r.sid, r.short_code, r.friendly_name)
                          for r in check_rows(codes, 'SC', account, 'short code'))
+        self.twilio_service_inventory = '\n'.join(lines)
+        return True
+
+    def action_twilio_short_inventory(self):
+        require_admin(self)
+        self.ensure_one()
+        account, region = current(self.env)
+        filters = {}
+        code = (self.twilio_short_code_filter or '').strip()
+        label = (self.twilio_short_label_filter or '').strip()
+        if code:
+            if not re.fullmatch('[0-9]+', code):
+                raise ValidationError('Enter the short code as digits, including any leading zero.')
+            filters['short_code'] = code
+        if label:
+            filters['friendly_name'] = label
+        client = messaging_client(self, services=True)
+        rows = read_pages(client.short_codes, 'account short codes', **filters)
+        codes = check_rows(rows, 'SC', account, 'short code')
+        lines = ['%s · %s · %s short codes' % (account, region, len(codes))]
+        lines.extend('%s   %s   %s' % (r.sid, r.short_code, r.friendly_name) for r in codes)
         self.twilio_service_inventory = '\n'.join(lines)
         return True
 
@@ -126,13 +151,17 @@ class MessagingService(models.Model):
     smart_encoding = fields.Boolean('Smart encoding')
     mms_converter = fields.Boolean('MMS converter')
     validity_period = fields.Integer('Validity (seconds)', default=36000, required=True)
-    inbound_mode = fields.Selection([('number', 'Use each sender’s own webhook'),
-                                     ('connect', 'Use Connect for the pool')], required=True, default='number')
+    inbound_mode = fields.Selection([
+        ('keep', 'Keep current inbound routing'), ('number', 'Use each sender’s own webhook'),
+        ('connect', 'Use Connect for the pool')], required=True, default='keep', copy=False)
+    keep_fallback = fields.Boolean('Keep existing fallback if Connect has none', copy=False,
+        help='The existing fallback can receive message content when the Connect callback fails.')
     publish_status = fields.Boolean('Send service delivery updates to Connect', copy=False)
     operation = fields.Selection([
         ('options', 'Service options'), ('routing', 'Inbound routing and delivery callbacks'),
         ('add', 'Add a sender'), ('remove', 'Remove a sender from the pool'),
-        ('short_route', 'Connect one short code'), ('delete', 'Delete the empty service from Twilio'),
+        ('short_route', 'Connect one short code'), ('short_name', 'Rename one short code'),
+        ('delete', 'Delete the empty service from Twilio'),
     ], required=True, default='options', copy=False)
     review_preview = fields.Text('Review', readonly=True, copy=False)
     review_revision = fields.Char(readonly=True, copy=False)
@@ -206,11 +235,11 @@ class MessagingService(models.Model):
         values = {key: getattr(row, key) for key in OPTIONS}
         if row.usecase not in PURPOSES:
             values['usecase'] = False
-        mode = 'number' if row.use_inbound_webhook_on_number else 'connect'
-        summary = ['Per-number routes' if mode == 'number' else 'Shared service route']
+        summary = ['Per-number routes' if row.use_inbound_webhook_on_number else 'Shared service route']
         summary += ['%s   %s' % (key, shown(key, getattr(row, key))) for key in ROUTES[1:]]
         self._save_service(dict(values, sid=row.sid, read_at=fields.Datetime.now(), route_summary='\n'.join(summary),
-                                inbound_mode=mode, created_here=created or self.created_here))
+                                inbound_mode='keep', publish_status=False, keep_fallback=False,
+                                created_here=created or self.created_here))
 
     def action_read_service(self):
         self._lock_service()
@@ -239,7 +268,8 @@ class MessagingService(models.Model):
     def _clear_binding(self):
         self.sender_ids.unlink()
         self._save_service({'sid': False, 'route_summary': False, 'created_here': False, 'read_at': False,
-                            'operation': 'options', 'publish_status': False, 'inbound_mode': 'number'},
+                            'operation': 'options', 'publish_status': False, 'inbound_mode': 'keep',
+                            'keep_fallback': False, 'short_label': False, 'short_current_api': False},
                            'No Twilio service is linked.')
 
     def _routing_allowed(self):
@@ -248,17 +278,33 @@ class MessagingService(models.Model):
             raise ValidationError('Enable routing changes in Twilio settings before publishing a route.')
         verified_callbacks(self.env)
 
-    def _routes(self):
+    def _message_fallback(self, wanted, old, prefix=''):
+        url_key, method_key = prefix + 'fallback_url', prefix + 'fallback_method'
+        base = self.env['connect.settings'].get_param('api_fallback_url')
+        if base:
+            wanted[url_key] = callback_url(self.env, 'message', base=base)
+            wanted[method_key] = 'POST'
+        elif old:
+            host = shown(url_key, old)
+            if not self.keep_fallback:
+                raise ValidationError('Twilio already has a fallback at %s. Configure the Connect fallback '
+                                      'or confirm that this destination may still receive messages.' % host)
+            return '\nExisting fallback at %s can still receive message content on failure.' % host
+        return ''
+
+    def _routes(self, row):
         self._routing_allowed()
-        data = {'use_inbound_webhook_on_number': self.inbound_mode == 'number'}
+        data, note = {}, ''
+        if self.inbound_mode != 'keep':
+            data['use_inbound_webhook_on_number'] = self.inbound_mode == 'number'
         if self.inbound_mode == 'connect':
             data.update(inbound_request_url=callback_url(self.env, 'message'), inbound_method='POST')
-            base = self.env['connect.settings'].get_param('api_fallback_url')
-            if base:
-                data.update(fallback_url=callback_url(self.env, 'message', base=base), fallback_method='POST')
+            note = self._message_fallback(data, row.fallback_url)
         if self.publish_status:
             data['status_callback'] = callback_url(self.env, 'message_status')
-        return data
+        if not data:
+            raise ValidationError('Select an inbound routing change or the delivery callback to publish.')
+        return data, note
 
     def _service_plan(self, client, row):
         """Return review text, non-persisted comparison inputs and a single-use operation."""
@@ -285,12 +331,12 @@ class MessagingService(models.Model):
             return 'Delete empty service %s' % row.friendly_name, before, lambda: self._delete_remote(services)
         if self.operation not in ('routing', 'options'):
             return self._sender_plan(client, row)
-        wanted = self._routes() if self.operation == 'routing' else self._option_values()
+        wanted, note = self._routes(row) if self.operation == 'routing' else (self._option_values(), '')
         delta = {key: value for key, value in wanted.items() if value != before[key]}
         if not delta:
             return 'Twilio already has these settings.', {}, None
         members = self._read_members(client) if self.operation == 'routing' else []
-        report = changes(delta, before)
+        report = changes(delta, before) + note
         if self.operation == 'routing':
             report += '\nApplies to %s current memberships.' % len(members)
             report += ''.join('\n%s   %s' % (m['kind'], m['address']) for m in members)
@@ -355,5 +401,9 @@ class MessagingService(models.Model):
         if digest != self.review_revision or not apply:
             raise UserError('The service or pool changed. Review the current state again.')
         apply()
-        self._save_service({}, 'Twilio confirmed the reviewed change.')
+        reset = {}
+        if self.operation in ('routing', 'short_route', 'short_name'):
+            reset.update(keep_fallback=False, short_label=False, short_current_api=False,
+                         inbound_mode='keep', publish_status=False)
+        self._save_service(reset, 'Twilio confirmed the reviewed change.')
         return True

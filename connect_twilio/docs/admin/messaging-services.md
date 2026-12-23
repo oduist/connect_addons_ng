@@ -67,12 +67,16 @@ Connect never sends a second message through another region.
 1. Open **Connect → Twilio → Configuration → Settings → Messaging Services**.
 2. Select **List Services** to see names, MG identifiers and the account's
    short codes. Filter by part of a name (at least three characters) or by
-   a PN, SC, AI or XE sender SID to find its service.
+   a PN, SC, AI or XE sender SID to find its service. Use **Find Short Codes**
+   to query the account by the short code digits, its name, or both.
 3. Enter the MG identifier in **Service to link**. **Link or Open** reads the
    service into the current company. It leaves all Twilio settings intact.
 4. Open **Sender Pool → Read Sender Pool**. Choose a type first if one of
    the APIs is unavailable. A missing member stays in the list with **In pool**
-   cleared. A failed read leaves the existing list intact.
+   cleared. A failed read leaves the existing list intact. When you select
+   a destination-specific alphanumeric sender type you can limit the read
+   to one country. Other countries keep their current state. Clear the
+   filter to refresh all destinations.
 
 Reopen services under **Twilio → Messages → Messaging Services**.
 Use **Read from Twilio** to discard local edits and reload the service options.
@@ -98,13 +102,22 @@ network failure, read the service or find it by name before retrying.
   to move an assigned number or sender between services.
 - **Remove a sender from the pool** removes the association only. Resolve
   pending sends before changing the pool. Number rentals are unaffected.
-- **Inbound routing and delivery callbacks** can retain each sender's own
-  webhooks or direct incoming messages to Connect. The latter affects the
-  entire pool. Check all listed senders. Select the delivery callback
-  separately. **Connect one short code** changes only that code's SMS route
-  and requires individual sender webhooks. Configure the fallback URL when
-  you also want to publish a fallback. These operations need verified
-  webhooks and permission to change routing.
+- **Inbound routing and delivery callbacks** starts with **Keep current
+  inbound routing**. Leave this selected to publish only the delivery
+  callback. To change inbound routing, select individual sender webhooks
+  or **Use Connect for the pool**. The latter affects the entire pool.
+  Check all listed senders.
+- **Rename one short code** changes only its account label (up to 64
+  characters). **Connect one short code** publishes its SMS webhooks and
+  requires individual sender webhooks. To migrate a legacy short code,
+  review the change to TwiML API **2010-04-01** before publishing.
+- Both routing actions need verified webhooks and permission to change
+  routing. Set a Connect fallback URL to publish a secondary destination for
+  inbound messages. If Twilio already has a fallback and Connect has none,
+  review the existing destination in Twilio. Select **Keep existing fallback
+  if Connect has none** only when that host may receive message content on
+  failure. A changed destination invalidates the review even when the host
+  stays the same. Read the service again to discard a draft.
 - **Delete the empty service from Twilio** is permanent. It is available
   only for a service created here, without a pool, active registration,
   shortened link domain, pending messages or local scheduling reference.

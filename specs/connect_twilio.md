@@ -1443,6 +1443,19 @@ selected options, and a snapshot of five sender types. The service key is
 (account, region, SID). The membership key is (service, kind, SID).
 Only verified API reads populate a membership. Missing members are retained
 as absent. Pool refresh can cover a single type, with bounded pagination.
+A destination-specific alpha refresh applies `pool_country` to the matching
+collection and its missing-row detection. It never limits a complete pool
+read for publishing, sending or deletion.
+
+The linked service defaults to `inbound_mode=keep` on every read. With
+`publish_status` enabled this updates only the delivery callback. When
+publishing Connect inbound routes, a configured fallback is an HTTPS POST.
+A prior fallback without a replacement requires an explicit `keep_fallback`
+decision and is bound by the review digest. Only its host is displayed.
+`action_twilio_short_inventory` filters account codes by label and digits.
+`short_name` only changes FriendlyName. The independent `short_route` can
+also explicitly select TwiML API 2010-04-01 for a legacy code. Changing the
+target or applying the review clears the one-time selections.
 
 The settings inventory can filter by name or sender. Linking reads the
 existing service. All Twilio writes require a matching revalidated review

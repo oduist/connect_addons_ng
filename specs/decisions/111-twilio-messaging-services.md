@@ -163,3 +163,24 @@ company or the current company selects a service, require the user to
 switch to the document company before sending. This keeps the displayed
 service, allowed options and charged sender consistent. A direct send
 without a service keeps the original routing.
+
+## Keep inbound and delivery destinations independent
+
+A shared service webhook can belong to another application. Knowing
+that Twilio uses a shared destination is insufficient to identify it as
+Connect. An administrator publishing only a delivery callback must not
+change inbound traffic. Treat inbound settings as an explicit intent,
+defaulting to keep the current route after every read. A new service
+continues to use individual webhooks until a separate reviewed change.
+
+An existing fallback can receive incoming messages when the primary URL
+fails. If there is no configured Connect fallback, require an explicit
+decision to retain it when switching to Connect. Bind the complete old
+destination to the review digest, disclose only its host, and reset the
+choice after the operation. Apply the same rule to the SMS route of a
+single short code. Keep changing a short code's label independent of
+its webhook and opening a TwiML session on a different API version.
+
+Country-filtered destination-sender refreshes only mark missing members
+inside the requested country. Publication, delivery and dependency
+checks continue to read their full collections independently of UI filters.

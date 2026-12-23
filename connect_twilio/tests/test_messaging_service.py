@@ -251,6 +251,113 @@ class TestMessagingService(ServiceCommon):
         self.change('routing', inbound_mode='number', publish_status=False)
         self.assertEqual(self.api.changes[-1][2], {'UseInboundWebhookOnNumber': 'true'})
 
+    def test_status_only_keeps_an_external_shared_route(self):
+        existing = 'https://external.example.org/private?token=hidden'
+        self.api.service.update(use_inbound_webhook_on_number=False, fallback_url=existing)
+        record = self.link()
+        self.assertEqual(record.inbound_mode, 'keep')
+        self.assertNotIn('private', record.route_summary)
+        self.change('routing', publish_status=True)
+        self.assertEqual(set(self.api.changes[-1][2]), {'StatusCallback'})
+        self.assertEqual(self.api.service['fallback_url'], existing)
+        self.assertEqual(self.api.service['inbound_method'], 'GET')
+        self.assertFalse(record.publish_status)
+        self.assertEqual(record.inbound_mode, 'keep')
+        with self.assertRaises(ValidationError):
+            record.action_review_service()
+
+    def test_existing_fallback_requires_the_same_explicit_decision_on_apply(self):
+        record = self.link(pool=True)
+        self.api.service['fallback_url'] = 'https://fallback.example.org/sms?private=1'
+        record.write({'operation': 'routing', 'inbound_mode': 'connect'})
+        with self.assertRaisesRegex(ValidationError, 'fallback.example.org') as caught:
+            record.action_review_service()
+        self.assertNotIn('private', str(caught.exception))
+        record.keep_fallback = True
+        record.action_review_service()
+        self.assertIn('fallback.example.org', record.review_preview)
+        self.assertNotIn('private', record.review_preview)
+        self.api.service['fallback_url'] += '2'
+        with self.assertRaises(UserError):
+            self.apply()
+        self.assertFalse(self.api.changes)
+        self.change('routing')
+        self.assertNotIn('FallbackUrl', self.api.changes[-1][2])
+        self.assertFalse(record.keep_fallback)
+        code = record.sender_ids.filtered(lambda m: m.sid == SC)
+        self.api.short['sms_fallback_url'] = 'https://short.example.org/token'
+        self.api.service['use_inbound_webhook_on_number'] = True
+        record.write({'operation': 'short_route', 'selected_sender': code.id})
+        with self.assertRaisesRegex(ValidationError, 'short.example.org'):
+            record.action_review_service()
+        record.keep_fallback = True
+        record.operation = 'options'
+        self.assertFalse(record.keep_fallback)
+
+    def test_configured_fallback_is_reviewed_for_service_and_short_code(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_fallback_url', 'https://backup.example.org/')
+        self.settings.invalidate_model(['api_fallback_url'])
+        record = self.link(pool=True)
+        code = record.sender_ids.filtered(lambda m: m.sid == SC)
+        self.api.short.update(sms_fallback_url='https://old.example.org/private', api_version='2008-08-01')
+        record.write({'operation': 'short_route', 'selected_sender': code.id})
+        with self.assertRaisesRegex(ValidationError, '2010-04-01'):
+            record.action_review_service()
+        self.change('short_route', short_current_api=True)
+        short = self.api.changes[-1][2]
+        self.assertEqual(set(short), {'ApiVersion', 'SmsUrl', 'SmsMethod', 'SmsFallbackUrl', 'SmsFallbackMethod'})
+        self.assertEqual(short['ApiVersion'], '2010-04-01')
+        self.assertFalse(record.short_current_api)
+        self.change('routing', inbound_mode='connect')
+        service = self.api.changes[-1][2]
+        for kind, prefix in ((short, 'Sms'), (service, '')):
+            self.assertEqual(kind[prefix + 'FallbackMethod'], 'POST')
+            self.assertEqual(kind[prefix + 'FallbackUrl'], 'https://backup.example.org/twilio/webhook/message#e=ashburn')
+        self.assertNotIn('StatusCallback', service)
+
+    def test_short_code_search_and_rename_leave_routing_untouched(self):
+        self.settings.write({'twilio_short_code_filter': '44220', 'twilio_short_label_filter': 'Orders'})
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.operator).action_twilio_short_inventory()
+        self.settings.action_twilio_short_inventory()
+        self.assertIn('44220', self.settings.twilio_service_inventory)
+        self.assertEqual(self.api.calls[-1][3], {'PageSize': 50, 'ShortCode': '44220', 'FriendlyName': 'Orders'})
+        self.settings.twilio_short_code_filter = 'bad'
+        with self.assertRaises(ValidationError):
+            self.settings.action_twilio_short_inventory()
+        record = self.link(pool=True)
+        code = record.sender_ids.filtered(lambda m: m.sid == SC)
+        self.settings.twilio_allow_routing = False
+        self.api.service['use_inbound_webhook_on_number'] = False
+        record.write({'operation': 'short_name', 'selected_sender': code.id})
+        with self.assertRaises(ValidationError):
+            record.action_review_service()
+        self.change('short_name', short_label=' Customer orders ')
+        self.assertEqual(self.api.changes[-1][2], {'FriendlyName': 'Customer orders'})
+        self.assertFalse(record.short_label)
+        self.assertTrue(self.api.short['sms_url'].endswith('?private'))
+
+    def test_country_read_is_scoped_and_never_used_for_pool_review(self):
+        record = self.link(pool=True)
+        uk = record.sender_ids.filtered(lambda m: m.sid == DEST)
+        self.assertEqual(uk.country, 'GB')
+        record.write({'pool_filter': 'destination', 'pool_country': self.env.ref('base.fr').id})
+        # A nonconforming response must not change any memberships.
+        with self.assertRaisesRegex(UserError, 'outside the requested country'):
+            record.action_read_pool()
+        self.assertEqual(self.api.calls[-1][3]['IsoCountryCode'], 'FR')
+        self.api.pool.remove('DestinationAlphaSenders')
+        record.action_read_pool()
+        self.assertTrue(uk.present)
+        record.pool_country = self.env.ref('base.uk').id
+        record.action_read_pool()
+        self.assertFalse(uk.present)
+        record.write({'operation': 'routing', 'publish_status': True})
+        record.action_review_service()
+        read = [params for method, path, body, params in self.api.calls if path.endswith('/DestinationAlphaSenders')]
+        self.assertNotIn('IsoCountryCode', read[-1])
+        self.assertFalse(self.api.changes)
+
     def test_link_does_not_confer_ownership_and_unlink_is_local(self):
         service = self.link(pool=True)
         self.api.pool.clear()

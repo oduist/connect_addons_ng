@@ -63,9 +63,11 @@
                                     <field name="add_alpha" invisible="operation != 'add' or add_kind not in ['alpha', 'destination']"/>
                                     <field name="add_country" invisible="operation != 'add' or add_kind != 'destination'"
                                            placeholder="All countries" options="{'no_create': True, 'no_open': True}"/>
-                                    <field name="selected_sender" invisible="operation not in ['remove', 'short_route']"
-                                           domain="[('service_id', '=', id), ('present', '=', True)]"
+                                    <field name="selected_sender" invisible="operation not in ['remove', 'short_route', 'short_name']"
+                                           domain="[('service_id', '=', id), ('present', '=', True)] + ([('kind', '=', 'short')] if operation in ['short_route', 'short_name'] else [])"
                                            options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="short_label" invisible="operation != 'short_name'"/>
+                                    <field name="short_current_api" invisible="operation != 'short_route'"/>
                                 </group>
                                 <group invisible="operation != 'options'">
                                     <field name="usecase" invisible="region == 'ie1'"/>
@@ -75,9 +77,14 @@
                                     <field name="smart_encoding" invisible="region == 'ie1'"/>
                                     <field name="mms_converter" invisible="region == 'ie1'"/>
                                 </group>
-                                <group invisible="operation != 'routing'">
-                                    <field name="inbound_mode"/>
-                                    <field name="publish_status"/>
+                                <group invisible="operation not in ['routing', 'short_route']">
+                                    <field name="inbound_mode" invisible="operation != 'routing'"/>
+                                    <field name="publish_status" invisible="operation != 'routing'"/>
+                                    <field name="keep_fallback" invisible="operation == 'routing' and inbound_mode != 'connect'"/>
+                                    <div colspan="2" class="text-muted" invisible="not keep_fallback or (operation == 'routing' and inbound_mode != 'connect')">
+                                        On failure the previous fallback can receive message content.
+                                        Check the destination in the review before applying.
+                                    </div>
                                 </group>
                             </group>
                             <group string="Link Shortening" invisible="operation != 'links' or not sid">
@@ -139,6 +146,9 @@
                             <group>
                                 <group>
                                     <field name="pool_filter" placeholder="All sender types"/>
+                                    <field name="pool_country" placeholder="All destinations"
+                                           invisible="pool_filter != 'destination' or region == 'ie1'"
+                                           options="{'no_create': True, 'no_open': True}"/>
                                 </group>
                                 <group>
                                     <button name="action_read_pool" type="object" string="Read Sender Pool"

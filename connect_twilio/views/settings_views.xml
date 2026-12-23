@@ -251,6 +251,12 @@
                                             class="btn-primary" invisible="not twilio_service_lookup" colspan="2"/>
                                     <div colspan="2" class="text-muted">Linking keeps all Twilio settings and routes intact.</div>
                                 </group>
+                                <group string="Find account short codes">
+                                    <field name="twilio_short_code_filter" placeholder="44220"/>
+                                    <field name="twilio_short_label_filter" placeholder="Orders"/>
+                                    <button name="action_twilio_short_inventory" type="object"
+                                            string="Find Short Codes" class="btn-secondary" colspan="2"/>
+                                </group>
                                 <group name="service_sending" string="Sending for this company">
                                     <field name="twilio_service_company" invisible="1"/>
                                     <field name="twilio_sms_service_id" string="Messaging Service" placeholder="Send directly"
