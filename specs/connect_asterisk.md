@@ -285,7 +285,9 @@ Methods:
   to `super()`; otherwise it pre-creates the first leg
   (`technical_direction='outbound-api'`, `sid=ChannelId`) so later AMI
   events update instead of duplicate, then POSTs an AMI `Originate`
-  per originate-enabled endpoint;
+  per originate-enabled endpoint. Managed mode dispatches the first
+  enabled endpoint after commit. A rolled-back request cannot dial.
+  A late HTTP failure cannot overwrite an already progressing channel.
 - `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
 - `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.
@@ -673,7 +675,9 @@ against the source size and SHA-256, records any VersionId and releases
 the attachment only when requested. A failed verification discards the
 unverified upload while keeping the local attachment. The archive shows
 the linked call and local audio availability. A failed transfer keeps the original
-for retry. Expiry or removal of the recording deletes its verified object.
+for retry. Jobs run in due-time order. Expiry without verification retains
+the local copy and leaves a visible failure with no further automatic retries.
+Expiry or removal of the recording deletes its verified object.
 Operators have no archive or connection ACL.
 
 Managed calls link uploaded audio to the answering user, including

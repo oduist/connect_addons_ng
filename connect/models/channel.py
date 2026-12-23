@@ -153,7 +153,7 @@ class Channel(models.Model):
             if not channel.parent_channel:
                 parent_sid = channel.parent_sid or params.get('parent_sid')
                 if parent_sid:
-                    parent_channel = self.search([('sid', '=', parent_sid)])
+                    parent_channel = self.search([('sid', '=', parent_sid)], limit=1, order='id asc')
                     if parent_channel:
                         data['parent_channel'] = parent_channel.id
             channel.write(data)
@@ -174,7 +174,7 @@ class Channel(models.Model):
             parent_sid = params.get('parent_sid')
             if parent_sid:
                 data['parent_sid'] = parent_sid
-                parent_channel = self.search([('sid', '=', parent_sid)])
+                parent_channel = self.search([('sid', '=', parent_sid)], limit=1, order='id asc')
                 if parent_channel:
                     data['parent_channel'] = parent_channel.id
 

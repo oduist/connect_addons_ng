@@ -146,6 +146,31 @@ class TestRecordingArchive(AsteriskTestCommon):
             self.rec.get_transcript()
         client.audio.transcriptions.create.assert_called_once()
 
+    def test_unverified_expiry_keeps_source_and_does_not_starve_other_work(self):
+        self.store.write(self.config)
+        self.items._enqueue(self.rec)
+        overdue = self.rec._archive_entry()
+        overdue.expires_at = fields.Datetime.now() - timedelta(days=1)
+        other = self.env['connect.recording'].create(dict(
+            source='asterisk', called_user=self.user.id, recording_attachment=self.wav))
+        self.items._enqueue(other)
+        current = other._archive_entry()
+        self.items._process(limit=1)
+        self.assertEqual(overdue.state, 'failed')
+        self.assertFalse(overdue.retry_at)
+        self.assertIn('Retention', overdue.error)
+        self.items._process(limit=1)
+        self.assertEqual(current.state, 'ready')
+        current.expires_at = fields.Datetime.now() - timedelta(seconds=1)
+        self.items._process(limit=1)
+        self.assertEqual(current.state, 'expired')
+        self.assertFalse(self.client.objects)
+        self.assertEqual(self.rec.recording_attachment, self.wav)
+        self.assertEqual(overdue.state, 'failed')
+        self.rec.unlink()
+        self.items._process()
+        self.assertEqual(overdue.state, 'expired')
+
     def test_backup_copy_and_recording_deletion(self):
         self.store.write(dict(self.config, keep_local=True, retention_days=0))
         self.items._enqueue(self.rec)

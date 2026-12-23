@@ -34,8 +34,10 @@ uploads from the managed PBX only. Existing audio stays in Odoo.
    pending items**. The archive shows the call and whether a local
    copy is available. The job checks ten items every five minutes. It
    retries errors after fifteen minutes. If verification fails, the local
-   attachment stays available. Investigate any upload still failing at
-   expiry. Disabling storage pauses transfers and cleanup. Existing
+   attachment stays available. At expiry an unverified upload stays
+   **Failed** with its original attachment and automatic retries stop.
+   Review that audio against your retention policy. Disabling storage
+   pauses transfers and cleanup. Existing
    archived audio still needs working credentials for playback.
 
 The job tracks the exact uploaded version. Manage other versions, partial

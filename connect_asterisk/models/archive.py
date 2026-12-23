@@ -248,7 +248,9 @@ class Archive(models.Model):
         if self._due() or not rec:
             # Do not let an extended outage silently turn an unverified upload into data loss.
             if rec and not self.archived_at:
-                raise ValidationError('Audio has reached its retention date without a verified backup.')
+                self.write(dict(state='failed', retry_at=False,
+                                error='Retention date reached without a verified backup. Local audio retained.'))
+                return
             if self.archived_at:
                 with config._client() as client:
                     client.delete_object(**self._target())
@@ -285,11 +287,14 @@ class Archive(models.Model):
         self.flush_model()
         self.env.cr.execute("""
             SELECT id FROM connect_asterisk_archive
-             WHERE (state IN ('pending', 'failed')
+             WHERE (state = 'pending'
+                    OR (state = 'failed' AND (retry_at IS NOT NULL OR recording_id IS NULL
+                                               OR expires_at IS NULL OR expires_at > %s))
                     OR (state = 'ready' AND (expires_at <= %s OR recording_id IS NULL)))
                AND (retry_at IS NULL OR retry_at <= %s)
-             ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED
-        """, (fields.Datetime.now(), fields.Datetime.now(), limit))
+             ORDER BY COALESCE(retry_at, CASE WHEN state='ready' THEN expires_at END, create_date),
+                      id LIMIT %s FOR UPDATE SKIP LOCKED
+        """, (fields.Datetime.now(), fields.Datetime.now(), fields.Datetime.now(), limit))
         for item in self.browse([r[0] for r in self.env.cr.fetchall()]):
             try:
                 with self.env.cr.savepoint():

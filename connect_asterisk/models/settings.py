@@ -394,31 +394,58 @@ class Settings(models.Model):
             }
             if managed:
                 action.update(Context="from-internal", Variable=[], CallerID=number)
-            result = self._asterisk_ami_action(action, raise_exc=False)
-            if result is False or (
-                    isinstance(result, dict)
-                    and isinstance(result.get("response"), dict)
-                    and result["response"].get("Response") == "Error"):
-                message = "Agent unreachable"
-                if isinstance(result, dict):
-                    message = result.get("response", {}).get(
-                        "Message", message)
-                channel = Channel.sudo().process_channel_event({
-                    "sid": channel_id,
-                    "caller": connect_user.asterisk_exten_number or
-                              endpoint.asterisk_sip_user,
-                    "called": number,
-                    "technical_direction": "outbound-api",
-                    "status": "failed",
-                })
-                Call.process_call_event(channel, error_data={
-                    "error_code": "originate-error",
-                    "error_message": message,
-                })
-                self.connect_notify(
-                    "Call to {} failed: {}".format(number, message),
-                    notify_uid=user.id, warning=True)
+                self._queue_asterisk_originate(action, channel.id, user.id)
+            else:
+                result = self._asterisk_ami_action(action, raise_exc=False)
+                message = self._asterisk_originate_error(result)
+                if message:
+                    self._fail_asterisk_originate(message, channel.id, user.id)
         return True
+
+    @api.model
+    def _queue_asterisk_originate(self, action, channel_id, notify_uid):
+        # Newchannel may arrive before the AMI HTTP request returns. Make the
+        # queued leg visible first, and never dial on a rolled-back request.
+        registry, uid = self.env.registry, self.env.uid
+
+        def _dispatch():
+            try:
+                with registry.cursor() as cr:
+                    settings = api.Environment(cr, uid, {})['connect.settings']
+                    result = settings._asterisk_ami_action(action, raise_exc=False)
+                    message = settings._asterisk_originate_error(result)
+                # Read a fresh snapshot after the network round trip. A timeout
+                # can race a successful answer that already advanced this leg.
+                if message:
+                    with registry.cursor() as cr:
+                        settings = api.Environment(cr, uid, {})['connect.settings']
+                        settings._fail_asterisk_originate(message, channel_id, notify_uid)
+                        cr.commit()
+            except Exception:
+                # A post-commit exception must not cause the request to be retried.
+                logger.exception('Could not dispatch PBX call for channel %s', channel_id)
+
+        self.env.cr.postcommit.add(_dispatch)
+
+    @api.model
+    def _asterisk_originate_error(self, result):
+        response = result.get('response') if isinstance(result, dict) else None
+        if result is not False and not (isinstance(response, dict) and response.get('Response') == 'Error'):
+            return None
+        return (response or {}).get('Message') or 'Agent unreachable'
+
+    @api.model
+    def _fail_asterisk_originate(self, message, channel_id, notify_uid):
+        channel = self.env['connect.channel'].sudo().browse(channel_id).exists()
+        if not channel or channel.status != 'queued':
+            return
+        channel.write({'status': 'failed'})
+        self.env['connect.call'].process_call_event(channel, error_data={
+            'error_code': 'originate-error', 'error_message': message,
+        })
+        self.connect_notify(
+            'Call to {} failed: {}'.format(channel.called, message),
+            notify_uid=notify_uid, warning=True)
 
     @api.model
     def _asterisk_get_agent_config(self):

@@ -28,6 +28,11 @@ class TestOriginate(AsteriskTestCommon):
         with patch(target, return_value=_agent_response(payload)) as mock:
             self.Settings.with_user(self.odoo_user).originate_call(
                 number, **kwargs)
+            if self.Settings.get_param('asterisk_managed'):
+                mock.assert_not_called()
+                self.env.flush_all()
+                self.env.cr.postcommit.run()
+                self.env.invalidate_all()
         return mock
 
     def test_originate_creates_outbound_channel(self):
@@ -68,6 +73,27 @@ class TestOriginate(AsteriskTestCommon):
             self.assertEqual(root.duration, 0)
         with self.assertRaises(ValidationError):
             self._originate(number='12+34')
+
+    def test_managed_ami_error_after_commit_marks_only_queued_channels_failed(self):
+        self.Settings.set_param('asterisk_managed', True)
+        self.env.cr.postcommit.clear()
+        mock = self._originate(agent_payload={'response': {'Response': 'Error', 'Message': 'Busy'}})
+        sid = mock.call_args.kwargs['json']['action']['ChannelId']
+        channel = self.Channel._asterisk_get(sid)
+        self.assertEqual(channel.status, 'failed')
+        self.assertIn('Busy', channel.call.error_message)
+        channel.status = 'ringing'
+        self.Settings._fail_asterisk_originate('Timeout', channel.id, self.odoo_user.id)
+        self.assertEqual(channel.status, 'ringing')
+
+    def test_managed_originate_is_cancelled_with_rolled_back_request(self):
+        self.Settings.set_param('asterisk_managed', True)
+        with patch('odoo.addons.connect_asterisk.models.settings.requests.request') as send:
+            self.Settings.with_user(self.odoo_user).originate_call('00202001')
+            self.assertEqual(self.Channel.search([('called', '=', '00202001')]).status, 'queued')
+            self.env.cr.postcommit.clear()
+            self.env.cr.postcommit.run()
+            send.assert_not_called()
 
     def test_originate_bearer_header(self):
         mock = self._originate()
