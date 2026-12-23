@@ -164,8 +164,10 @@ class MessagingProtection(models.Model):
         day = self.twilio_protection_date
         if not day or day >= fields.Datetime.now().date():
             raise ValidationError('Choose a completed UTC day for the US carrier report.')
-        row = request('deactivation report', client.messaging.v1.deactivations().fetch, date=day)
-        report = read_report(row.redirect_to)
+        result = request('deactivation report', client.messaging.v1.deactivations().fetch_with_http_info, date=day)
+        if result.status_code != 307:
+            raise UserError('Expected a signed deactivation report from Twilio.')
+        report = read_report(result.data.redirect_to)
         self.env[CONSENT].flush_model()
         self.env['connect.message'].flush_model(['account_sid', 'twilio_message_region', 'to_number',
                                                  'message_type', 'direction'])

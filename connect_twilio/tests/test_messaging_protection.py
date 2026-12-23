@@ -29,6 +29,7 @@ SIGNED = 'https://com-twilio-test-messaging-deactivations.s3.amazonaws.com/file.
 class ProtectionHTTP(ServiceSendHTTP):
     def __init__(self):
         super().__init__()
+        self.report_code = 307
         self.country = {'country_code': 'US', 'type': 'country', 'enabled': False, 'prefix': '+1', 'message': ''}
         self.inherit = False
         self.pump = {'protection_mode': 'disabled'}
@@ -72,7 +73,7 @@ class ProtectionHTTP(ServiceSendHTTP):
                 return response(status=204)
             return response({'sid': self.safe[phone], 'phone_number': phone}, 201 if method == 'POST' else 200)
         if path == REPORT:
-            return response({'redirect_to': SIGNED})
+            return response({'redirect_to': SIGNED}, self.report_code)
         return response({'signals': {'quietHours': self.quiet}})
 
 
@@ -216,6 +217,9 @@ class TestMessagingProtection(ServiceCommon):
 
     def test_report_rejects_bad_sources_and_partial_input(self):
         with patch('odoo.addons.connect_twilio.models.messaging_protection.requests.Session.get') as get:
+            self.api.report_code = 302
+            with self.assertRaisesRegex(UserError, 'signed deactivation'):
+                self.review('report', twilio_protection_date=fields.Datetime.now().date() - timedelta(days=1))
             for url in ('https://example.org/a?private', 'http://127.0.0.1/', SIGNED.replace('.com/', '.com.bad/')):
                 with self.assertRaises(UserError):
                     read_report(url)

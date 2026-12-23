@@ -1742,7 +1742,8 @@ and a fresh comparison gate Accounts v1 GeoPermissions, inheritance,
 SMS Pumping Protection and SafeList mutations. The account-level switch
 is `twilio_manage_protection`. Read and update responses are verified
 separately. A reviewed Messaging v1 Deactivations report applies only
-to known recipients. Stream the signed Twilio S3 file without credentials
+to known recipients. Require the documented HTTP 307 JSON response.
+Stream the signed Twilio S3 file without credentials
 or redirects, require a valid complete report and keep a per-number
 `carrier_date` on the `*` scope for idempotent local holds.
 
