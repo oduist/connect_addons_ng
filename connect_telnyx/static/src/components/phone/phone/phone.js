@@ -89,7 +89,6 @@ export class Phone extends Component {
             accepted: 'accepted',
             ended: 'ended'
         }
-        this.title = 'Connect Phone'
         this.state = useState({
             briefing: null,
             remote: null, remoteElapsed: "", controlledBy: "",

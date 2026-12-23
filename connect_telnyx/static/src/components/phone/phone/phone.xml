@@ -64,7 +64,7 @@
                     <i class="fa fa-phone" aria-hidden="true"/>
                     <div class="o_header_title">
                         <b t-if="state.health.role === 'window'">Phone window</b>
-                        <b t-else="" t-out="title"/>
+                        <b t-else="">Phone</b>
                         <span t-if="state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
