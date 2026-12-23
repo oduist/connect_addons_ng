@@ -3,6 +3,7 @@
 from markupsafe import Markup
 
 from odoo import api, fields, models
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.exceptions import AccessError, MissingError, ValidationError
 
 from .message_media import STATES
@@ -55,7 +56,10 @@ class MessageAccess(models.Model):
             if (any(k.startswith('twilio_') or k in ('account_sid', 'messaging_service_sid') for k in vals)
                     or any(rec.account_sid or rec.messaging_service_sid for rec in self.sudo())):
                 raise AccessError('Twilio receipts can only be changed through their message actions.')
-        return super().write(vals)
+        result = super().write(vals)
+        if {'twilio_company_id', 'twilio_unmatched', 'sender_user'} & vals.keys():
+            invalidate_read_access(self.env, self._name)
+        return result
 
     def unlink(self):
         # A SQL cascade alone would leave the attachment payload in the filestore.

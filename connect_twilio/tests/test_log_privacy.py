@@ -15,12 +15,17 @@ from .common import TwilioTestCommon, fixture_number
 class TestLogPrivacy(TwilioTestCommon):
 
     def test_only_provider_paths_are_masked_in_access_logs(self):
-        access = logging.getLogger('werkzeug')
+        for name in ('werkzeug', 'odoo.http.server'):
+            with self.subTest(logger=name):
+                self._check_access_log(name)
+
+    def _check_access_log(self, name):
+        access = logging.getLogger(name)
         self.assertEqual(len([f for f in access.filters if getattr(f, 'connect_twilio_media', False)]), 1)
         marker = uuid4().hex
         path = '/twilio/media/fetch/18/' + marker + '?more=' + marker
         normal = '/twilio/media/file/32/4'
-        with self.assertLogs('werkzeug', 'INFO') as captured:
+        with self.assertLogs(name, 'INFO') as captured:
             access.info('127.0.0.1 "%s" %d', 'GET ' + path + ' HTTP/1.1', 200)
             access.info('HEAD ' + path.replace('/', '%2F') + ' HTTP/1.1 404')
             access.info('GET %s HTTP/1.1 %d', normal, 403)

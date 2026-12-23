@@ -92,11 +92,12 @@ class TestTwilioSmsComposer(TwilioTestCommon):
                           return_value='another'), patch.object(type(composer), '_action_send_sms') as dispatch:
             for key, value in options.items():
                 with self.subTest(key=key):
-                    draft = composer.new({'body': 'Test', key: value, 'twilio_sms_expected': False})
+                    values = {'body': 'Test', key: value, 'twilio_sms_expected': False}
+                    # A rollback can discard unsaved records from the field cache.
                     with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
-                        draft.action_send_sms()
+                        composer.new(values).action_send_sms()
                     with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
-                        self.messages._check_composer_provider(draft, 'another')
+                        self.messages._check_composer_provider(composer.new(values), 'another')
             dispatch.assert_not_called()
 
     def test_ambiguous_provider_has_no_fallback_sender(self):

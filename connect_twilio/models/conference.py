@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
@@ -65,6 +66,12 @@ class Conference(models.Model):
     else:
         _sql_constraints = [('one_call', 'UNIQUE(call_id)', 'This call already has a conference.'),
                             ('one_room', 'UNIQUE(account_sid, sid)', 'This conference is already registered.')]
+
+    def write(self, vals):
+        result = super().write(vals)
+        if {'active_user_ids', 'ended_at', 'call_id'} & vals.keys():
+            invalidate_read_access(self.env, self._name)
+        return result
 
     def _lock(self):
         self.ensure_one()
