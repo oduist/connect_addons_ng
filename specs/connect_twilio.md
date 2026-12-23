@@ -1787,7 +1787,7 @@ participant gate and one verified live recording across authorized legs.
 `action_twilio_recover_audio` uses account recording history filtered by call SID and
 a per-leg track lookup. Administrator-only removal uses a fresh call recording for
 ordinary calls, an account recording for voicemail and a separate room operation.
-Independent S3 copies survive. Recording charges stay under the core pricing ACL.
+Independent S3 copies survive. The recording cost combines amount and currency for administrators. Recording charges stay under the core pricing ACL.
 See [recording controls](../connect_twilio/docs/admin/recordings.md).
 
 The legacy transcription and Marketplace selections and result listings on

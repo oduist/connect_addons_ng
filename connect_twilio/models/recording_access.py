@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .recording import recording_location
@@ -69,6 +69,20 @@ class Recording(models.Model):
     twilio_reviewed_at = fields.Datetime('Reviewed at', readonly=True, copy=False, groups=ADMIN)
     twilio_reviewer = fields.Many2one('res.users', 'Reviewed by', readonly=True, copy=False, groups=ADMIN)
     twilio_review_digest = fields.Char(readonly=True, copy=False, groups=ADMIN)
+
+    twilio_can_remove_audio = fields.Boolean(compute='_compute_audio_permissions', groups=ADMIN)
+    twilio_can_remove_result = fields.Boolean(compute='_compute_audio_permissions', groups=ADMIN)
+    twilio_audio_cost = fields.Char('Recording cost', compute='_compute_audio_cost', groups=ADMIN)
+
+    def _compute_audio_permissions(self):
+        settings = self.env['connect.settings']
+        self.twilio_can_remove_audio = bool(settings.get_param('twilio_delete_recordings'))
+        self.twilio_can_remove_result = bool(settings.get_param('twilio_delete_audio_results'))
+
+    @api.depends('price', 'price_unit')
+    def _compute_audio_cost(self):
+        for rec in self:
+            rec.twilio_audio_cost = ('%s %s' % (rec.price, rec.price_unit)).strip() if rec.price and rec.price_unit else False
 
     def _twilio_audio_guard(self):
         """Check rights and ownership before accessing a specific remote object."""

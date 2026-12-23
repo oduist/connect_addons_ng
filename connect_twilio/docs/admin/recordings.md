@@ -11,7 +11,7 @@ consent and retention requirements that apply to your calls.
 
 Open the call's **Twilio** tab and use **Check recordings** for a missing
 callback or an unknown track. Check the actual channels and source, duration and
-recording price. A blank value can mean that Twilio has not reported it.
+recording price with currency. Removal controls appear only when their switches are on. A blank value can mean that Twilio has not reported it.
 Call charges exclude recording fees. The check is restricted to that call's
 known legs in the current account. A conference opens its own recovery path.
 A signed failure event can leave only an error code and status.

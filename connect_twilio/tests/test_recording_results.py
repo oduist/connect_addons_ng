@@ -60,6 +60,29 @@ class TestRecordingResults(AudioCommon):
         self.assertEqual('/Recordings/' in self.http.call_args.args[1], not account)
         self.assertEqual(self.rec.transcript, self.text['transcription_text'])
 
+    def test_second_pages_preserve_the_scope(self):
+        root = '/2010-04-01/Accounts/' + self.account + '/'
+        recording = 'Recordings/' + self.sid + '/'
+        payloads = recording + 'AddOnResults/' + self.result['sid'] + '/Payloads'
+        for path, key_name, item, action in (
+                ('Recordings', 'recordings', self.audio, self.call.action_twilio_recover_audio),
+                (recording + 'Transcriptions', 'transcriptions', self.text, self.rec.action_twilio_list_transcripts),
+                ('Transcriptions', 'transcriptions', self.text, self.rec.action_twilio_list_transcripts),
+                (recording + 'AddOnResults', 'add_on_results', self.result, self.rec.action_twilio_list_results),
+                (payloads, 'payloads', self.data, self.rec.action_twilio_list_payloads)):
+            self.rec.twilio_legacy_account = path == 'Transcriptions'
+            link = root + path + '.json?Page=1&PageToken=second'
+            before = [response(self.result)] if path == payloads else []
+            after = [response(dict(self.audio, track='both'))] if path == 'Recordings' else []
+            self.http.side_effect = before + [response({key_name: [], 'next_page_uri': link}),
+                                              response({key_name: [item]})] + after
+            action()
+            next_page = self.http.call_args_list[-1 - len(after)]
+            self.assertTrue(next_page.args[1].endswith(root + path + '.json'))
+            self.assertEqual(next_page.kwargs['params']['PageToken'], 'second')
+            if path == 'Recordings':
+                self.assertEqual(next_page.kwargs['params']['CallSid'], self.leg_sid)
+
     def test_scoped_recording_transcripts(self):
         self._import_remove(False)
 
@@ -77,7 +100,7 @@ class TestRecordingResults(AudioCommon):
 
     def test_blocked_audio_results_inaccessible(self):
         for rec in (self.rec.with_user(self.owner), self.rec):
-            if rec == self.rec and rec.env.uid == self.env.uid:
+            if rec.env.uid == self.env.uid:
                 self.rec.twilio_audio_state = 'review'
             for action in (rec.action_twilio_list_transcripts, rec.action_twilio_import_transcript,
                            rec.action_twilio_download_payload, rec.action_twilio_list_results):

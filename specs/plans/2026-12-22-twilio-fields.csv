@@ -21,7 +21,8 @@ api_v2010,CreateCall UpdateCall,body,Method,По умолчанию,Отдель
 api_v2010,UpdateCallRecording,body,PauseBehavior,По умолчанию,Поведение при паузе не переопределяется.
 api_v2010,CreateParticipant,body,Record RecordingChannels RecordingStatusCallback RecordingStatusCallbackEvent,Расширение,Отдельная запись участника при приглашении не запускается. Запись конференции управляется отдельно.
 api_v2010,CreateCall CreateCallRecording CreateParticipant,body,RecordingStatusCallbackMethod,По умолчанию,Метод доставки статуса записи отдельно не задаётся.
-api_v2010,CreateCall CreateCallRecording CreateParticipant,body,RecordingTrack Trim RecordingConfigurationId,Расширение,"Выбор дорожки, обрезка тишины и профиль записи требуют отдельной проверки в V3."
+api_v2010,CreateParticipant,body,RecordingTrack,Расширение,Участники используют параметры конференции.
+api_v2010,CreateCall CreateCallRecording CreateParticipant,body,Trim RecordingConfigurationId,Расширение,Обрезка тишины и профиль требуют проверки с конфигурацией записи.
 api_v2010,CreateMessage,body,RiskCheck,Ограничение модуля,Проверки риска остаются под управлением Twilio. В интерфейсе нет команды для их отключения.
 api_v2010,CreateCall,body,SendDigits,Расширение,Автоматический набор добавочного номера при соединении не задан.
 api_v2010,CreateCall CreateParticipant,body,SipAuthPassword SipAuthUsername,Ограничение модуля,Модуль не принимает произвольные реквизиты SIP через эти формы вызова.
@@ -30,7 +31,8 @@ api_v2010,UpdateCall,body,StatusCallback TimeLimit Url,Расширение,Дл
 api_v2010,CreateCall CreateParticipant CreateValidationRequest UpdateCall,body,StatusCallbackMethod,По умолчанию,Модуль не переопределяет метод доставки статусов в этих запросах.
 api_v2010,CreateMessage,body,TrafficType,Особый случай,В схеме есть только значение free. Модуль не помечает обычную переписку как бесплатный трафик.
 api_v2010,ListParticipant,query,Coaching Hold Muted,Ограничение модуля,Для контроля состояния комнаты нужен полный список участников без этих фильтров.
-api_v2010,ListCallRecording ListConference ListConferenceRecording ListMedia,query,DateCreated DateCreated< DateCreated>,Расширение,Отдельный фильтр по дате создания ресурса не проверен.
+api_v2010,ListRecording,query,ConferenceSid,Другой шаг,Для конференций используется отдельный ресурс ListConferenceRecording.
+api_v2010,ListRecording ListCallRecording ListConference ListConferenceRecording ListMedia,query,DateCreated DateCreated< DateCreated>,Расширение,Отдельный фильтр по дате создания ресурса не проверен.
 api_v2010,ListConference,query,DateUpdated DateUpdated< DateUpdated> Status,Расширение,Поиск комнат по времени изменения и состоянию не проверен.
 api_v2010,ListOutgoingCallerId,query,FriendlyName PhoneNumber,Расширение,Отдельная фильтрация по номеру и имени не проверена.
 api_v2010,FetchRecording,query,IncludeSoftDeleted,Ограничение модуля,Модуль не запрашивает скрытые после удаления записи через этот флаг.

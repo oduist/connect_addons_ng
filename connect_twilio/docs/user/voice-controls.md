@@ -116,7 +116,7 @@ recording is found, check with your administrator before continuing. Conferences
 use their own controls. A pause cannot remove audio already captured.
 
 Open the **Twilio** tab of a call to see its recordings. The recorded track is
-relative to Twilio. A dual-channel file normally separates the two sides. Missing
+relative to Twilio. A dual-channel file normally separates the two sides. Show the optional start time and status columns to distinguish several recordings. Missing
 track or channel information means it has not been reported. An unavailable,
 encrypted or pending-review recording has no player. A voicemail plays in the
 voicemail section. Your normal recording access rules apply.

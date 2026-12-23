@@ -55,6 +55,8 @@ class TestAudioLifecycle(AudioCommon):
         self.assertEqual(self.http.call_args_list[0].kwargs['params']['CallSid'], self.leg_sid)
         rec = self.call.recording_ids
         self.assertEqual((rec.twilio_audio_track, rec.twilio_audio_channels, rec.price_unit), ('both', 2, 'USD'))
+        self.assertFalse(rec.twilio_can_remove_audio or rec.twilio_can_remove_result)
+        self.assertIn('USD', rec.twilio_audio_cost)
         self.assertTrue(rec.with_user(self.owner).recording_widget)
         with self.assertRaises(AccessError):
             rec.with_user(self.other).read(['media_url'])
