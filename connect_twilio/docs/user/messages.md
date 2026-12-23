@@ -6,6 +6,13 @@ its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
 
+Check **Messaging region** on the message. In Ireland (IE1) send immediate
+text messages outside +1. Scheduling, attachments, shortening links,
+WhatsApp and RCS are unavailable there. Australia (AU1) has no messaging.
+If you changed regions, return to the original region for remote actions.
+For an older SMS without a region, use **Refresh** to verify it in IE1
+before retrying a failed send. Local files keep their normal access rules.
+
 Select an online sender from the active account. After a change of account,
 older messages remain in the history. You can still open permitted local
 files. Switch back to the original account before using its Twilio actions.

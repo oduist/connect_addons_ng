@@ -156,6 +156,10 @@ class Settings(models.Model):
 
     @api.model
     def get_client(self):
+        return self._twilio_client()
+
+    @api.model
+    def _twilio_client(self, *, ie_sms=False):
         try:
             # connect.settings is admin-only; credentials are read with sudo()
             # below, so no caller-level model access check is needed here.
@@ -168,12 +172,16 @@ class Settings(models.Model):
             # Keep existing account credentials for installations with a
             # restricted Voice SDK key. Keys alone suffice for discovery.
             username, password = (account_sid, auth_token) if auth_token else (key, secret)
+            if ie_sms:
+                if not valid_sid(key, 'SK') or not secret or self.get_param('twilio_region') != 'ie1':
+                    raise ValidationError('Configure the IE1 API Key SID and Secret for regional SMS.')
+                username, password = key, secret
             client = Client(username, password, account_sid=account_sid,
                             http_client=TwilioTransport(timeout=15))
             twilio_region = self.sudo().get_param("twilio_region")
             if twilio_region:
                 client.region = twilio_region
-            twilio_edge = self.sudo().get_param("twilio_edge")
+            twilio_edge = 'dublin' if ie_sms else self.sudo().get_param("twilio_edge")
             if twilio_edge:
                 client.edge = twilio_edge
             client.http_client.logger.setLevel(TWILIO_LOG_LEVEL)
@@ -189,19 +197,22 @@ class Settings(models.Model):
         self.ensure_one()
         require_admin(self)
         client = self.get_client()
-        messaging = messaging_client(self)
         probes = (
             ('Numbers', lambda: client.incoming_phone_numbers),
             ('TwiML Apps', lambda: client.applications),
             ('SIP domains', lambda: client.sip.domains),
             ('Caller IDs', lambda: client.outgoing_caller_ids),
-            ('Messaging Services', lambda: messaging.messaging.v1.services),
-            ('WhatsApp senders', lambda: messaging.messaging.v2.channels_senders),
-            ('Content templates', lambda: messaging.content.v1.contents),
+            ('Messaging Services', lambda: messaging_client(self, services=True).messaging.v1.services),
+            ('WhatsApp senders', lambda: messaging_client(self).messaging.v2.channels_senders),
+            ('Content templates', lambda: messaging_client(self).content.v1.contents),
         )
         lines = []
         unavailable = False
         for label, resource in probes:
+            if ((self.twilio_region != 'us1' and label in ('Caller IDs', 'WhatsApp senders', 'Content templates'))
+                    or (self.twilio_region == 'au1' and label == 'Messaging Services')):
+                lines.append('%s — skipped in %s' % (label, self.twilio_region.upper()))
+                continue
             try:
                 filters = {'channel': 'whatsapp'} if label == 'WhatsApp senders' else {}
                 page = resource().page(page_size=50, **filters)
@@ -489,6 +500,10 @@ class Settings(models.Model):
                for key in ('account_sid', 'twilio_region')):
             vals['twilio_balance'] = False
             vals['twilio_service_inventory'] = False
+            vals['twilio_search_result'] = False
+            vals['twilio_search_from'] = False
+            vals['twilio_search_to'] = False
+            vals['twilio_recover_message_sid'] = False
             vals.setdefault('twilio_service_lookup', False)
             vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)

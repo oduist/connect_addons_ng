@@ -3,6 +3,7 @@ from datetime import timedelta
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
+from .twilio_api import require_us1
 from .whatsapp import is_phone
 
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
@@ -177,6 +178,7 @@ class WhatsAppPermission(models.Model):
 
     @api.model
     def _require_grant(self, sender, recipient):
+        require_us1(self.env, 'WhatsApp Business Calling')
         account = self.env['connect.settings'].get_param('account_sid')
         if not is_phone(sender) or not is_phone(recipient):
             raise ValidationError('WhatsApp calling requires two international phone numbers.')

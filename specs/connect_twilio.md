@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.22.0
+- **Version:** 19.0.2.23.0
 - **Depends:** `connect`
 - **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -1374,6 +1374,24 @@ an unavailable recording returns HTTP 503. The account field
 `sid` applies to new Twilio recordings and preserves legacy rows with a null
 account. Manual sync requires Connect Admin. Voicemail accepts only
 `RecordVerb`. See ADR-106.
+
+## Regional messaging (ADR-111)
+
+`models/twilio_api.py` routes US1 Messages through the configured edge and
+US1 service APIs through their global hosts. IE1 uses the regional key pair,
+Dublin edge and IE1 for Messages, Services, sender pools and SMS route
+management. Only immediate SMS outside +1 is enabled. Service options are
+limited to name and sticky sender. Pool operations cover phone numbers,
+alphanumeric IDs and short codes. AU1 blocks SMS. Both non-US regions
+exclude verified caller IDs, WhatsApp and Content from preview and import.
+AU1 also disables Voice SDK user-defined messages.
+
+`connect.message.twilio_message_region` scopes new messages, outgoing
+requests, retries and conversation matching. A legacy SMS can be bound
+by a successful checked refresh. Signed delivery callbacks may still
+reconcile the original account and SID. Incompatible inbound messages are
+administrator-only and do not update a document, caller identity or grant.
+Changing region keeps access to authorized local files.
 
 ## Messaging Services (ADR-111)
 

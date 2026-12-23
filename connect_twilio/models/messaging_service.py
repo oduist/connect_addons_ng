@@ -62,7 +62,7 @@ class ServiceSettings(models.Model):
         require_admin(self)
         self.ensure_one()
         account, region = current(self.env)
-        client = messaging_client(self)
+        client = messaging_client(self, services=True)
         query = (self.twilio_service_query or '').strip()
         filters = {}
         if valid_sid(query, '(?:PN|SC|AI|XE)'):
@@ -94,7 +94,7 @@ class ServiceSettings(models.Model):
         if record:
             record._check_service()
         else:
-            api_ref = messaging_client(self).messaging.v1.services(sid)
+            api_ref = messaging_client(self, services=True).messaging.v1.services(sid)
             row = verify(request('Messaging Service lookup', api_ref.fetch), account, 'MG', sid)
             record = services.create({'friendly_name': row.friendly_name})
             record._adopt(row)
@@ -192,7 +192,7 @@ class MessagingService(models.Model):
             raise AccessError('Switch to the company that owns this service.')
         if (self.account_sid, self.region) != current(self.env) or not (draft or valid_sid(self.sid, 'MG')):
             raise ValidationError('Select a linked service in the active Twilio account and region.')
-        return messaging_client(self.env['connect.settings'])
+        return messaging_client(self.env['connect.settings'], services=True)
 
     def _remote(self, client):
         ref = client.messaging.v1.services(self.sid)
@@ -275,6 +275,8 @@ class MessagingService(models.Model):
             return 'Create an empty service\n' + changes(values, {}), values, lambda: self._create_remote(client, values)
         before = describe(row)
         if self.operation == 'delete':
+            if self.region != 'us1':
+                raise UserError('Verify the complete pool, domain and campaign dependencies in Twilio before removal.')
             self._check_unused()
             if (not self.created_here or row.us_app_to_person_registered is not False
                     or self._read_members(client) or self._has_domain(client)):
@@ -294,7 +296,9 @@ class MessagingService(models.Model):
         return report, (delta, members), lambda: self._publish_options(services, delta)
 
     def _option_values(self):
-        return {key: self[key] for key in OPTIONS if key != 'usecase' or self.usecase}
+        # Do not publish options outside the documented IE1 SMS feature set.
+        options = ('friendly_name', 'sticky_sender') if self.region == 'ie1' else OPTIONS
+        return {key: self[key] for key in options if key != 'usecase' or self.usecase}
 
     def _has_domain(self, client):
         ref = client.messaging.v1.linkshortening_messaging_service_domain_association(self.sid)

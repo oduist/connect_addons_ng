@@ -216,13 +216,20 @@ class Catalog:
         self._absent(TEMPLATE, None, 'Content template', rows)
 
     def build(self):
+        us = self.settings.twilio_region == 'us1'
+        if not us:
+            if self.scope not in ('all', 'numbers'):
+                raise ValidationError('This catalog is only available in US1.')
+            if self.scope == 'all':
+                self.lines.append('Skipped in %s: verified caller IDs, WhatsApp and Content.'
+                                  % self.settings.twilio_region.upper())
         if self.scope in ('all', 'numbers', 'callerids'):
             client = self.settings.get_client()
             if self.scope in ('all', 'numbers'):
                 self._numbers(client, True)
-            if self.scope in ('all', 'callerids'):
+            if us and self.scope in ('all', 'callerids'):
                 self._numbers(client, False)
-        if self.scope in ('all', 'senders', 'content'):
+        if us and self.scope in ('all', 'senders', 'content'):
             client = messaging_client(self.settings)
             if self.scope in ('all', 'senders'):
                 self._senders(client)

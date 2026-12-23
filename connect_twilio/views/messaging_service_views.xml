@@ -7,7 +7,7 @@
             <list string="Messaging Services" decoration-muted="not sid">
                 <field name="friendly_name"/>
                 <field name="sid"/>
-                <field name="usecase"/>
+                <field name="usecase" invisible="region == 'ie1'"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="region"/>
                 <field name="read_at"/>
@@ -47,6 +47,10 @@
                             <field name="read_at" invisible="not read_at"/>
                         </group>
                     </group>
+                    <div class="alert alert-info" role="status" invisible="region != 'ie1'">
+                        IE1 supports immediate SMS outside +1. Use phone numbers, short codes or alphanumeric senders.
+                        Links, channel senders, country-specific sender IDs and remote service deletion are disabled here.
+                    </div>
                     <notebook>
                         <page string="Manage" name="service_actions">
                             <group>
@@ -64,11 +68,11 @@
                                 </group>
                                 <group invisible="operation != 'options'">
                                     <field name="usecase"/>
-                                    <field name="validity_period"/>
+                                    <field name="validity_period" invisible="region == 'ie1'"/>
                                     <field name="sticky_sender"/>
-                                    <field name="area_code_geomatch"/>
-                                    <field name="smart_encoding"/>
-                                    <field name="mms_converter"/>
+                                    <field name="area_code_geomatch" invisible="region == 'ie1'"/>
+                                    <field name="smart_encoding" invisible="region == 'ie1'"/>
+                                    <field name="mms_converter" invisible="region == 'ie1'"/>
                                 </group>
                                 <group invisible="operation != 'routing'">
                                     <field name="inbound_mode"/>

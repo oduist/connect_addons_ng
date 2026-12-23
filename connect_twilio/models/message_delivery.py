@@ -9,9 +9,9 @@ from odoo.exceptions import ValidationError
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL
-from .service_delivery import PENDING, sender_address
+from .service_delivery import PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
-from .twilio_api import account_sid, callback_url, paid_request, valid_sid, verified_callbacks
+from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
 
@@ -34,6 +34,14 @@ class MessageDelivery(models.Model):
         company = target and 'company_id' in target and target.company_id or self.env.company
         settings = self.env['connect.settings'].sudo()
         account = account_sid(self.env)
+        selected = region(self.env)
+        if selected == 'au1':
+            raise ValidationError('Twilio Messaging is not available in AU1. No request was sent.')
+        if selected == 'ie1':
+            if whatsapp or rcs or content_sid or composer_id or send_at or shorten:
+                raise ValidationError('Use immediate SMS in IE1 without attachments, templates or link shortening.')
+            if not is_phone(recipient) or recipient.startswith('+1'):
+                raise ValidationError('IE1 requires an international SMS recipient outside +1.')
         route, template, media_fallback = None, {}, False
         if rcs:
             if (not is_phone(recipient) or send_at or feedback or shorten or whatsapp or call_request
@@ -51,6 +59,8 @@ class MessageDelivery(models.Model):
         else:
             sender, service, policy, label = settings._message_route(
                 company, sender, whatsapp, bool(send_at), media=bool(composer_id))
+        if selected == 'ie1' and sender and not ie_sender(sender):
+            raise ValidationError('Use a non-+1 international number, short code or alphanumeric sender in IE1.')
         if sender and not whatsapp and self.env['connect.twilio.outgoing_callerid'].sudo().search_count([
                 ('number', '=', sender), ('twilio_account_sid', 'not in', [False, account])]):
             raise ValidationError('Select an SMS sender from the active Twilio account.')
@@ -109,7 +119,7 @@ class MessageDelivery(models.Model):
             'messaging_service_sid': service, 'twilio_sender_policy': policy, 'twilio_service_name': label,
             'sender_user': self.env.uid, 'partner': partner.id,
             'res_model': res_model, 'res_id': res_id, 'twilio_company_id': company.id,
-            'account_sid': account, 'twilio_send_at': send_at or False,
+            'account_sid': account, 'twilio_message_region': selected, 'twilio_send_at': send_at or False,
             'twilio_feedback': 'pending' if feedback else False,
             'twilio_content_sid': content_sid, 'twilio_content_variables': content_variables,
             'twilio_call_request': call_request,
@@ -122,7 +132,7 @@ class MessageDelivery(models.Model):
         if whatsapp:
             registration = self.env['connect.whatsapp_sender']._registration(account, sender)
             values['twilio_wa_registration'] = registration.sid
-        client = settings.get_client()
+        client = sms_client(settings)
         ledger = self.sudo().with_context({}, allowed_company_ids=[company.id])
         if composer_id:
             media = self.env['connect.twilio.message.media']
@@ -217,7 +227,8 @@ class MessageDelivery(models.Model):
         self._twilio_lock()
         settings = self.env['connect.settings'].sudo()
         if (self.message_sid or self.twilio_upload_attempted or self.status != 'unconfirmed'
-                or account_sid(self.env) != self.account_sid
+                or account_sid(self.env) != self.account_sid or region(self.env) != 'us1'
+                or not self._twilio_same_region()
                 or not settings.get_param('twilio_allow_uploads') or self.twilio_deleted):
             return
         verified_callbacks(self.env)

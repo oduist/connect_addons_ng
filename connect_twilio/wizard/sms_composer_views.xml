@@ -11,7 +11,14 @@
                 <field name="twilio_rcs_account" invisible="1"/>
                 <field name="twilio_rcs_content" invisible="1"/>
                 <field name="twilio_rcs_backup" invisible="1"/>
-                <group invisible="not twilio_can_send_sms">
+                <field name="twilio_sms_region" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="not twilio_can_send_sms or twilio_sms_region != 'ie1'">
+                    IE1 supports immediate SMS between numbers outside +1.
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="not twilio_can_send_sms or twilio_sms_region != 'au1'">
+                    Messaging is unavailable in AU1. Contact your Connect administrator.
+                </div>
+                <group invisible="not twilio_can_send_sms or twilio_sms_region == 'au1'">
                     <field name="twilio_auto_sender" invisible="1"/>
                     <field name="twilio_use_rcs"
                            invisible="not twilio_use_rcs and (not twilio_rcs_label or composition_mode == 'mass' or twilio_send_at or twilio_feedback or twilio_shorten_urls)"/>

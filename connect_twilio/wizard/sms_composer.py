@@ -34,6 +34,7 @@ class SendSMS(models.TransientModel):
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
         help='Use for an SMS with a measurable action. Confirm it on the receipt after the customer acts.')
+    twilio_sms_region = fields.Char(compute='_compute_twilio_options')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
 
     # Odoo 18 needs a form dependency to evaluate these flags on the initial onchange.
@@ -53,9 +54,11 @@ class SendSMS(models.TransientModel):
         service = settings._delivery_service(False) if self.env.user.has_group('connect.group_user') else False
         self.twilio_service_label = service.friendly_name if service else False
         self.twilio_auto_sender = bool(service and settings.get_param('twilio_sms_policy') != 'caller')
-        self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
-        self.twilio_can_shorten = bool(service and service.link_enabled and service._shortening_ready())
-        self.twilio_can_schedule = bool(service or settings.get_param('twilio_message_service_sid'))
+        selected = settings.get_param('twilio_region') or 'us1'
+        self.twilio_sms_region = selected
+        self.twilio_can_upload = selected == 'us1' and settings.get_param('twilio_allow_uploads')
+        self.twilio_can_shorten = bool(selected == 'us1' and service and service.link_enabled and service._shortening_ready())
+        self.twilio_can_schedule = selected == 'us1' and bool(service or settings.get_param('twilio_message_service_sid'))
 
     @api.model
     def _rcs_selection(self):

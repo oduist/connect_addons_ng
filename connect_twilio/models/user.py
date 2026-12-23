@@ -19,7 +19,7 @@ from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
     MAX_EXTEN_LEN, TWILIO_EDGES, strip_number)
 from .twiml import pretty_xml
-from .twilio_api import account_sid, read_pages, request as api_request, require_admin, valid_sid
+from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -700,8 +700,10 @@ class User(models.Model):
             token.add_grant(voice_grant)
             return {
                 'token': token.to_jwt(),
-                'browser_whatsapp': bool(self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')),
-                'voice_messages': bool(self.env['connect.settings'].sudo().get_param('twilio_sdk_messages')),
+                'browser_whatsapp': region(self.env) == 'us1' and bool(
+                    self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')),
+                'voice_messages': region(self.env) != 'au1' and bool(
+                    self.env['connect.settings'].sudo().get_param('twilio_sdk_messages')),
                 'edge': (
                     user.twilio_edge
                     or self.env['connect.settings']

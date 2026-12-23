@@ -2,6 +2,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from ..models.twilio_api import require_us1
 from ..models.whatsapp import address, is_bsuid, is_phone
 
 
@@ -49,6 +50,7 @@ class ConnectWhatsappComposer(models.TransientModel):
 
     @api.model
     def default_get(self, fields_list):
+        require_us1(self.env, 'WhatsApp')
         vals = super().default_get(fields_list)
         ctx = dict(self.env.context or {})
         res_model = ctx.get('default_res_model', ctx.get('active_model'))

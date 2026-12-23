@@ -132,9 +132,30 @@ def validate_origin(base):
         raise ValidationError('Configure a public HTTPS Connect URL without credentials, query or fragment.') from None
 
 
-def messaging_client(settings):
-    """US1 Messaging and Content use the global service hosts. Keep other regions explicit."""
-    client = settings.get_client()
+def region(env):
+    return env['connect.settings'].get_param('twilio_region') or 'us1'
+
+
+def require_us1(env, feature):
+    if region(env) != 'us1':
+        raise ValidationError('%s is only enabled in Connect for US1. Check the Twilio region.' % feature)
+
+
+def sms_client(settings):
+    """Keep US1 Messages on the configured edge. Never fall back across regions."""
+    selected = region(settings.env)
+    if selected == 'ie1':
+        return settings._twilio_client(ie_sms=True)
+    if selected != 'us1':
+        raise ValidationError('Twilio Messaging is not available in AU1. No request was sent.')
+    return settings.get_client()
+
+
+def messaging_client(settings, *, services=False):
+    """Services also support IE1 SMS. Content, channels and links stay on US1."""
+    if not services:
+        require_us1(settings.env, 'WhatsApp, RCS, Content and link management')
+    client = sms_client(settings)
     if client.region == 'us1':
         client.edge = client.region = None
     return client

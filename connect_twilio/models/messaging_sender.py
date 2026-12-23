@@ -22,7 +22,13 @@ RESOURCES = {
 }
 
 
+def available_kinds(service):
+    return ('phone', 'short', 'alpha') if service.region == 'ie1' else tuple(RESOURCES)
+
+
 def resource(client, service, kind):
+    if kind not in available_kinds(service):
+        raise ValidationError('This type of sender is unavailable in the selected region.')
     return getattr(client.messaging.v1.services(service.sid), RESOURCES[kind][0])
 
 
@@ -121,7 +127,7 @@ class ServicePool(models.Model):
     def _read_members(self, client, kinds=()):
         deadline = time.monotonic() + 30
         result = []
-        for kind in kinds or RESOURCES:
+        for kind in kinds or available_kinds(self):
             ref = resource(client, self, kind)
             rows = read_pages(ref, 'sender pool (%s)' % kind, deadline=deadline)
             result += [membership(self, kind, row) for row in
@@ -132,7 +138,7 @@ class ServicePool(models.Model):
         self._lock_service()
         client = self._check_service()
         self._remote(client)
-        kinds = [self.pool_filter] if self.pool_filter else list(RESOURCES)
+        kinds = [self.pool_filter] if self.pool_filter else available_kinds(self)
         rows = self._read_members(client, kinds)
         self.env[MEMBER]._record_pool(self, rows, kinds)
         self._save_service({'selected_sender': False}, 'Read %s memberships from Twilio.' % len(rows))
@@ -185,8 +191,8 @@ class ServicePool(models.Model):
 
     def _addition(self, client, row):
         kind = self.add_kind
-        if kind not in RESOURCES:
-            raise ValidationError('Select a sender type.')
+        if kind not in available_kinds(self):
+            raise ValidationError('Select a supported sender type for the service region.')
         metadata = {}
         if kind in ('alpha', 'destination'):
             alpha = (self.add_alpha or '').strip()
@@ -222,6 +228,10 @@ class ServicePool(models.Model):
                 sender = verify(request('account sender', source(sid).fetch), self.account_sid,
                                 RESOURCES[kind][1], sid)
                 label = sender.short_code if is_code else sender.phone_number
+                if self.region == 'ie1' and not is_code and (
+                        not label or label.startswith('+1')
+                        or not any(k.lower() == 'sms' and v for k, v in (sender.capabilities or {}).items())):
+                    raise ValidationError('Select an SMS-capable number outside +1 for IE1.')
                 if not label or not is_code and not any(
                         str(k).lower() in ('sms', 'mms') and v for k, v in (sender.capabilities or {}).items()):
                     raise UserError('Select an account sender with messaging capability.')

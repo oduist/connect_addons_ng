@@ -18,6 +18,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="not account_sid"/>
+                <field name="twilio_message_region" invisible="not twilio_message_region"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
                 <field name="twilio_button_text" invisible="not twilio_button_text"/>
@@ -142,7 +143,7 @@
             </xpath>
             <xpath expr="//sheet/group[1]" position="before">
                 <div class="alert alert-info" role="status" invisible="not account_sid or twilio_current_account">
-                    This message is from another Twilio account. Local history and permitted files are still available.
+                    This message is unavailable in the current Twilio account or region. Local history and permitted files are still available.
                 </div>
                 <div class="alert alert-warning" role="status" invisible="not account_sid or status != 'unconfirmed'">
                     Twilio has not confirmed this send. Check Twilio with your administrator before sending again.

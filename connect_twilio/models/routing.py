@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
     JsonPayload, account_sid, callback_url, messaging_client, request, require_admin,
-    revision, valid_sid, verified_callbacks,
+    revision, sms_client, valid_sid, verified_callbacks,
 )
 from .whatsapp import is_phone
 
@@ -93,6 +93,8 @@ class RouteChange:
         if number.twilio_account_sid and number.twilio_account_sid != self.account:
             raise ValidationError('Select a number from the active account.')
         self.identity = number.phone_number
+        if self.kind == 'sms' and self.settings.twilio_region == 'ie1' and self.identity.startswith('+1'):
+            raise ValidationError('SMS to or from +1 numbers is unavailable in IE1.')
         self.sdk = self.client.incoming_phone_numbers(number.sid)
         row = request('number routing', self.sdk.fetch)
         self._check(row)
@@ -100,8 +102,8 @@ class RouteChange:
             raise ValidationError('Twilio did not confirm the phone number capabilities.')
         capabilities = {key.lower(): value is True for key, value in row.capabilities.items()}
         if self.kind == 'sms':
-            if row.sms_application_sid or self.settings.twilio_region != 'us1' or not capabilities.get('sms'):
-                raise ValidationError('Use an SMS-capable number in US1 without an assigned SMS application.')
+            if row.sms_application_sid or not capabilities.get('sms'):
+                raise ValidationError('Use an SMS-capable number without an assigned SMS application.')
             self.wanted = {'sms_url': callback_url(self.env, 'message'), 'sms_method': 'POST'}
             if self.fallback:
                 self.wanted.update(sms_fallback_url=callback_url(self.env, 'message', base=self.fallback),
@@ -167,7 +169,7 @@ class RouteChange:
         self.current = {key: original.get(key) for key in self.wanted}
 
     def compare(self):
-        self.client = self.settings.get_client()
+        self.client = sms_client(self.settings) if self.kind == 'sms' else self.settings.get_client()
         if self.kind in ('voice', 'sms', 'number_region'):
             self._number()
         elif self.kind in ('domain', 'domain_region'):

@@ -46,6 +46,11 @@ Find these in the [Twilio Console](https://console.twilio.com/):
 Changing the **Region** automatically resets the **Edge** to a sensible default
 (`us1 → ashburn`, `ie1 → dublin`, `au1 → sydney`). You can then override it.
 
+For [SMS in Ireland](admin/messaging-services.md#regional-sms), enter a key
+pair created in IE1. SMS uses Dublin even if you choose a different Voice
+edge. AU1 has no messaging in Connect. Selecting a region here does not
+move inbound routes, old messages or existing credentials.
+
 ## Options
 
 | Field | Default | Description |
@@ -56,11 +61,14 @@ Changing the **Region** automatically resets the **Edge** to a sensible default
 
 ## Syncing the Twilio account
 
-**Preview account** checks the first page of seven resources. A result of
+**Preview account** checks the first page of up to seven resources. A result of
 **50+** means more pages are available. An unavailable resource does not
-hide the other counts. This check creates no records or webhooks.
+hide the other counts. Calls unavailable in this region are marked as
+skipped. A full import in IE1 or AU1 includes numbers with their DID caller
+IDs and skips verified external caller IDs, WhatsApp and Content. This check
+creates no records or webhooks.
 
-REST uses the account Auth Token when present, otherwise the API key pair
+Except for IE1 SMS, REST prefers the Auth Token, then the API key pair
 and Account SID. WhatsApp sender import and routing require the account
 Auth Token because sender responses omit the account SID. With a key
 pair alone choose another import scope. Configure [webhook verification](webhooks-security.md#signature-validation)

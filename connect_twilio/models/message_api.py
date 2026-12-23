@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .message_event import ORDER, TERMINAL
 from .message_media import MAX_FILES, TYPES, file_type, media_path, verified_media
-from .twilio_api import account_sid, reload_form, request, require_admin, valid_sid
+from .twilio_api import account_sid, region, reload_form, request, require_admin, sms_client, valid_sid
 
 ADMIN = 'connect.group_admin'
 MESSAGE = '(?:SM|MM)'
@@ -56,7 +56,7 @@ class MessagingSettings(models.Model):
         if not options:
             raise ValidationError('Enter a UTC date, sender or recipient.')
         account = account_sid(self.env)
-        rows = request('message search', self.get_client().messages.list, limit=51, page_size=51, **options)
+        rows = request('message search', sms_client(self).messages.list, limit=51, page_size=51, **options)
         lines = []
         for row in rows[:50]:
             checked_message(row, account)
@@ -77,7 +77,7 @@ class MessagingSettings(models.Model):
         domain = [('account_sid', '=', account), ('message_sid', '=', sid)]
         message = messages.search(domain, limit=1)
         if not message:
-            ref = self.get_client().messages(sid)
+            ref = sms_client(self).messages(sid)
             row = checked_message(request('message recovery', ref.fetch), account, sid)
             received = utc_naive(row.date_created or row.date_sent)
             if (row.direction != 'inbound' or row.status != 'received' or not row.from_ or not row.to
@@ -137,11 +137,11 @@ class MessageApi(models.Model):
     @api.depends_context('uid', 'company')
     @api.depends('account_sid', 'message_type', 'direction', 'to_number', 'from_number', 'res_model', 'res_id',
                  'twilio_unmatched', 'twilio_deleted', 'status', 'message_sid', 'twilio_content_sid',
-                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id')
+                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id', 'twilio_message_region')
     def _compute_twilio_card_actions(self):
         account = self.env['connect.settings'].get_param('account_sid')
         for msg in self:
-            current = bool(account and msg.account_sid == account)
+            current = bool(account and msg.account_sid == account and msg._twilio_same_region())
             msg.twilio_current_account = current
             msg.twilio_can_access = current and not msg.twilio_deleted and msg._twilio_can_read_files()
             msg.twilio_can_reply = False
@@ -174,9 +174,9 @@ class MessageApi(models.Model):
     def _twilio_resource(self):
         self.ensure_one()
         if (self.twilio_deleted or not valid_sid(self.message_sid, MESSAGE)
-                or self.account_sid != account_sid(self.env)):
-            raise ValidationError('Choose an active message of the current Twilio account.')
-        client = self.env['connect.settings'].get_client()
+                or self.account_sid != account_sid(self.env) or not self._twilio_same_region()):
+            raise ValidationError('Choose an active message of the current Twilio account and region.')
+        client = sms_client(self.env['connect.settings'])
         return client, client.messages(self.message_sid)
 
     def _twilio_action(self, *, own=False):
@@ -207,6 +207,8 @@ class MessageApi(models.Model):
         return row
 
     def _twilio_snapshot(self, row):
+        if not self.twilio_message_region:
+            self.twilio_message_region = region(self.env)
         if self.twilio_sender_policy:
             binding = self._service_identity(row.messaging_service_sid, row.from_, row.to,
                                              status=row.status, count=row.num_media)
@@ -224,12 +226,12 @@ class MessageApi(models.Model):
         sid = self.twilio_candidate_sid
         account = account_sid(self.env)
         if (not self._twilio_matchable() or self.twilio_deleted or not self._twilio_can_read_files()
-                or account != self.account_sid or not valid_sid(sid, MESSAGE)
+                or account != self.account_sid or not self._twilio_same_region() or not valid_sid(sid, MESSAGE)
                 or self.num_media and not self.twilio_media_ids.filtered('upload')):
             raise ValidationError('Enter the SID of an unconfirmed immediate text or file send from this account.')
         if self.sudo().search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])], limit=1):
             raise UserError('This SID already has an Odoo receipt.')
-        ref = self.env['connect.settings'].get_client().messages(sid)
+        ref = sms_client(self.env['connect.settings']).messages(sid)
         row = checked_message(request('unconfirmed message lookup', ref.fetch), account, sid)
         created = utc_naive(row.date_created)
         if (row.direction != 'outbound-api' or not created or row.status not in (*ORDER, *TERMINAL)

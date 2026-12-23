@@ -34,7 +34,8 @@ class MessageAccess(models.Model):
         records = super().create(vals_list)
         # Check the final values, including defaults supplied through RPC context.
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
-                rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
+                rec.account_sid or rec.twilio_message_region or rec.messaging_service_sid
+                or rec.twilio_company_id or rec.twilio_unmatched
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
                 or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration
@@ -132,6 +133,7 @@ class MessageAccess(models.Model):
             return {sender}, []
         history = [
             ('account_sid', '=', values['account_sid']), ('message_type', '=', 'WhatsApp'),
+            ('twilio_message_region', 'in', [False, 'us1']),
             ('direction', '=', 'incoming'), ('to_number', '=', values['to_number']),
             ('twilio_identity_verified', '=', True),
             ('twilio_wa_registration', '=', values['twilio_wa_registration']),

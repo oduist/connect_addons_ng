@@ -8,10 +8,19 @@ from odoo.exceptions import UserError, ValidationError
 from .catalog import ADMIN
 from .messaging_service import MEMBER, SERVICE, current
 from .twilio_api import valid_sid, verified_callbacks
+from .whatsapp import is_phone
 
 SMS_POLICIES = [('pool', 'Twilio selects the sender'), ('caller', 'Selected caller ID'),
                 ('fixed', 'One sender for this company')]
 PENDING = 'Awaiting sender'
+
+
+def ie_sender(value):
+    """Distinguish international numbers, short codes and alphanumeric IDs."""
+    return isinstance(value, str) and (
+        is_phone(value) and not value.startswith('+1')
+        or bool(re.fullmatch(r'[0-9]{2,10}', value))
+        or bool(re.fullmatch(r'(?=.*[A-Za-z])[A-Za-z0-9 +_&-]{1,11}', value)))
 
 
 def sender_address(value, whatsapp):
@@ -48,11 +57,17 @@ class ServiceSelection(models.Model):
         if self.twilio_sms_policy != 'fixed' or self.twilio_sms_sender_id.service_id != self.twilio_sms_service_id:
             self.twilio_sms_sender_id = False
 
-    @api.constrains('twilio_sms_service_id', 'twilio_wa_service_id', 'twilio_sms_policy', 'twilio_sms_sender_id')
-    def _check_service_selection(self):
+    @api.constrains('twilio_wa_service_id')
+    def _check_whatsapp_service(self):
         for rec in self.sudo():
             if rec.twilio_wa_service_id:
+                if rec.twilio_region != 'us1':
+                    raise ValidationError('WhatsApp requires a US1 Messaging Service.')
                 rec.twilio_wa_service_id._check_delivery_service(rec.env.company)
+
+    @api.constrains('twilio_sms_service_id', 'twilio_sms_policy', 'twilio_sms_sender_id')
+    def _check_service_selection(self):
+        for rec in self.sudo():
             if rec.twilio_sms_service_id:
                 rec.twilio_sms_service_id._check_delivery_service(rec.env.company)
                 if rec.twilio_sms_policy == 'fixed':
@@ -77,6 +92,10 @@ class ServiceSelection(models.Model):
         verified_callbacks(settings.env)
         policy = 'whatsapp' if whatsapp else settings.get_param('twilio_sms_policy') or 'pool'
         members = service.sender_ids.filtered('present')
+        if service.region == 'ie1' and any(
+                m.kind not in ('phone', 'short', 'alpha') or not ie_sender(m.address)
+                for m in members):
+            raise ValidationError('Check the IE1 service before sending. Use a supported SMS pool without +1.')
         if whatsapp:
             matches = members.filtered(lambda m: m.kind == 'channel' and m.address == 'whatsapp:' + sender)
             if len(matches) != 1:
@@ -163,6 +182,8 @@ class ServiceReceipt(models.Model):
         if not self.twilio_sender_policy or not source:
             return {}
         value = sender_address(source, whatsapp)
+        if self.twilio_message_region == 'ie1' and not ie_sender(value):
+            raise ValidationError('The sender does not match the IE1 SMS route.')
         if (self.twilio_actual_sender and self.twilio_actual_sender != value
                 or self.twilio_sender_policy != 'pool' and value != self.from_number):
             raise ValidationError('Sender mismatch on the Messaging Service receipt.')
