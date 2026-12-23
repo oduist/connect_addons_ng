@@ -10,7 +10,7 @@ nav:
   - Numbers & Call Routing: numbers-and-routing.md
   - Call Flows & TwiML Apps: call-flows-twiml.md
   - Conference Routing: admin/conferences.md
-  - Messaging (SMS & WhatsApp): messaging.md
+  - Messaging (SMS, MMS, WhatsApp and RCS): messaging.md
   - Messaging Services: admin/messaging-services.md
   - Content Templates: admin/content.md
   - Webhooks & Security: webhooks-security.md

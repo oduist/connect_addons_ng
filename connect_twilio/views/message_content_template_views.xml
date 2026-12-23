@@ -90,6 +90,8 @@
                         <group>
                             <field name="model_id" string="Model"/>
                             <field name="sender_id"/>
+                            <field name="twilio_for_rcs" groups="connect.group_admin"
+                                   invisible="not twilio_for_rcs and (not sid or sender_id or content_type not in ['twilio/card','twilio/carousel','twilio/media','twilio/text'])"/>
                             <field name="language" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
                             <field name="twilio_language_tag" placeholder="Use the language default"
                                    readonly="status not in ['unsubmitted','rejected']"/>

@@ -21,9 +21,9 @@ class ConnectWhatsappSender(models.Model):
     twilio_account_sid = fields.Char(readonly=True, copy=False)
 
     # Core identifiers
-    sid = fields.Char(string='SID', index=True, readonly=True)
-    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
-    status = fields.Char(readonly=True)
+    sid = fields.Char(string='SID', index=True, readonly=True, copy=False)
+    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", copy=False)
+    status = fields.Char(readonly=True, copy=False)
     url = fields.Char(readonly=True)
     offline_reasons = fields.Text(readonly=True)
 
@@ -112,6 +112,11 @@ class ConnectWhatsappSender(models.Model):
         return self.sync()
 
     @api.model
+    def _registration(self, account, number):
+        return self.sudo().search([
+            ('number', '=', number), ('twilio_account_sid', 'in', [False, account])], limit=1)
+
+    @api.model
     def get_default_sender(self, user=None):
         """Return the first available WhatsApp sender.
         Preference order:
@@ -185,7 +190,8 @@ class ConnectWhatsappSender(models.Model):
             if template.status != 'approved' and not (session and template.status == 'unsubmitted'):
                 raise ValidationError('Select an approved WhatsApp template.')
         messages = self.env['connect.message']
-        pair = [('account_sid', '=', account), ('message_type', '=', 'WhatsApp')]
+        pair = [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
+                ('twilio_wa_registration', '=', self.sid)]
         now = fields.Datetime.now()
         if not content_sid or template.is_call_request or template.is_contact_request:
             window = pair + [('from_number', '=', recipient), ('to_number', '=', self.number),

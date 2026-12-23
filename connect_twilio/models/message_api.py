@@ -83,7 +83,11 @@ class MessagingSettings(models.Model):
             if (row.direction != 'inbound' or row.status != 'received' or not row.from_ or not row.to
                     or not received or received > fields.Datetime.now()):
                 raise UserError('Only received messages with a valid timestamp can be recovered.')
-            if row.to.startswith('whatsapp:'):
+            if row.to.startswith('rcs:'):
+                known = messages._incoming_rcs_service(account, row.messaging_service_sid, row.to)
+                if not row.from_.startswith('rcs:'):
+                    known = False
+            elif row.to.startswith('whatsapp:'):
                 known = self.env['connect.whatsapp_sender'].search_count([
                     ('number', '=', row.to.removeprefix('whatsapp:')),
                     ('twilio_account_sid', 'in', [False, account])], limit=1)
@@ -188,6 +192,8 @@ class MessageApi(models.Model):
 
     def _twilio_checked(self, row):
         checked_message(row, self.account_sid, self.message_sid)
+        if self.message_type == 'RCS':
+            return self._rcs_checked(row)
         prefix = 'whatsapp:' if self.message_type == 'WhatsApp' else ''
         pooled = self.twilio_sender_policy == 'pool' and not self.twilio_actual_sender
         if (not row.direction or (row.direction == 'inbound') != (self.direction == 'incoming')
@@ -202,7 +208,8 @@ class MessageApi(models.Model):
 
     def _twilio_snapshot(self, row):
         if self.twilio_sender_policy:
-            binding = self._service_identity(row.messaging_service_sid, row.from_, row.to)
+            binding = self._service_identity(row.messaging_service_sid, row.from_, row.to,
+                                             status=row.status, count=row.num_media)
             if binding:
                 self.write(binding)
         self.twilio_checked = fields.Datetime.now()
