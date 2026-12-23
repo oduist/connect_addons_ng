@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect.Wordmark">
+        <span class="o_connect_wordmark" t-translation="off"><b>Oduist</b> Connect</span>
+    </t>
+    <t t-name="connect.Credit">
+        Developed by <strong t-translation="off">Oduist</strong> · <a href="https://oduist.com" target="_blank" rel="noopener noreferrer">oduist.com</a>
+    </t>
+    <t t-name="connect.Brand">
+        <button type="button" t-attf-class="o_connect_brand o_connect_brand_{{ props.variant }}"
+                aria-label="About Oduist Connect" title="About Oduist Connect" aria-haspopup="dialog"
+                t-on-click="() => this.dialog.el.showModal()">
+            <span class="o_connect_emblem"><span class="o_connect_mark" aria-hidden="true"/></span>
+            <span t-if="props.variant === 'phone'" t-translation="off">Oduist</span>
+            <span t-else="">
+                <t t-call="connect.Wordmark"/>
+                <span t-if="props.variant === 'catalog'" class="o_connect_tagline">Communication platform for Odoo</span>
+            </span>
+        </button>
+        <t t-portal="'body'">
+            <dialog class="o_connect_about" aria-label="About Oduist Connect" t-ref="about"
+                    t-on-click.self="() => this.dialog.el.close()">
+                <div>
+                    <button class="o_connect_close" type="button" aria-label="Close"
+                            t-on-click="() => this.dialog.el.close()"><i class="fa fa-times"/></button>
+                    <div class="o_connect_sky"><span class="o_connect_mark" aria-hidden="true"/></div>
+                    <t t-call="connect.Wordmark"/>
+                    <p>Communication platform for Odoo</p>
+                    <button t-if="documentation" class="o_connect_guide" type="button" t-on-click="openDocumentation">
+                        Documentation <i class="fa fa-arrow-right ms-3"/>
+                    </button>
+                    <footer><t t-call="connect.Credit"/></footer>
+                </div>
+            </dialog>
+        </t>
+    </t>
+</templates>
