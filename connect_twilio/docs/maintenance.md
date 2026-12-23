@@ -76,9 +76,20 @@ the audio back from the bucket.
 
 ## Recover call status
 
-Use **Refresh from Twilio** on the call. For a missing record, enter a
-parent or child Call SID under **Twilio → Settings → Recover a call** and
-select **Recover Call** as administrator. This fetches the root and up to
+Use **Refresh from Twilio** on an existing call. If the call is missing
+and you do not know its SID, open **Twilio → Settings → Voice tools** as
+administrator. Filter by caller, destination, status, parent Call SID,
+or start and end dates. Dates include both days in UTC. Enter the same
+date twice for a single day or leave one bound open.
+
+Select **Search calls** to preview at most 50 legs. Narrow your filters
+if there are more. The preview omits phone numbers and creates no ledger
+entries. The settings and last results are shared with other Connect
+administrators. Clear the filters after use.
+
+Copy the required parent or child Call SID into **Recover a selected call**
+on the same tab, or use **Recover a call** in the main settings. Confirm
+**Recover Call** to proceed. This fetches the root and up to
 100 direct dial legs in the configured account. A larger call is rejected.
 Normal call logging and CRM actions can run for a recovered call. The
 Twilio start time is shown separately from the local creation time.

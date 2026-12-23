@@ -37,10 +37,6 @@ class MessagingSettings(models.Model):
     twilio_allow_uploads = fields.Boolean('Send file attachments', groups=ADMIN)
     twilio_message_service_sid = fields.Char('Messaging Service SID for scheduling', groups=ADMIN)
     twilio_allow_message_removal = fields.Boolean('Allow remote message and media removal', groups=ADMIN)
-    twilio_search_day = fields.Date('Sent on (UTC)', groups=ADMIN)
-    twilio_search_from = fields.Char('From address', groups=ADMIN)
-    twilio_search_to = fields.Char('To address', groups=ADMIN)
-    twilio_search_result = fields.Text('Twilio message search', readonly=True, copy=False, groups=ADMIN)
     twilio_recover_message_sid = fields.Char('Incoming Message SID', copy=False, groups=ADMIN)
 
     @api.constrains('twilio_message_service_sid')
@@ -48,24 +44,6 @@ class MessagingSettings(models.Model):
         for rec in self.sudo():
             if rec.twilio_message_service_sid and not valid_sid(rec.twilio_message_service_sid, 'MG'):
                 raise ValidationError('Enter an MG Messaging Service SID.')
-
-    def action_twilio_search_messages(self):
-        self.ensure_one()
-        require_admin(self)
-        filters = dict(from_=self.twilio_search_from, to=self.twilio_search_to, date_sent=self.twilio_search_day)
-        options = {name: value for name, value in filters.items() if value}
-        if not options:
-            raise ValidationError('Enter a UTC date, sender or recipient.')
-        account = account_sid(self.env)
-        rows = request('message search', sms_client(self).messages.list, limit=51, page_size=51, **options)
-        lines = []
-        for row in rows[:50]:
-            checked_message(row, account)
-            lines.append('%s  %s  %s  %s' % (row.sid, utc_naive(row.date_sent) or '', row.direction, row.status))
-        if len(rows) > 50:
-            lines.append('More results available. Narrow your filters.')
-        self.twilio_search_result = '\n'.join(lines) or 'No messages found.'
-        return True
 
     def action_twilio_recover_message(self):
         self.ensure_one()

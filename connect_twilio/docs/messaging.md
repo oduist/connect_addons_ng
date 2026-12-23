@@ -239,10 +239,16 @@ and its default values before resuming message delivery.
 
 ## Message tools and retention
 
-Open **Twilio Settings → Messages**. Search by UTC send date, sender or
-destination. The first 50 results show identifiers, times and statuses.
-The report omits message text. To recover a missed incoming SMS, MMS or
-WhatsApp message, enter its SID and select **Recover incoming**. The
+Open **Twilio Settings → Messages** as administrator. Search by sender,
+destination, or send date. Choose one UTC date or an inclusive range.
+Either end can be left open. **Search messages** shows at most 50 SIDs
+with the UTC send time, direction and status. Narrow the filters to find
+older messages. The preview omits message bodies and phone numbers and
+does not import messages. Filters and results are shared with other
+Connect administrators. Clear the filters after use.
+
+To recover a missed incoming SMS, MMS, WhatsApp or RCS message, copy
+its SID into **Incoming Message SID** and select **Recover incoming**. The
 destination must belong to this installation. Recovery applies normal
 routing and keeps the original timestamp. It cannot grant calling permission.
 A repeated recovery opens the existing receipt. Review messages marked

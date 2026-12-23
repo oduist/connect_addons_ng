@@ -522,10 +522,7 @@ class Settings(models.Model):
                for key in ('account_sid', 'twilio_region')):
             vals['twilio_balance'] = False
             vals['twilio_service_inventory'] = False
-            vals['twilio_search_result'] = False
-            vals['twilio_search_from'] = False
-            vals['twilio_search_to'] = False
-            vals['twilio_recover_message_sid'] = False
+            vals.update(self._twilio_empty_history_filters())
             vals.setdefault('twilio_service_lookup', False)
             vals.setdefault('twilio_short_code_filter', False)
             vals.setdefault('twilio_short_label_filter', False)

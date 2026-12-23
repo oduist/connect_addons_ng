@@ -332,15 +332,17 @@
                                             confirm="Import this message and apply the normal document routing rules?"/>
                                 </group>
                                 <group string="Search Twilio">
-                                    <field name="twilio_search_day"/>
+                                    <field name="twilio_search_day" invisible="twilio_search_since or twilio_search_until"/>
+                                    <field name="twilio_search_since" invisible="twilio_search_day"/>
+                                    <field name="twilio_search_until" invisible="twilio_search_day"/>
                                     <field name="twilio_search_from" placeholder="Optional sender"/>
                                     <field name="twilio_search_to" placeholder="Optional recipient"/>
                                     <button name="action_twilio_search_messages" type="object" string="Search messages"/>
                                 </group>
-                                <group string="Results">
-                                    <field name="twilio_search_result" nolabel="1" colspan="2"/>
-                                </group>
                             </group>
+                            <separator string="Message SID · Sent (UTC) · Direction · Status"
+                                       invisible="not twilio_search_result"/>
+                            <field name="twilio_search_result" nolabel="1" invisible="not twilio_search_result"/>
                         </page>
                         <page string="Conferences" name="twilio_conferences" groups="connect.group_admin">
                             <group>
@@ -384,6 +386,34 @@
                             <field name="twilio_queue_inventory" nolabel="1" invisible="not twilio_queue_inventory"/>
                         </page>
                         <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
+                            <separator string="Search Twilio calls"/>
+                            <group>
+                                <group>
+                                    <field name="twilio_call_search_from" placeholder="Optional caller"/>
+                                    <field name="twilio_call_search_to" placeholder="Optional destination"/>
+                                    <field name="twilio_call_search_parent" placeholder="CA…"/>
+                                    <field name="twilio_call_search_status"/>
+                                </group>
+                                <group>
+                                    <field name="twilio_call_start_since"/>
+                                    <field name="twilio_call_start_until"/>
+                                    <field name="twilio_call_end_since"/>
+                                    <field name="twilio_call_end_until"/>
+                                </group>
+                            </group>
+                            <button name="action_twilio_search_calls" type="object" string="Search calls" class="btn-primary"/>
+                            <div class="text-muted my-2">Dates include both days. Preview up to 50 calls without importing them.</div>
+                            <separator string="Call SID · Started (UTC) · Direction · Status · Parent Call SID"
+                                       invisible="not twilio_call_search_result"/>
+                            <field name="twilio_call_search_result" nolabel="1" invisible="not twilio_call_search_result"/>
+                            <group>
+                                <group string="Recover a selected call">
+                                    <field name="twilio_recover_sid" placeholder="CA…"/>
+                                    <button name="action_twilio_recover_call" type="object" string="Recover Call"
+                                            invisible="not twilio_recover_sid"
+                                            confirm="Import this call and its dial legs? Normal CRM and call logging rules apply."/>
+                                </group>
+                            </group>
                             <group>
                                 <group string="Browser phones">
                                     <field name="twilio_sdk_messages" invisible="twilio_region == 'au1'"/>

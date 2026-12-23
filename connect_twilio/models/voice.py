@@ -10,6 +10,8 @@ from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
+from .twilio_api import require_admin
+
 _logger = logging.getLogger(__name__)
 
 PROGRESS = ('queued', 'initiated', 'ringing', 'in-progress')
@@ -428,7 +430,7 @@ class Settings(models.Model):
 
     def action_twilio_recover_call(self):
         self.ensure_one()
-        self.check_access('write')
+        require_admin(self)
         sid = (self.twilio_recover_sid or '').strip()
         root = self.env['connect.channel'].sudo()._twilio_recover(self.get_client(), sid)
         if not root.call:

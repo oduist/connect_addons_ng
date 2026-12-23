@@ -146,6 +146,17 @@ queued call immediately. `_twilio_status` rejects stale progress and
 duplicates. Early AMD and child callbacks attach to the same conversation
 when its parent arrives. Queue agent outcomes use the existing bridge rule.
 
+`history_search.py` extends the admin-only settings with `action_twilio_search_calls`
+and `action_twilio_search_messages`. Require at least one filter per query.
+Calls accept addresses, status, parent SID and UTC start and end bounds.
+Messages accept addresses and a single UTC day or send-date bounds.
+Encode inclusive dates as `YYYY-MM-DD` and equal bounds as one exact date.
+Consume one SDK page of at most 50 entries. Validate account, SIDs, parent
+scope and duplicate rows before saving a preview. Results contain identifiers,
+UTC timestamps, direction and status only. Filters reset their preview.
+An account or region change clears both previews, filters and recovery SIDs.
+Neither action imports into the ledger or modifies a provider resource.
+
 The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
 `_twilio_recover` verifies the account and parent relationship before
 applying up to 100 direct legs and their root. With `twilio_reconcile_calls`
@@ -274,7 +285,7 @@ recheck account, document and sender eligibility. Authorized historical
 files remain readable after an account switch. Check account ownership of
 recovery destinations and inbound routing configurations.
 
-`message_api.py` provides bounded search, single inbound recovery, delivery
+`message_api.py` provides single inbound recovery, delivery
 refresh, cancellation, explicit recipient Feedback and remote redaction or
 deletion. Check account, SID, channel, addresses and service before remote
 message mutations. Require a second admin-only setting for irreversible
