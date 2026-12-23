@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 import re
 from datetime import timedelta
@@ -111,23 +110,7 @@ class Call(models.Model):
 
     @api.model
     def on_vm_recording_status(self, params):
-        debug(
-            self.sudo(),
-            'On recording status: %s' % json.dumps(params, indent=2),
-        )
-        channel = self.sudo().env['connect.channel'].search(
-            [('sid', '=', params['CallSid'])]
-        )
-        if channel and channel.call:
-            channel.call.write(
-                {
-                    'voicemail_url': params.get('RecordingUrl'),
-                    'voicemail_duration': int(
-                        params.get('RecordingDuration')
-                    ),
-                }
-            )
-        return True
+        return self.env['connect.recording']._twilio_completion(params, voicemail=True)
 
     def save_call_price(self, call, params):
         """Mark call as needing price fetch (will be processed by cron job)"""
