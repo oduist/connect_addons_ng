@@ -45,6 +45,11 @@
                             <field name="company_id" readonly="id" groups="base.group_multi_company"/>
                             <field name="created_here" invisible="not sid"/>
                             <field name="allow_text_mms" invisible="not sid or region != 'us1'"/>
+                            <field name="allow_sms_redaction" invisible="not sid or region != 'us1'"/>
+                            <div class="text-muted" colspan="2" invisible="not allow_sms_redaction">
+                                Confirm Twilio Message Redaction is available. Masking a phone requires Sticky Sender off.
+                                Changes here only offer a choice in the SMS composer.
+                            </div>
                             <field name="read_at" invisible="not read_at"/>
                         </group>
                     </group>

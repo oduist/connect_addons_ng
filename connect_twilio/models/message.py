@@ -260,6 +260,8 @@ class ConnectMessage(models.Model):
         if 'twilio_location' in kwargs and (provider != 'twilio' or kwargs.get('whatsapp') is not True):
             raise ValidationError('Location sharing requires Twilio WhatsApp.')
         if provider != 'twilio':
+            if kwargs.get('twilio_discard_body') or kwargs.get('twilio_obfuscate_phone'):
+                raise ValidationError('Reopen the SMS composer to check the provider and privacy choices.')
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
         options = sms_options(self, recipient, kwargs)
@@ -450,6 +452,7 @@ class ConnectMessage(models.Model):
             twilio_shorten_urls=bool(self.twilio_shorten_urls), twilio_rcs=self.message_type == 'RCS',
             twilio_validity_period=self.twilio_validity_period, twilio_smart_encoding=self.twilio_smart_encoding,
             twilio_as_mms=self.twilio_as_mms, _twilio_previous_sms=self,
+            twilio_discard_body=self.twilio_discard_body, twilio_obfuscate_phone=self.twilio_obfuscate_phone,
             twilio_rcs_expected=self.sudo().twilio_rcs_route, twilio_rcs_content=self.sudo().twilio_rcs_content)
         if self.account_sid:
             self.sudo().twilio_retried = True

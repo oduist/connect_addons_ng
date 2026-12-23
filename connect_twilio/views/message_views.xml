@@ -28,6 +28,12 @@
                 <field name="twilio_validity_period" invisible="not twilio_validity_period"/>
                 <field name="twilio_smart_encoding" invisible="not twilio_smart_encoding"/>
                 <field name="twilio_as_mms" invisible="not twilio_as_mms"/>
+                <field name="twilio_discard_body" invisible="not twilio_discard_body"/>
+                <field name="twilio_obfuscate_phone" invisible="not twilio_obfuscate_phone"/>
+                <div class="text-muted" colspan="2" invisible="not (twilio_discard_body or twilio_obfuscate_phone)">
+                    Requested at Twilio. The original text and number remain in Odoo.
+                    <span invisible="status != 'unconfirmed'">Do not resend. Review the request at Twilio.</span>
+                </div>
                 <field name="twilio_attempt" invisible="twilio_attempt &lt; 2"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
