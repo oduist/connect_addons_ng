@@ -20,6 +20,7 @@ class TestVoiceConfiguration(ProfileCommon):
         with self.assertRaises(UserError):
             profile.action_publish()
         self.settings.twilio_publish_voice_profiles = False
+        self.assertFalse(profile.can_publish)
         with self.assertRaises(AccessError):
             profile.with_context(twilio_review_revision=profile.review_revision).action_publish()
         with self.assertRaises(AccessError):
@@ -144,6 +145,21 @@ class TestVoiceConfiguration(ProfileCommon):
         with self.assertRaises(UserError):
             item.action_review()
         self.assertNotIn('other.example.org', item.review_preview or '')
+
+    def test_lost_delete_confirmation_reconciles_without_resubmitting(self):
+        item = self._save(self._profile('Recording'))
+        self.service.after_delete = True
+        self._save(item, 'delete')
+        self.assertEqual(item.state, 'uncertain')
+        self.assertTrue(item.remote_id)
+        self.http.side_effect = [response({'code': 20403}, 404)]
+        with self.assertRaises(UserError):
+            item.action_refresh()
+        self.assertEqual(item.state, 'uncertain')
+        self.http.side_effect = self.service
+        item.action_refresh()
+        self.assertEqual(item.state, 'removed')
+        self.assertEqual(sum(m == 'DELETE' for m, *_ in self.service.requests), 1)
 
     def test_timeout_blocks_duplicate_creation(self):
         item = self._profile('Recording')

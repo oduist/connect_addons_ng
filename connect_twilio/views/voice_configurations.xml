@@ -22,6 +22,7 @@
             <form duplicate="0">
                 <header>
                     <field name="review_revision" invisible="1"/>
+                    <field name="can_publish" invisible="1"/>
                     <button name="action_list" type="object" string="List this type" invisible="kind == 'Account'"/>
                     <button name="action_refresh" type="object" string="Load from Twilio"
                             invisible="state == 'removed'"
@@ -30,7 +31,7 @@
                     <button name="action_review" type="object" string="Review change" class="btn-primary"
                             invisible="state in ('removed','uncertain','external')"/>
                     <button name="action_publish" type="object" string="Apply to Twilio" class="btn-primary"
-                            invisible="not review_revision" context="{'twilio_review_revision': review_revision}"
+                            invisible="not can_publish or not review_revision" context="{'twilio_review_revision': review_revision}"
                             confirm="Apply this reviewed change to Twilio? Changes may affect all applications and incur processing fees."/>
                     <field name="state" widget="statusbar"/>
                 </header>

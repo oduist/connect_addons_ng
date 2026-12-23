@@ -84,13 +84,15 @@ external and cannot be published over. Local edits and deletions do not write to
 **Review change** compares local intent with the remote resource. Record the impact
 and fee review first. Only the same administrator can apply the change within
 15 minutes, with **Allow Voice configuration changes** enabled. Confirm the
-effect before applying. A timeout requires reconciliation. A successful creation is identified by its returned ID. Look up the result by
-name or ID and reload it. Avoid resubmission when the outcome is uncertain.
+effect before applying. A timeout requires reconciliation. Look up the result by
+name or ID and reload it. After an uncertain deletion, **Load from Twilio**
+checks the same ID. A confirmed missing profile closes the local entry without
+a second deletion. Avoid resubmission when the outcome is uncertain.
 Unlink dependants and the active capture selection before updates or removal.
 Review dependencies outside Odoo separately.
 
 For REST capture choose a verified **Capture profile** on the **Recordings** tab.
-With no selection, local options and the Odoo callback are sent. Selecting a named
+With no selection, local options and the public HTTPS Odoo callback are sent. Selecting a named
 recording sends just its configuration ID. Selecting the recording account default
 omits the options. [These modes cannot be combined](https://www.twilio.com/docs/configurations/recording).
 Refresh profiles after editing them in Twilio or changing the public Odoo origin.

@@ -18,6 +18,7 @@ class VoiceHTTP:
         self.default = None
         self.requests = []
         self.after_post = False
+        self.after_delete = False
         self.jobs = {}
         self.speech = []
         self.next_page = False
@@ -76,6 +77,8 @@ class VoiceHTTP:
             return response({'code': 20412}, 412)
         if method == 'DELETE':
             del self.items[kind, key]
+            if self.after_delete:
+                raise TimeoutError('private')
             return response(status=204)
         if red:
             item['version'] += 1

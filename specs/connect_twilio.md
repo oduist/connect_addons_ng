@@ -1808,6 +1808,8 @@ verified profiles. `_twilio_capture_options` sends explicit parameters, a named
 RecordingConfigurationId or no overrides. A 15-minute digest, row lock, remote
 check and reviewer binding gate writes. Redaction additionally uses If-Match.
 The Client beta, publishing, automatic processing and S3 transfer are opt-in.
+After an ambiguous delete, only a 404 with code 20404 on the original resource
+allows a refresh to mark it removed. Other failures leave it pending.
 
 `connect.recording` stores a unique job per account, profile ID, state, error code,
 external media fingerprint, optional conversation and the review reference.

@@ -159,12 +159,29 @@ class VoiceProfile(models.Model):
                         remote_version=row.get('version') or 0, remote_checked=fields.Datetime.now(),
                         state='ready' if accepted else 'external', change_note=False, operation='save'))
 
+    can_publish = fields.Boolean(compute='_compute_can_publish')
+
+    def _compute_can_publish(self):
+        enabled = self.env['connect.settings'].get_param('twilio_publish_voice_profiles')
+        for rec in self:
+            rec.can_publish = bool(enabled)
+
+    def _removed(self):
+        self._save(dict(review_values(self, 'review', False, False), state='removed', remote_id=False,
+                        remote_checked=fields.Datetime.now(), change_note=False, operation='save'))
+
     def action_refresh(self):
         client = self._client()
         key = self.remote_id or self.lookup or (self.kind not in ('Redaction', 'Account') and self.name)
         if self.kind == 'Account':
             key = None
-        row = Resource(client, self.account_sid, self.kind, key).fetch()
+        # Reconcile a lost DELETE response only on Twilio's explicit 20404
+        # for the same, previously verified ID or account-level singleton.
+        deleting = self.state == 'uncertain' and self.operation == 'delete' and bool(self.remote_id)
+        row = Resource(client, self.account_sid, self.kind, key).fetch(missing=deleting)
+        if deleting and row is None:
+            self._removed()
+            return reload_form()
         self._remember(row, loaded=True)
         if self.kind == 'Client':
             self.action_check_default()
@@ -281,8 +298,7 @@ class VoiceProfile(models.Model):
             self._save(dict(review_values(self, 'review', False, False), current_default=receipt['default'],
                             operation='save', change_note=False))
         elif op == 'delete':
-            self._save(dict(review_values(self, 'review', False, False), state='removed', remote_id=False,
-                            remote_checked=fields.Datetime.now(), change_note=False, operation='save'))
+            self._removed()
         else:
             self._remember(json.loads(receipt['result']))
         return reload_form()
