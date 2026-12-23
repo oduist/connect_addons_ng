@@ -1857,3 +1857,17 @@ Insights list refreshes use typed optional search dimensions. The account,
 paging and time window cannot be overridden through these filters. `HasTag`
 is a boolean, followed by an exact local tag comparison. Additional filters
 clear after a successful query or account change.
+
+### Voice geographic permissions (ADR-110)
+
+The administrator-only `connect.settings` form supports Voice v1 country
+search, country and high-risk prefix reads, subaccount inheritance and
+explicit country bulk updates. Search filters never select a write target.
+`action_twilio_dialing_review` binds an exact country set, preserved flags
+and effective risk values to the account, region, administrator and review.
+A separate opt-in and 15-minute confirmed revision guard
+`action_twilio_dialing_apply`. Inherited country updates, broadened scope
+and unacknowledged high-risk or inheritance changes are rejected.
+`action_twilio_dialing_verify` reads unresolved changes without submitting.
+A country code is insufficient to predict whether a call is permitted.
+Voice and SMS permission controls remain independent.

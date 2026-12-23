@@ -116,6 +116,7 @@ python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --trace-log /tmp/twi
 | Проверка черновика и повтора, сохранение направления | [#318](https://github.com/oduist/connect_addons_ng/pull/318) |
 | Согласия, защита и регистрация в США | [#319](https://github.com/oduist/connect_addons_ng/pull/319), [#320](https://github.com/oduist/connect_addons_ng/pull/320) |
 | Управление записями, профили и распознавание | [#321](https://github.com/oduist/connect_addons_ng/pull/321), [#323](https://github.com/oduist/connect_addons_ng/pull/323) |
+| Voice Insights и отчёты | [#326](https://github.com/oduist/connect_addons_ng/pull/326) |
 
 Для совместной установки нужен также [#317](https://github.com/oduist/connect_addons_ng/pull/317) на основе `19.0`. Этот PR можно проверить отдельно. В нём 8x8, Infobip и Vonage проверяют исходного провайдера до повторной отправки. 8x8, Infobip и Bird показывают отправителя только при выборе своего сервиса. Старые версии адаптеров могут перехватить действие раньше Twilio.
 
