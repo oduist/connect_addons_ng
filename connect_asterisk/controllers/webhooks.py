@@ -11,7 +11,6 @@ processing dispatches under the core webhook user
 webhook-group ACLs in core, which bounds the blast radius of a leaked
 token. See specs/decisions/026-asterisk-sidecar-agent.md.
 """
-import base64
 import json
 import logging
 import secrets
@@ -19,6 +18,7 @@ import re
 
 from odoo import fields, http
 from odoo.http import Response, request
+from odoo.addons.connect.compat import binary_value
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +170,7 @@ class AsteriskWebhooksController(http.Controller):
                     return Response('OK', status=200)
                 if not existing.with_context(bin_size=True).recording_attachment:
                     existing.write({
-                        'recording_attachment': base64.b64encode(file_data),
+                        'recording_attachment': binary_value(file_data),
                         'recording_filename': filename,
                         'status': 'completed',
                     })
@@ -184,7 +184,7 @@ class AsteriskWebhooksController(http.Controller):
                 'call_sid': uniqueid,
                 'status': 'completed',
                 'source': 'asterisk',
-                'recording_attachment': base64.b64encode(file_data),
+                'recording_attachment': binary_value(file_data),
                 'recording_filename': filename,
             }
             if channel:
@@ -335,5 +335,5 @@ class AsteriskWebhooksController(http.Controller):
             channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
             Mail.create({'owner_id': int(owner), 'filename': filename,
                          'call_id': channel.call.id if channel else False,
-                         'audio': base64.b64encode(data)})
+                         'audio': binary_value(data)})
         return Response('OK')

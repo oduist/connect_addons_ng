@@ -342,9 +342,13 @@ docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d
 
 After a restore, check the active revision, re-register test phones,
 place a two-way call and verify the journal and recording. To upgrade,
-back up first, upgrade the Odoo module, then rebuild and recreate the
-service with the same volumes. For a downgrade restore the matching
-database and volumes before starting the previous image.
+back up first and update **Connect** and **Connect Asterisk** together.
+Upgrade both modules, then recreate the service with the matching image
+and the same volumes. Check a call from before the upgrade in the journal.
+Its start time should still match the original call date. If you reassign
+an extension, verify that its previous owner can no longer open its
+forwarding settings. For a downgrade restore the matching database and
+volumes before starting the previous image.
 
 ## Selective call recording
 

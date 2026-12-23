@@ -1,11 +1,11 @@
 """Private SIP metadata, discard, expiration and late event correlation."""
-import base64
 from datetime import timedelta
 import time
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.addons.connect.compat import binary_content
 
 from .common import AsteriskTestCommon
 
@@ -37,7 +37,7 @@ class TestCapture(AsteriskTestCommon):
         self.assertEqual(self.cap.state, 'done')
         self.assertFalse(self.cap.slot)
         self.assertNotIn('SECRET', str(self.cap.packets))
-        data = base64.b64decode(self.cap.pcap)
+        data = binary_content(self.cap.pcap)
         self.assertTrue(data.startswith(b'\xd4\xc3\xb2\xa1'))
         self.assertIn(b'CSeq: 11 INVITE', data)
         self.assertNotIn(b'SECRET', data)

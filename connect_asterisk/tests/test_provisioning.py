@@ -3,6 +3,7 @@ from datetime import timedelta
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.addons.connect.system_parameters import set_system_param
 
 from ..models.provisioning import HEADER, identify, normalize_mac, render_account
 from .common import AsteriskTestCommon
@@ -22,8 +23,7 @@ class TestProvisioning(AsteriskTestCommon):
         self.s = self.Settings.sudo().search([], limit=1)
         self.s.asterisk_managed = True
         self.env['connect.asterisk.exten'].create(dict(name='Alice', number='101', user_id=self.connect_user.id))
-        self.params = self.env['ir.config_parameter'].sudo()
-        self.params.set_param('web.base.url', 'https://qa.example.org')
+        set_system_param(self.env, 'web.base.url', 'https://qa.example.org')
         self.model = self.env['connect.asterisk.provisioning'].with_user(self.admin)
         self.values = dict(name='Lobby', endpoint_id=self.endpoint.id, server='sip.example.org',
                            physical_mac='00:15:65:12:34:56')
@@ -61,7 +61,7 @@ class TestProvisioning(AsteriskTestCommon):
             self.rec.write({'state': 'approved'})
         draft = self.model.with_context(default_state='approved').create(self.values)
         self.assertEqual(draft.state, 'draft')
-        self.params.set_param('web.base.url', 'http://qa.example.org')
+        set_system_param(self.env, 'web.base.url', 'http://qa.example.org')
         with self.assertRaises(ValidationError):
             draft.action_issue()
 

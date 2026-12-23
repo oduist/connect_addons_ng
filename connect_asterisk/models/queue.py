@@ -5,6 +5,7 @@ import re
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from odoo.addons.connect.compat import invalidate_read_access
 
 from .pbx import ADMIN, VERSION
 
@@ -71,6 +72,12 @@ class QueueAgent(models.Model):
         _member_owner = Constraint('UNIQUE(queue, member, owner_id)', 'Duplicate queue assignment.')
     else:
         _sql_constraints = [('member_owner', 'UNIQUE(queue, member, owner_id)', 'Duplicate queue assignment.')]
+
+    def write(self, vals):
+        result = super().write(vals)
+        if {'owner_id', 'active'} & vals.keys():
+            invalidate_read_access(self.env, self._name)
+        return result
 
     def _change(self, desired):
         _check_owner(self)
@@ -171,6 +178,12 @@ class Callback(models.Model):
         _single_request = Constraint('UNIQUE(pending_key)', 'A callback is already pending for this number.')
     else:
         _sql_constraints = [('single_request', 'UNIQUE(pending_key)', 'A callback is already pending for this number.')]
+
+    def write(self, vals):
+        result = super().write(vals)
+        if 'owner_id' in vals:
+            invalidate_read_access(self.env, self._name)
+        return result
 
     @api.depends('queue', 'number', 'state')
     def _pending_key(self):
