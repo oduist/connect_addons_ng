@@ -250,6 +250,7 @@ async def test_external_agent_forwards_events_and_stops_cleanly(tmp_path, monkey
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as listener:
         port = listener.sockets[0].getsockname()[1]
         settings = AgentSettings(odoo_url="https://odoo.invalid", agent_token="test",
+                                 managed_pbx=False, http_bind_host="127.0.0.1",
                                  state_path=str(tmp_path / "state.json"), ami_host="127.0.0.1",
                                  ami_port=port, ami_user="phone", ami_password="session",
                                  ami_ping_interval=0.05, http_bind_port=0, event_batch_window=0.01)

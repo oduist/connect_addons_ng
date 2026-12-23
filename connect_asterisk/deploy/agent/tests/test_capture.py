@@ -1,6 +1,8 @@
 """Simulate the exact Ethernet/IPv4/UDP framing written by res_pjsip_logger."""
 import asyncio
+import os
 import struct
+import threading
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -57,3 +59,84 @@ async def test_expired_capture_never_touches_logger(monkeypatch):
     monkeypatch.setattr(capture, 'collect', local)
     await capture.Capture()._run(odoo, 'a' * 32)
     local.assert_not_called()
+
+
+@pytest.mark.parametrize('message', [
+    b'INVITE', b'SIP/2.0 700 unknown\r\nCSeq: 1 INVITE\r\ni: id', b'BYE sip:user SIP/2.0',
+    b'ACK sip:user SIP/2.0\r\nCSeq: 2147483648 ACK\r\ni: id',
+])
+def test_skip_invalid_signaling_but_keep_following_packet(message):
+    valid = packet(b'SIP/2.0 200 OK\r\nCSeq: 1 INVITE\r\ni: id\r\n\r\n')
+    raw = packet(message + b'\r\n\r\n') + valid[24:] + bytes(32)
+    parsed = capture.extract(raw)
+    assert parsed['skipped'] == 1
+    assert not parsed['truncated']
+    assert [row['code'] for row in parsed['packets']] == [200]
+
+
+def test_disable_logger_retries_transient_cli_failure(monkeypatch):
+    disabled = MagicMock(stdout='PJSIP Logging disabled')
+    cli = MagicMock(side_effect=[OSError(), MagicMock(stdout='Not ready'), disabled])
+    monkeypatch.setattr(capture.subprocess, 'run', cli)
+    capture._stop()
+    assert [c.args[0] for c in cli.call_args_list] == [['asterisk', '-rx', 'pjsip set logger off']] * 3
+    cli.side_effect = OSError()
+    with pytest.raises(RuntimeError, match='disable'):
+        capture._stop()
+    assert cli.call_count == 6
+
+
+@pytest.mark.skipif(not hasattr(os, 'memfd_create'), reason='Linux managed image only')
+def test_capture_seals_buffer_and_disables_logger_on_exception(monkeypatch):
+    actions = []
+    descriptor = None
+
+    def logger(operation, expected):
+        nonlocal descriptor
+        actions.append(operation)
+        if operation.startswith('pcap '):
+            descriptor = int(operation.rsplit('/', 1)[-1])
+        elif operation == 'on':
+            assert os.fstat(descriptor).st_size == capture.LIMIT
+            with pytest.raises(OSError):
+                os.ftruncate(descriptor, capture.LIMIT + 1)
+            raise RuntimeError('logger test')
+
+    monkeypatch.setattr(capture, '_logger', logger)
+    with pytest.raises(RuntimeError, match='logger test'):
+        capture.collect(threading.Event())
+    assert actions[:2] == ['off', 'verbose off'] and actions[-2:] == ['on', 'off']
+    with pytest.raises(OSError):
+        os.fstat(descriptor)
+
+
+async def test_capture_cancellation_shuts_down_active_worker(monkeypatch):
+    agent = capture.Capture()
+    started, finished = threading.Event(), threading.Event()
+
+    def collect(stop):
+        started.set()
+        if stop.wait(3):
+            finished.set()
+
+    monkeypatch.setattr(capture, 'collect', collect)
+    client = MagicMock(post=AsyncMock(return_value={'active': True}))
+    agent.offer(client, {'capture': 'c' * 32})
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+    finally:
+        await agent.close()
+    assert agent.task.cancelled()
+    assert await asyncio.to_thread(finished.wait, 2)
+    client.post.assert_awaited_once()
+
+
+async def test_report_retries_without_restarting_capture(monkeypatch):
+    client = MagicMock(post=AsyncMock(side_effect=[{'active': True}, OSError(), OSError(), OSError(), {}]))
+    worker = MagicMock(return_value={'packets': [], 'skipped': 0, 'truncated': False})
+    monkeypatch.setattr(capture, 'collect', worker)
+    monkeypatch.setattr(capture.asyncio, 'sleep', AsyncMock())
+    await capture.Capture()._run(client, 'd' * 32)
+    worker.assert_called_once()
+    assert [c.args[1]['state'] for c in client.post.await_args_list] == [
+        'begin', 'done', 'done', 'done', 'failed']

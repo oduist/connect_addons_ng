@@ -71,7 +71,7 @@ def convert(kind):
         stream = media.streams.audio[0]
         if stream.codec_context.name not in ('mp3', 'mp3float', 'aac', 'vorbis', 'opus', 'flac', 'alac'):
             raise InvalidAudio()
-        stream.thread_count = 1
+        stream.codec_context.thread_count = 1
         out.setparams((1, 2, 8000, 0, 'NONE', ''))
         resample = av.AudioResampler(format='s16', layout='mono', rate=8000)
 

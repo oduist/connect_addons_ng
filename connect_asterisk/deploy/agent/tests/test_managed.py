@@ -92,6 +92,132 @@ def test_rejected_reload_rolls_back(tmp_path, monkeypatch):
     assert (tmp_path / 'stable').resolve() == (tmp_path / 'current').resolve()
 
 
+@pytest.fixture
+def managed_home(tmp_path, monkeypatch):
+    for key in ('HOME', 'RUN', 'CERT'):
+        path = tmp_path / key
+        path.mkdir()
+        monkeypatch.setattr(pbx, key, path)
+    monkeypatch.setattr(pbx, 'MAIL', tmp_path / 'voicemail')
+    monkeypatch.setenv('PUBLIC_IP', '192.0.2.9')
+    monkeypatch.setenv('LOCAL_NET', '10.80.0.0/16')
+    pbx.bootstrap(SimpleNamespace())
+    return pbx.HOME
+
+
+def test_restart_recovers_stable_config_and_rotates_local_ami(managed_home):
+    original = (pbx.RUN / 'manager-local.conf').read_text()
+    assert 'bindaddr=127.0.0.1' in original
+    assert 'tlsenable' not in (pbx.RUN / 'http-local.conf').read_text()
+    assert not (pbx.RUN / 'sip-tls.conf').read_text()
+    (pbx.CERT / 'fullchain.pem').touch()
+    (pbx.CERT / 'privkey.pem').touch()
+    pair = pbx.CERT / 'sip'
+    pair.mkdir()
+    for name in ('fullchain.pem', 'privkey.pem', 'ca.pem'):
+        (pair / name).touch()
+    staged = managed_home / 'revision-unconfirmed'
+    staged.mkdir()
+    pbx.switch('current', staged)
+    settings = SimpleNamespace()
+    pbx.bootstrap(settings)
+    assert (managed_home / 'current').resolve() == managed_home / 'initial'
+    assert settings.ami_password not in original
+    assert settings.ami_password in (pbx.RUN / 'manager-local.conf').read_text()
+    assert 'tlsenable=yes' in (pbx.RUN / 'http-local.conf').read_text()
+    nat = (pbx.RUN / 'nat.conf').read_text()
+    assert 'external_media_address=192.0.2.9' in nat and 'local_net=10.80.0.0/16' in nat
+    assert (pbx.RUN / 'nat-tcp.conf').read_text() == nat
+    tls = (pbx.RUN / 'sip-tls.conf').read_text()
+    assert nat in tls and f'ca_list_file={pair}/ca.pem' in tls and 'verify_server=yes' in tls
+
+
+def test_publish_waits_for_idle_and_checks_live_objects(managed_home, monkeypatch):
+    publisher = pbx.Publisher()
+    calls = iter((1, 0, 1, 0, 0, 0, 0))
+    revisions = []
+
+    def cli(op):
+        if op == 'calls':
+            return f'{next(calls)} active channels'
+        if op == 'revision':
+            assert publisher.event_revision() == 0
+            checks = json.loads((managed_home / 'current' / 'checks.json').read_text())
+            revisions.append(checks['revision'])
+            return f'revision-{revisions[-1]})'
+        return {
+            'version': 'Asterisk 24.0', 'members': 'q700 has 0 calls',
+            'codes': 'Pickup *8\nBlind Transfer ##\nAttended Transfer *7',
+            'slots': 'Parking Extension : 7000\nParking Spaces : 7001-7020\nParking Time : 60 sec',
+            'phones': 'Endpoint: desk/desk\nEndpoint: web\nEndpoint: provider-3',
+        }.get(op, '')
+
+    monkeypatch.setattr(pbx, 'cli', cli)
+    payload = json.dumps(sample())
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    with pytest.raises(ValueError, match='Snapshot mismatch'):
+        publisher.apply(payload, '0' * 64)
+    for _ in range(2):
+        publisher.apply(payload, digest)
+        assert publisher.status == 'Waiting for idle PBX'
+        assert not list(managed_home.glob('revision-*'))
+        assert (managed_home / 'current').resolve() == managed_home / 'initial'
+    publisher.apply(payload, digest)
+    first = (managed_home / 'stable').resolve()
+    assert publisher.event_revision() == 1
+    payload = json.dumps(sample(2))
+    publisher.apply(payload, hashlib.sha256(payload.encode()).hexdigest())
+    assert not first.exists()
+    assert revisions == [1, 2]
+    assert publisher.event_revision() == pbx.Publisher().event_revision() == 2
+    assert (managed_home / 'current').resolve() == (managed_home / 'stable').resolve()
+
+
+async def test_failed_activation_and_rollback_block_further_updates(managed_home, monkeypatch):
+    publisher = pbx.Publisher()
+    payload = json.dumps(sample())
+    client = MagicMock()
+    client.get = AsyncMock(return_value={'snapshot': payload, 'digest': hashlib.sha256(payload.encode()).hexdigest()})
+    client.post = AsyncMock(return_value={})
+    client.outbox_depth.return_value = 0
+
+    def cli(op):
+        if op == 'sip':
+            raise RuntimeError('must never be reported')
+        return {'calls': '0 active channels', 'version': 'Asterisk 24.0'}.get(op, '')
+
+    monkeypatch.setattr(pbx, 'cli', cli)
+    await publisher.sync(client, 1)
+    assert publisher.blocked and publisher.event_revision() == 0
+    assert (managed_home / 'current').resolve() == managed_home / 'initial'
+    assert not list(managed_home.glob('revision-*'))
+    assert (managed_home / 'blocked').exists()
+    await pbx.Publisher().sync(client, 1)
+    client.get.assert_awaited_once_with('/asterisk/api/pbx')
+    assert [c.args[1]['status'] for c in client.post.await_args_list] == ['Recovery required'] * 2
+    assert 'must never be reported' not in str(client.post.await_args_list)
+
+
+async def test_voicemail_retries_only_closed_and_complete_files(managed_home, monkeypatch):
+    client = MagicMock()
+    client.put_file = AsyncMock(side_effect=[OSError(), None])
+    for name, size in [('101-1.1.wav', 100), ('101-2.2.wav', 44),
+                       ('invalid.wav', 120), ('101-3.3.wav', 80)]:
+        path = pbx.MAIL / name
+        path.write_bytes(b'a' * size)
+        if name != '101-3.3.wav':
+            pbx.os.utime(path, (1, 1))
+    monkeypatch.setattr(pbx.asyncio, 'sleep', AsyncMock(side_effect=asyncio.CancelledError))
+    for pending in (True, False):
+        with pytest.raises(asyncio.CancelledError):
+            await pbx.voicemail_worker(client)
+        assert (pbx.MAIL / '101-1.1.wav').exists() == pending
+        assert not (pbx.MAIL / '101-2.2.wav').exists()
+        assert (pbx.MAIL / '101-3.3.wav').exists() and (pbx.MAIL / 'invalid.wav').exists()
+    assert [c.args for c in client.put_file.await_args_list] == [
+        ('/asterisk/webhook/voicemail/101-1.1.wav', b'a' * 100)] * 2
+
+
 async def test_events_survive_restart(tmp_path):
     args = dict(base_url='http://invalid', token='test', spool=tmp_path / 'events.sqlite',
                 batch_window=0.01)
