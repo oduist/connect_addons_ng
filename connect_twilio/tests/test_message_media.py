@@ -417,6 +417,123 @@ class TestMessageMedia(TwilioTestCommon):
         first.expires_at = fields.Datetime.now()
         self.assertFalse(first._fetch_allowed(token))
 
+    def test_retry_once_per_receipt_keeps_feedback_and_requires_the_sender(self):
+        msg = self._send(twilio_feedback=True)
+        msg.sudo()._apply_twilio_status('undelivered', '30003', 'unavailable')
+        with self.assertRaises(AccessError):
+            msg.with_user(self.bob).action_retry()
+        with self.assertRaises(AccessError):
+            msg.twilio_retried = True
+        self.api.fail_send = 'rejected'
+        with self.assertRaises(ValidationError):
+            msg.action_retry()
+        self.assertFalse(msg.twilio_retried)
+        self.api.fail_send = None
+        msg.action_retry()
+        self.assertTrue(msg.twilio_retried)
+        self.assertEqual(self.api.requests[0], self.api.requests[-1])
+        self.assertTrue(self.api.requests[-1][2]['ProvideFeedback'])
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 3)
+        new = self.messages.search([('account_sid', '=', self.account), ('id', '!=', msg.id)])
+        self.assertEqual(new.twilio_feedback, 'pending')
+        self.assertFalse(new.twilio_retried)
+        self.assertEqual(new.sender_user, self.alice)
+
+    def test_ownerless_failure_does_not_authorize_an_operator_retry(self):
+        msg = self._send()
+        msg.sudo().write({'sender_user': False, 'status': 'failed'})
+        self.assertFalse(msg.twilio_own_send)
+        with self.assertRaises(AccessError):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 1)
+        msg.with_user(self.env.ref('base.user_root')).action_retry()
+        self.assertEqual(len(self.api.requests), 2)
+
+    def test_missing_retry_response_consumes_the_retry(self):
+        msg = self._send()
+        msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
+        self.api.fail_send = 'timeout'
+        msg.action_retry()
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 2)
+        new = self.messages.search([('account_sid', '=', self.account), ('id', '!=', msg.id)])
+        self.assertEqual(new.status, 'unconfirmed')
+        self.assertFalse(new.message_sid)
+
+    def test_retry_never_sends_a_scheduled_message_immediately(self):
+        msg = self._send(twilio_send_at=fields.Datetime.now() + timedelta(days=1))
+        msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
+        with self.assertRaisesRegex(ValidationError, 'choose a new time'):
+            msg.action_retry()
+        self.assertFalse(msg.twilio_retried)
+        self.assertEqual(len(self.api.requests), 1)
+
+    def test_timeout_keeps_immediate_text_for_manual_receipt_matching(self):
+        self.api.fail_send = 'timeout'
+        with patch.object(type(self.settings), 'connect_notify') as notify:
+            msg = self._send(res_model='res.partner', res_id=self.partner.id)
+        self.assertEqual(msg.status, 'unconfirmed')
+        self.assertFalse(msg.message_sid)
+        self.assertTrue(msg.has_error)
+        self.assertTrue(notify.call_args.kwargs['sticky'])
+        self.assertEqual(notify.call_args.kwargs['notify_uid'], self.alice.id)
+        self.assertFalse(self.env['mail.message'].search_count([('connect_message', '=', msg.id)]))
+        msg.action_retry()
+        self.assertEqual(len(self.api.requests), 1)
+        msg = msg.with_user(self.env.user)
+        self.assertTrue(msg.twilio_can_match)
+        sid = key('SM')
+        self.api.rows[sid] = dict(account_sid=self.account, sid=sid, to=CUSTOMER, direction='outbound-api',
+                                  status='queued', body='Test', num_media='0',
+                                  date_created=format_datetime(msg.create_date.replace(tzinfo=timezone.utc)),
+                                  **{'from': BUSINESS})
+        msg.twilio_candidate_sid = sid
+        self.messages.receive(dict(AccountSid=self.account, MessageSid=sid, MessageStatus='delivered'))
+        msg.action_twilio_match_send()
+        self.assertEqual((msg.message_sid, msg.status), (sid, 'delivered'))
+        self.assertFalse(msg.has_error or msg.error_message or msg.twilio_can_match)
+        self.assertEqual(self.env['mail.message'].search_count([('connect_message', '=', msg.id)]), 1)
+        self.assertEqual([r[0] for r in self.api.requests], ['POST', 'GET'])
+
+    def test_cannot_infer_scheduled_time_or_feedback_from_a_receipt(self):
+        self.api.fail_send = 'timeout'
+        for option in ({'twilio_send_at': fields.Datetime.now() + timedelta(days=1)},
+                       {'twilio_feedback': True}):
+            msg = self._send(**option).with_user(self.env.user)
+            self.assertEqual(msg.status, 'unconfirmed')
+            self.assertFalse(msg.twilio_can_match)
+            msg.twilio_candidate_sid = key('SM')
+            with self.assertRaises(ValidationError):
+                msg.action_twilio_match_send()
+        self.assertEqual([r[0] for r in self.api.requests], ['POST', 'POST'])
+
+    def test_old_account_suppresses_actions_but_preserves_permitted_files(self):
+        msg = self._receive()
+        with patch('requests.Session.get', return_value=Download()):
+            self.registry_files._cron_download()
+        self.settings.set_param('account_sid', key('AC'))
+        card = msg.with_user(self.alice)
+        self.assertFalse(card.twilio_current_account or card.twilio_can_access)
+        self.assertTrue(card.twilio_files)
+        with self.assertRaises(ValidationError):
+            card.action_twilio_refresh()
+        file = msg.twilio_media_ids[0]
+        file.state = 'error'
+        with self.assertRaises(UserError):
+            file.action_retry_download()
+
+    def test_recover_requires_a_number_in_the_same_account(self):
+        sid = self.api.add_inbound()
+        number = self.env['connect.twilio.number'].search([('phone_number', '=', BUSINESS)])
+        number.twilio_account_sid = key('AC')
+        self.panel.twilio_recover_message_sid = sid
+        with self.assertRaises(ValidationError):
+            self.panel.action_twilio_recover_message()
+        self.assertFalse(self.messages.search_count([('message_sid', '=', sid)]))
+
     def test_timeout_keeps_reservation_without_an_automatic_retry(self):
         self.api.fail_send = 'timeout'
         wizard, _ = self._wizard()
@@ -474,11 +591,12 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'queued')
         template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
             'sid': key('HX'), 'friendly_name': 'notification', 'language': self.env.ref('base.lang_en').id,
-            'content_type': 'twilio/text', 'body': 'Hello', 'status': 'approved'})
-        scheduled = sender.send_whatsapp(CUSTOMER, 'Hello', content_sid=template.sid,
-            send_at=fields.Datetime.now() + timedelta(days=1))
+            'content_type': 'twilio/text', 'body': 'Hello {{1}}', 'status': 'approved'})
+        scheduled = sender.send_whatsapp(CUSTOMER, 'Hello Alice', content_sid=template.sid,
+            content_variables='{"1":"Alice"}', send_at=fields.Datetime.now() + timedelta(days=1))
         self.assertEqual(scheduled.status, 'scheduled')
         self.assertEqual(self.api.requests[-1][2]['ContentSid'], template.sid)
+        self.assertEqual(self.api.requests[-1][2]['ContentVariables'], '{"1":"Alice"}')
         self.assertNotIn('Body', self.api.requests[-1][2])
 
     def test_uploads_reject_wrong_owner_size_and_template(self):

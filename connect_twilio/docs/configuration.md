@@ -109,9 +109,16 @@ TwiML applications and SIP domains have their own link and creation actions.
 
 ## Account balance
 
-Click **GET TWILIO BALANCE** to fetch and display the current account balance.
-Some account types/regions do not expose the balance endpoint; in that case
-Connect shows *"Balance API not available for this account"* instead of failing.
+As a Connect administrator, click **GET TWILIO BALANCE** to see the amount
+and currency returned for this account. Switching account or region clears
+the displayed amount. A missing balance resource shows *Balance API not
+available for this account*. Check credentials and retry later for other
+errors.
+
+The softphone checks the active company and the account bound to the
+channel before controlling a recording or transferring the call. After a
+failed recording lookup, verify the live recording in Twilio. The phone
+does not send a stop request when it cannot identify the recording safely.
 
 ## Voice controls and answering machine detection
 

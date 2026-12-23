@@ -1,7 +1,9 @@
 # Managing a Twilio call
 
 Open **Connect → Calls** and select the call. For a click-to-call you can
-open the record as soon as Twilio accepts the request.
+open the record as soon as Twilio accepts the request. If Connect cannot
+confirm a call, check the call history before dialing again. A new click
+can start a separate call.
 
 - **Cancel Call** stops a pending call. In a click-to-call this first rings
   your device. Once you answer, the call is active even while the customer
@@ -17,6 +19,13 @@ connected to it. For an incoming call, Connect checks with Twilio that
 you are still connected before ending the conversation. Seeing a missed
 call or hearing several phones ring does not give every operator control. If Twilio reports that a pending
 call has already connected, Connect updates the record and skips cancellation.
+
+Use the phone's **Forward** button once the other party is connected.
+If several destinations are still ringing, wait for the other lines to
+close before transferring. For a consultation, use the conference controls.
+After an account change, the phone cannot transfer or change the recording
+of a call in the previous account. If stopping a recording fails, check
+its status with your administrator. It may still be recording.
 
 The **Twilio** tab shows the root Call SID and the last REST check. The
 pricing SID can belong to a different leg. If your administrator enabled

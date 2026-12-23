@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
+from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
 
 
@@ -61,6 +61,21 @@ def request(label, operation, *, allow_missing=False, **kwargs):
         code = str(exc.code or exc.status)
         if not code.isdecimal():
             code = 'API error'
+    except TwilioException as exc:
+        # Page.process_response raises a base exception carrying the HTTP
+        # response. Keep only the numeric error identifier, never its body.
+        code = 'API error'
+        if len(exc.args) == 2:
+            response = exc.args[1]
+            status = getattr(response, 'status_code', None)
+            if isinstance(status, int) and 400 <= status <= 599:
+                code = str(status)
+                try:
+                    value = str(json.loads(response.text).get('code'))
+                    if re.fullmatch(r'[0-9]{3,6}', value):
+                        code = value
+                except (TypeError, ValueError, AttributeError):
+                    pass
     except UserError:
         raise
     except Exception as exc:
@@ -127,6 +142,44 @@ def messaging_client(settings):
 
 def revision(*parts):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _paid_attempts(cr):
+    """Rewind on full rollback, forget on commit, never share across cursors."""
+    key = 'connect_twilio.paid_attempts'
+    if key not in cr.postcommit.data:
+        results = []
+
+        def begin():
+            cr.postcommit.data[key] = {'results': results, 'index': 0}
+            # Odoo clears postcommit.data before prerollback runs. Arm the
+            # next attempt after rollback, even if a retry fails before its
+            # first paid operation. A commit clears both rollback hooks.
+            cr.prerollback.add(lambda: cr.postrollback.add(begin))
+
+        begin()
+    return cr.postcommit.data[key]
+
+
+def paid_request(env, operation, scope, payload, submit):
+    """Keep synchronous receipts while Odoo retries the same SQL transaction."""
+    settings = env['connect.settings']
+    signature = revision(operation, env.uid, env.company.id, settings.get_param('account_sid'),
+                         settings.get_param('twilio_region'), scope, payload)
+    state = _paid_attempts(env.cr)
+    slots, index = state['results'], state['index']
+    state['index'] += 1
+    if index < len(slots):
+        previous, result = slots[index]
+        if signature != previous or result is None:
+            raise ValidationError('A previous Twilio request may have been accepted. Check Twilio before retrying.')
+        return dict(result)
+    # Reserve the position even if the SDK times out or returns invalid data.
+    # Only callers returning normalized, scalar receipt fields may use this.
+    slots.append((signature, None))
+    result = submit()
+    slots[index] = (signature, dict(result))
+    return result
 
 
 def read_pages(resource, label, *, deadline=None, **filters):
