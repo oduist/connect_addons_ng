@@ -18,6 +18,7 @@ Manager/X.Y\r\n`` before the first message block.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import itertools
 import logging
 import time
@@ -231,16 +232,19 @@ class AMIClient:
                     message = await self._read_block()
                     self._dispatch(message)
             except Exception as exc:
-                self.is_connected = False
-                self._fail_pending(ConnectionError("AMI reconnecting"))
                 logger.warning(
                     "AMI connection lost (%s); reconnecting in %.1fs",
                     exc, backoff)
+            finally:
+                self.is_connected = False
+                self._fail_pending(ConnectionError("AMI reconnecting"))
                 if ping_task is not None:
                     ping_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await ping_task
                 await self.close()
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, 30.0)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
 
     # ------------------------------------------------------------------
     # Public API

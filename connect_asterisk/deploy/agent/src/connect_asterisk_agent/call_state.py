@@ -144,13 +144,13 @@ class CallState:
             return dict(event, Linkedid=info.local_root)
         return event
 
-    def evict_stale(self) -> int:
-        """Drop hung-up and TTL-expired entries; return how many."""
+    def evict_stale(self, *, alive=()) -> int:
+        """Never age out a call that Asterisk just confirmed is live."""
         now = time.time()
         stale = [
             uid for uid, info in self._channels.items()
             if (info.hung_up and not info.recording_path)
-            or now - info.created_at > self.ttl
+            or (uid not in alive and now - info.created_at > self.ttl)
         ]
         for uid in stale:
             info = self._channels.pop(uid)

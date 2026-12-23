@@ -22,6 +22,7 @@ import uuid
 STATE = Path('/var/lib/connect-asterisk')
 SPOOL = Path('/var/spool/asterisk')
 FIREWALL = Path('/var/lib/oduist-firewall')
+FIREWALL_FILES = ('policy.json', 'access.json')
 FILESTORE = Path('/var/lib/odoo/filestore')
 TARGET = Path('/restore')
 PREFIX = 'oduist-pbx/backups/'
@@ -42,6 +43,27 @@ def database_name(value):
     return value
 
 
+def file_stamp(path):
+    stat = path.lstat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def media_stamp(state):
+    # A voicemail can leave the spool after pg_export_snapshot without
+    # generating another AMI event. In that case neither copy is guaranteed.
+    markers = {}
+    for path in (state / 'state.json', *(FIREWALL / name for name in FIREWALL_FILES)):
+        if path.exists():
+            markers[path] = file_stamp(path)
+    for name in ('monitor', 'voicemail'):
+        directory = SPOOL / name
+        if directory.is_dir():
+            markers[directory] = file_stamp(directory)
+            for path in directory.rglob('*'):
+                markers[path] = file_stamp(path)
+    return markers
+
+
 def fingerprint(state):
     target = os.readlink(state / 'stable')
     if (not REV_DIR.fullmatch(target) or target != os.readlink(state / 'current')
@@ -55,7 +77,10 @@ def fingerprint(state):
     with closing(sqlite3.connect((state / 'events.sqlite').as_uri() + '?mode=ro', uri=True)) as db:
         seq = db.execute("SELECT seq FROM sqlite_sequence WHERE name='events'").fetchone()
         depth = db.execute('SELECT COUNT(*) FROM events').fetchone()[0]
-    return target, revision, marker, seq, depth
+    try:
+        return target, revision, marker, seq, depth, media_stamp(state)
+    except FileNotFoundError as exc:
+        raise Busy('Media changed during the snapshot.') from exc
 
 
 def save_events(source, dest):
@@ -78,6 +103,9 @@ def add_file(archive, file, name, size=None):
         info.size = before.st_size
         info.mode = 0o600
         info.mtime = before.st_mtime
+        if name.startswith('spool/monitor/'):
+            # The uploader compares the exact WAV timestamp with its receipt.
+            info.pax_headers['oduist.mtime_ns'] = str(before.st_mtime_ns)
         archive.addfile(info, src)
         after = file.stat()
         if (after.st_ino, after.st_mtime_ns, after.st_size) != (
@@ -139,8 +167,9 @@ def create_snapshot(work, ciphertext, recipient):
             add_tree(archive, STATE / active, 'state/active')
             for name in ('monitor', 'voicemail'):
                 add_tree(archive, SPOOL / name, 'spool/' + name)
-            if (FIREWALL / 'policy.json').exists():
-                add_file(archive, FIREWALL / 'policy.json', 'firewall/policy.json')
+            for name in FIREWALL_FILES:
+                if (FIREWALL / name).exists():
+                    add_file(archive, FIREWALL / name, 'firewall/' + name)
             count = 0
             with conn.cursor(name='pbx_files') as cr:
                 cr.execute('SELECT store_fname, max(file_size) FROM ir_attachment '
@@ -211,8 +240,9 @@ def unpack(archive, destination):
     for entry in archive:
         path = PurePosixPath(entry.name)
         if (not entry.isreg() or path.is_absolute() or '..' in path.parts or str(path) != entry.name
-                or not (entry.name in ('manifest.json', 'database.dump', 'firewall/policy.json',
+                or not (entry.name in ('manifest.json', 'database.dump',
                                        'state/events.sqlite', 'state/state.json', 'state/state.channels.json')
+                        or (path.parent == PurePosixPath('firewall') and path.name in FIREWALL_FILES)
                         or entry.name.startswith(('state/active/', 'spool/monitor/', 'spool/voicemail/'))
                         or (entry.name.startswith('filestore/') and ATTACHMENT.fullmatch(entry.name[10:])))):
             raise ValueError('Unexpected backup member.')
@@ -222,6 +252,9 @@ def unpack(archive, destination):
             shutil.copyfileobj(stream, out, BLOCK)
             if out.tell() != entry.size:
                 raise ValueError('Incomplete file in archive.')
+        if entry.name.startswith('spool/monitor/') and 'oduist.mtime_ns' in entry.pax_headers:
+            stamp = int(entry.pax_headers['oduist.mtime_ns'])
+            os.utime(target, ns=(stamp, stamp))
 
 
 def check_snapshot(folder):

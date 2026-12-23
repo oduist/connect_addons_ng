@@ -10,9 +10,8 @@ Endpoints:
   GET  /asterisk/healthz — readiness (503 unless AMI is connected)
 
 Everything except the health probes requires ``Authorization: Bearer
-<agent_token>``. No allowlist on /ami_action — the Bearer token is the
-trust boundary (ADR-015 rationale); real privilege limits belong in the
-AMI user's write classes in manager.conf.
+<agent_token>``. Managed PBX restricts actions to status and validated
+phone originates. External PBXs use their AMI user's write classes.
 """
 from __future__ import annotations
 
@@ -36,6 +35,7 @@ from .recordings import RecordingUploader
 from .reconciler import Reconciler
 
 logger = logging.getLogger(__name__)
+MONITOR = Path("/var/spool/asterisk/monitor")
 
 
 def _check_bearer(request: Request, token: str) -> bool:
@@ -207,7 +207,7 @@ def build_app(
             return JSONResponse({"error": "unknown_recording"},
                                 status_code=404)
         if settings.managed_pbx and (not re.fullmatch(r"[a-zA-Z0-9.-]+", uniqueid)
-                                     or Path(path).resolve() != Path("/var/spool/asterisk/monitor") / (uniqueid + ".wav")):
+                                     or Path(path).resolve() != MONITOR / (uniqueid + ".wav")):
             return JSONResponse({"error": "unknown_recording"}, status_code=404)
         recordings.schedule(uniqueid, path)
         return {"status": "queued", "sid": uniqueid, "path": path}

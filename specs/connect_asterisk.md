@@ -501,6 +501,11 @@ wait, retry, state persistence), `reconciler.py` (config pull +
 (plain pytest, not the gated suite).
 
 Periodic reconciliation refreshes both config and active channels.
+PBX status reports including capabilities and announcement session data
+never trigger a new configuration pull. A completed AMI list protects
+live calls from TTL eviction. A media PUT is acknowledged only by HTTP
+200 with body `OK` before local cleanup. Docker probes use the configured
+bind address and port and map wildcard listeners to loopback.
 Only a completed AMI list can close a channel tracked before that list
 started. Persisted channel IDs and MixMonitor paths survive restarts.
 Odoo controls uploads at runtime, subject to the local
@@ -660,7 +665,8 @@ Managed calls link uploaded audio to the answering user, including
 uploads delivered before the last hangup. The authenticated user route
 `GET /connect/asterisk/recording/<id>` checks the existing recording
 record rules before resolving the private object. Verify bytes before
-playback, range responses, transcription or restoration. Repeated agent
+playback, range responses, transcription or restoration. The transcription
+availability hook accepts verified archive-only media until expiry. Repeated agent
 uploads cannot repopulate archived or expired recordings. Other providers
 and the external PBX agent retain their existing media paths.
 
@@ -672,7 +678,11 @@ snapshot for pg_dump and the referenced filestore inventory. Require
 matching desired, applied and local revisions, no active calls and a
 stable event sequence. Copy SQLite with the online backup API. Include
 only the active PBX revision, monitor and voicemail directories, pending
-state and optional firewall policy. Stream a tar archive through age,
+state and optional firewall policy and confirmed service ACLs. Detect
+pending state and spool changes across the database snapshot. Preserve
+nanosecond timestamps on monitor files and upload receipts for local
+expiry. Older archives without ACLs or precise timestamps remain readable.
+Stream a tar archive through age,
 upload it to private HTTPS S3 storage and read back its complete digest.
 The independent receipt and offline identity are required for restore.
 Reject unexpected archive members, traversal, links, nonempty volume

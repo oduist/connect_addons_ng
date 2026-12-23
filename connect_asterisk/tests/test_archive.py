@@ -2,6 +2,8 @@ import base64
 from contextlib import nullcontext
 from datetime import timedelta
 import io
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
@@ -119,6 +121,30 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.assertFalse(self.rec._get_media_src(False))
         with self.assertRaises(ValidationError):
             self.rec.action_fetch_from_asterisk()
+
+    def test_transcribe_verified_remote_only_audio_before_expiry(self):
+        self.store.write(self.config)
+        self.items._enqueue(self.rec)
+        self.items._process()
+        self.assertFalse(self.rec.recording_attachment)
+        self.Settings.set_param('openai_api_key', 'test-key')
+        client = MagicMock()
+        self.patch(type(self.Settings), 'get_openai_client', lambda _: client)
+        received = []
+
+        def transcribe(**kw):
+            received.append(kw['file'].read())
+            return SimpleNamespace(duration=1, segments=[SimpleNamespace(start=0, text='Hello')])
+
+        client.audio.transcriptions.create.side_effect = transcribe
+        self.rec.get_transcript()
+        self.assertEqual(received, [base64.b64decode(self.wav)])
+        self.assertIn('Hello', self.rec.transcript)
+        self.assertFalse(self.rec.recording_attachment)
+        self.rec._archive_entry().expires_at = fields.Datetime.now() - timedelta(seconds=1)
+        with self.assertRaises(ValidationError):
+            self.rec.get_transcript()
+        client.audio.transcriptions.create.assert_called_once()
 
     def test_backup_copy_and_recording_deletion(self):
         self.store.write(dict(self.config, keep_local=True, retention_days=0))

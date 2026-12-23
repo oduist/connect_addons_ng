@@ -33,6 +33,12 @@ class Recording(models.Model):
             if entry and (entry.state == 'expired' or (entry.archived_at and entry._due())):
                 rec.recording_widget = '<i>Recording expired</i>'
 
+    def _has_transcription_media(self):
+        entry = self._archive_entry()
+        if entry and entry.archived_at:
+            return entry.state == 'ready' and not entry._due()
+        return super()._has_transcription_media()
+
     def _fetch_media_to(self, temp_file):
         entry = self._archive_entry()
         if entry and entry.archived_at and (entry.state == 'expired' or entry._due()

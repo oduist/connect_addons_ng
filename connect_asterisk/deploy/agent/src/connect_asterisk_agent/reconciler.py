@@ -126,7 +126,9 @@ class Reconciler:
                 "Cause-txt": "agent-reconciled",
                 "ChannelStateDesc": "Unknown",
             })
-        evicted = self.call_state.evict_stale()
+        # A channel opened during the snapshot has not been checked yet.
+        evicted = self.call_state.evict_stale(
+            alive=alive | (self.call_state.active_uniqueids() - tracked))
         if evicted:
             logger.debug("Evicted %d stale channel entries", evicted)
 

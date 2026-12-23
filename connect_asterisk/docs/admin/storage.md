@@ -22,6 +22,8 @@ uploads from the managed PBX only. Existing audio stays in Odoo.
    removes the attachment only after checking the size and SHA-256 digest
    of a complete download. The PBX's local recording directory has
    [separate retention](oduist-pbx.md).
+   You can still transcribe a verified archive-only recording until it
+   expires. Odoo verifies the downloaded audio before transcription.
 5. Set **Audio retention**. Zero keeps audio indefinitely. A positive
    number sets a deadline on each new item. At expiry Odoo deletes the
    verified object and any restored or retained attachment. The call,

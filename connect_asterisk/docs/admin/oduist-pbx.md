@@ -156,8 +156,9 @@ Keep HTTP 8088 private. Use a TLS reverse proxy for the WebSocket path
 from each network. The server reads transport settings at startup.
 
 The agent listens on loopback TCP 8082 by default in Compose. Make it
-reachable from Odoo through a private network or HTTPS proxy. Keep AMI
-5038 on loopback. The image generates its own AMI secret on each boot.
+reachable from Odoo through a private network or HTTPS proxy. The Docker health check follows the configured
+agent address and port, including a private address in `HTTP_BIND_HOST`.
+Keep AMI on loopback port 5038. The image generates its own AMI secret on each boot.
 The agent polls Odoo even when Odoo cannot reach the agent directly.
 Click-to-call from a desk phone and status checks require the reverse path.
 

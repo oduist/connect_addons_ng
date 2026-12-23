@@ -319,6 +319,10 @@ single-installed-provider fallback (see `_get_message_provider()`).
 
 ### 5. recording.py - `connect.recording`
 
+`_has_transcription_media()` checks for an attachment or media URL.
+A provider that retrieves private audio through `_fetch_media_to()` can
+also report verified, unexpired remote media through this hook.
+
 Inherits: `mail.thread`, `mail.activity.mixin`
 Order: `id desc`
 

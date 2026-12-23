@@ -153,3 +153,96 @@ async def test_missing_file_retried_without_blocking_next_upload(tmp_path, monke
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_live_local_recording_survives_ttl_and_reconciliation(tmp_path):
+    rec = _reconciler(tmp_path)
+    rec.handler.managed = True
+    rec.handler.recordings = MagicMock()
+    rec.call_state.ttl = 1
+    control = dict(Channel="Local/+15550101001@from-internal-00000001;1",
+                   Uniqueid="control", Linkedid="control")
+    dial = dict(control, Channel=control["Channel"][:-1] + "2", Uniqueid="dial")
+    path = "/var/spool/asterisk/monitor/dial.wav"
+    rec.handler.handle(dict(control, Event="Newchannel"))
+    rec.handler.handle(dict(dial, Event="Newchannel"))
+    rec.handler.handle(dict(dial, Event="VarSet", Variable="MIXMONITOR_FILENAME", Value=path))
+    rec.call_state.get("dial").created_at = 0
+    rec.ami.action = AsyncMock(return_value=[dial])
+    await rec._reconcile_channels()
+    rec.handler.handle(dict(dial, Event="Hangup"))
+    rec.handler.recordings.schedule.assert_called_once_with("dial", path)
+    hangups = [c.args[0] for c in rec.odoo.enqueue_event.call_args_list if c.args[0]["Event"] == "Hangup"]
+    assert len(hangups) == 1
+    assert hangups[0]["Linkedid"] == "dial"
+
+
+async def test_external_agent_forwards_events_and_stops_cleanly(tmp_path, monkeypatch):
+    """Run the actual sidecar with an in-process HTTP transport and loopback AMI."""
+    import json
+    from connect_asterisk_agent import reconciler
+    from connect_asterisk_agent.odoo_client import OdooClient
+
+    delivered, closed, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    calls, actions = [], []
+
+    async def serve(reader, writer):
+        try:
+            writer.write(b"Asterisk Call Manager/11.0\r\n")
+            while not reader.at_eof():
+                block = await reader.readuntil(b"\r\n\r\n")
+                headers = dict(line.split(": ", 1) for line in block.decode().strip().split("\r\n"))
+                action = headers["Action"]
+                actions.append(action)
+                identifier = ("ActionID: " + headers["ActionID"] + "\r\n").encode()
+                if action == "Login":
+                    writer.write(b"Response: Success\r\n\r\n")
+                    for event in (b"Newchannel", b"Hangup"):
+                        writer.write(b"Event: " + event + b"\r\nUniqueid: 101.1\r\nLinkedid: 101.1\r\n"
+                                     b"Channel: PJSIP/101-0001\r\n\r\n")
+                elif action == "CoreShowChannels":
+                    writer.write(b"Response: Success\r\nEventList: start\r\n" + identifier + b"\r\n")
+                    writer.write(b"Event: CoreShowChannelsComplete\r\nEventList: Complete\r\n" + identifier + b"\r\n")
+                else:
+                    writer.write(b"Response: Success\r\n" + identifier + b"\r\n")
+                await writer.drain()
+        except asyncio.IncompleteReadError:
+            pass
+        finally:
+            writer.close()
+            await writer.wait_closed()
+            closed.set()
+
+    async with await asyncio.start_server(serve, "127.0.0.1", 0) as listener:
+        port = listener.sockets[0].getsockname()[1]
+        settings = AgentSettings(odoo_url="https://odoo.invalid", agent_token="test",
+                                 state_path=str(tmp_path / "state.json"), ami_host="127.0.0.1",
+                                 ami_port=port, ami_user="phone", ami_password="session",
+                                 ami_ping_interval=0.05, http_bind_port=0, event_batch_window=0.01)
+
+        def reply(request):
+            if request.method == 'GET':
+                return httpx.Response(200, json={"events": ["Newchannel", "Hangup"],
+                                                "recordings_enabled": False})
+            if request.url.path.endswith("/events"):
+                calls.extend(json.loads(request.content))
+                if len(calls) >= 2:
+                    delivered.set()
+            return httpx.Response(200, json={"ok": True})
+
+        async with httpx.AsyncClient(base_url=settings.odoo_url, transport=httpx.MockTransport(reply)) as http:
+            monkeypatch.setattr(OdooClient, "_client", lambda _: http)
+            monkeypatch.setattr(reconciler, "DEBOUNCE_DELAY", 0.02)
+            task = asyncio.create_task(agent.run(settings, stop))
+            try:
+                async with asyncio.timeout(4):
+                    await delivered.wait()
+                    while not {"CoreShowChannels", "Ping"}.issubset(actions):
+                        await asyncio.sleep(0.01)
+            finally:
+                stop.set()
+                await asyncio.wait_for(task, 6)
+        await asyncio.wait_for(closed.wait(), 2)
+        assert [x["Event"] for x in calls] == ["Newchannel", "Hangup"]
+        assert not json.loads((tmp_path / "state.channels.json").read_text())
+        assert not json.loads((tmp_path / "config.json").read_text())["recordings_enabled"]

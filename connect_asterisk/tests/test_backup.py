@@ -79,3 +79,100 @@ class TestBackup(TransactionCase):
                 with tarfile.open(fileobj=content, mode='r') as archive, self.assertRaises(ValueError):
                     snapshot.unpack(archive, Path(tmp))
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_snapshot_round_trip_and_concurrent_upload(self):
+        """Use a real SQLite queue, tar stream and filesystem with the database tools stubbed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for attr in ('STATE', 'SPOOL', 'FIREWALL', 'FILESTORE', 'TARGET'):
+                directory = root / attr
+                directory.mkdir()
+                self.patch(snapshot, attr, directory)
+            state = snapshot.STATE
+            active = state / 'revision-8'
+            active.mkdir()
+            for link in ('stable', 'current'):
+                (state / link).symlink_to(active.name)
+            (active / 'checks.json').write_text('{"revision":8}')
+            for name in ('pjsip.conf', 'extensions.conf'):
+                (active / name).write_text('[example]')
+            queue = sqlite3.connect(state / 'events.sqlite')
+            queue.execute('CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)')
+            queue.close()
+            (state / 'state.json').write_text('{}')
+            f = snapshot.FILESTORE / 'example' / 'ab' / ('a' * 40)
+            f.parent.mkdir(parents=True)
+            f.write_bytes(b'123')
+            (snapshot.FIREWALL / 'policy.json').write_text('{"revision":"demo"}')
+            acl = '{"id":"demo","rules":{"sip":["192.0.2.0/24"]}}'
+            (snapshot.FIREWALL / 'access.json').write_text(acl)
+            for name in ('monitor', 'voicemail'):
+                (snapshot.SPOOL / name).mkdir()
+            voice = snapshot.SPOOL / 'voicemail' / '101-1.wav'
+            voice.write_bytes(b'voicemail')
+            audio = snapshot.SPOOL / 'monitor' / '1.wav'
+            audio.write_bytes(b'wave')
+            marker = audio.with_suffix('.wav.uploaded')
+            marker.write_text('4:%d' % audio.stat().st_mtime_ns)
+            db = MagicMock()
+            cr = db.cursor.return_value.__enter__.return_value
+            cr.fetchone.return_value = ('snapshot',)
+            cr.fetchall.return_value = [(8, 8)]
+            cr.__iter__.return_value = [(f.relative_to(snapshot.FILESTORE / 'example').as_posix(), 3)]
+            self.patch(snapshot, 'archive_stream', lambda path, _: tarfile.open(path, 'w|gz'))
+            path = root / 'archive.tar.gz'
+
+            def run(args, **kw):
+                if args[0] == 'pg_dump':
+                    Path(args[-2]).write_bytes(b'dump')
+
+            with patch.dict('os.environ', {'PGDATABASE': 'example', 'PBX_OWNER': '999:999',
+                                           'ODOO_OWNER': '100:101'}), patch('psycopg2.connect', return_value=db), \
+                    patch.object(snapshot.subprocess, 'run', side_effect=run) as command:
+                snapshot.create_snapshot(root, path, 'test')
+                data = root / 'unpacked'
+                with tarfile.open(path, 'r|gz') as archive:
+                    snapshot.unpack(archive, data)
+                self.assertEqual(snapshot.check_snapshot(data)['filestore_files'], 1)
+                for name in ('state', 'spool', 'filestore', 'firewall'):
+                    (snapshot.TARGET / name).mkdir()
+                with patch.object(snapshot.os, 'chown'):
+                    snapshot.restore(data, 'new_database')
+                self.assertEqual((snapshot.TARGET / 'firewall/access.json').read_text(), acl)
+                self.assertEqual((snapshot.TARGET / 'state/stable/checks.json').read_text(), '{"revision":8}')
+                self.assertEqual((snapshot.TARGET / 'filestore/new_database/ab' / f.name).read_bytes(), b'123')
+                for file in (audio, marker):
+                    restored = snapshot.TARGET / 'spool/monitor' / file.name
+                    self.assertEqual(restored.read_bytes(), file.read_bytes())
+                    self.assertEqual(restored.stat().st_mtime_ns, file.stat().st_mtime_ns)
+
+                # The DB snapshot excludes any later successful voicemail upload.
+                def concurrent_upload(args, **kw):
+                    run(args, **kw)
+                    voice.unlink()
+
+                command.side_effect = concurrent_upload
+                with self.assertRaises(snapshot.Busy):
+                    snapshot.create_snapshot(root, path, 'test')
+                before = snapshot.fingerprint(state)
+                (state / 'state.json').write_text('{"pending":{}}')
+                self.assertNotEqual(snapshot.fingerprint(state), before)
+
+    def test_upload_receipt_requires_complete_readback(self):
+        client = MagicMock()
+        content = b'encrypted'
+        def encrypt(work, path, recipient):
+            path.write_bytes(content)
+            return {'revision': 8}
+
+        with patch.dict('os.environ', {'BACKUP_BUCKET': 'test', 'AGE_RECIPIENT': 'example'}), \
+                patch.object(snapshot, 'storage', return_value=client), \
+                patch.object(snapshot, 'create_snapshot', side_effect=encrypt), \
+                patch('builtins.print') as receipt:
+            client.get_object.return_value = {'Body': io.BytesIO(content[:-1])}
+            with self.assertRaises(ValueError):
+                snapshot.backup()
+            receipt.assert_not_called()
+            client.get_object.return_value = {'Body': io.BytesIO(content)}
+            snapshot.backup()
+            self.assertIn(hashlib.sha256(content).hexdigest(), receipt.call_args.args[0])

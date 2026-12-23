@@ -81,6 +81,9 @@ class OdooClient:
                 path, content=data,
                 headers={"Content-Type": "application/octet-stream"})
             resp.raise_for_status()
+            # Only the Odoo acknowledgement permits local audio deletion.
+            if resp.status_code != 200 or resp.content != b"OK":
+                raise ValueError("Missing Odoo media acknowledgement")
             self.last_call_ok = True
             return resp.text
         except Exception:

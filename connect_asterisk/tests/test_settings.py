@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """connect.settings Asterisk extension tests."""
+from unittest.mock import patch
+
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged, new_test_user
 
@@ -8,6 +10,17 @@ from .common import AsteriskTestCommon, AGENT_TOKEN
 
 @tagged('post_install', '-at_install', 'connect_asterisk')
 class TestAsteriskSettings(AsteriskTestCommon):
+
+    def test_pbx_status_report_does_not_schedule_another_pull(self):
+        settings = self.Settings.sudo().search([], limit=1)
+        with patch.object(type(settings), '_asterisk_agent_sync') as sync:
+            settings.write(dict(asterisk_pbx_applied=45, asterisk_pbx_status='Ready',
+                                asterisk_pbx_capabilities={'features': True},
+                                asterisk_announcement_session='test', asterisk_tls_ready=False,
+                                asterisk_pbx_warning=False, asterisk_pbx_diagnostics='Ready'))
+            sync.assert_not_called()
+            settings.write({'asterisk_pbx_revision_id': False})
+            sync.assert_called_once()
 
     def test_agent_helpers_are_not_public_rpc_methods(self):
         for name in ('asterisk_get_agent_config', 'asterisk_agent_request',

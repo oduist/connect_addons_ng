@@ -4,7 +4,10 @@ The standalone worker in `connect_asterisk/deploy/backup/` reads the
 active PBX configuration, event database, pending upload state,
 recording and voicemail directories, PostgreSQL database and the
 filestore entries referenced by that database. The firewall override
-includes its last saved policy. Keep TLS certificates, deployment
+includes its last saved ban policy and confirmed service ACLs. A trial ACL
+is never restored. For older backups without `access.json`, check service
+access in Odoo before reconnecting the restored server to public networks.
+Keep TLS certificates, deployment
 credentials, matching images and any external recording bucket under
 their own backup policies. This worker does not copy external S3 media,
 manage bucket retention or export live runtime IP bans.
@@ -67,7 +70,7 @@ docker compose -f compose.yml run --rm backup backup
 Check the receipt after upload and full read-back. Run a restore drill
 before enabling the daily schedule with `docker compose -f compose.yml up
 -d backup`. Use a quiet UTC hour. Busy calls, unstable publication,
-changes in pending events or missing attachments prevent a successful
+changes in pending events, uploads, voicemail or missing attachments prevent a successful
 snapshot. The scheduled job tries up to twelve times at five-minute
 intervals. Alert on a missing daily receipt or a failed job.
 
