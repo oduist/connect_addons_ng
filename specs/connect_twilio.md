@@ -89,7 +89,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
 | `get_external_call_route()` | Return TwiML route for external calls |
 | `compute_sip_uri(user)` | Return `sip:<uri>` for the current user's `connect.user` (core dispatcher hook) |
-| `get_twilio_balance()` | Fetch account balance from Twilio API |
+| `get_twilio_balance()` | Connect administrator only. Verify the account, amount and ISO currency before displaying the balance. Clear it on account or region change. Only a 20404 response on HTTP 404 indicates an unavailable balance. |
 | `_reset_twilio_edge()` | Onchange: reset edge when region changes |
 | `write()` | Override: handle protected field masking for auth_token and api_secret |
 
@@ -268,6 +268,12 @@ channel, address pair and quoted SID or a single unambiguous linked target.
 The CRM bridge rejects competing open leads. Recovered messages use
 twilio_received_at for the WhatsApp window and cannot grant calls.
 
+The non-stored twilio_current_account, twilio_can_access, twilio_can_reply
+and admin-only twilio_can_match fields govern receipt controls. RPC actions
+recheck account, document and sender eligibility. Authorized historical
+files remain readable after an account switch. Check account ownership of
+recovery destinations and inbound routing configurations.
+
 `message_api.py` provides bounded search, single inbound recovery, delivery
 refresh, cancellation, explicit recipient Feedback and remote redaction or
 deletion. Check account, SID, channel, addresses and service before remote
@@ -278,7 +284,28 @@ composer. It commits the receipt with status unconfirmed before the paid
 POST. The normal receipt inbox reconciles an early callback. Never retry
 an unconfirmed send automatically. Admin-only action_twilio_match_send can
 bind a previously unused SID after checking the account, direction, time,
-addresses, text and file count. Reconcile early receipts in that transaction.
+addresses, text and file count. Reserve a matched SID in the event table
+and reconcile early receipts in that transaction. Immediate plain text and
+file sends are eligible. Templates, schedules and Feedback enrollment
+cannot be established from a fetched message body.
+
+`twilio_api.paid_request` preserves normalized receipts for synchronous
+CreateMessage and direct CreateCall across full transaction rollbacks on
+the same cursor. The cursor callbacks reset the attempt index on rollback
+and forget results on commit. Distinguish intentional identical operations
+by position. Recheck permissions and compare a digest of operation, user,
+company, account, region, document and parameters before reuse. No replay
+after a mismatch or missing acknowledgment. Timeouts and unrecognized
+message responses leave an unconfirmed receipt and a sender warning.
+A concurrent call status may win the unique leg constraint. In that case
+merge business context after commit into the existing leg, keeping its
+status. Separate requests and process failures require manual reconciliation.
+
+On an explicit retry of a failed or undelivered Twilio receipt, check
+the sender and document, lock the original row, and set twilio_retried
+on creation of its replacement. Preserve SMS Feedback enrollment. Refuse
+a scheduled retry without a new choice of time. Hide phone shortcuts on
+unconfirmed, deleted, inaccessible and other-account Twilio cards.
 
 `connect.twilio.message.media` is admin-only. Unique slots and remote SIDs
 are scoped by message. A signed inbound webhook or explicit inventory check
@@ -297,8 +324,14 @@ A number or extension renders Enqueue with signed POST callbacks under
 `/twilio/webhook/queue/<queue_id>/`. The repeated `render_wait_app` keeps one
 entry per queue and caller SID. Only position one reserves a dial round.
 Reserve SIP and browser legs before commit and link them to the parent
-by SID and to the entry by twilio_queue_entry_id. An after-commit callback
-dials each reserved channel. `leg_status/<channel_id>` accepts status events
+by SID and to the entry by twilio_queue_entry_id. Commit the per-leg
+twilio_dispatched flag before dialing. Only local post-commit updates can
+retry a serialization conflict. A fresh transaction binds the result of
+CreateCall, preserving any SID that arrived earlier in a signed event.
+A mismatched SID stops the visit. Reconcile on both SID binding and exit
+or bridge. Claim twilio_queue_cancel_requested once per non-winning leg
+before sending the cancellation. Apply confirmed cancellations even if
+the leg was still queued and Twilio does not send an event. `leg_status/<channel_id>` accepts status events
 even before the create response. twilio_queue_sequence stores the last
 accepted SequenceNumber plus one. Only the bridged agent gets a completed
 leg. Later answers are canceled in the ledger. Ring all, round robin and
@@ -400,7 +433,7 @@ Live state is read from Twilio, never inferred from configuration. When the
 channel carries no control state of its own, `_softphone_recording_state_twilio`
 calls `_twilio_active_recording()`, which walks `_twilio_recording_call_sids()`
 — this leg and then its parent chain — lists each leg's recordings and keeps
-the ones whose `status` is `in-progress`. The filtering is done here, in
+the ones reported as `in-progress`, `processing` or `paused`. The filtering is done here, in
 Python: `CallRecordingList.list()` filters by date only, and passing it
 `status=` raises `TypeError`. The parent hop matters because a
 callflow emits `<Dial record='record-from-answer-dual'>` on the inbound leg
@@ -408,7 +441,12 @@ while the softphone holds the client child leg; without it a recorded callflow
 call reports `off`. `_softphone_recording_stop_twilio` resolves the same way, so
 stop targets the leg that actually carries the recording and falls back to
 `channel.sid` + `Twilio.CURRENT` only when no live recording is found. Lookup
-failures are logged and degrade to `off` rather than breaking the widget.
+failures leave the idle widget off and block a stop command. Never select
+the first of several active recordings. Validate the company and account
+before control and check recording responses against a bound leg. Reuse
+recording start confirmations across Odoo transaction retries. Display
+only sanitized provider errors. A parent on a separate legacy call requires
+a separate participant check in the same account and an active company.
 
 The phone renders `off` as a purple circular badge with a white dot and `REC`
 label, and `on` as a purple `fa-stop-circle` active action; transitions use a
@@ -1193,7 +1231,10 @@ Which leg moves is decided by `_forward_target_sid()`: the sibling channel from
 the ledger when there is exactly one live, otherwise Twilio is asked for our
 parent (inbound) or our live child (outbound). The ledger path costs no API
 round-trip mid-call; the fallback keeps a transfer working when a channel row
-is still in flight or a ring group left a third leg up.
+is still in flight. Validate the current account and active company before
+transfer. For a bound leg verify both sides of the remote parent relation.
+Refuse ambiguous children and ringing targets. Never replay a transfer
+automatically after a missing response.
 
 The caller hears `<Say>Transferring your call now.</Say>` and a one-second
 pause before the redirect, and the agent's own leg is ended afterwards — on an
@@ -1307,3 +1348,147 @@ reuse the existing SID. SMS stays on SMS unless WhatsApp is explicitly
 requested. Imported senders, templates, numbers, SIP domains and caller IDs
 carry their owning `twilio_account_sid`. Legacy rows remain usable until
 an explicit review binds them.
+
+### Ordinary recording callbacks
+
+The webhook user passes signed form data to the private
+`connect.recording._twilio_completion`. Completed events fetch the recording
+by SID. A matching parent is allowed on the same ledger call.
+The SDK response supplies the audio URL and duration. An unknown binding or
+an unavailable recording returns HTTP 503. The account field
+`connect.recording.twilio_account_sid` is admin-only. Its unique key with
+`sid` applies to new Twilio recordings and preserves legacy rows with a null
+account. Manual sync requires Connect Admin. Voicemail accepts only
+`RecordVerb`. See ADR-106.
+
+## Messaging Services (ADR-111)
+
+The administrator-only models `connect.twilio.messaging.service` and
+`connect.twilio.messaging.sender` store account, region, company, MG SID,
+selected options, and a snapshot of five sender types. The service key is
+(account, region, SID). The membership key is (service, kind, SID).
+Only verified API reads populate a membership. Missing members are retained
+as absent. Pool refresh can cover a single type, with bounded pagination.
+
+The settings inventory can filter by name or sender. Linking reads the
+existing service. All Twilio writes require a matching revalidated review
+and the management switch. Inbound routing also requires verified callbacks
+and the routing switch. Route summaries display hosts only. A removal
+deletes the membership at Twilio. Account short codes have a separate
+resource and explicit SMS-only routing action. See
+`models/messaging_service.py`, `models/messaging_sender.py` and
+`tests/test_messaging_service.py`.
+
+`service_delivery.py` stores separate company-dependent SMS/MMS and
+WhatsApp service choices on settings. SMS supports pool, caller ID and
+fixed selection. WhatsApp always pins the original business. Active
+selection takes precedence over the standalone scheduling SID. The
+message snapshots the display name, MG SID, selection mode and confirmed
+sender as scalar fields. For pool sends without From, use a pending
+label in the required ledger field until the authenticated REST reply
+or a signed callback identifies the sender. Receipt events retain the
+address pair until matched, then discard it. Matching guards the
+account, recipient, service and already confirmed sender. Check the
+same choice again at file submission and manual retry.
+
+### Short links
+
+`models/link_domain.py` extends the Messaging Service. Link domain reads
+check DNS, v2 TLS metadata and per-service configuration. Reviewed writes
+require management switches and domain-level acknowledgement. The
+customer-managed deletion path checks both v1 and v2 certificate identities.
+A supplied PEM is restricted to the matching worker secret. See ADR-111.
+
+`twilio_shorten_urls` sends ShortenUrls only with the verified company
+service and an explicit text link. Verify the service and domain against
+the enabled `link_config_revision` at submission, including the callback,
+fallback, HTTPS and failure policy. Re-reading a changed configuration
+requires enabling it again. Scheduled submissions must precede the known
+certificate expiry. The message holds the requested domain
+SID (admin), first preview and first click. Signed JSON
+`POST /twilio/webhook/link_event` accepts event_type, sms_sid,
+account_sid, messaging_service_sid, from, to and click_time. It validates
+the original body through the same signature path as Voice SDK messages.
+The existing event claim stores a separate status per event type, with
+link_time. Reconciliation checks the account, message, service and both
+addresses without advancing delivery status or confirming Feedback.
+
+### Content representations and approvals
+
+`connect.message_content_template` keeps the existing body and actions.
+`twilio_details` and `twilio_alternatives` are admin-only JSON text and
+`twilio_language_tag` preserves the imported tag. The v1 import keeps
+the richest supported primary representation, including session buttons,
+and the other variants. `models/content_types.py` validates publication
+for 15 schema types. The operator preview exposes a display title without
+providing raw type properties. Separate v1 inventory and legacy lookup,
+plus filtered v2 reads with or without approvals, leave the catalog alone.
+
+Edits detach the original. For an account-bound unsubmitted template the
+previous SID can be used in a reviewed PUT that preserves the full set of
+remote representation names. Duplicates drop the binding, approval
+metadata and proposed bid. A separate opt-in PATCH changes
+the marketing bid on an enrolled account. `models/content_admin.py`
+scopes both operations to the active account and reviewer, locks the row,
+checks the displayed revision within 15 minutes, fetches the resource and
+approval again and compares the response. The two switches are off by
+default. See [ADR-112](decisions/112-twilio-content.md).
+
+### Sender registration, pricing and typing
+
+`models/sender_admin.py` extends `connect.whatsapp_sender`. Use the
+authenticated account for the Channels API, check the WABA and existing
+numbers, then verify the XE and channel address. Profile changes have their
+own reviewed request and leave routes untouched. Only an owned XE can
+be deleted after rechecking dependent records and remote service membership.
+The protected ownership marker is independent of import. An XE snapshot
+on new messages (`twilio_wa_registration`) scopes sessions, replies,
+retries and identity matching. Compare the latest calling decision's
+`sender_sid` with the current registration. A removed sender or a mismatch
+does not authorize a call. Preserve unbound historical data as-is. The
+`twilio_sender_verification` OWL control passes a code to
+`action_twilio_verify_sender` in the RPC body. The temporary value never
+enters the form record. Verification keeps only the provider status.
+
+`models/channel_tools.py` extends settings with two sender switches, a
+disabled-by-default WhatsApp typing version and a read-only estimate
+lookup. Keep the requested country, window and response currency separate.
+A new `twilio_verified_arrival` flag distinguishes signed live messages
+from recovery and older history. `action_twilio_typing` checks provider,
+active account, document write access, age, original sender and signature
+configuration. Lock and throttle per message, require success, never fall
+back to another version. No change to message delivery status. See
+[ADR-113](decisions/113-twilio-senders.md).
+
+### RCS delivery
+
+See [ADR-114](decisions/114-twilio-rcs.md). `models/rcs_route.py` checks
+the active company, account, region, local sender pool and live memberships.
+`twilio_rcs_service_id`, `twilio_rcs_fallback_id` and `twilio_rcs_typing`
+are company-dependent administrator settings. A route fingerprint pins
+the selection for the wizard and manual retry. Recheck deferred uploads
+after commit. `models/rcs_content.py` checks `twilio_for_rcs`, the document
+model, a published Content SID, language, variants and exact variables.
+The composer stores JSON for its separate variable inputs. Its preview
+is never sent as Body alongside ContentSid.
+
+A single `connect.message.send(..., twilio_rcs=True)` results in one
+CreateMessage attempt. Omit From, use bare E.164 To and pass
+MessagingServiceSid and optional FallbackFrom. Preserve `message_type`
+and sender policy for the requested route. `models/rcs.py` records the
+actual sender and `twilio_delivery_channel` separately. Trusted REST data
+or a signed callback may replace an early RCS agent with a fallback sender.
+Keep the same SID and the same chatter entry. No second fallback POST.
+A missing sender is pending. A media fallback can remain ambiguous until
+a fetch confirms the count. Show the requested and reported channels
+separately, with optional service and channel columns in the message list.
+Protect the original agent list and revision
+as admin fields. Do not match an unconfirmed RCS send by similarity.
+
+For received RCS messages, require a trusted message, a unique agent and
+the active service in its company. Store the customer as E.164 and the
+RCS agent with its channel prefix. Restrict typing to signed live arrivals.
+Ignore unknown routes for automatic contact creation. Use an RCS selection
+on the existing mail message and notification fields and a distinct RCS
+reply action. Only retain bounded button text, category and an admin-only
+postback value for verified live messages. See `tests/test_rcs.py`.

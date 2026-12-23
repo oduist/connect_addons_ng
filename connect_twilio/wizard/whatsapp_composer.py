@@ -26,17 +26,25 @@ class ConnectWhatsappComposer(models.TransientModel):
                                          string='File', copy=False)
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
     twilio_request = fields.Boolean(compute='_compute_twilio_options')
+    twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
+    twilio_can_shorten = fields.Boolean(compute='_compute_twilio_options')
+    twilio_shorten_urls = fields.Boolean(
+        'Shorten links', copy=False,
+        help='Use only with permission to track visits. Clicks appear here if reports are routed to Connect.')
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
     @api.depends('content_template_id')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
+        service = settings._delivery_service(True)
+        self.twilio_can_shorten = bool(service and service.link_enabled and service._shortening_ready())
+        self.twilio_service_label = service.friendly_name if service else False
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
         for wizard in self:
             template = wizard.content_template_id
             wizard.twilio_request = template.is_contact_request or template.is_call_request
-            wizard.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid')
+            wizard.twilio_can_schedule = bool((service or settings.get_param('twilio_message_service_sid'))
                                               and template.status == 'approved' and not wizard.twilio_request)
 
     @api.model
@@ -76,6 +84,7 @@ class ConnectWhatsappComposer(models.TransientModel):
 
     @api.onchange('content_template_id')
     def _onchange_content_template(self):
+        self.twilio_shorten_urls = False
         if not self.content_template_id or self.content_template_id.status != 'approved' or (
                 self.content_template_id.is_call_request or self.content_template_id.is_contact_request):
             self.twilio_send_at = False
@@ -91,13 +100,13 @@ class ConnectWhatsappComposer(models.TransientModel):
                 except Exception:
                     parsed = None
             if parsed is None:
-                parsed = self._extract_template_variables(self.content_template_id.body)
+                parsed = self._extract_template_variables(self.content_template_id._preview_body())
             try:
                 import json
                 self.content_variables = json.dumps(parsed) if parsed is not None else False
             except Exception:
                 self.content_variables = str(parsed)
-            self.body = self._render_preview(self.content_template_id.body, self.content_variables)
+            self.body = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
         else:
             self.content_variables = False
             # The first onchange also runs for a plain contact request draft.
@@ -122,7 +131,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     @api.onchange('content_variables')
     def _onchange_content_variables(self):
         if self.content_template_id:
-            self.body = self._render_preview(self.content_template_id.body, self.content_variables)
+            self.body = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
 
     def action_send_whatsapp(self):
         self.ensure_one()
@@ -133,6 +142,8 @@ class ConnectWhatsappComposer(models.TransientModel):
         kwargs = {}
         if self.twilio_upload_ids:
             kwargs['composer_id'] = self.id
+        if self.twilio_shorten_urls:
+            kwargs['shorten'] = True
         if self.twilio_send_at:
             kwargs['send_at'] = self.twilio_send_at
         body_to_send = self.body
@@ -146,13 +157,13 @@ class ConnectWhatsappComposer(models.TransientModel):
                 if tmpl_vars_json:
                     json_text = tmpl_vars_json
                 else:
-                    auto_vals = self._extract_template_variables(self.content_template_id.body)
+                    auto_vals = self._extract_template_variables(self.content_template_id._preview_body())
                     if auto_vals is not None:
                         import json
                         json_text = json.dumps(auto_vals)
             if json_text:
                 kwargs['content_variables'] = json_text
-            body_to_send = self._render_preview(self.content_template_id.body, self.content_variables)
+            body_to_send = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,
             body=body_to_send,

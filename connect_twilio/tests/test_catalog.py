@@ -3,25 +3,27 @@
 from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from ..models.twilio_api import TwilioTransport, validate_origin
-from .common import TwilioTestCommon, response
+from .common import TwilioTestCommon, fixture_number, response
 
 ACCOUNT = 'AC' + '1' * 32
 OTHER = 'AC' + '2' * 32
-NUMBER = '+12025550144'
+NUMBER = fixture_number(1)
 PREFIX = '/2010-04-01/Accounts/' + ACCOUNT
-CALLER = 'PN' + '9' * 32
-SID = 'PN' + '1' * 32
-SENDER = 'XE' + 'a' * 32
-CONTENT = 'HX' + '2' * 32
-DOMAIN = 'SD' + '3' * 32
-LIST = 'CL' + '4' * 32
-APP = 'AP' + '5' * 32
+CALLER = 'PN' + uuid4().hex
+SID = 'PN' + uuid4().hex
+SENDER = 'XE' + uuid4().hex
+CONTENT = 'HX' + uuid4().hex
+DOMAIN = 'SD' + uuid4().hex
+LIST = 'CL' + uuid4().hex
+APP = 'AP' + uuid4().hex
+SUBDOMAIN = 'catalog' + uuid4().hex[:12]
 
 
 class CatalogHTTP:
@@ -32,8 +34,8 @@ class CatalogHTTP:
         self.number = {'account_sid': ACCOUNT, 'sid': SID, 'phone_number': NUMBER, 'friendly_name': 'Head office',
                        'voice_url': 'https://token@other.example.org/secret?key=hidden', 'voice_method': 'GET',
                        'capabilities': {'voice': True, 'SMS': True}}
-        self.next = dict(self.number, sid='PN' + '2' * 32, phone_number='+12025550145')
-        self.caller = dict(self.number, sid=CALLER, phone_number='+12025550146', friendly_name='External')
+        self.next = dict(self.number, sid='PN' + uuid4().hex, phone_number=fixture_number(2))
+        self.caller = dict(self.number, sid=CALLER, phone_number=fixture_number(3), friendly_name='External')
         self.sender = {'sid': SENDER, 'sender_id': 'whatsapp:' + NUMBER, 'status': 'ONLINE',
                        'webhook': {'callback_url': 'https://previous.example.org/path?hidden'},
                        'configuration': {'voice_application_sid': APP, 'user_access_token': 'secret'},
@@ -42,7 +44,7 @@ class CatalogHTTP:
                         'types': {'twilio/text': {'body': 'private template body'}},
                         'date_created': '2025-01-21T11:53:22Z', 'variables': {'1': 'Alice'},
                         'approval_requests': {'whatsapp': {'status': 'approved', 'category': 'UTILITY'}}}
-        self.sip = {'account_sid': ACCOUNT, 'domain_name': 'catalogexample.sip.twilio.com', 'sid': DOMAIN}
+        self.sip = {'account_sid': ACCOUNT, 'domain_name': SUBDOMAIN + '.sip.twilio.com', 'sid': DOMAIN}
         self.mapping = {'account_sid': ACCOUNT, 'sid': LIST, 'friendly_name': DOMAIN}
         self.employees = [{'sid': 'CR' + '6' * 32, 'credential_list_sid': LIST,
                            'account_sid': ACCOUNT, 'username': 'connectcatalog'}]
@@ -82,6 +84,10 @@ class CatalogHTTP:
             return response(self.sender)
         if path == '/v1/ContentAndApprovals':
             return response({'contents': [self.content], 'meta': {'key': 'contents', 'next_page_url': None}})
+        if path == '/v1/Services':
+            return response({'services': [], 'meta': {'key': 'services', 'next_page_url': None}})
+        if path == '/v1/Content' and method == 'GET':
+            return response({'contents': [self.content], 'meta': {'key': 'contents', 'next_page_url': None}})
         if path == '/v1/Content' and method == 'POST':
             return response(self.content, 201)
         if path == '/v1/Content/' + CONTENT + '/ApprovalRequests/whatsapp':
@@ -90,8 +96,13 @@ class CatalogHTTP:
             return response({'sid': CONTENT, 'account_sid': ACCOUNT, 'whatsapp': {'status': 'approved'}})
         if path == '/v1/Content/' + CONTENT:
             return response(None, 204) if method == 'DELETE' else response(self.content)
+        app = {'sid': APP, 'account_sid': ACCOUNT, 'friendly_name': 'Existing'}
+        if path == PREFIX + '/Applications.json':
+            return response(app, 201) if method == 'POST' else response({'applications': [app]})
         if path == PREFIX + '/Applications/' + APP + '.json':
-            return response({'sid': APP, 'account_sid': ACCOUNT, 'friendly_name': 'Existing'})
+            return response(None, 204) if method == 'DELETE' else response(app)
+        if path == PREFIX + '/Balance.json':
+            return response({'account_sid': ACCOUNT, 'balance': '24.38', 'currency': 'EUR'})
         if method == 'DELETE' and path.startswith(PREFIX + '/SIP/'):
             return response(None, 204)
         if path == PREFIX + '/SIP/Domains.json' and method == 'GET':
@@ -151,6 +162,65 @@ class TestCatalog(TwilioTestCommon):
         return self.settings.with_context(
             twilio_review_revision=self.settings.twilio_route_revision).action_twilio_publish_route()
 
+    def test_sdk_uses_the_account_currency_for_balance(self):
+        self.assertEqual(self.settings.get_twilio_balance(), '24.38 EUR')
+        self.assertEqual(self.settings.twilio_balance, '24.38 EUR')
+        self.assertEqual(self.api.calls[0][:2], ('GET', PREFIX + '/Balance.json'))
+        self.assertFalse(self.api.changes)
+
+    def test_balance_is_admin_only_and_never_uses_another_account(self):
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.operator).get_twilio_balance()
+        self.assertFalse(self.api.calls)
+        with patch.object(TwilioTransport, 'request', side_effect=[
+                response({'account_sid': OTHER, 'balance': '1.00', 'currency': 'EUR'}),
+                response({'code': 20429, 'message': 'sensitive detail'}, 429),
+                response({'code': 20404, 'message': 'sensitive detail'}, 404)]):
+            with self.assertRaises(ValidationError):
+                self.settings.get_twilio_balance()
+            with self.assertRaises(UserError) as error:
+                self.settings.get_twilio_balance()
+            self.assertNotIn('sensitive', str(error.exception))
+            self.assertIn('not available', self.settings.get_twilio_balance())
+        self.settings.account_sid = OTHER
+        self.assertFalse(self.settings.twilio_balance)
+
+    def test_preview_reads_only_one_page_of_each_service(self):
+        params = self.settings.action_twilio_preview()['params']
+        self.assertEqual(params['type'], 'success', params['message'])
+        self.assertIn('Numbers — 1+', params['message'])
+        self.assertIn('Messaging Services — 0', params['message'])
+        self.assertIn('Content templates — 1', params['message'])
+        self.assertFalse(self.api.changes)
+        self.assertEqual(len(self.api.calls), 7)
+        self.assertTrue(all(int(params['PageSize']) == 50 for _, _, _, params in self.api.calls))
+        self.assertFalse(self.numbers.search_count([('sid', '=', SID)]))
+
+    def test_sdk_application_lifecycle_and_form_encoding(self):
+        self.settings.twilio_app_filter = 'Existing'
+        self.settings.action_twilio_list_apps()
+        self.assertIn(APP, self.settings.twilio_app_inventory)
+        self.assertEqual(self.api.calls[0][3]['FriendlyName'], 'Existing')
+        app = self.env['connect.twilio.twiml'].create({
+            'name': 'Customer service', 'twilio_manage_sms': True,
+            'twilio_caller_lookup': 'yes', 'twilio_public_connect': 'no'})
+        self.assertEqual(app.sid, APP)
+        app.name = 'Customer support'
+        app.action_twilio_compare()
+        app.action_twilio_delete_application()
+        self.assertFalse(app.sid)
+        create, update, delete = self.api.changes
+        path = PREFIX + '/Applications/' + APP + '.json'
+        self.assertEqual(create[:2], ('POST', PREFIX + '/Applications.json'))
+        self.assertEqual(update[:2], ('POST', path))
+        self.assertEqual(delete, ('DELETE', path, {}))
+        self.assertEqual(update[2]['FriendlyName'], 'Customer support')
+        self.assertEqual(create[2]['StatusCallbackMethod'], 'POST')
+        self.assertIn('/twilio/webhook/message_status#', create[2]['MessageStatusCallback'])
+        self.assertIn('/twilio/webhook/twiml/%s#' % app.id, create[2]['VoiceUrl'])
+        self.assertEqual(str(create[2]['VoiceCallerIdLookup']).lower(), 'true')
+        self.assertEqual(str(create[2]['PublicApplicationConnectEnabled']).lower(), 'false')
+
     def test_same_reviewer_cannot_apply_from_an_obsolete_tab(self):
         self._select_number()
         self.settings.twilio_allow_routing = True
@@ -189,7 +259,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertFalse(self.api.changes)
 
     def test_import_reads_every_page_without_writing_to_twilio(self):
-        missing = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
+        missing = self.numbers.create({'phone_number': fixture_number(4), 'sid': 'PN' + uuid4().hex})
         draft = self.env.ref('connect_twilio.voice_call_request')
         self.settings.sync()
         self.assertIn('Keep local', self.settings.twilio_catalog_preview)
@@ -219,7 +289,7 @@ class TestCatalog(TwilioTestCommon):
             self._apply_catalog()
 
     def test_second_page_failure_rolls_back_no_import_or_deletion(self):
-        old = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
+        old = self.numbers.create({'phone_number': fixture_number(4), 'sid': 'PN' + uuid4().hex})
         self.settings.action_twilio_review_catalog()
         self.api.second_error = True
         with self.assertRaises(UserError) as raised:
@@ -461,7 +531,7 @@ class TestCatalog(TwilioTestCommon):
             self.settings.action_twilio_review_catalog()
 
     def _domain(self):
-        return self.domains.create({'subdomain': 'catalogexample', 'friendly_name': 'Test domain'})
+        return self.domains.create({'subdomain': SUBDOMAIN, 'friendly_name': 'Test domain'})
 
     def test_link_does_not_change_passwords_or_call_routes(self):
         domain = self._domain()
