@@ -1,9 +1,11 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
 
 from connect_asterisk_agent.__main__ import ami_loop
+from connect_asterisk_agent.ami import AMIClient
 from connect_asterisk_agent.ami_handler import AMIHandler
 from connect_asterisk_agent.call_state import CallState
 from connect_asterisk_agent.dialplan import generate, Snapshot
@@ -95,3 +97,54 @@ def test_stopped_event_confirms_recording_before_another_bridge():
     state.scoped_recording(dict(channel, Event='MixMonitorStop'))
     assert not state.scoped_recording(dict(channel, Event='BridgeEnter'))
     assert state.pop_recording('1.234') == 'voice.wav'
+
+
+@pytest.mark.parametrize('transfer_first', [True, False])
+async def test_stop_response_cannot_overtake_a_queued_transfer(transfer_first):
+    channel = dict(Uniqueid='1700.1', Linkedid='1700.1', Channel='PJSIP/desk-00000001')
+    ami = AMIClient('localhost', 5038, 'test', 'test')
+    ami.is_connected = True
+    uploads = MagicMock()
+    handler = AMIHandler(odoo=MagicMock(), call_state=CallState(), recordings=uploads, managed=True)
+
+    async def send(action):
+        if transfer_first:
+            ami._dispatch(dict(channel, Event='BridgeEnter', BridgeUniqueid='second'))
+        ami._dispatch(dict(ActionID=action['ActionID'], Response='Success'))
+        ami._dispatch(dict(channel, Event='MixMonitorStop'))
+        if not transfer_first:
+            ami._dispatch(dict(channel, Event='BridgeEnter', BridgeUniqueid='second'))
+        ami._dispatch(dict(channel, Event='Hangup'))
+
+    ami._send_action = send
+    ami._dispatch(dict(channel, Event='Newchannel'))
+    ami._dispatch(dict(channel, Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1'))
+    ami._dispatch(dict(channel, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value='1700.1.wav'))
+    ami._dispatch(dict(channel, Event='BridgeEnter', BridgeUniqueid='first'))
+    ami._dispatch(dict(channel, Event='BridgeLeave', BridgeUniqueid='first'))
+    task = asyncio.create_task(ami_loop(handler, ami))
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0)
+            if handler.forwarded_count and not handler.call_state.get('1700.1'):
+                break
+        assert handler.odoo.enqueue_event.call_args.args[0]['Event'] == 'Hangup'
+        if transfer_first:
+            uploads.schedule.assert_not_called()
+        else:
+            uploads.schedule.assert_called_once_with('1700.1', '1700.1.wav')
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_ami_reconnect_withholds_unconfirmed_selective_recordings_only(tmp_path):
+    path = tmp_path / 'channels.json'
+    state = CallState(path=path)
+    state.scoped_recording(dict(Uniqueid='desk', Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1'))
+    for sid in ('desk', 'regular'):
+        state.on_event(dict(Uniqueid=sid, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value=sid + '.wav'))
+    state.interrupt_recordings()
+    restored = CallState(path=path)
+    assert not restored.pop_recording('desk')
+    assert restored.pop_recording('regular') == 'regular.wav'

@@ -341,7 +341,8 @@ route. For a queue the employee is the member who answers. For a mobile
 forward, the employee and the outgoing provider both participate.
 Selective recording starts on the answering leg and stops when it leaves
 the bridge. It covers direct calls, queue answers and outgoing calls.
-If the agent cannot confirm that recording stopped before a transfer,
+If the agent misses part of the call during an AMI outage or cannot
+confirm that recording stopped before a transfer,
 it leaves the file on the PBX and logs **Withholding local recording**.
 Review access to the local file and remove it under your retention policy.
 Conferences, unrecognized endpoints and unanswered attempts do not start

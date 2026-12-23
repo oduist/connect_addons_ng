@@ -668,8 +668,9 @@ the mobile employee override on mobile forwarding. Never wins. Missing
 bindings skip capture. MixMonitor uses the answering leg UID and bridged
 audio only. The managed agent closes this recording on BridgeLeave.
 It persists pending stops, retries on bridge transitions and accepts an
-AMI success or MixMonitorStop as confirmation. Withhold an unconfirmed
-file or one that could span a further bridge from automatic upload.
+AMI success or MixMonitorStop as confirmation. Event order still wins
+over an asynchronous action reply. Withhold a file if a new bridge
+preceded MixMonitorStop, an AMI outage left a gap, or the stop is unconfirmed.
 No AMI system write permission is needed. With no exceptions keep the
 existing root recording behavior. Recordings reach Odoo in both modes
 over the same authenticated upload path.

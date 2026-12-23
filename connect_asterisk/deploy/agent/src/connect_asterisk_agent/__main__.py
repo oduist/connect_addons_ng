@@ -56,7 +56,7 @@ async def ami_loop(handler: AMIHandler, ami: AMIClient) -> None:
                 if phone:
                     reply = await ami.action(dict(Action="StopMixMonitor", Channel=phone), timeout=2)
                     if isinstance(reply, dict) and reply.get("Response") == "Success":
-                        handler.call_state.stopped(event["Uniqueid"])
+                        handler.call_state.acknowledge_stop(event["Uniqueid"])
                     else:
                         logger.warning("StopMixMonitor not acknowledged on %s", phone)
             except Exception:
@@ -184,6 +184,8 @@ async def run(settings: AgentSettings, stop: asyncio.Event | None = None) -> Non
 
     async def _on_ami_connect() -> None:
         # Heal whatever happened while AMI was down.
+        if settings.managed_pbx:
+            call_state.interrupt_recordings()
         reconciler.trigger("channels")
 
     ami.on_connect = _on_ami_connect

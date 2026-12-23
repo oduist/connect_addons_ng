@@ -27,6 +27,7 @@ class ChannelInfo:
     recording_path: str = ""
     scoped: bool = False
     stop_pending: bool = False
+    stop_acknowledged: bool = False
     withhold_recording: bool = False
     hung_up: bool = False
     local_control: str = ""
@@ -109,12 +110,27 @@ class CallState:
             info.withhold_recording = True
         info.stop_pending = True
         self._save()
-        return info.channel if event.get("Channel") == info.channel else ""
+        return info.channel if not info.stop_acknowledged and event.get("Channel") == info.channel else ""
+
+    def acknowledge_stop(self, sid: str) -> None:
+        # AMI action replies bypass the event queue. A new BridgeEnter can
+        # already be queued ahead of MixMonitorStop when Success arrives.
+        info = self._channels.get(sid)
+        if info and info.stop_pending:
+            info.stop_acknowledged = True
+            self._save()
+
+    def interrupt_recordings(self) -> None:
+        """A missing interval in the AMI stream can hide an entire transfer."""
+        for info in self._channels.values():
+            if info.scoped:
+                info.withhold_recording = True
+        self._save()
 
     def stopped(self, sid: str) -> None:
         info = self._channels.get(sid)
         if info:
-            info.scoped = info.stop_pending = False
+            info.scoped = info.stop_pending = info.stop_acknowledged = False
             self._save()
 
     def pop_recording(self, uniqueid: str) -> str:
@@ -122,7 +138,7 @@ class CallState:
         info = self._channels.get(uniqueid)
         if info is None or not info.recording_path:
             return ""
-        if info.stop_pending or info.withhold_recording:
+        if (info.stop_pending and not info.stop_acknowledged) or info.withhold_recording:
             logger.warning("Withholding local recording %s: unconfirmed bridge boundary", uniqueid)
             return ""
         path, info.recording_path = info.recording_path, ""
