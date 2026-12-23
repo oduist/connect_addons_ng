@@ -4,7 +4,8 @@
 
 Use [Number orders](admin/number-orders.md) to search, buy, link or release
 an individual number. Check registration requirements and the selected
-address before purchase. Review incoming handlers separately after linking.
+address before purchase. For a US port wait for completion and confirmed
+ownership before linking. Review incoming handlers separately after linking.
 
 Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 (`connect.twilio.number`).

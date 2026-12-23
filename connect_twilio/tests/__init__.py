@@ -72,5 +72,6 @@ from . import test_byoc
 
 from . import test_number_order
 from . import test_number_registration
+from . import test_port_in
 
 from . import test_usage_report

@@ -2001,3 +2001,25 @@ the account and AD SID, or the new address fingerprint, before dispatch.
 Recover a lost create by order label, exact address fingerprint and
 account. A failed removal needs confirmation by individual and directory
 reads. No customer data is duplicated into receipts.
+
+### US port-in (ADR-123)
+
+`twilio_porting` gates US1 Public Beta reads. `twilio_manage_porting`
+also gates submissions and cancellations. `porting` validates the selected
+number, KW parent, PU member, account, carrier window and portability.
+The SDK's version fetch sends Size and Token on a fixed resource because
+the port-in directory uses `meta.next_token` without a standard page URL.
+Only the exact create path and KW or KW/PU delete paths accept writes on
+`numbers.twilio.com`. All provider credentials use the usual transport.
+
+`PortPlan` binds the quote, subscriber, representative, RD bill reference,
+carrier billing number, date and current directory to the review.
+`POST /twilio/number/order/<id>/port` is an authenticated Odoo form action
+with CSRF, a current review and a separate authorization. It is not a
+Twilio webhook. The masked OWL widget never puts carrier credentials on
+the model. The same request passes them in memory to postcommit dispatch.
+No credentials are stored for retry. The account/number is reserved while
+`state=tracking`. `action_reconcile` reads the carrier status, checks the
+bill, time and number on recovery and verifies ownership on completion.
+Single-number cancellation and removal from a larger request share a
+separate reservation per KW SID. Neither starts another transfer.

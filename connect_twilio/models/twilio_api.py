@@ -107,12 +107,22 @@ class TwilioTransport(TwilioHttpClient):
         if type(status_code) is int and 100 <= status_code < 600:
             self.logger.debug('Twilio REST status %s', status_code)
 
+    @staticmethod
+    def _port_write(method, parsed):
+        if parsed.netloc != 'numbers.twilio.com' or parsed.query:
+            return False
+        if method == 'POST':
+            return parsed.path == '/v1/Porting/PortIn'
+        return method == 'DELETE' and bool(re.fullmatch(
+            r'/v1/Porting/PortIn/KW[0-9a-fA-F]{32}(?:/PhoneNumber/PU[0-9a-fA-F]{32})?', parsed.path))
+
     def request(self, method, url, **kwargs):
         try:
             parsed = urlsplit(url)
             valid = (parsed.scheme == 'https' and not parsed.fragment
                      and (parsed.netloc in ('pricing.twilio.com', 'lookups.twilio.com', 'numbers.twilio.com')
                           and method == 'GET'
+                          or self._port_write(method, parsed)
                           or re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|'
                                           r'conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc)))
         except ValueError:
