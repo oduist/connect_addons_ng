@@ -908,8 +908,10 @@ seconds). `contact_country` follows the current partner country and
 `recording_ids` is the inverse of `connect.recording.call`. The calendar
 uses `started_at`. Providers extend the search view for their own outcomes.
 
-On upgrade `_init_column` fills `started_at` from the original `create_date`
-before the required constraint is applied. Audit timestamps remain intact.
+On upgrade `_init_started_at` fills missing values from each original
+`create_date` before the required constraint is applied. Odoo 18 and 19
+call it from `_init_column`. Odoo 20 uses the field's `init_storage` hook.
+Audit timestamps remain intact.
 The history, widget order, graph, date filters, day grouping and dashboard
 share this start time. Widget results retain `create_date` as well.
 The server controls the timestamp for ordinary users, including context

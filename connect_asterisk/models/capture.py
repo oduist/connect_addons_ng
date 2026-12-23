@@ -1,5 +1,4 @@
 """Private, typed SIP signaling captures for the managed PBX."""
-import base64
 from datetime import datetime, timedelta, timezone
 import ipaddress
 import re
@@ -8,6 +7,7 @@ import struct
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.compat import binary_value
 
 from .pbx import ADMIN, require_admin
 from .trace import TRACE
@@ -99,7 +99,7 @@ class Capture(models.Model):
     def _compute_pcap(self):
         require_admin(self.env)
         for rec in self:
-            rec.pcap = (base64.b64encode(_pcap(rec.packets or []))
+            rec.pcap = (binary_value(_pcap(rec.packets or []))
                         if rec.state == 'done' and rec.deadline > fields.Datetime.now() else False)
 
     def action_request(self):

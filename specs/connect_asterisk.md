@@ -684,6 +684,9 @@ identifies the logical route provider in the administrator trace.
 
 ## Live calls and supervision
 
+The report period buttons expose the selected interval through explicit
+`aria-pressed` values so the visual and accessible states agree.
+
 The admin-only client action `connect_asterisk.supervisor` reads current
 root channels, acknowledged queue metrics, assignments and period totals
 from `connect.asterisk.supervision.dashboard`. Direct and queued calls use
@@ -729,6 +732,14 @@ recording stays local when only the channel snapshot confirms the end.
 No AMI system write permission is needed. With no exceptions keep the
 existing root recording behavior. Recordings reach Odoo in both modes
 over the same authenticated upload path.
+
+On Odoo 20 the per-record read cache must be cleared in the same
+transaction when a recording becomes pending or private, a visible
+extension is hidden, an assignment expires or ownership changes. This
+also covers indirect ownership through an extension or a Connect user.
+The participant check is a global restriction on top of the ledger's
+company and user permissions. Binary fields use raw bytes in Odoo 20.
+The agent still receives the same base64 media strings in each revision.
 
 ### Managed recording archive
 

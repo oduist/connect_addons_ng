@@ -1,4 +1,3 @@
-import base64
 import logging
 import os
 import re
@@ -11,6 +10,7 @@ from markupsafe import escape
 from psycopg2.errors import SerializationFailure
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
+from ..compat import binary_content
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +97,7 @@ class Recording(models.Model):
             # store the audio bytes on the record instead of
             # exposing a public media_url (e.g. connect_infobip,
             # Asterisk or LiveKit sidecars).
-            temp_file.write(base64.b64decode(self.recording_attachment))
+            temp_file.write(binary_content(self.recording_attachment))
             return
         # Bounded download: media_url points at the provider's
         # recording store; without a timeout a hung endpoint
