@@ -1,20 +1,15 @@
 # -*- coding: utf-8 -*-
 import json
-import logging
-from datetime import datetime, timedelta
-from urllib.parse import urljoin, urlparse
+from datetime import timedelta
+from urllib.parse import urljoin
 
-import requests
-from markupsafe import Markup
 
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
-from odoo.addons.connect.models.settings import debug
-
-logger = logging.getLogger(__name__)
+from .whatsapp import address, is_bsuid, is_phone
 
 
 class ConnectWhatsappSender(models.Model):
@@ -23,10 +18,12 @@ class ConnectWhatsappSender(models.Model):
     _rec_name = 'number'
     _order = 'number'
 
+    twilio_account_sid = fields.Char(readonly=True, copy=False)
+
     # Core identifiers
-    sid = fields.Char(string='SID', index=True, readonly=True)
-    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
-    status = fields.Char(readonly=True)
+    sid = fields.Char(string='SID', index=True, readonly=True, copy=False)
+    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", copy=False)
+    status = fields.Char(readonly=True, copy=False)
     url = fields.Char(readonly=True)
     offline_reasons = fields.Text(readonly=True)
 
@@ -81,27 +78,23 @@ class ConnectWhatsappSender(models.Model):
     def _prepare_vals_from_api(self, data):
         profile = data.get('profile') or {}
         properties = data.get('properties') or {}
+        if not isinstance(profile, dict) or not isinstance(properties, dict):
+            raise ValidationError('Unexpected WhatsApp sender profile or properties.')
         vals = {
             'sid': data.get('sid'),
             'status': data.get('status'),
-            'url': data.get('url'),
             'offline_reasons': json.dumps(data.get('offline_reasons')) if isinstance(data.get('offline_reasons'), (dict, list)) else data.get('offline_reasons'),
             'profile_name': profile.get('name'),
             'profile_about': profile.get('about'),
             'profile_vertical': profile.get('vertical'),
             'profile_address': profile.get('address'),
             'profile_description': profile.get('description'),
-            'messaging_limit': properties.get('messaging_limit'),
+            'messaging_limit': str(properties.get('messaging_limit') or '') or False,
             'quality_rating': properties.get('quality_rating'),
         }
         sender_id = data.get('sender_id')
         if sender_id and isinstance(sender_id, str) and sender_id.startswith('whatsapp:'):
             vals['number'] = sender_id.replace('whatsapp:', '', 1)
-        # Link number if exists
-        if vals.get('number'):
-            linked = self.env['connect.twilio.number'].search([('phone_number', '=', vals['number'])], limit=1)
-            if linked:
-                vals['number_id'] = linked.id
         return vals
 
     def _get_twilio_urls(self):
@@ -113,98 +106,15 @@ class ConnectWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
-        if release.version_info[0] >= 18:
-            self.check_access('write')
-        else:
-            self.check_access_rights('write')
-        settings = self.env['connect.settings'].sudo()
-        account_sid = settings.get_param('account_sid')
-        auth_token = settings.get_param('auth_token')
-        if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
-        url = 'https://messaging.twilio.com/v2/Channels/Senders'
-        try:
-            items, visited = [], set()
-            params = {'Channel': 'whatsapp'}
-            while url:
-                parsed = urlparse(url)
-                if (url in visited or parsed.scheme != 'https'
-                        or parsed.hostname != 'messaging.twilio.com'):
-                    raise ValidationError('Invalid WhatsApp sender pagination URL.')
-                visited.add(url)
-                resp = requests.get(url, params=params, auth=(account_sid, auth_token), timeout=30)
-                resp.raise_for_status()
-                data = resp.json()
-                items.extend(data['senders'])
-                next_page = (data.get('meta') or {}).get('next_page_url')
-                url = urljoin(url, next_page) if next_page else None
-                params = None
-            twilio_sids = set()
-            for item in items:
-                if item.get('sid'):
-                    twilio_sids.add(item.get('sid'))
-                vals = self._prepare_vals_from_api(item)
-                # Upsert by sid if present, else by number
-                rec = self.search([('sid', '=', vals.get('sid'))]) if vals.get('sid') else self.browse()
-                if not rec and vals.get('number'):
-                    rec = self.search([('number', '=', vals['number'])])
-                # Set default voice_application if not already set
-                if not rec.voice_application and not vals.get('voice_application'):
-                    domain_app = self.env['connect.twilio.domain'].get_domain_app()
-                    if domain_app:
-                        vals['voice_application'] = domain_app.id
-                if rec:
-                    # Respect local no_sync flag: skip updating this record from Twilio
-                    if rec.no_sync:
-                        continue
-                    rec.write(vals)
-                    debug(self, 'Updated a Whatsapp sender {}'.format(rec.number))
-                else:
-                    rec = self.create([vals])[0]
-                    debug(self, 'Created a Whatsapp sender {}'.format(rec.number))
-                # Update sender webhook endpoints in Twilio
-                try:
-                    sid = rec.sid or item.get('sid')
-                    if sid:
-                        debug(self, 'Update Whatsapp Sender Webhook in Twilio for sid {}'.format(sid))
-                        update_url = f'https://messaging.twilio.com/v2/Channels/Senders/{sid}'
-                        payload = {
-                            'webhook': {
-                                'callback_method': 'POST',
-                                'callback_url': rec.callback_url,
-                                'status_callback_method': 'POST',
-                                'status_callback_url': rec.status_callback_url,
-                            }
-                        }
-                        # Pass voice_application_sid when configured
-                        if rec.voice_application and rec.voice_application.sid:
-                            payload['configuration'] = {
-                                'voice_application_sid': rec.voice_application.sid
-                            }
-                        resp_u = requests.post(update_url, auth=(account_sid, auth_token), json=payload, timeout=30)
-                        if resp_u.status_code >= 400:
-                            debug(self, 'Failed to update sender: {}: {} {}'.format(sid, resp_u.status_code, resp_u.text))
-                            logger.warning('Failed to update sender %s: %s %s', sid, resp_u.status_code, resp_u.text)
-                        else:
-                            debug(self, 'Sender webhook updated.')
-                    else:
-                        debug(self, 'Cannot update Twilio Webhooks, no sid for Sender ID {}'.format(rec.id))
-                except Exception as e:
-                    logger.exception('Sender webhook update error: %s', e)
-            # Remove local senders missing in Twilio (by sid)
-            if twilio_sids:
-                missing = self.search([('no_sync', '=', False), ('sid', '!=', False), ('sid', 'not in', list(twilio_sids))])
-                if missing:
-                    debug(self, 'Removing missing Whatsapp Senders: {}'.format(', '.join(
-                        [k.number for k in missing])))
-                    missing.unlink()
-            settings.connect_notify('WhatsApp Senders synced')
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Senders: {}".format(e))
+        return self.env['connect.settings']._twilio_open_catalog('senders')
 
     def action_sync(self):
-        self.sync()
-        return True
+        return self.sync()
+
+    @api.model
+    def _registration(self, account, number):
+        return self.sudo().search([
+            ('number', '=', number), ('twilio_account_sid', 'in', [False, account])], limit=1)
 
     @api.model
     def get_default_sender(self, user=None):
@@ -215,7 +125,9 @@ class ConnectWhatsappSender(models.Model):
         - Online sender with is_default = True
         - Any online sender
         """
+        account = self.env['connect.settings'].get_param('account_sid')
         available_domain = [
+            ('twilio_account_sid', 'in', [False, account]),
             ('no_sync', '=', False),
             ('status', '=', 'ONLINE'),
         ]
@@ -233,6 +145,7 @@ class ConnectWhatsappSender(models.Model):
         preferred = connect_user.whatsapp_sender_id if connect_user else False
         if (
             preferred
+            and (not preferred.twilio_account_sid or preferred.twilio_account_sid == account)
             and not preferred.no_sync
             and preferred.status == 'ONLINE'
         ):
@@ -246,168 +159,75 @@ class ConnectWhatsappSender(models.Model):
         # 3) Any
         return self.search(available_domain, limit=1)
 
-    def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True, content_sid=None, content_variables=None):
-        """Send a WhatsApp message using this sender and create connect.message + chatter.
-
-        Args:
-            recipient (str): E.164 phone (e.g., +123456789).
-            body (str): Message text.
-            res_model (str): Optional model to post to chatter.
-            res_id (int): Optional record id to post to chatter.
-            raise_on_error (bool): When True raise ValidationError on failures, otherwise log and return False.
-            content_sid (str): Optional Twilio Content SID for using message templates.
-            content_variables (str): Optional JSON string of template variables.
-        Returns:
-            connect.message record or False on error when raise_on_error=False
-        """
+    def _conversation_domain(self, account):
         self.ensure_one()
-        if not self.number:
-            raise ValidationError('WhatsApp sender has no number configured.')
-        # Check 24-hour window for WhatsApp - only if not using a content template
-        if not content_sid:
-            # Find last incoming WhatsApp message from this recipient
-            last_incoming = self.env['connect.message'].sudo().search([
-                ('message_type', '=', 'WhatsApp'),
-                ('from_number', '=', recipient),
-                ('to_number', '=', self.number),
-                ('direction', '=', 'incoming')
-            ], order='create_date desc', limit=1)
+        return [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
+                ('twilio_wa_registration', '=', self.sid)]
 
-            if last_incoming:
-                # Check if message is older than 24 hours
-                time_diff = datetime.now() - last_incoming.create_date
-                if time_diff > timedelta(hours=24):
-                    raise ValidationError(
-                        '24 hours contact window has been expired. '
-                        'Please select a message template to initiate a new contact window.'
-                    )
-                debug(self, 'Last incoming message received less then 24 hours ago, we can send a message.')
-            else:
-                # No previous incoming message found - must use template
-                debug(self, 'No last incoming 24 hours ago message found, refuse to send, use a template')
-                raise ValidationError(
-                    '24 hours contact window has been expired. '
-                    'Please select a message template to initiate a new contact window.'
-                )
-        client = self.env['connect.settings'].get_client()
+    def _check_service_window(self, account, recipient, now, *, location=False):
+        since = now - timedelta(hours=24)
+        window = self._conversation_domain(account) + [
+            ('from_number', '=', recipient), ('to_number', '=', self.number),
+            ('direction', '=', 'incoming'), ('status', '=', 'received'), ('twilio_unmatched', '=', False),
+            '|', ('twilio_received_at', '>', since),
+            '&', ('twilio_received_at', '=', False), ('create_date', '>', since)]
+        if location:
+            window += [('twilio_verified_arrival', '=', True), ('twilio_company_id', '=', self.env.company.id),
+                       ('twilio_message_region', '=', 'us1')]
+        if not self.env['connect.message'].sudo().search_count(window, limit=1):
+            raise ValidationError('The 24-hour WhatsApp window is closed. Select an approved template.')
+
+    def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True,
+                      content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False,
+                      location=None):
+        self.ensure_one()
+        self.check_access('read')
+        if location is not None and (content_sid or content_variables or composer_id or send_at or shorten):
+            raise ValidationError('Send a location separately from files, templates, scheduling and link tracking.')
+        recipient = address(recipient)
+        hidden = is_bsuid(recipient)
+        if not hidden and not is_phone(recipient):
+            raise ValidationError('Use a WhatsApp business-scoped ID or a phone number including + and country code.')
+        if not is_phone(self.number) or self.no_sync or self.status != 'ONLINE':
+            raise ValidationError('Select an online WhatsApp sender.')
+        account = self.env['connect.settings'].get_param('account_sid')
+        if self.twilio_account_sid and self.twilio_account_sid != account:
+            raise ValidationError('Select a WhatsApp sender from the active account.')
+        template = self.env['connect.message_content_template']
+        if content_sid:
+            template = template.search([('sid', '=', content_sid), ('twilio_account_sid', 'in', [False, account])], limit=2)
+            if len(template) != 1 or (template.sender_id and template.sender_id != self):
+                raise ValidationError('Select a template available for this sender.')
+            if template.model_id and template.model_name != res_model:
+                raise ValidationError('Choose a template for this document type.')
+            if hidden and (template.is_call_request or template.content_type == 'whatsapp/authentication'
+                           or template.category == 'AUTHENTICATION'):
+                raise ValidationError('This template requires a phone number.')
+            if template.is_contact_request and not hidden:
+                raise ValidationError('Request contact details only when the phone number is hidden.')
+            session = template.is_call_request or template.is_contact_request
+            if session and send_at:
+                raise ValidationError('Send contact and voice permission requests during the conversation.')
+            if template.status != 'approved' and not (session and template.status == 'unsubmitted'):
+                raise ValidationError('Select an approved WhatsApp template.')
+        messages = self.env['connect.message']
+        now = fields.Datetime.now()
+        if not content_sid or template.is_call_request or template.is_contact_request:
+            self._check_service_window(account, recipient, now, location=location is not None)
+        if template.is_call_request:
+            requests_sent = messages.sudo().search(self._conversation_domain(account) + [
+                ('from_number', '=', self.number), ('to_number', '=', recipient),
+                ('twilio_call_request', '=', True), ('direction', '=', 'outgoing'),
+                ('create_date', '>', now - timedelta(days=7))], order='create_date desc', limit=2)
+            if len(requests_sent) >= 2 or (requests_sent and requests_sent[0].create_date > now - timedelta(days=1)):
+                raise ValidationError('Calling permission requests are limited to one per day and two per week.')
         try:
-            create_kwargs = {
-                'to': f'whatsapp:{recipient}',
-                'from_': f'whatsapp:{self.number}',
-            }
-            if content_sid:
-                create_kwargs['content_sid'] = content_sid
-                if content_variables:
-                    create_kwargs['content_variables'] = content_variables
-                # Do not send body when using content templates
-                create_kwargs['body'] = body or ''
-            else:
-                create_kwargs['body'] = body or ''
-            message = client.messages.create(**create_kwargs)
-        except Exception as e:
+            return messages._twilio_send(recipient, self.number, body, res_model, res_id,
+                                         whatsapp=True, content_sid=content_sid,
+                                         content_variables=content_variables,
+                                         call_request=bool(template.is_call_request),
+                                         composer_id=composer_id, send_at=send_at, shorten=shorten, location=location)
+        except ValidationError:
             if raise_on_error:
-                raise ValidationError('Unable to send WhatsApp message. Please check the number and sender configuration.')
-            logger.error('Unable to send WhatsApp message to %s via %s: %s', recipient, self.number, e)
+                raise
             return False
-        if not message:
-            if raise_on_error:
-                raise ValidationError('WhatsApp API did not return a message SID.')
-            logger.error('WhatsApp API did not return a message SID for recipient %s', recipient)
-            return False
-
-        # Create connect.message record mirroring ConnectMessage.send
-        sender_user = self.env.user
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
-        msg_vals = {
-            'message_type': 'WhatsApp',
-            'to_number': recipient,
-            'from_number': self.number,
-            'body': body,
-            'sender_user': sender_user.id,
-            'partner': partner.id if partner else False,
-            'res_model': res_model,
-            'res_id': res_id,
-            'status': 'sent',
-            'account_sid': getattr(message, 'account_sid', False),
-            'messaging_service_sid': getattr(message, 'messaging_service_sid', False),
-            'num_media': getattr(message, 'num_media', 0) or 0,
-            'error_code': getattr(message, 'error_code', False),
-            'error_message': getattr(message, 'error_message', False),
-            'message_sid': message.sid,
-        }
-        msg = self.env['connect.message'].sudo().create(msg_vals)
-
-        # Post to chatter if relevant
-        if res_model and res_id:
-            chatter_message = Markup(f"<div class='d-flex flex-row'>"
-                                     f"<p class='px-1'>{body}</p></div>")
-            self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
-        return msg
-
-    def chatter_post(self, res_model, res_id, author, body):
-        try:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].browse(res_id)
-            if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
-                    body=body,
-                    subtype_id=mt_note,
-                    message_type='WhatsApp',
-                    author_id=author,
-                )
-                self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': self.number,
-                    'notification_type': 'WhatsApp',
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }])
-                self.env['connect.settings'].connect_reload_view(res_model)
-        except Exception as e:
-            logger.warning('Failed to post WhatsApp chatter message on %s,%s: %s', res_model, res_id, e)
-
-    @api.model
-    def update_message_status(self, data: dict):
-        """Update connect.message status from Twilio status callback payload.
-        Expected keys: SmsSid/MessageSid and SmsStatus/MessageStatus.
-        """
-        sid = data.get('SmsSid') or data.get('MessageSid')
-        status = data.get('SmsStatus') or data.get('MessageStatus')
-        if not sid:
-            logger.warning('Message status callback without SID: %s', data)
-            return True
-        try:
-            message = self.env['connect.message'].search([('message_sid', '=', sid)], limit=1)
-            if not message:
-                logger.info('Message not found for SID %s', sid)
-                return True
-            vals = {'status': status} if status else {}
-            connect_user = self.env.ref("connect.user_connect_webhook")
-            connect_partner = connect_user.partner_id
-            if (status or '').lower() == 'failed':
-                # Some callbacks include error details
-                code = data.get('ErrorCode')
-                msg = data.get('ErrorMessage')
-                if code:
-                    vals['error_code'] = code
-                if msg:
-                    vals['error_message'] = msg
-                    vals['has_error'] = True
-                if message.res_model and message.res_id:
-                    chatter_message = 'Failed to send this Whatsapp message'
-                    self.chatter_post(message.res_model, message.res_id, connect_partner.id, chatter_message)
-            elif (status or '').lower() == 'read' and message.res_model and message.res_id:
-                chatter_message = 'Whatsapp message is read.'
-                self.chatter_post(message.res_model, message.res_id, connect_partner.id, chatter_message)
-            elif (status or '').lower() == 'undelivered' and message.res_model and message.res_id:
-                chatter_message = ('24 hours contact window has been expired. '
-                        'Please select a message template to initiate a new contact window!')
-                self.chatter_post(message.res_model, message.res_id, connect_partner.id, chatter_message)
-            if vals:
-                message.write(vals)
-                self.env['connect.settings'].connect_reload_view('connect.message')
-        except Exception as e:
-            logger.warning('Failed to update message status for %s: %s', sid, e)
-        return True

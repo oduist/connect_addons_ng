@@ -39,22 +39,24 @@ the configuration to an existing bucket.
 If AWS answers *AccessDenied*, the IAM policy's `Resource` ARN does not match
 your prefix. The error message names the exact ARN to allow.
 
-Next press **CREATE TWILIO AWS CREDENTIAL**. Odoo registers your AWS key with
-Twilio under the name `connect-s3-recordings` and shows the resulting SID, so
-you never paste AWS keys into the Twilio Console. Pressing it again adopts the
-existing credential rather than creating a duplicate.
+For a Connect administrator with the Twilio account Auth Token, enable
+**Manage AWS credentials in Twilio** and press **Create or verify credential**.
+Odoo checks all pages of credentials under this account. It links a unique
+`connect-s3-recordings` or creates one using the saved key pair. Check the
+SID in the Console against the account and SID in **Set up the Twilio
+credential**. An existing credential retains its original secret.
+Resolve duplicate names in the Console before proceeding.
 
 ## 3. Switch it on in the Twilio Console
 
-Twilio exposes voice recording settings in the Console only — there is no public
-API for them, so this step is manual and one-off.
+Select the credential in the same account shown in Odoo.
 
 1. Twilio Console → **Voice → Recordings → Settings**
 2. Enable external S3 storage
 3. Pick the AWS credential **connect-s3-recordings** (the SID is shown in Odoo)
 4. Paste the **S3 URL** shown in Odoo
 5. Save
-6. Back in Odoo, tick **Store recordings in S3**
+6. Keep **Store recordings in S3** enabled. You can turn off credential management.
 
 Place a test call and confirm the recording plays back from the call record.
 
@@ -70,15 +72,25 @@ download returns HTTP 410 rather than an error page.
 
 ## Rotating the AWS keys
 
-Twilio cannot update a stored credential's key. To rotate:
+1. Keep the existing key active. Verify the current credential SID and account.
+2. Create another AWS key for the same IAM user and save the new key ID and
+   secret together in Odoo. Changing the ID alone clears the old secret.
+3. Enable **Manage AWS credentials in Twilio** and press **Prepare replacement**.
+   Odoo keeps both SIDs. After a timeout, check Twilio before trying again.
+   A candidate named `connect-s3-recordings-next-…` for the same old SID is reused.
+4. In Twilio Console → **Voice → Recordings → Settings**, choose the exact
+   **Replacement SID** and save. Check that a new recording reaches S3 and
+   plays in Odoo. Check any other uses of the old credential.
+5. Only after these checks, type the old SID in Odoo and confirm **Retire old
+   credential**. This removes that credential in Twilio and renames the
+   replacement. Odoo cannot check the Console selection or retire an AWS key.
+   Review the old key's remaining uses in AWS before revoking it there.
 
-1. Create a new access key for the IAM user in AWS.
-2. Enter it in Odoo.
-3. Press **RECREATE TWILIO CREDENTIAL**. The old credential is deleted and a new
-   one created.
-4. **Re-select the new credential in the Twilio Console** (Voice → Recordings →
-   Settings). Twilio keeps pointing at the old SID until you do — recordings
-   will fail to upload in the meantime.
+If the switch fails, keep the old credential and restore its selection in
+the Console. If a timeout interrupted retirement, inspect both SIDs and
+repeat the final step with the same pair. After manual repairs or an
+account switch, **Forget local links** clears both references in Odoo
+without changing either remote credential. Check the Console first.
 
 ## Troubleshooting
 

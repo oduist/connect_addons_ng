@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from odoo.addons.connect.compat import binary_value
+from odoo.addons.connect_twilio.controllers import s3_media
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
@@ -51,6 +56,13 @@ class TestS3Recording(TransactionCase):
             "_get_s3_client",
             lambda records: self.fake_s3,
         )
+
+    def test_proxy_returns_audio_with_download_filename(self):
+        self.fake_s3.get_object = lambda **kwargs: {"Body": BytesIO(b"s3-audio")}
+        with patch.object(s3_media.http, "request", SimpleNamespace(env=self.env)):
+            response = s3_media.ConnectS3Controller()._serve_media(self.S3_URL)
+        self.assertEqual(response.data, b"s3-audio")
+        self.assertIn("RE1.mp3", response.headers["Content-Disposition"])
 
     def test_expired_when_past_retention(self):
         self.settings.write({"s3_retention_days": 30})
@@ -138,12 +150,11 @@ class TestS3Recording(TransactionCase):
         self.assertFalse(rec.recording_expired)
 
     def test_attachment_recording_never_goes_to_s3(self):
-        import base64
         from tempfile import NamedTemporaryFile
         self.settings.write({"s3_retention_days": 30})
         rec = self.env["connect.recording"].create({
             "media_url": self.S3_URL,
-            "recording_attachment": base64.b64encode(b"local-audio"),
+            "recording_attachment": binary_value(b"local-audio"),
             "recording_filename": "RE1.wav",
             "start_time": datetime.now() - timedelta(days=40),
         })

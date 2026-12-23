@@ -5,16 +5,214 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="twilio_control" invisible="1"/>
+                <button name="action_twilio_cancel" type="object" string="Cancel Call"
+                        invisible="twilio_control != 'cancel'" confirm="Cancel this pending Twilio call?"/>
+                <button name="action_twilio_hangup" type="object" string="End Call" class="btn-danger"
+                        invisible="twilio_control != 'hangup'" confirm="End the Twilio call for all parties?"/>
+                <field name="twilio_remote_deleted" invisible="1"/>
+                <field name="twilio_conference_id" invisible="1" groups="connect.group_user"/>
+                <field name="twilio_in_conference" invisible="1" groups="connect.group_user"/>
+                <button name="action_open_twilio_conference" type="object" string="Conference"
+                        groups="connect.group_user" class="btn-primary" invisible="not twilio_conference_id"/>
+                <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
+                        groups="connect.group_user"
+                        invisible="not twilio_root_sid or twilio_remote_deleted or twilio_in_conference"/>
+            </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <field name="twilio_live_tools" widget="connect_twilio_live" nolabel="1"
+                       groups="connect.group_user" invisible="not twilio_live_tools"/>
+            </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="twilio" string="Twilio">
-                    <group>
-                        <field name="call_sid"/>
-                        <field name="price"/>
-                        <field name="price_unit"/>
-                        <field name="price_currency"/>
+                    <group string="Call details" invisible="not twilio_root_sid">
+                        <field name="twilio_root_sid"/>
+                        <field name="twilio_stream_result" invisible="not twilio_stream_result" groups="connect.group_user"/>
+                        <field name="twilio_byoc_requested" invisible="not twilio_byoc_requested"/>
+                        <field name="twilio_remote_deleted" invisible="not twilio_remote_deleted"/>
+                        <field name="twilio_started_at" invisible="not twilio_started_at"/>
+                        <field name="twilio_checked_at" invisible="not twilio_checked_at"/>
+                        <field name="twilio_answered_by" invisible="not twilio_answered_by"/>
+                        <field name="twilio_detection_ms" invisible="not twilio_detection_ms"/>
+                    </group>
+                    <group string="Voice quality" groups="connect.group_user" invisible="not twilio_iv_card">
+                        <field name="twilio_iv_card" nolabel="1" colspan="2"/>
+                    </group>
+                    <div class="mb-3" groups="connect.group_admin" invisible="not twilio_iv_can_refresh">
+                        <field name="twilio_iv_can_refresh" invisible="1"/>
+                        <button name="action_twilio_call_quality" type="object" string="Refresh primary connection quality"/>
+                    </div>
+                    <group string="Connectivity charges" invisible="not twilio_price_state">
+                        <group>
+                            <field name="twilio_price_state"/>
+                            <field name="twilio_connectivity_cost" invisible="not twilio_connectivity_cost"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                Includes confirmed call legs. Recording, conference and other feature fees are separate.
+                            </div>
+                            <button name="action_twilio_retry_prices" type="object" string="Recheck missing charges"
+                                    groups="connect.group_admin"
+                                    invisible="not twilio_root_sid or twilio_price_state not in ('pending', 'unavailable')"/>
+                        </group>
+                    </group>
+                    <field name="channels" nolabel="1" readonly="1" groups="connect.group_admin"
+                           invisible="not twilio_price_state">
+                        <list create="0" edit="0" delete="0" default_order="id asc">
+                            <field name="sid" string="Call SID"/>
+                            <field name="status" string="Outcome"/>
+                            <field name="twilio_charge_state" string="Charge" widget="badge"
+                                   decoration-success="twilio_charge_state in ('free', 'priced')"
+                                   decoration-warning="twilio_charge_state == 'pending'"
+                                   decoration-danger="twilio_charge_state == 'unavailable'"/>
+                            <field name="twilio_charge_amount" string="Amount"/>
+                            <field name="twilio_charge_unit"/>
+                            <field name="twilio_charge_checked" string="Checked" optional="show"/>
+                            <field name="twilio_charge_due" string="Next check" optional="hide"/>
+                            <field name="twilio_charge_attempts" optional="hide"/>
+                        </list>
+                    </field>
+                    <group string="Legacy pricing" invisible="twilio_price_state or not call_sid">
+                        <field name="call_sid" string="Pricing Call SID"/>
+                        <field name="price" string="Single leg cost" invisible="not is_price_fetched"/>
+                        <field name="price_unit" invisible="not is_price_fetched"/>
                         <field name="is_price_fetched"/>
                     </group>
                 </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_connect_channel_form_twilio" model="ir.ui.view">
+        <field name="name">connect.channel.form.twilio</field>
+        <field name="model">connect.channel</field>
+        <field name="inherit_id" ref="connect.view_connect_channel_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <div groups="connect.group_admin" invisible="not twilio_account_sid">
+                    <field name="twilio_account_sid" invisible="1"/>
+                    <field name="twilio_history_available" invisible="1"/>
+                    <field name="twilio_show_deletion" invisible="1"/>
+                    <field name="twilio_show_legacy" invisible="1"/>
+                    <field name="twilio_sdk_available" invisible="1"/>
+                    <separator string="Twilio"/>
+                    <group>
+                        <field name="sid" string="Call SID" readonly="1"/>
+                        <field name="twilio_started_at" invisible="not twilio_started_at"/>
+                    </group>
+                    <group string="Private browser notes" invisible="not twilio_sdk_available and not twilio_sdk_sent_at and not twilio_sdk_subscription">
+                        <button name="action_twilio_subscribe" type="object" string="Start Subscription" colspan="2"
+                                invisible="not twilio_sdk_available or twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_subscription" invisible="not twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_available" widget="twilio_voice_note" nolabel="1" colspan="2"
+                               invisible="not twilio_sdk_available or not twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_sent_at" invisible="not twilio_sdk_sent_at"/>
+                        <field name="twilio_sdk_ack_at" invisible="not twilio_sdk_sent_at"/>
+                        <button name="action_twilio_unsubscribe" type="object" string="Stop Subscription" colspan="2"
+                                invisible="not twilio_sdk_subscription or status != 'in-progress'"/>
+                    </group>
+                    <notebook invisible="not twilio_history_available">
+                        <page string="Voice Insights" name="twilio_insights"
+                              invisible="not twilio_iv_available and not twilio_iv_quality and not twilio_iv_samples_at and not twilio_insights_member_quality">
+                            <field name="twilio_iv_available" invisible="1"/>
+                            <field name="twilio_iv_can_annotate" invisible="1"/>
+                            <field name="twilio_insights_participant" invisible="1"/>
+                            <div class="d-flex flex-wrap gap-2 my-3" invisible="not twilio_iv_available">
+                                <button name="action_twilio_quality" type="object" string="Refresh summary" class="btn-primary"/>
+                                <button name="action_twilio_samples" type="object" string="Check events and metrics"/>
+                                <button name="action_twilio_participant_quality" type="object" string="Check conference participant"
+                                        invisible="not twilio_insights_participant"/>
+                            </div>
+                            <group>
+                                <group string="Connection">
+                                    <field name="twilio_iv_at"/>
+                                    <field name="twilio_iv_quality" nolabel="1" colspan="2"/>
+                                </group>
+                                <group string="Measurements">
+                                    <field name="twilio_iv_edge" placeholder="Twilio default"/>
+                                    <field name="twilio_iv_direction" placeholder="Twilio default"/>
+                                    <field name="twilio_iv_samples_at" invisible="not twilio_iv_samples_at"/>
+                                    <field name="twilio_iv_metrics" nolabel="1" colspan="2" invisible="not twilio_iv_metrics"/>
+                                </group>
+                            </group>
+                            <group string="Participant" invisible="not twilio_insights_member_quality">
+                                <field name="twilio_insights_member_quality" nolabel="1" colspan="2"/>
+                            </group>
+                            <group string="Event details" invisible="not twilio_iv_events">
+                                <field name="twilio_iv_events" nolabel="1" colspan="2"/>
+                            </group>
+                        </page>
+                        <page name="twilio_insights_feedback" string="Call annotation" invisible="not twilio_iv_available">
+                            <field name="twilio_iv_note_revision" invisible="1"/>
+                            <div class="d-flex flex-wrap gap-2 my-3">
+                                <button name="action_twilio_review_annotation" type="object" string="Read and review" class="btn-primary"/>
+                                <button name="action_twilio_annotate" type="object" string="Update annotation"
+                                        invisible="not twilio_iv_can_annotate or not twilio_iv_note_revision"
+                                        context="{'twilio_review_revision': twilio_iv_note_revision}"
+                                        confirm="Publish this annotation to Twilio? Verify that it contains no personal data."/>
+                            </div>
+                            <field name="twilio_iv_annotation" nolabel="1" invisible="not twilio_iv_annotation"/>
+                            <div class="alert alert-warning my-3" role="alert" invisible="not twilio_iv_can_annotate">
+                                Do not include personal data in comments or ticket codes. Leave a field blank to omit it from the request.
+                            </div>
+                            <group invisible="not twilio_iv_can_annotate">
+                                <group>
+                                    <field name="twilio_iv_answer"/>
+                                    <field name="twilio_iv_connectivity"/>
+                                    <field name="twilio_iv_issues" placeholder="echo,low_volume"/>
+                                    <field name="twilio_iv_spam"/>
+                                </group>
+                                <group>
+                                    <field name="twilio_iv_score"/>
+                                    <field name="twilio_iv_comment"/>
+                                    <field name="twilio_iv_incident"/>
+                                </group>
+                            </group>
+                            <field name="twilio_iv_note_preview" nolabel="1" invisible="not twilio_iv_note_preview"/>
+                        </page>
+                        <page string="Events" name="voice_events">
+                            <div class="text-muted my-2">Twilio makes events available 15 minutes after the call ends.</div>
+                            <button name="action_twilio_events" type="object" string="Load Call Events"
+                                    invisible="twilio_log_deleted_at" class="btn-secondary"/>
+                            <group>
+                                <field name="twilio_events_at" invisible="not twilio_events_at"/>
+                                <field name="twilio_event_report" invisible="not twilio_event_report"/>
+                            </group>
+                        </page>
+                        <page string="Alerts" name="voice_alerts">
+                            <group>
+                                <field name="twilio_alert_sid" placeholder="NO..."/>
+                                <div colspan="2" class="d-flex gap-2">
+                                    <button name="action_twilio_alert" type="object" string="Fetch Monitor Alert"
+                                            invisible="not twilio_alert_sid"/>
+                                    <button name="action_twilio_notification" type="object" string="Fetch Legacy Notification"
+                                            invisible="not twilio_show_legacy or not twilio_alert_sid"/>
+                                    <button name="action_twilio_notifications" type="object" string="List Legacy Notifications"
+                                            invisible="not twilio_show_legacy"/>
+                                </div>
+                                <field name="twilio_alert_report" invisible="not twilio_alert_report"/>
+                                <field name="twilio_notification_report" invisible="not twilio_notification_report"/>
+                            </group>
+                        </page>
+                        <page string="Remote history" name="voice_purge"
+                              invisible="not twilio_show_deletion and not twilio_log_deleted_at and not twilio_archive_requested_at">
+                            <group>
+                                <field name="twilio_log_deleted_at" invisible="not twilio_log_deleted_at"/>
+                                <field name="twilio_archive_requested_at" invisible="not twilio_archive_requested_at"/>
+                            </group>
+                            <div class="text-muted mb-2">Local history, recordings and transcripts are kept.</div>
+                            <div class="d-flex gap-2" invisible="not twilio_show_deletion">
+                                <button name="action_twilio_delete_log" type="object" class="btn-outline-danger"
+                                        string="Delete Twilio Log" invisible="twilio_log_deleted_at"
+                                        confirm="Permanently delete this Twilio leg's log, events and archive?"/>
+                                <button name="action_twilio_delete_archive" type="object" class="btn-outline-danger"
+                                        string="Delete Archive Only" invisible="twilio_archive_requested_at or not twilio_started_at"
+                                        confirm="Permanently remove this archived Twilio leg? Older calls may have no other remote copy."/>
+                            </div>
+                        </page>
+                    </notebook>
+                </div>
             </xpath>
         </field>
     </record>

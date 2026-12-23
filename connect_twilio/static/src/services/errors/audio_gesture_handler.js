@@ -43,7 +43,6 @@ export function connectAudioGestureHandler(env, error, originalError) {
         + "before the page had been interacted with (Safari requires a user "
         + "gesture). The default output device is used instead, and sounds play "
         + "normally once the phone has been clicked.",
-        originalError || error,
     )
     if (error && error.event) {
         error.event.preventDefault()
