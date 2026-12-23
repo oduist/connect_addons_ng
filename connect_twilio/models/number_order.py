@@ -11,6 +11,8 @@ from .number_address import ADDRESS_ACTIONS, AddressPlan, address_result, addres
 from .number_registration import TYPES as USER_TYPES, bundle_details, data_types, registration
 from .number_inventory import TYPES, Inventory, describe
 from .number_plan import ACTIONS, NumberPlan, ownership
+from .port_plan import PortPlan, port_result, port_unchanged
+from .porting import PORTS, PortStatus, directory, inspect_transfer, portability
 from .twilio_api import account_sid, reload_form, require_admin, require_us1, valid_sid
 
 _logger = logging.getLogger(__name__)
@@ -20,9 +22,10 @@ DUPLICATE = 'Another order for this resource is still open. Reconcile it before 
 SEARCH = {'country_id', 'number_type', 'area_code', 'contains', 'need_voice', 'need_sms', 'need_mms',
           'need_fax', 'include_beta', 'no_address', 'in_postal_code', 'in_region', 'in_locality'}
 INPUTS = SEARCH | {'operation', 'phone', 'number_sid', 'label', 'address_sid', 'bundle_sid', 'identity_sid',
-                   'reference', 'acknowledge', 'address_contact_id', 'end_user_type', 'requirement_type_sid', 'evaluation_sid'}
+                   'reference', 'acknowledge', 'address_contact_id', 'end_user_type', 'requirement_type_sid', 'evaluation_sid',
+                   'port_request_sid', 'port_phone_sid', 'port_signer_id', 'port_billing_phone', 'port_bill_sid', 'port_target'}
 SWITCHES = {'buy': 'twilio_buy_numbers', 'release': 'twilio_release_numbers',
-            **dict.fromkeys(ADDRESS_ACTIONS, 'twilio_manage_addresses')}
+            **dict.fromkeys(ADDRESS_ACTIONS, 'twilio_manage_addresses'), **dict.fromkeys(PORTS, 'twilio_manage_porting')}
 
 
 class NumberOrder(models.Model):
@@ -31,7 +34,7 @@ class NumberOrder(models.Model):
     _order = 'id desc'
     _rec_name = 'phone'
 
-    operation = fields.Selection(list({**ACTIONS, **ADDRESS_ACTIONS}.items()), required=True, default='buy')
+    operation = fields.Selection(list({**ACTIONS, **ADDRESS_ACTIONS, **PORTS}.items()), required=True, default='buy')
     account_sid = fields.Char('Account SID', required=True, readonly=True, copy=False,
                               default=lambda self: account_sid(self.env))
     country_id = fields.Many2one('res.country', string='Market')
@@ -56,12 +59,21 @@ class NumberOrder(models.Model):
     end_user_type = fields.Selection(USER_TYPES, string='Registration for')
     requirement_type_sid = fields.Char('Type SID')
     evaluation_sid = fields.Char('Evaluation SID')
+    port_request_sid = fields.Char('Transfer request SID', copy=False)
+    port_phone_sid = fields.Char('Transfer number SID', copy=False)
+    port_recovery_sid = fields.Char('Recovered request SID', copy=False)
+    port_signer_id = fields.Many2one('res.partner', 'Authorized signer', ondelete='set null', copy=False)
+    port_billing_phone = fields.Char('Carrier billing phone', copy=False)
+    port_bill_sid = fields.Char('Utility bill SID', copy=False)
+    port_target = fields.Date('Requested port date', copy=False)
+    port_pin_required = fields.Boolean('PIN required', readonly=True, copy=False)
+    port_status = fields.Char('Carrier status', readonly=True, copy=False)
     bundle_sid = fields.Char('Approved bundle SID')
     identity_sid = fields.Char('Legacy identity SID')
     reference = fields.Char('Approval reference', copy=False)
     acknowledge = fields.Boolean('I checked costs, service impact and use outside Connect', copy=False)
     state = fields.Selection([('draft', 'Draft'), ('queued', 'Queued'), ('submitted', 'Submitted'),
-                              ('uncertain', 'Check Twilio'), ('done', 'Confirmed'),
+                              ('uncertain', 'Check Twilio'), ('tracking', 'Tracking'), ('done', 'Confirmed'),
                               ('stopped', 'Stopped before submission'), ('closed', 'Not fulfilled')], default='draft', required=True,
                              readonly=True, copy=False, index=True)
     reservation = fields.Char(readonly=True, copy=False)
@@ -89,7 +101,7 @@ class NumberOrder(models.Model):
     def _compute_display_name(self):
         for rec in self:
             rec.display_name = (rec.address_sid or ADDRESS_ACTIONS[rec.operation]
-                                if rec.operation in ADDRESS_ACTIONS else rec.phone or ACTIONS.get(rec.operation, 'Number order'))
+                                if rec.operation in ADDRESS_ACTIONS else rec.phone or PORTS.get(rec.operation) or ACTIONS.get(rec.operation, 'Number order'))
 
     @api.depends('operation', 'account_sid')
     def _compute_enabled(self):
@@ -97,6 +109,8 @@ class NumberOrder(models.Model):
             rec.enabled = rec._enabled()
 
     def _enabled(self):
+        if self.operation in PORTS and not self.env['connect.settings'].get_param('twilio_porting'):
+            return False
         key = SWITCHES.get(self.operation)
         return self.operation == 'link' or bool(key and self.env['connect.settings'].get_param(key))
 
@@ -125,6 +139,7 @@ class NumberOrder(models.Model):
         for rec in orders:
             rec._draft()
             if (rec.case_reference or rec.closed_by or rec.reservation or rec.receipt_sid or rec.submitted
+                    or rec.port_pin_required or rec.port_recovery_sid or rec.port_status
                     or rec.request_before or rec.request_target or rec.checked or rec.result or rec.results
                     or rec.review_preview or rec.review_checked or rec.review_reviewer or rec.review_revision or rec.blocked):
                 raise AccessError('The order receipt and review are set by Connect.')
@@ -132,6 +147,13 @@ class NumberOrder(models.Model):
 
     def write(self, vals):
         require_admin(self)
+        if set(vals) == {'port_recovery_sid'}:
+            for rec in self:
+                rec._scope()
+                if (rec.operation != 'port' or rec.receipt_sid or not rec.reservation
+                        or rec.state not in ('submitted', 'uncertain')):
+                    raise AccessError('Select an outstanding transfer without a receipt.')
+            return self._save(vals)
         if set(vals) == {'case_reference'}:
             for rec in self:
                 rec._scope()
@@ -142,7 +164,7 @@ class NumberOrder(models.Model):
             raise AccessError('Use the number order actions to change the review or receipt.')
         for rec in self:
             rec._draft()
-            changes = dict(vals, blocked=False, **review_values(rec, 'review', False, False))
+            changes = dict(vals, blocked=False, port_pin_required=False, **review_values(rec, 'review', False, False))
             if set(vals) - {'reference', 'acknowledge'}:
                 changes['results'] = False
             if 'acknowledge' not in vals and set(vals) - {'reference'}:
@@ -163,13 +185,18 @@ class NumberOrder(models.Model):
         self.acknowledge = self.reference = self.results = False
         self.address_sid = self.bundle_sid = self.identity_sid = False
         self.evaluation_sid = self.requirement_type_sid = self.address_contact_id = False
+        self.port_request_sid = self.port_phone_sid = self.port_bill_sid = self.port_signer_id = False
+        self.port_target = self.port_billing_phone = False
+        if self.operation == 'port':
+            self.country_id = self.env.ref('base.us')
+            self.number_type = 'local'
         if self.operation in ADDRESS_ACTIONS:
             self.phone = False
         if self.operation == 'buy' or self.operation in ADDRESS_ACTIONS:
             self.number_sid = False
 
     def _show(self, lines):
-        self._save(dict(results='\n'.join(lines) or 'No results', blocked=False,
+        self._save(dict(results='\n'.join(lines) or 'No results', blocked=False, port_pin_required=False,
                         **review_values(self, 'review', False, False)))
         return reload_form()
 
@@ -217,17 +244,37 @@ class NumberOrder(models.Model):
     def action_document_types(self):
         return self._show(data_types(self._purchase_inventory(), True))
 
+    def action_portability(self):
+        self._draft()
+        return self._show(portability(self._inventory())[0])
+
+    def action_port_directory(self):
+        self._draft()
+        return self._show(list(directory(self._inventory()).values()))
+
+    def action_port_inspect(self):
+        self._draft()
+        inv = self._inventory()
+        if not self.phone:
+            return self._show(inspect_transfer(inv, self.port_request_sid))
+        return self._show(PortStatus(inv, self.port_request_sid, self.port_phone_sid).lines)
+
     def _plan(self):
         inv = self._inventory()
+        if self.operation in PORTS:
+            return PortPlan(inv)
         return AddressPlan(inv) if self.operation in ADDRESS_ACTIONS else NumberPlan(inv)
 
     def _result(self, inv, sid):
+        if self.operation in PORTS:
+            return port_result(inv, sid)
         return address_result(inv, sid) if self.operation in ADDRESS_ACTIONS else ownership(inv, sid)
 
     def action_review(self):
         self._draft()
         plan = self._plan()
-        self._save(dict(review_values(self, 'review', plan.digest, '\n'.join(plan.lines)), blocked=bool(plan.blockers)))
+        self._save(dict(review_values(self, 'review', plan.digest, '\n'.join(plan.lines)),
+                        blocked=bool(plan.blockers), port_pin_required=isinstance(plan, PortPlan) and plan.pin))
         return reload_form()
 
     def _approved(self):
@@ -243,8 +290,21 @@ class NumberOrder(models.Model):
 
     def action_confirm(self):
         self._draft()
+        if self.operation == 'port':
+            raise UserError('Use the carrier details form to submit the transfer.')
+        return self._confirm()
+
+    def _confirm_port(self, account, pin):
+        self._draft()
+        if self.operation != 'port':
+            raise ValidationError('Select a new port-in order.')
+        return self._confirm((account, pin))
+
+    def _confirm(self, credentials=None):
         check_review(self, 'review')
         plan = self._approved()
+        if self.operation == 'port':
+            plan.validate_secrets(credentials)
         if self.operation == 'link':
             plan.catalog.apply()
             self._finish(self.number_sid, 'Linked to Connect. No routing changes sent to Twilio.')
@@ -253,7 +313,7 @@ class NumberOrder(models.Model):
                 raise UserError(DUPLICATE)
             self._save(dict(state='queued', **plan.reservation))
             registry, uid, order_id = self.env.registry, self.env.uid, self.id
-            self.env.cr.postcommit.add(lambda: dispatch(registry, uid, order_id))
+            self.env.cr.postcommit.add(lambda: dispatch(registry, uid, order_id, credentials))
         return reload_form()
 
     def _lock(self):
@@ -278,25 +338,35 @@ class NumberOrder(models.Model):
         self._save(dict(state='submitted', submitted=fields.Datetime.now()))
         return True
 
-    def _finish(self, sid, result):
-        self._save(dict(state='done', receipt_sid=sid, result=result, reservation=False, checked=fields.Datetime.now()))
+    def _finish(self, sid, result, tracking=False, pu=None, status=None):
+        vals = dict(state='tracking' if tracking else 'done', receipt_sid=sid, result=result, checked=fields.Datetime.now())
+        if not tracking:
+            vals['reservation'] = False
+            if (self.operation == 'port' and status == 'canceled'
+                    or self.operation in ('port_cancel', 'port_remove') and status == 'completed'):
+                vals['state'] = 'closed'
+        if pu:
+            vals.update(port_phone_sid=pu, port_status=status)
+        self._save(vals)
 
     def _stop(self):
         self._save(dict(state='stopped', reservation=False, checked=fields.Datetime.now(),
                         result='No request sent. Review current permissions and number details in a new order.'))
 
-    def _send(self):
+    def _send(self, credentials=None):
         self._lock()
         if self.state != 'submitted' or not self.reservation:
             return
         try:
             plan = self._approved()
+            if self.operation == 'port':
+                plan.validate_secrets(credentials)
         except UserError:
             self._stop()
             return
         sid = None
         try:
-            sid = plan.submit()
+            sid = plan.submit(credentials) if self.operation == 'port' else plan.submit()
             self._finish(*self._result(plan.inv, sid))
         except UserError:
             self._save(dict(state='uncertain', checked=fields.Datetime.now(), receipt_sid=sid,
@@ -304,7 +374,7 @@ class NumberOrder(models.Model):
 
     def action_reconcile(self):
         self._lock()
-        if not self.reservation or self.state not in ('submitted', 'uncertain'):
+        if not self.reservation or self.state not in ('submitted', 'uncertain', 'tracking'):
             raise UserError('There is no outstanding submission to check.')
         self._finish(*self._result(self._inventory(), self.receipt_sid))
         return reload_form()
@@ -317,7 +387,9 @@ class NumberOrder(models.Model):
                 or self.env.context.get('twilio_case_reference') != self.case_reference):
             raise UserError('Confirm non-fulfilment with Twilio and enter the support case reference.')
         inv = self._inventory()
-        if self.operation in ADDRESS_ACTIONS:
+        if self.operation in PORTS:
+            unchanged = port_unchanged(inv)
+        elif self.operation in ADDRESS_ACTIONS:
             unchanged = address_unchanged(inv)
         elif self.operation == 'release':
             unchanged = inv.owned() == self.number_sid and inv.fetch(self.number_sid) is not None
@@ -340,14 +412,14 @@ class NumberOrder(models.Model):
                                                         'default_number_sid': self.receipt_sid}}
 
 
-def dispatch(registry, uid, order_id):
+def dispatch(registry, uid, order_id, credentials=None):
     """Only the transaction winning the committed queued → submitted transition may send."""
     try:
         with registry.cursor() as cr:
             if not api.Environment(cr, uid, {})[ORDER].browse(order_id)._start():
                 return
         with registry.cursor() as cr:
-            api.Environment(cr, uid, {})[ORDER].browse(order_id)._send()
+            api.Environment(cr, uid, {})[ORDER].browse(order_id)._send(credentials)
     except Exception as exc:
         # Keep the committed reservation. A database retry must never replay a provider write.
         _logger.warning('Number order %s requires manual verification (%s)', order_id, type(exc).__name__)
@@ -356,11 +428,18 @@ def dispatch(registry, uid, order_id):
 class Settings(models.Model):
     _inherit = 'connect.settings'
 
+    twilio_porting = fields.Boolean('US number porting (Public Beta)', groups=ADMIN, copy=False)
+    twilio_manage_porting = fields.Boolean('Allow port submissions and cancellations', groups=ADMIN, copy=False)
     twilio_manage_addresses = fields.Boolean('Allow ordinary address changes', groups=ADMIN, copy=False)
     twilio_buy_numbers = fields.Boolean('Allow number purchases', groups=ADMIN, copy=False)
     twilio_release_numbers = fields.Boolean('Allow number releases', groups=ADMIN, copy=False)
 
     def write(self, vals):
         if any(key in vals and any(row[key] != vals[key] for row in self) for key in ('account_sid', 'twilio_region')):
-            vals = dict(vals, twilio_buy_numbers=False, twilio_release_numbers=False, twilio_manage_addresses=False)
+            vals = dict(vals, twilio_buy_numbers=False, twilio_release_numbers=False, twilio_manage_addresses=False,
+                        twilio_porting=False, twilio_manage_porting=False)
+        if 'twilio_porting' in vals and not vals['twilio_porting']:
+            vals = dict(vals, twilio_manage_porting=False)
+        if vals.get('twilio_manage_porting') and not vals.get('twilio_porting') and any(not row.twilio_porting for row in self):
+            raise ValidationError('Enable US number porting before allowing changes.')
         return super().write(vals)

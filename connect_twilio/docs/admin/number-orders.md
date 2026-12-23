@@ -107,3 +107,46 @@ will never be fulfilled and there was no positive receipt, record their
 case number. **Close as unfulfilled** checks inventory again, records the
 administrator and releases only the local reservation. Turn the switches
 off when done.
+
+## Transfer a US number to Twilio
+
+[Twilio PortIn](https://www.twilio.com/docs/phone-numbers/port-in)
+is in Public Beta. Confirm access in US1. Under **Twilio Settings →
+Routing** enable **US number porting (Public Beta)** to read the porting
+API. **Allow port submissions and cancellations** is a separate switch.
+Both reset on account or region changes. Disabling writes does not stop
+an existing transfer.
+
+1. Choose **Port in a US number** and enter its E.164 number. Use
+   **Check portability** for a US landline or mobile. This process does
+   not cover toll-free numbers or moves between Twilio accounts.
+2. Upload a [utility bill](https://www.twilio.com/docs/phone-numbers/document-apis)
+   dated within the past 30 days directly to Twilio. Enter its RD SID.
+   Check the subscriber's contact, address, primary billing number and the
+   authorized signer's name and email against the carrier account.
+   A requested date must be at least seven days ahead. The carrier sets
+   the actual date. Confirm fees separately from the rental estimate.
+3. Enter the approval reference, acknowledge the impact and select
+   **Review order**. After review, enter the account number and any
+   required PIN only in **One-time carrier details** over HTTPS. Keep
+   request body logging disabled at your proxy. Do not paste these values
+   into a note or contact. Confirm the letter and **Submit port request**.
+   Twilio can email the signer. The signer must authorize the transfer.
+4. Use **Check result** to refresh. **Tracking** holds the reservation
+   until the carrier finishes. For a lost response enter the matching KW
+   SID in **Recovered request SID** and check again. Never resubmit the
+   transfer to obtain a receipt. A completed transfer requires a separate
+   local link, routing review and applicable regulatory checks.
+5. For cancellation, **Find requests** lists KW identifiers. **Check
+   transfer** without a phone number shows the PU identifiers and last
+   four digits. Supply the complete number to check the individual status.
+   **Cancel single-number port** refuses a request with multiple numbers.
+   Use **Cancel one number in a port** with the correct PU in that case.
+   Confirm that the carrier port date is more than 72 hours away.
+   After cancellation refresh both orders. Canceling is an intermediate
+   state. Check for **canceled** on the individual number. A canceled
+   transfer or a cancellation overtaken by a completed transfer is marked
+   **Not fulfilled**. The receipt shows the actual carrier result.
+
+This workflow uses manual refresh. It does not configure Twilio's
+account-wide porting webhook or cancel existing transfers automatically.
