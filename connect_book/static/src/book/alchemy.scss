@@ -30,7 +30,31 @@
     .al_top, .al_filters, .al_actions, .al_row, .al_number { display:flex; align-items:center; gap:9px; }
     .al_top { margin-bottom:22px; }
     h1, h2 { color:var(--text); font-weight:700; letter-spacing:-.04em; margin:0; }
-    h1 { font-size:clamp(32px,3.8vw,56px); }
+    .al_heading {
+        display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px;
+        border-top:1px solid var(--edge); padding-top:18px; margin-bottom:14px;
+        color:var(--soft); font-size:13px;
+    }
+    h1 { font-size:26px; }
+    .al_credit {
+        border-top:1px solid var(--edge); margin-top:26px; padding-top:14px;
+        color:var(--soft); font-size:13px;
+        a { color:inherit; }
+    }
+    .o_connect_brand_catalog {
+        font-size:clamp(26px,3vw,40px);
+        .o_connect_emblem {
+            width:1.75em; height:1.75em; border-radius:.45em; flex:none;
+            background:#0d0e17; display:grid; place-items:center;
+            box-shadow:inset 0 0 0 1px #ffffff25, 0 6px 24px #4c52ca24;
+        }
+        .o_connect_tagline { display:block; font-size:15px; color:var(--soft); margin-top:4px; }
+    }
+    @media (max-width:720px) {
+        .o_connect_brand_catalog { font-size:clamp(20px,6.4vw,27px); }
+        .o_connect_brand_catalog .o_connect_tagline { font-size:12px; }
+        h1 { font-size:21px; }
+    }
     h1 span { color:var(--primary); }
     p { margin:8px 0 0; color:var(--soft); }
     .al_search {

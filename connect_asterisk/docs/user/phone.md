@@ -17,6 +17,10 @@ In **Connect → Calls**, an outbound call started by Oduist PBX through a
 Local channel appears as one call. Open it to see the outbound caller ID,
 destination and recording when recording is enabled.
 
+When the phone is idle, select **Oduist** in its header to open the
+product card. If you have access to **Documentation**, select it there
+to hide the phone and open the guides.
+
 - **Keypad** lets you dial with the buttons or type a number and press
   **Enter**. Search by name, phone number or extension and select a match
   to call. Select a customer's avatar to open their record.

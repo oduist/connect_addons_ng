@@ -1,10 +1,12 @@
 /** @odoo-module **/
 
+import { ConnectBrand } from "@connect/components/brand/brand";
 import { Component, useEffect, useRef, useState } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 
 export class Alchemy extends Component {
+    static components = { ConnectBrand };
     static template = "connect_book.Alchemy";
     static props = ["modules", "openGuide", "saved?", "searching", "slots"];
 

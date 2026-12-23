@@ -51,6 +51,10 @@ If the phone cannot join the call, it displays a warning and returns to
 idle. An incoming call that ends before you answer appears as unanswered
 in the call history.
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 ## Notes
 
 - Meetings are audio + video in the browser; nothing to install.
