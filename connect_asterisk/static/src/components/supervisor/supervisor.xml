@@ -58,7 +58,9 @@
                                             <td colspan="7">
                                                 <form class="d-flex gap-2 flex-wrap align-items-end py-2" t-on-submit.prevent="this.submit">
                                                     <label class="flex-grow-1">Reason for supervision (saved in history)
-                                                        <input class="form-control mt-1" required="required" maxlength="250" t-model="this.state.reason"/>
+                                                        <input class="form-control mt-1" required="required" maxlength="250"
+                                                               t-att-value="this.state.reason"
+                                                               t-on-input="ev => this.state.reason = ev.target.value"/>
                                                     </label>
                                                     <button type="submit" class="btn btn-primary" t-att-disabled="this.state.busy || !this.state.reason.trim()">Call my phone</button>
                                                     <button type="button" class="btn btn-secondary" t-on-click="this.cancel">Cancel</button>

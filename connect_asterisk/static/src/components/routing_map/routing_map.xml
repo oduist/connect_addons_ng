@@ -43,7 +43,8 @@
                     <label>
                         <t t-if="this.state.direction === 'in'">DID after rewriting</t><t t-else="">Number or extension</t>
                         <input type="tel" class="form-control" list="pbx_map_numbers" autocomplete="off" maxlength="21"
-                               t-model="this.state.number" t-att-disabled="this.state.loading"
+                               t-att-value="this.state.number"
+                               t-on-input="ev => this.state.number = ev.target.value" t-att-disabled="this.state.loading"
                                t-att-placeholder="this.state.direction === 'in' ? 'Other numbers' : 'Enter a number'"/>
                         <datalist id="pbx_map_numbers">
                             <option t-foreach="r?.inputs || []" t-as="n" t-key="n" t-att-value="n"/>
