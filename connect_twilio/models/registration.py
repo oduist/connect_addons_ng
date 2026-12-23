@@ -183,7 +183,12 @@ class Registration:
             self._seen(row, self._vetting_row(row, key))
             return
         filters = {'vetting_provider': cfg.twilio_reg_vetter} if cfg.twilio_reg_vetter else {}
-        rows = read_pages(resource, 'brand vettings', **filters)
+        # Unlike the other three lists, BrandVetting only declares
+        # VettingProvider. Do not send undocumented page parameters.
+        page = request('brand vettings', resource.page, **filters)
+        rows = list(page)
+        if page.next_page_url or len(rows) > 1000:
+            raise UserError('Incomplete vetting results. Narrow the provider filter before continuing.')
         for row in rows:
             self._seen(row, self._vetting_row(row))
             if self.op == 'new_vetting' and row.vetting_status == 'PENDING':
@@ -371,6 +376,11 @@ class RegistrationSettings(models.Model):
     def write(self, vals):
         if any(k.startswith('twilio_registration_') for k in vals):
             raise AccessError('Use the registration review actions.')
+        if 'twilio_reg_operation' in vals and any(
+                rec.twilio_reg_operation != vals['twilio_reg_operation'] for rec in self):
+            vals = dict(vals)
+            vals.setdefault('twilio_reg_token', False)
+            vals.setdefault('twilio_reg_cost', False)
         if any(k in vals and any(row[k] != vals[k] for row in self) for k in ACCOUNT_FIELDS):
             vals = dict(vals, **self._clear_registration(), twilio_manage_registration=False,
                         twilio_registration_receipt=False, twilio_registration_pending=False)

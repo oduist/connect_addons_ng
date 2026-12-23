@@ -1760,7 +1760,7 @@ The Connect Admin form `connect_settings_form_twilio_registrations` on
 `connect.settings` owns one shared draft (`twilio_reg_*`). All input,
 review and receipt fields require Connect Admin. US1 reads cover brands,
 vetting, service purposes, eligible campaign use cases, service campaigns
-and Toll-Free verification with account-only filters. Normalize identifiers,
+and Toll-Free verification with account-only filters. Brand vetting has\nonly a provider filter. An unexpected next page blocks submission. Normalize identifiers,
 states, edit eligibility and rejection reasons. Use linked services in
 active companies and verify number ownership before new applications.
 

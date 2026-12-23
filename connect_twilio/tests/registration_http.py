@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .common import response
-from .service_http import ACCOUNT, OTHER, PN, PREFIX, SERVICE, ServiceHTTP
+from .service_http import ACCOUNT, OTHER, PN, SERVICE, ServiceHTTP
 
 BRAND = 'BN' + uuid4().hex
 CUSTOMER = 'BU' + uuid4().hex
@@ -42,6 +42,7 @@ class RegistrationHTTP(ServiceHTTP):
                                  status='TWILIO_REJECTED', edit_allowed=True, edit_expiration='2099-01-01T00:00:00Z',
                                  rejection_reasons=[{'code': 30499, 'reason': 'Missing proof of opt-in'}])
         self.populated = True
+        self.paginate = False
         self.wrong = False
         self.uncertain = False
 
@@ -70,6 +71,8 @@ class RegistrationHTTP(ServiceHTTP):
                 return response({'us_app_to_person_usecases': [{'code': '2FA', 'name': 'Login verification'}]})
             key, row = {BRANDS: ('data', self.brand), VETTINGS: ('data', self.vetting),
                         CAMPAIGNS: ('compliance', self.campaign), VERIFICATIONS: ('verifications', self.verification)}[path]
+            if self.paginate and not params.get('PageToken'):
+                return response({key: [], 'meta': {'key': key, 'next_page_url': path + '?Page=1&PageToken=next'}})
             return page(key, [row] if self.populated else [])
         if method == 'DELETE':
             return response(status=204)

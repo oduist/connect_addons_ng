@@ -87,6 +87,21 @@ class TestMessagingRegistration(ServiceCommon):
         self.assertEqual(query['TrustProductSid'], TRUST)
         self.assertEqual(str(query['IncludeSubAccounts']).lower(), 'false')
 
+    def test_catalog_pagination_and_unpaged_vetting_contract(self):
+        self.api.paginate = True
+        for op, identifier, options in [('brands', BRAND, {}),
+                                        ('campaigns', CAMPAIGN, {'service': self.service.id}),
+                                        ('verifications', VERIFY, {'filter': 'TWILIO_REJECTED'})]:
+            plan = self.review(op, **options)
+            self.assertIn(identifier, plan.twilio_registration_preview)
+            query = self.api.calls[-1][3]
+            self.assertEqual(str(query['Page']), '1')
+            self.assertEqual(query['PageToken'], 'next')
+        self.assertEqual(query['Status'], 'TWILIO_REJECTED')
+        with self.assertRaisesRegex(UserError, 'Incomplete vetting'):
+            self.review('vettings', brand=BRAND, vetter='aegis')
+        self.assertEqual(self.api.calls[-1][3], {'VettingProvider': 'aegis'})
+
     def test_review_expiry_change_and_access(self):
         operator = self.panel.with_user(self.operator)
         for action in (operator.action_twilio_read_registration, operator.action_twilio_submit_registration,
