@@ -246,7 +246,9 @@ default. Other companies retain their own choice. Disabling it stops new
 location sharing and leaves previously saved locations in the ledger.
 
 The signed inbound [WhatsApp webhook](https://www.twilio.com/docs/whatsapp/message-features)
-is the source of the location. A duplicate cannot replace it. Unverified,
+is the source of the location. Require an online local WhatsApp sender
+and, when supplied, a Messaging Service linked to the active account and
+region. A duplicate cannot replace an existing point. Unverified,
 out-of-region or ambiguously matched messages retain a generic marker
 without a point. A REST recovery cannot restore missing location metadata.
 Opening a message never sends coordinates to a third-party map provider.

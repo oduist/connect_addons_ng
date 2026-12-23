@@ -215,6 +215,7 @@ class TestWebhookRoutes(HttpCase):
     def test_whatsapp_location_webhook_requires_verification(self):
         self.settings.set_param('twilio_region', 'us1')
         self.settings.set_param('twilio_wa_locations', True)
+        self.env['connect.whatsapp_sender'].create({'number': self.target, 'status': 'ONLINE'})
         body = dict(AccountSid=self.account, MessageSid='SM' + uuid4().hex,
                     From='whatsapp:' + self.source, To='whatsapp:' + self.target, MessageStatus='received',
                     Latitude='47.0255', Longitude='28.8308', Label='Delivery', Address='Desk 7', Body='')

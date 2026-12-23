@@ -169,7 +169,9 @@ class ConnectMessage(models.Model):
         if not matched:
             values.update(twilio_unmatched=True, parent_message=False, partner=False)
         if whatsapp:
-            inbound_location(messages.env, values, params, verified and not recovered_at)
+            known = (registration and not registration.no_sync and registration.status == 'ONLINE'
+                     and (not service_sid or route))
+            inbound_location(messages.env, values, params, verified and not recovered_at and known)
         message = messages.create(values)
         if count:
             self.env['connect.twilio.message.media'].sudo()._receive(message, params, verified or bool(recovered_at))

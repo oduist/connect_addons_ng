@@ -46,6 +46,14 @@ def outbound_location(env, company, name, location):
     return data, [action]
 
 
+def inbound_text(value):
+    # A provider address can span several lines. Unusable optional labels
+    # must not suppress a valid location or propagate control characters.
+    if not isinstance(value, str) or len(value) > 1024:
+        return ''
+    return ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())[:512]
+
+
 def inbound_location(env, values, params, trusted):
     if 'Latitude' not in params and 'Longitude' not in params:
         return
@@ -61,8 +69,8 @@ def inbound_location(env, values, params, trusted):
         values['twilio_location_data'] = {
             'latitude': coordinate(params.get('Latitude'), 90),
             'longitude': coordinate(params.get('Longitude'), 180),
-            'name': place_text(params.get('Label') or params.get('Body')),
-            'label': place_text(params.get('Address')),
+            'name': inbound_text(params.get('Label') or params.get('Body')),
+            'label': inbound_text(params.get('Address')),
         }
     except ValidationError:
         # Keep the received message, without a partial or malformed point.

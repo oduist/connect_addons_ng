@@ -96,7 +96,9 @@ class TestWhatsAppLocation(TwilioTestCommon):
 
     def test_ignore_untrusted_disabled_ambiguous_malformed_or_wrong_channel(self):
         for msg in (self._receive(False), self._receive(Latitude='91'), self._receive(Longitude='-181'),
-                    self._receive(OriginalRepliedMessageSid=key()), self._receive(Latitude='')):
+                    self._receive(OriginalRepliedMessageSid=key()), self._receive(Latitude=''),
+                    self._receive(To='whatsapp:' + fixture_number(79)),
+                    self._receive(MessagingServiceSid='MG' + uuid4().hex)):
             self.assertTrue(msg.twilio_has_location)
             self.assertFalse(msg.twilio_location_data)
             self.assertFalse(msg.twilio_coordinates)
@@ -108,6 +110,12 @@ class TestWhatsAppLocation(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self._send()
         self.api.assert_not_called()
+
+    def test_incoming_multiline_address_and_missing_labels(self):
+        point = self._receive(Label='', Body='', Address='Entry 1\r\nThe Crossroads', Latitude='0', Longitude='180')
+        self.assertEqual(point.twilio_place_label, 'Entry 1 The Crossroads')
+        self.assertFalse(point.twilio_place_name)
+        self.assertEqual(point.twilio_coordinates, '0, 180')
 
     def test_session_location_through_sdk(self):
         self._receive()

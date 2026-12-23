@@ -346,7 +346,8 @@ link shortening, manual SID matching and Retry. Explicit selection in
 `connect.whatsapp_composer` is required for the UI.
 
 Store a marker in `body` and `twilio_has_location` on the receipt. Only
-signed, routed inbound callbacks or explicit outgoing sends can populate
+signed inbound callbacks for a known online sender and a recognized service
+(if supplied), or explicit outgoing sends, can populate
 admin-only `twilio_location_data`. Compute `twilio_coordinates`,
 `twilio_place_name` and `twilio_place_label` with the message and
 document checks in `_twilio_can_read_files`. Keep coordinates out of
