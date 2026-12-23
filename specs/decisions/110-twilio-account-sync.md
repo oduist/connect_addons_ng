@@ -95,3 +95,27 @@ requested flag or the new inheritance state by reading it back. Report an
 uncertain result without resubmitting when checking is inconclusive. Keep
 the original Connect dialing behavior. Twilio enforces its current policy,
 including high-risk ranges that cannot be reconstructed from a country code.
+
+## SIP authentication on a linked domain
+
+Keep the employee list bound to both
+[REGISTER](https://www.twilio.com/docs/voice/sip/api/sip-domain-registration-credentiallistmapping-resource)
+and [INVITE](https://www.twilio.com/docs/voice/sip/api/sip-credentiallistmapping-resource).
+Editing a secondary mapping must never unlink that list, change employee
+credentials or rewrite call routes. Review a single INVITE credential or
+[IP access list](https://www.twilio.com/docs/voice/sip/api/sip-ipaccesscontrollistmapping-resource)
+mapping or a display-name change on the primary list. Only administrators
+can inspect or change the configuration. Bind confirmation to the account,
+region, domain, mapping collections and membership of the selected list.
+Guard against username collisions. Show counts and IP ranges to the
+administrator, without persisting SIP usernames or passwords in a review.
+An additional credential list delegates calling rights to its members.
+An IP list can restrict an existing PBX. Require an explicit acknowledgement.
+
+Use the documented Auth/Calls and Auth/Registrations endpoints by default.
+The SDK also exposes direct domain mappings in the pinned API specification.
+Their behavior relative to the newer paths is not a portable contract.
+Keep this compatibility mode explicitly selected per operation. Require a
+matching domain identifier in the direct response. Do not retry one path
+through the other or write both. Reconcile an uncertain response with reads
+and keep the domain protected from retirement when additional mappings exist.

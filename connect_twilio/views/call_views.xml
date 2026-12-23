@@ -24,6 +24,8 @@
                 <page name="twilio" string="Twilio">
                     <group string="Call details" invisible="not twilio_root_sid">
                         <field name="twilio_root_sid"/>
+                        <field name="twilio_stream_result" invisible="not twilio_stream_result" groups="connect.group_user"/>
+                        <field name="twilio_byoc_requested" invisible="not twilio_byoc_requested"/>
                         <field name="twilio_remote_deleted" invisible="not twilio_remote_deleted"/>
                         <field name="twilio_started_at" invisible="not twilio_started_at"/>
                         <field name="twilio_checked_at" invisible="not twilio_checked_at"/>

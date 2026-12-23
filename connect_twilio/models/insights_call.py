@@ -14,7 +14,7 @@ from .insights_settings import ADMIN, diagnostics
 from .insights_values import (
     ANNOTATIONS, DIRECTIONS, EDGES, QUALITY, TAGS, checked_call, event_line, metric_lines, selected, summary,
 )
-from .twilio_api import account_sid, paid_request, read_pages, reload_form, request, require_admin, revision, valid_sid
+from .twilio_api import paid_request, read_pages, reload_form, request, require_admin, revision
 
 PREFIX = 'twilio_iv_note'
 FEEDBACK = {'twilio_iv_answer', 'twilio_iv_connectivity', 'twilio_iv_issues', 'twilio_iv_spam',
