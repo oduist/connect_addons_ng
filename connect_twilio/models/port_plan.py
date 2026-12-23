@@ -127,13 +127,15 @@ def port_result(inv, receipt):
             raise UserError('The request does not match the reviewed transfer.')
     elif order.operation == 'port_cancel' and status.count != 1:
         raise UserError(INVALID)
+    elif status.status == 'completed':
+        if not inv.owned():
+            raise UserError('The provider reports a completed transfer but ownership is still unconfirmed.')
+        status.lines.append('Cancellation did not stop the transfer. The number is now in this account.')
     elif status.status not in ('canceling', 'canceled') and status.parent not in ('canceling', 'canceled'):
         raise UserError('Twilio has not confirmed cancellation yet. Check the original request again.')
     final = status.status in ('completed', 'canceled')
-    if not create:
-        final = status.status == 'canceled'
-    if order.operation == 'port_cancel':
-        final = final and status.parent == 'canceled'
+    if order.operation == 'port_cancel' and status.status == 'canceled':
+        final = status.parent == 'canceled'
     if create and status.status == 'completed':
         if not inv.owned():
             raise UserError('Wait until the completed number appears in this account before linking it.')

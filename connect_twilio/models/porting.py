@@ -27,6 +27,10 @@ def state(value):
     return name
 
 
+def request_summary(sid, status, count):
+    return '%s · %s · %d %s' % (sid, status.replace('_', ' '), count, 'number' if count == 1 else 'numbers')
+
+
 def error_code(value):
     return 'code %s' % value if value and re.fullmatch('[0-9]{1,8}', str(value)) else ''
 
@@ -117,7 +121,7 @@ def transfer(inv, sid):
 
 def inspect_transfer(inv, sid):
     row, phones = transfer(inv, sid)
-    lines = ['%s · %s · %d numbers' % (sid, state(row.port_in_request_status), len(phones))]
+    lines = [request_summary(sid, state(row.port_in_request_status), len(phones))]
     for number, pu in list(phones.items())[:100]:
         lines.append('%s · ends in %s' % (pu, number[-4:]))
     if len(phones) > 100:
@@ -140,8 +144,9 @@ class PortStatus:
         self.sid, self.pu, self.row, self.item, self.count = sid, pu, row, item, len(phones)
         self.parent = state(row.port_in_request_status)
         self.status = state(item.port_in_phone_number_status)
-        self.lines = ['%s · %s · %d numbers' % (sid, self.parent, len(phones)),
-                      ' · '.join(filter(None, (pu, inv.phone, self.status, error_code(item.rejection_reason_code))))]
+        self.lines = [request_summary(sid, self.parent, len(phones)),
+                      ' · '.join(filter(None, (pu, inv.phone, self.status.replace('_', ' '),
+                                              error_code(item.rejection_reason_code))))]
         if item.port_date:
             self.lines.append('Carrier port date · ' + item.port_date.isoformat())
         if row.target_port_in_date:

@@ -342,6 +342,9 @@ class NumberOrder(models.Model):
         vals = dict(state='tracking' if tracking else 'done', receipt_sid=sid, result=result, checked=fields.Datetime.now())
         if not tracking:
             vals['reservation'] = False
+            if (self.operation == 'port' and status == 'canceled'
+                    or self.operation in ('port_cancel', 'port_remove') and status == 'completed'):
+                vals['state'] = 'closed'
         if pu:
             vals.update(port_phone_sid=pu, port_status=status)
         self._save(vals)

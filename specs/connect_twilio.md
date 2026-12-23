@@ -2023,3 +2023,5 @@ No credentials are stored for retry. The account/number is reserved while
 bill, time and number on recovery and verifies ownership on completion.
 Single-number cancellation and removal from a larger request share a
 separate reservation per KW SID. Neither starts another transfer.
+A terminal provider outcome opposite to the instruction closes it as
+unfulfilled and frees its local reservation after reconciliation.

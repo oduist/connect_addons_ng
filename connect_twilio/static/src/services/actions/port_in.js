@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useRef, useState, xml } from "@odoo/owl"
+import { Component, useEffect, useRef, useState, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
@@ -39,6 +39,18 @@ class PortIn extends Component {
         this.pin = useRef("pin")
         this.allow = useRef("allow")
         this.state = useState({ busy: false, ready: false })
+        useEffect(() => this.clear(), () => [
+            this.props.record.resId, this.props.record.data.review_revision,
+        ])
+    }
+
+    clear() {
+        this.carrier.el.value = ""
+        if (this.pin.el) {
+            this.pin.el.value = ""
+        }
+        this.allow.el.checked = false
+        this.state.ready = false
     }
 
     get needsPin() {
@@ -63,12 +75,7 @@ class PortIn extends Component {
             pin: this.pin.el?.value || "",
             authorize: "yes",
         })
-        this.carrier.el.value = ""
-        if (this.pin.el) {
-            this.pin.el.value = ""
-        }
-        this.allow.el.checked = false
-        this.state.ready = false
+        this.clear()
         try {
             if (await record.isDirty()) {
                 this.notice.add(_t("Save and review your changes before entering carrier details."), { type: "warning" })

@@ -196,6 +196,27 @@ class TestPortIn(TwilioTestCommon):
         self.assertEqual(order.port_status, 'canceled')
         self.assertEqual(len(self.api.changes), 1)
 
+    def test_completed_transfer_can_overtake_a_cancellation(self):
+        order = self._cancel('port_cancel')
+        self.api.child.update(port_in_phone_number_status='Completed')
+        self.api.transfer['port_in_request_status'] = 'Completed'
+        with self.assertRaises(UserError):
+            order.action_reconcile()
+        self.api.seed()
+        order.action_reconcile()
+        self.assertEqual(order.state, 'closed')
+        self.assertFalse(order.reservation)
+        self.assertIn('did not stop', order.result)
+
+    def test_canceled_transfer_is_not_a_confirmed_transfer(self):
+        order = self._submit(self._order())
+        self.api.child.update(port_in_phone_number_status='Canceled')
+        self.api.transfer['port_in_request_status'] = 'Canceled'
+        order.action_reconcile()
+        self.assertEqual(order.state, 'closed')
+        self.assertEqual(order.port_status, 'canceled')
+        self.assertFalse(order.reservation)
+
     def test_whole_request_cancel_and_deadline(self):
         self.api.child.update(port_date=timestamp(1))
         order = self._review(self._order(operation='port_cancel', port_request_sid=KW))
