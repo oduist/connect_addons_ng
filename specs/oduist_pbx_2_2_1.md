@@ -24,16 +24,17 @@ module upgrades in disposable databases. Each row is a separate run.
 
 | Configuration | Passed | Total | Failures or errors |
 |---|---:|---:|---:|
-| Connect, Asterisk, Book and Telnyx | 1,350 | 1,350 | 0 |
-| All 35 test suites across four provider configurations | 2,517 | 2,517 | 0 |
-| All 35 in one database on this branch | 2,513 | 2,517 | 4 |
+| Connect, Asterisk, Book and Telnyx | 1,351 | 1,351 | 0 |
+| Release ZIP with Connect, Asterisk and Book, each of two upgrades | 507 | 507 | 0 |
+| All 35 test suites across four provider configurations | 2,518 | 2,518 | 0 |
+| All 35 in one database on this branch | 2,514 | 2,518 | 4 |
 | All 35 in one database on unmodified 19.0 at `dd281c24` | 2,371 | 2,375 | 4 |
 | Agent tests, Linux arm64 | 148 | 148 | 0 |
 | Agent tests, Linux amd64 in an x86-64 VM | 148 | 148 | 0 |
 
 The four configurations partitioned the same Odoo test tags. The first
 group covered the core, Asterisk, Book, Bird, 3CX, FreeSWITCH, LiveKit
-and business integrations (1,117 tests). The others covered Twilio and
+and business integrations (1,118 tests). The others covered Twilio and
 ElevenLabs (313), Telnyx and its bridges (921), and 8x8, Infobip and
 Vonage (166). The combined run exercised interactions across groups.
 
@@ -52,7 +53,7 @@ at `941f1bcf` and a test-only adjustment.
 | `TestSaleCapture.test_own_company_partner_emits_nothing` | With stock installed, the physical product required an inter-warehouse transit route before the event check | Use the existing `self.service_product` in this test's order line |
 
 PR #317 alone resolved the three messaging failures. Adding the service
-product fixture gave **2,524 of 2,524** in a single database, including
+product fixture gave **2,525 of 2,525** in a single database, including
 the additional provider tests. Both changes were confined to the
 experiment and are outside the PBX branch.
 
@@ -118,6 +119,12 @@ transcoding, encryption, recording, call duration and carrier limits.
 
 ## Network, recovery and documentation
 
+- Installed the release ZIP from `8dbc397d` into an empty database. Repeated
+  the joint upgrade twice to exercise the stored recording rule while the
+  provider fields were still loading. In a separate upgrade from 2.2.0,
+  the migration preserved all 201 audio attachments without a confirmed
+  channel, restricted operator access to those records and preserved
+  the original access to a control recording from another provider.
 - On the isolated Linux bridge, Odoo's manual block stopped SIP UDP and
   TCP for one source. A second source retained access. Replaying a
   synthetic AMI failure sequence into the real worker created a timed
