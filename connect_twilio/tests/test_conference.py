@@ -1,11 +1,13 @@
 """Stateful Twilio SDK transport and multi-user conference scenarios."""
 
+from datetime import datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree
 
 from odoo import SUPERUSER_ID, release
+from odoo.addons.connect.models.call import Call as CoreCall
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from twilio.rest import Client
@@ -177,6 +179,36 @@ class TestConference(TwilioTestCommon):
         self._join(self.room.operator_id)
         self.assertEqual(self.room.state, 'live')
         return self.room.with_user(self.alice.user)
+
+    def test_non_conference_forwards_provider_time_and_error(self):
+        calls = self.env['connect.call']
+        leg = self.env['connect.channel'].create(dict(
+            sid=key('ordinary-'), status='ringing', caller='+12025550144', called='+12025550146'))
+        started = datetime(2025, 1, 25, 23, 59, 57)
+        error = {'error_code': 'test'}
+        with patch.object(CoreCall, 'process_call_event', return_value=42) as handler:
+            self.assertEqual(calls.process_call_event(leg, error, started_at=started), 42)
+            handler.assert_called_once_with(leg, error, started_at=started)
+        # A core predating provider timestamps still accepts the original call.
+        options = {'started_at': started} if 'started_at' in calls._fields else {}
+        call_id = calls.process_call_event(leg, **options)
+        self.assertTrue(call_id)
+        self.assertEqual(leg.call.id, call_id)
+        if options:
+            self.assertEqual(leg.call.started_at, started)
+
+    def test_conference_leg_keeps_original_call_and_time(self):
+        self._live()
+        call = self.room.call_id
+        started = call.started_at if 'started_at' in call._fields else None
+        leg = self.room.operator_id
+        with patch.object(CoreCall, 'process_call_event') as handler:
+            result = self.env['connect.call'].process_call_event(leg, started_at=datetime(2024, 1, 1))
+            handler.assert_not_called()
+        self.assertEqual(result, call.id)
+        self.assertEqual(leg.call, call)
+        if 'started_at' in call._fields:
+            self.assertEqual(call.started_at, started)
 
     def test_incoming_and_duplicate_root(self):
         xml = self._incoming()
