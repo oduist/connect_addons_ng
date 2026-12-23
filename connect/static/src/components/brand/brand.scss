@@ -1,5 +1,5 @@
 $connect-aurora: linear-gradient(100deg, #2dd4ff, #7c83ff 42%, #e16bff);
-$connect-mark: url("/connect/static/description/icon.png") center / contain no-repeat;
+$connect-mark: url("/connect/static/description/icon.png?v=137f53cb") center / contain no-repeat;
 
 // Keep the standard app switcher and the current app's original link.
 .o_main_navbar .o_menu_brand[data-menu-xmlid="connect.menu_connect_root"]::before {
