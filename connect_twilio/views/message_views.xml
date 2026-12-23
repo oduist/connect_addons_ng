@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_connect_message_list_twilio" model="ir.ui.view">
+        <field name="name">connect.message.list.twilio</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="twilio_delivery_channel" optional="hide"/>
+                <field name="twilio_service_name" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
     <record id="view_connect_message_form_twilio" model="ir.ui.view">
         <field name="name">connect.message.form.twilio</field>
         <field name="model">connect.message</field>
@@ -7,6 +18,11 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="not account_sid"/>
+                <field name="twilio_can_reply_rcs" invisible="1"/>
+                <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
+                <field name="twilio_button_text" invisible="not twilio_button_text"/>
+                <field name="twilio_button_type" invisible="not twilio_button_type"/>
+                <field name="twilio_button_payload" groups="connect.group_admin" invisible="not twilio_button_payload"/>
                 <field name="twilio_service_name" invisible="not twilio_service_name"/>
                 <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
                 <field name="twilio_sender_policy" invisible="not twilio_sender_policy"/>
@@ -36,22 +52,29 @@
                 <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
                 <field name="twilio_call_permission" invisible="not twilio_can_access or not twilio_call_permission"/>
             </xpath>
+            <xpath expr="//field[@name='message_type']" position="attributes">
+                <attribute name="invisible">twilio_sender_policy == 'rcs'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
+                <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
+            </xpath>
             <xpath expr="//field[@name='message_sid']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
             </xpath>
             <xpath expr="//field[@name='from_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed' or twilio_sender_policy)</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed' or twilio_sender_policy)</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed')</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed')</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="after">
                 <field name="from_number" readonly="1"
-                       invisible="not account_sid or twilio_sender_policy == 'pool' or (not twilio_sender_policy and message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
+                       invisible="not account_sid or twilio_sender_policy in ['pool', 'rcs'] or (not twilio_sender_policy and message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
                 <field name="to_number" readonly="1"
-                       invisible="not account_sid or (message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
+                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
             </xpath>
             <xpath expr="//field[@name='partner']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -76,8 +99,14 @@
             </xpath>
             <xpath expr="//field[@name='from_city']/.." position="before">
                 <group invisible="not account_sid">
-                    <group string="Message" invisible="not body" colspan="2">
+                    <group string="Message" invisible="not body or twilio_rcs_alternatives" colspan="2">
                         <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group string="RCS preview" invisible="not twilio_rcs_alternatives" colspan="2">
+                        <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group invisible="not twilio_rcs_alternatives" string="Fallback preview" colspan="2">
+                        <field name="twilio_rcs_alternatives" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                     <group invisible="not twilio_files" string="Attachments" colspan="2">
                         <field name="twilio_files" widget="html" nolabel="1" colspan="2" readonly="1"/>
@@ -93,6 +122,11 @@
                 <button name="action_twilio_feedback" type="object" string="Confirm customer action"
                         confirm="Confirm that the customer performed the tracked action? Delivery alone is insufficient."
                         invisible="not twilio_can_access or not twilio_own_send or twilio_feedback != 'pending' or status not in ['sent', 'delivered', 'read'] or twilio_deleted"/>
+                <button name="action_twilio_rcs_reply" type="object" string="Reply via RCS"
+                        invisible="not twilio_can_reply_rcs"/>
+                <button name="action_twilio_typing" type="object" string="Show Typing"
+                        confirm="Show the RCS customer that you are typing?"
+                        invisible="message_type != 'RCS' or not twilio_can_type"/>
                 <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
                         invisible="not twilio_can_reply"/>
                 <button name="action_twilio_typing" type="object" string="Mark Read and Show Typing"

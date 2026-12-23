@@ -67,7 +67,8 @@ class MessageEvent(models.Model):
             # A repeated state can be the first callback to include a sender.
             msg = self.env['connect.message'].search([
                 ('account_sid', '=', account), ('message_sid', '=', sid), ('direction', '=', 'outgoing'),
-                ('twilio_sender_policy', '!=', False), ('twilio_actual_sender', '=', False)], limit=2)
+                ('twilio_sender_policy', '!=', False), '|',
+                ('twilio_actual_sender', '=', False), ('twilio_sender_policy', '=', 'rcs')], limit=2)
             if not msg:
                 # The send may still be uncommitted. Enrich its earlier
                 # status-only event, without replacing an address already seen.
@@ -81,7 +82,7 @@ class MessageEvent(models.Model):
             elif len(msg) == 1:
                 try:
                     binding = msg._service_identity(data.get('MessagingServiceSid'), data.get('From'),
-                                                    data.get('To'), signed=True)
+                                                    data.get('To'), signed=True, status=status)
                 except ValidationError:
                     return False
                 if binding:
@@ -106,7 +107,8 @@ class MessageEvent(models.Model):
                 continue
             if event.verified and (message.twilio_sender_policy or event.service_sid):
                 try:
-                    binding = message._service_identity(event.service_sid, event.sender, event.recipient, signed=True)
+                    binding = message._service_identity(event.service_sid, event.sender, event.recipient,
+                                                        signed=True, status=event.status)
                 except ValidationError:
                     # Do not let a conflicting callback reserve the genuine status.
                     event.unlink()

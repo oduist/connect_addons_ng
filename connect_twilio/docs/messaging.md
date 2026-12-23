@@ -1,11 +1,14 @@
-# Messaging (SMS & WhatsApp)
+# Messaging (SMS, MMS, WhatsApp and RCS)
 
-Twilio provides the SMS and WhatsApp implementation of the core
+Twilio provides the SMS, MMS, WhatsApp and RCS implementation of the core
 `connect.message` ledger. When a user's **message provider** is `twilio`,
 `connect.message.send()` dispatches to the Twilio API; otherwise it falls through
 to another installed messaging provider.
 
 Messaging screens live under **Connect ▸ Twilio ▸ Messages**.
+
+For RCS, see [service configuration](admin/messaging-services.md#rcs-for-this-company)
+and [sending with automatic fallback](user/messages.md#rcs-and-automatic-fallback).
 
 ## Sending SMS
 

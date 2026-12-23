@@ -36,3 +36,4 @@ from . import test_service_delivery
 from . import test_link_domain
 from . import test_content
 from . import test_sender_admin
+from . import test_rcs

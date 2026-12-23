@@ -1459,3 +1459,36 @@ active account, document write access, age, original sender and signature
 configuration. Lock and throttle per message, require success, never fall
 back to another version. No change to message delivery status. See
 [ADR-113](decisions/113-twilio-senders.md).
+
+### RCS delivery
+
+See [ADR-114](decisions/114-twilio-rcs.md). `models/rcs_route.py` checks
+the active company, account, region, local sender pool and live memberships.
+`twilio_rcs_service_id`, `twilio_rcs_fallback_id` and `twilio_rcs_typing`
+are company-dependent administrator settings. A route fingerprint pins
+the selection for the wizard and manual retry. Recheck deferred uploads
+after commit. `models/rcs_content.py` checks `twilio_for_rcs`, the document
+model, a published Content SID, language, variants and exact variables.
+The composer stores JSON for its separate variable inputs. Its preview
+is never sent as Body alongside ContentSid.
+
+A single `connect.message.send(..., twilio_rcs=True)` results in one
+CreateMessage attempt. Omit From, use bare E.164 To and pass
+MessagingServiceSid and optional FallbackFrom. Preserve `message_type`
+and sender policy for the requested route. `models/rcs.py` records the
+actual sender and `twilio_delivery_channel` separately. Trusted REST data
+or a signed callback may replace an early RCS agent with a fallback sender.
+Keep the same SID and the same chatter entry. No second fallback POST.
+A missing sender is pending. A media fallback can remain ambiguous until
+a fetch confirms the count. Show the requested and reported channels
+separately, with optional service and channel columns in the message list.
+Protect the original agent list and revision
+as admin fields. Do not match an unconfirmed RCS send by similarity.
+
+For received RCS messages, require a trusted message, a unique agent and
+the active service in its company. Store the customer as E.164 and the
+RCS agent with its channel prefix. Restrict typing to signed live arrivals.
+Ignore unknown routes for automatic contact creation. Use an RCS selection
+on the existing mail message and notification fields and a distinct RCS
+reply action. Only retain bounded button text, category and an admin-only
+postback value for verified live messages. See `tests/test_rcs.py`.

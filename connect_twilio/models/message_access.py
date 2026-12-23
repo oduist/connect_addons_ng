@@ -38,6 +38,10 @@ class MessageAccess(models.Model):
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
                 or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration
+                or rec.twilio_delivery_channel or rec.twilio_rcs_fallback or rec.twilio_rcs_route
+                or rec.twilio_rcs_senders or rec.twilio_rcs_observed or rec.twilio_rcs_media or rec.twilio_rcs_content
+                or rec.twilio_rcs_alternatives or rec.twilio_button_text or rec.twilio_button_type
+                or rec.twilio_button_payload
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records
