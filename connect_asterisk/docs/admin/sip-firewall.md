@@ -77,8 +77,12 @@ the host ruleset. A full host firewall reload may require a worker restart.
 
 ## Oduflow bridge deployment
 
-Build *firewall/Dockerfile.oduflow* from *connect_asterisk/deploy*. Use
-this variant on a private bridge with NET_ADMIN on the PBX service. Keep
+Build *firewall/Dockerfile.oduflow* from *connect_asterisk/deploy*. The
+bridge pins the multi-platform digest of `oduist/pbx:2.2.1`. Rebuild the
+bridge when upgrading the PBX. Changing the `latest` tag leaves a running
+bridge unchanged.
+
+Use this variant on a private bridge with NET_ADMIN on the PBX service. Keep
 the existing state and spool volumes and add a dedicated volume mounted
 at `/var/lib/oduist-firewall` for the last accepted policy. Keep ODOO_URL
 and AGENT_TOKEN unchanged. Use HTTPS or an isolated internal network.

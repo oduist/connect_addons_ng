@@ -83,7 +83,11 @@ Every five seconds the worker sends a Bearer-authenticated POST to
 on both sides. Swap a staged hash:net set for manual blocks. Check expiry
 before releasing a timed ban. Persist only the validated policy and revision.
 The bridge image *firewall/Dockerfile.oduflow* runs the non-root PBX and a
-separate worker in the same private namespace. See ADR-104.
+separate worker in the same private namespace. Its pinned multi-platform
+PBX digest supplies the complete managed agent and static configuration.
+Only the firewall worker uses the standalone AMI client copied into
+`/app`. The bridge grants read access to manager.conf to the PBX user's
+primary group at startup. See ADR-104.
 
 The optional `acl` field of the firewall poll identifies the worker
 session, confirmed and trial IDs and worker error state. Older agents

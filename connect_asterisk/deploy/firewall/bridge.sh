@@ -4,13 +4,14 @@ set -eu
 umask 077
 python - <<'PY'
 import os
+import pwd
 import secrets
 from pathlib import Path
 path = Path('/etc/asterisk/manager.conf')
 path.write_text('#include /var/run/asterisk/manager-local.conf\n'
                 '[oduist-firewall]\nsecret=' + secrets.token_hex(32) +
                 '\nread=security\nwrite=none\n')
-os.chown(path, 0, 999)
+os.chown(path, 0, pwd.getpwnam('pbx').pw_gid)
 path.chmod(0o440)
 PY
 # Tini signals the firewall's process group. Let the PBX supervisor drain
