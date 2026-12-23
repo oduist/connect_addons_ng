@@ -145,3 +145,10 @@ does not indicate good or poor quality. After a conference ends you can see your
 own connection's audio measurements if the administrator retrieved them.
 The closed conference and other participants' actions remain private. Detailed diagnostics, changes to
 Twilio and account-wide reports are managed by an administrator.
+
+## When a destination is blocked
+
+A country can allow ordinary calls while blocking some special service or
+high-cost destinations. If Twilio rejects a call, give the administrator
+the affected call and destination for review. A working SMS route does not
+confirm permission to call the same destination.
