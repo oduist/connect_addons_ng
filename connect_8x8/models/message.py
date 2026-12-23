@@ -20,21 +20,10 @@ FAILED_STATUSES = ['rejected', 'undelivered', 'failed']
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: a message from one of our 8x8 numbers is outgoing."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = set(self.env['connect.8x8.number'].search(
-                    []).mapped('phone_number'))
-                if rec.from_number in our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.8x8.number'].sudo().with_context(active_test=False)
+        return super()._owned_message_addresses() | set(numbers.search([]).mapped('phone_number'))
 
     # -- inbound -----------------------------------------------------------
 
@@ -276,6 +265,10 @@ class ConnectMessage(models.Model):
         return response
 
     def action_retry(self):
+        if (not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self)
+                or self.env['connect.settings']._get_message_provider() != '8x8'):
+            return super().action_retry()
+        self._check_retry_provider('8x8')
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue

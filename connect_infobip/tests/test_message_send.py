@@ -41,6 +41,28 @@ class TestInfobipMessageSend(InfobipTestCommon):
             },
             content=b'{"messages": []}')
 
+    def test_retry_checks_original_provider_before_dispatch(self):
+        message = self.env['connect.message'].sudo().create({
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'status': 'failed', 'message_type': 'sms', 'body': 'Test',
+            'sender_user': self.env.user.id,
+        }).with_user(self.env.user)
+        with patch.object(type(message), 'send') as send:
+            with patch.object(type(message), '_check_retry_provider',
+                              side_effect=ValidationError('Original provider')) as guard:
+                with self.assertRaisesRegex(ValidationError, 'Original provider'):
+                    message.action_retry()
+                guard.assert_called_once_with('infobip')
+                send.assert_not_called()
+            with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                              return_value='another-provider'):
+                message.action_retry()
+                send.assert_not_called()
+            message.action_retry()
+            send.assert_called_once_with(
+                recipient='+15550002222', body='Test', res_id=None, res_model=None,
+                outgoing_callerid='+15550001111')
+
     def test_send_creates_message(self):
         with patch(REQUESTS_PATH) as mock_request:
             mock_request.return_value = self._send_response()
@@ -70,6 +92,18 @@ class TestInfobipMessageSend(InfobipTestCommon):
             [('message_sid', '=', 'msg-1')], limit=1)
         self.assertEqual(message.status, 'rejected')
         self.assertTrue(message.has_error)
+
+    def test_address_history_and_composer_use_different_scopes(self):
+        source = self.env['connect.infobip.number'].with_context(skip_infobip_sync=True).create({
+            'phone_number': '+15550003333', 'number_key': 'infobip-choices', 'capabilities': 'SMS'})
+        sender = self.env['connect.infobip.whatsapp_sender'].create({'number': '+15550004444'})
+        self.assertTrue({source.phone_number, sender.number}.issubset(
+            self.env['connect.message']._owned_message_addresses()))
+        wizard = self.env['sms.composer']
+        self.assertIn(source.phone_number, dict(wizard._list_all_numbers()))
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another-provider'):
+            self.assertNotIn(source.phone_number, dict(wizard._list_all_numbers()))
 
     def test_send_without_callerid_raises(self):
         self.env.user.connect_user.infobip_outgoing_callerid = False

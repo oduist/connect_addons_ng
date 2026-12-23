@@ -52,6 +52,11 @@ Odoo; enable/disable it per user with **Web Phone Enabled** on the
 user's Vonage tab. Calls to the user ring the browser via the
 application (`app`) endpoint.
 
+When several messaging providers are installed, choose **Vonage** as the
+user's messaging provider for new SMS. Reopen any drafts after a change.
+If another provider identifies a failed message as its own, switch back
+to that provider before using **Retry**.
+
 ## Numbers and routing
 
 Imported numbers appear under **Connect → Vonage → Numbers**. Set each number's

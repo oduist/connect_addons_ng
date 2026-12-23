@@ -39,6 +39,28 @@ class TestEightX8Messaging(EightX8TestCommon):
                 self.sender.user).send('+15550009999', 'Hello', **kwargs)
         return captured, message
 
+    def test_retry_checks_original_provider_before_dispatch(self):
+        message = self.env['connect.message'].sudo().create({
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'status': 'failed', 'message_type': 'sms', 'body': 'Test',
+            'sender_user': self.sender.user.id,
+        }).with_user(self.sender.user)
+        with patch.object(type(message), 'send') as send:
+            with patch.object(type(message), '_check_retry_provider',
+                              side_effect=ValidationError('Original provider')) as guard:
+                with self.assertRaisesRegex(ValidationError, 'Original provider'):
+                    message.action_retry()
+                guard.assert_called_once_with('8x8')
+                send.assert_not_called()
+            with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                              return_value='another-provider'):
+                message.action_retry()
+                send.assert_not_called()
+            message.action_retry()
+            send.assert_called_once_with(
+                recipient='+15550002222', body='Test', res_id=None, res_model=None,
+                outgoing_callerid='+15550001111')
+
     def test_send_posts_the_sms_and_logs_it(self):
         captured, message = self._send(
             {'umid': 'umid-1', 'status': {'code': 'QUEUED'}},
@@ -61,6 +83,22 @@ class TestEightX8Messaging(EightX8TestCommon):
         self.assertIn('bad sender', str(ctx.exception))
         self.assertFalse(self.env['connect.message'].sudo().search(
             [('message_sid', '=', 'umid-2')]))
+
+    def test_address_ownership_survives_coinstallation(self):
+        rows = self.env['connect.message']
+        self.assertIn(self.number.phone_number, rows._owned_message_addresses())
+        addresses = [self.number.phone_number]
+        if 'connect.infobip.number' in self.env:
+            other = self.env['connect.infobip.number'].with_context(skip_infobip_sync=True).create({
+                'phone_number': '+15550005554', 'number_key': 'sms-owned', 'capabilities': 'SMS'})
+            addresses.append(other.phone_number)
+        batch = rows.create([{'status': 'sent', 'from_number': value, 'to_number': '+15550009999'}
+                             for value in addresses])
+        self.assertEqual(batch.mapped('direction'), ['outgoing'] * len(batch))
+        batch[0].from_number = '+15550003333'
+        self.assertEqual(batch[0].direction, 'incoming')
+        batch.write({'status': 'received'})
+        self.assertEqual(batch.mapped('direction'), ['incoming'] * len(batch))
 
     def test_default_sms_sender_is_used_without_a_callerid(self):
         self.env['connect.8x8.outgoing_callerid'].search([]).unlink()
