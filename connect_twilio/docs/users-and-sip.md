@@ -67,6 +67,28 @@ uses the older domain-level endpoints. Check their availability in that
 account first. A change uses one API path only. The compatibility option
 is cleared after application.
 
+### Manage SIP IP access lists
+
+In **Twilio → SIP IP access lists**, click **New**. Use **Find lists** and
+**Load from Twilio** with a specific AL identifier for an existing list.
+A load replaces your draft with the verified remote list and its members.
+For a new list, give it a name and a change reference. Choose **Review
+change**, inspect the scope and click **Apply to Twilio**. Publication
+uses the same settings and callback checks as SIP domain access.
+
+Add or edit one IPv4 host or CIDR range at a time. Use a network boundary
+such as 192.0.2.0/28. A single host uses /32. The review shows the address
+count and affected SIP domains and trunks. Check every consumer before
+confirming. An address change affects every associated endpoint.
+Read access to these resources in Twilio is needed to verify the impact.
+
+To stop using a list on a particular domain, remove the mapping on the
+domain. An attached list cannot lose its last entry. Only an empty,
+unattached list created by Connect can be deleted in Twilio. A local
+deletion has no remote effect. If a change is unconfirmed, check Twilio
+and reload the list. When creation timed out, identify the exact AL SID
+in Twilio. Never repeat a creation just because the name was not found.
+
 ## Per-user telephony setup
 
 Editing a PBX user, the Twilio integration adds these fields.
