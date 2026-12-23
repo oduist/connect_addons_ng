@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 import re
 from datetime import timedelta
 
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
 
 from twilio.twiml.voice_response import VoiceResponse
 
@@ -49,11 +47,13 @@ class Call(models.Model):
     @api.model
     def on_call_status(self, params):
         """Twilio webhook adapter: map params, delegate to core, handle Twilio-specific logic."""
-        self = self.sudo()
-        # Channel processing via Twilio adapter → core
         channel = self.env['connect.channel'].on_call_status(params)
+        self = self.sudo()
         if not channel:
-            logger.error('No channel returned from on_call_status!')
+            return False
+        # A child callback can precede its parent. Do not register a
+        # second call or post a premature CRM note for this leg.
+        if channel.parent_sid and not channel.parent_channel and not channel.call:
             return False
 
         # Extract Twilio-specific error data
@@ -67,12 +67,14 @@ class Call(models.Model):
 
         # Core call processing
         call_id = self.process_call_event(channel, error_data)
+        if channel.call and not channel.parent_sid:
+            channel._twilio_link_waiting_children()
 
         # Twilio-specific: Desktop notification for incoming SIP calls
         if (channel.call
                 and channel.call.direction == 'incoming'
                 and params.get('CallStatus') == 'initiated'
-                and params.get('To', '').startswith('sip:')):
+                and (params.get('To') or '').startswith('sip:')):
             channel.connect_notify()
 
         # Twilio-specific: Price fetching on call end
@@ -108,23 +110,7 @@ class Call(models.Model):
 
     @api.model
     def on_vm_recording_status(self, params):
-        debug(
-            self.sudo(),
-            'On recording status: %s' % json.dumps(params, indent=2),
-        )
-        channel = self.sudo().env['connect.channel'].search(
-            [('sid', '=', params['CallSid'])]
-        )
-        if channel and channel.call:
-            channel.call.write(
-                {
-                    'voicemail_url': params.get('RecordingUrl'),
-                    'voicemail_duration': int(
-                        params.get('RecordingDuration')
-                    ),
-                }
-            )
-        return True
+        return self.env['connect.recording']._twilio_completion(params, voicemail=True)
 
     def save_call_price(self, call, params):
         """Mark call as needing price fetch (will be processed by cron job)"""
@@ -247,57 +233,3 @@ class Call(models.Model):
                     'Error fetching price for call %s: %s', call.id, e
                 )
         debug(self, 'Batch price fetch completed')
-
-    def transfer(self, user=None):
-        from twilio.twiml.voice_response import VoiceResponse, Dial, Sip, Conference
-        import uuid
-
-        self.ensure_one()
-        # Get the PBX user doing transfer
-        if not user:
-            user = self.env.user.connect_user
-            user = (
-                self.channels[0].caller_pbx_user
-                or self.channels[0].called_pbx_user
-            )
-        user_channel = self.channels.filtered(
-            lambda x: (
-                x.caller_pbx_user == user or x.called_pbx_user == user
-            )
-        )
-        if not user_channel:
-            logger.warning(
-                'Cannot get user channel for call %s for user %s',
-                self.id,
-                user.name,
-            )
-            return
-        other_channel = self.channels - user_channel
-        if len(other_channel) != 1:
-            logger.warning(
-                'Cannot transfer call, number of other channels: %s',
-                len(other_channel),
-            )
-            return
-        client = self.env['connect.settings'].get_client()
-        conf_id = uuid.uuid4().hex
-
-        def transfer_other():
-            response = VoiceResponse()
-            response.say('Transfer')
-            dial = Dial()
-            dial.conference('user-{}-{}'.format(user.id, conf_id))
-            response.append(dial)
-            client.calls(other_channel.sid).update(twiml=response)
-
-        def transfer_user():
-            response = VoiceResponse()
-            response.say('Transfer')
-            dial = Dial()
-            sip = Sip('sip:user@devmax17.sip.twilio.com')
-            dial.append(sip)
-            response.append(dial)
-            client.calls(user_channel.sid).update(twiml=response)
-
-        transfer_user()
-        transfer_other()

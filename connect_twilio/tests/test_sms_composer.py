@@ -44,9 +44,15 @@ class TestTwilioSmsComposer(TwilioTestCommon):
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',
                                         'account_sid': 'test-account', 'to_number': self.contact.phone,
-                                        'body': 'Try again'})
+                                        'body': 'Try again', 'sender_user': self.env.uid})
         self.assertEqual(receipt.direction, 'outgoing')
+        settings = self.env['connect.settings'].sudo()
         with patch.object(type(self.messages), 'send') as send:
+            settings.set_param('account_sid', 'different-account')
+            with self.assertRaisesRegex(ValidationError, 'original Twilio account'):
+                receipt.action_retry()
+            send.assert_not_called()
+            settings.set_param('account_sid', receipt.account_sid)
             receipt.action_retry()
             send.assert_called_once()
             self.assertEqual(send.call_args.kwargs['outgoing_callerid'], self.number.phone_number)

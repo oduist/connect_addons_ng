@@ -9,6 +9,8 @@ import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {listenForVoiceNotes} from "./voice_notes"
+import {prepareWhatsappDial} from "./whatsapp_dial"
 
 const uid = user.userId
 
@@ -394,6 +396,7 @@ export class Phone extends Component {
         })
 
         onWillUnmount(() => {
+            this.stopVoiceNotes?.()
             window.removeEventListener("resize", this._onViewportResize)
         })
     }
@@ -710,7 +713,9 @@ export class Phone extends Component {
             this.state.isContactList = false
             this.state.callPhoneNumber = phone
             await this.searchPartner(phone)
-            this.makeCall({...props, phone})
+            if (!this.state.inCall) {
+                this.makeCall({...props, phone})
+            }
         }
     }
 
@@ -1020,6 +1025,7 @@ export class Phone extends Component {
             }
 
             self.state.callPhoneNumber = phoneNumber
+            self.listenForVoiceNotes(session)
 
             let ended = false
             session.on("accept", async function (data) {
@@ -1153,10 +1159,11 @@ export class Phone extends Component {
         const syncParams = self.getJsonCallData()
         self.bc.postMessage({event: "tbcSync", params: syncParams})
 
-        const params = {
+        const params = props.whatsappParams || {
             To: phoneNumber,
             Called: phoneNumber,
         }
+        self.state.isWhatsapp = !!props.whatsappParams
 
         // A call needs microphone access (getUserMedia). If the device is not
         // registered, or the mic can't be acquired, connect() throws here —
@@ -1184,6 +1191,7 @@ export class Phone extends Component {
             return
         }
 
+        self.listenForVoiceNotes(self.session)
         // Surface call-level errors (e.g. media/ICE failures) during the call.
         self.session.on("error", function (error) {
             cerror('Call error:', {
@@ -1245,7 +1253,16 @@ export class Phone extends Component {
         this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
+    listenForVoiceNotes(session) {
+        this.stopVoiceNotes?.()
+        if (this.props.token_data.voice_messages) {
+            this.stopVoiceNotes = listenForVoiceNotes(session, this.notification)
+        }
+    }
+
     async endCall() {
+        this.stopVoiceNotes?.()
+        this.stopVoiceNotes = null
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
         this.state.isDialingPanel = false
@@ -1402,6 +1419,21 @@ export class Phone extends Component {
 
     getCalls() {
         this.bus.trigger('busCallsGetCalls')
+    }
+
+    async _onClickWhatsappCall() {
+        if (this.state.inCall || this.checkingWhatsapp) return
+        this.checkingWhatsapp = true
+        try {
+            const dial = await prepareWhatsappDial(this.orm, this.state)
+            if (!dial) return
+            this.state.phoneNumber = ""
+            this.state.dialMatch = null
+            if (this.phoneInput.el) this.phoneInput.el.value = ""
+            await this.prepareCall(dial)
+        } finally {
+            this.checkingWhatsapp = false
+        }
     }
 
     _onClickMakeCall(ev) {

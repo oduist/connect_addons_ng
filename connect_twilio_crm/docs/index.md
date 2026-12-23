@@ -9,12 +9,16 @@ simply adds one routing option.
 
 ## What it does
 
-The module contributes a single model extension: it adds **CRM Lead** as a
-destination on Twilio's message-configuration model.
+The bridge adds **CRM Lead** to message routing and checks for competing
+open leads across companies before posting a message. If several leads
+match or the only lead belongs to another company, review the receipt in
+Twilio Messages. Files stay on the receipt and require access to the linked
+lead when one is selected. An explicit reply to an earlier message uses
+its original document when the addresses and Twilio account match.
 
 - `_inherit = 'connect.twilio.message_configuration'`
 - Adds `('crm.lead', 'CRM Lead')` to the `destination` selection (with
-  `ondelete = 'set default'`).
+  a fallback to the partner destination and cleared model defaults).
 
 With the bridge installed, a Twilio message configuration can route an inbound
 SMS/WhatsApp message to a **CRM Lead** — creating or matching a lead by the

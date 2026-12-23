@@ -138,6 +138,11 @@
                     <button class="o_csp_fab" aria-label="Call" title="Call" t-on-click="_onClickMakeCall">
                         <t t-call="connect_twilio.icon_phone"/>Call
                     </button>
+                    <button t-if="state.phoneNumber and props.token_data.browser_whatsapp"
+                            class="o_csp_mini o_csp_wa_call" aria-label="Call via WhatsApp" title="Call via WhatsApp"
+                            t-on-click="_onClickWhatsappCall">
+                        <t t-call="connect_twilio.icon_whatsapp"/>Call
+                    </button>
                     <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send WhatsApp" title="Send WhatsApp"
                             t-on-click="_onClickSendWhatsapp">
                         <t t-call="connect_twilio.icon_whatsapp"/>

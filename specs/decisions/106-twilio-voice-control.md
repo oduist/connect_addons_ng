@@ -1,0 +1,75 @@
+# 106 — Twilio live call control, reconciliation and routing
+
+## Context
+
+A Connect call can have several legs, including a browser or SIP callback,
+a customer, competing agents and a transferred leg. The existing call_sid
+on the call identifies the leg selected for pricing. Users may edit a call
+record. Neither that SID nor a browser-supplied SID is authority to hang up.
+A canceled queued call may have no callback and AMD may precede call status.
+
+## Decision
+
+Bind Twilio activity to the account and SID on the provider extension of
+connect.channel. Reuse the shared call and channel ledger. An operator must
+have access to the call and a participating live channel. Admins can act
+within the selected companies. Resolve the root on the server and verify
+its state with Twilio before changing it. For a recipient also recheck
+the active child leg because an earlier transfer can leave a stale
+participant in the local history. Keep cancellation distinct from
+hangup so a pending cancellation cannot end a newly connected conversation.
+Do not repeat a write following an ambiguous REST error. Retire the unused
+transfer prototype with a fixed SIP target. Keep the existing authenticated
+softphone forwarding path (ADR-064).
+
+Record the originating channel and call immediately. Merge REST snapshots
+and callback events through the Twilio adapter, ignoring stale or duplicate
+progress. Keep child legs with their parent and store AMD on the called
+leg. On-demand recovery and opt-in polling concern linked calls. An
+administrator can explicitly recover a missing call by SID, without an
+account-wide import. Reconciliation never originates a call.
+
+## Routing
+
+Adapt the EE manager-first, mobile fallback and SIP auto-answer features in
+connect_twilio. The manager gets one bounded attempt on the preferred
+enabled endpoint before the original IVR. A separate signed action URL
+resumes the IVR without revisiting that step. A user's mobile fallback is a
+step between their SIP/browser endpoints and voicemail. Never bridge a
+WhatsApp call to the PSTN. Only a configured SIP click-to-call to the
+operator may request auto-answer, with an X-prefixed header. AMD on the
+external Number uses its own signed POST endpoint. All new routing,
+detection and polling options are opt-in. No new Odoo model is needed.
+
+[Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource) ·
+[Number and AMD](https://www.twilio.com/docs/voice/twiml/number) ·
+[SIP headers](https://www.twilio.com/docs/api/errors/13252)
+
+### Synchronous click-to-call
+
+Apply the per-cursor replay guard from ADR-109 to a direct CreateCall.
+Keep synchronous visibility of the accepted SID. Reject a response for a
+different account. Reuse an existing signed event for the same leg even
+when it committed before the originating transaction saw its HTTP reply.
+
+### Recording and transfer controls on the softphone
+
+Enforce the current account and active companies on the existing browser
+actions as well. Use the channel's account binding to validate returned
+recordings, the selected peer, and remote changes. Preserve control of
+older, unbound Twilio channels while they finish. Never jump to a
+different account while following parent relationships. Reuse an accepted
+recording start or transfer on an Odoo transaction retry. A missing
+acknowledgment must be checked before the operator tries again.
+
+## Ordinary recording completion and voicemail
+
+Accept callbacks only as the webhook principal. Use the current account and
+the provider snapshot for the call, recording and audio location. A submitted
+RecordingUrl or duration cannot direct the authenticated player. Process
+completed recordings only. Pin the account on the recording and use a
+nullable (account, SID) key on the shared ledger to serialize duplicate
+deliveries without imposing a constraint on other providers or rewriting
+historical rows. Keep legacy rows on their original call. A previously saved
+row and a recording from another account cannot be relinked by a callback.
+Conference callbacks still use their own conference identity (ADR-108).

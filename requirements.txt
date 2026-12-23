@@ -1,7 +1,7 @@
 httpx
 openai
 pyjwt
-twilio
+twilio>=9.14.1,<10
 vonage
 telnyx
 pynacl

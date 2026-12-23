@@ -3,6 +3,8 @@ from datetime import timedelta
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
+from .whatsapp import is_phone
+
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
          'sent': 5, 'delivered': 6, 'read': 7}
 ERRORS = ('failed', 'undelivered')
@@ -20,6 +22,10 @@ class MessageEvent(models.Model):
     error_code = fields.Char()
     error_message = fields.Char()
     processed = fields.Boolean(default=False, index=True)
+    service_sid = fields.Char()
+    sender = fields.Char()
+    recipient = fields.Char()
+    verified = fields.Boolean()
 
     if release.version_info[0] >= 19:
         _event_unique = models.Constraint('UNIQUE(account_sid, message_sid, status)',
@@ -44,7 +50,7 @@ class MessageEvent(models.Model):
         return self.browse(row[0] if row else [])
 
     @api.model
-    def _ingest(self, data):
+    def _ingest(self, data, *, verified=False):
         account = data.get('AccountSid')
         sid = data.get('MessageSid') or data.get('SmsSid')
         status = (data.get('MessageStatus') or data.get('SmsStatus') or '').lower()
@@ -53,7 +59,34 @@ class MessageEvent(models.Model):
             return False
         event = self._claim(account, sid, status, data.get('ErrorCode'), data.get('ErrorMessage'))
         if event:
+            if verified:
+                event.write({'verified': True, 'service_sid': data.get('MessagingServiceSid'),
+                             'sender': data.get('From'), 'recipient': data.get('To')})
             event._apply()
+        elif verified and data.get('From'):
+            # A repeated state can be the first callback to include a sender.
+            msg = self.env['connect.message'].search([
+                ('account_sid', '=', account), ('message_sid', '=', sid), ('direction', '=', 'outgoing'),
+                ('twilio_sender_policy', '!=', False), '|',
+                ('twilio_actual_sender', '=', False), ('twilio_sender_policy', '=', 'rcs')], limit=2)
+            if not msg:
+                # The send may still be uncommitted. Enrich its earlier
+                # status-only event, without replacing an address already seen.
+                pending = self.search([('account_sid', '=', account), ('message_sid', '=', sid),
+                                       ('status', '=', status), ('processed', '=', False),
+                                       ('verified', '=', True), ('sender', '=', False)], limit=1)
+                if (pending and (not pending.recipient or pending.recipient == data.get('To'))
+                        and (not pending.service_sid or pending.service_sid == data.get('MessagingServiceSid'))):
+                    pending.write({'sender': data['From'], 'recipient': data.get('To'),
+                                   'service_sid': data.get('MessagingServiceSid')})
+            elif len(msg) == 1:
+                try:
+                    binding = msg._service_identity(data.get('MessagingServiceSid'), data.get('From'),
+                                                    data.get('To'), signed=True, status=status)
+                except ValidationError:
+                    return False
+                if binding:
+                    msg.write(binding)
         return True
 
     def _apply(self):
@@ -66,8 +99,24 @@ class MessageEvent(models.Model):
             if not message:
                 # The sending transaction may still be open.
                 continue
+            if event.status in ('link-preview', 'link-click'):
+                event._apply_link(message)
+                continue
+            if message.twilio_sender_policy and not event.verified and message.twilio_sender_policy != 'schedule':
+                event.unlink()
+                continue
+            if event.verified and (message.twilio_sender_policy or event.service_sid):
+                try:
+                    binding = message._service_identity(event.service_sid, event.sender, event.recipient,
+                                                        signed=True, status=event.status)
+                except ValidationError:
+                    # Do not let a conflicting callback reserve the genuine status.
+                    event.unlink()
+                    continue
+                if binding:
+                    message.write(binding)
             message._apply_twilio_status(event.status, event.error_code, event.error_message)
-            event.processed = True
+            event.write({'processed': True, 'sender': False, 'recipient': False})
 
     @api.model
     def _reconcile(self):
@@ -77,7 +126,7 @@ class MessageEvent(models.Model):
                               order='write_date, id', limit=200)
         pending._apply()
         # Round-robin unknown SIDs so they cannot starve the next batch.
-        pending.filtered(lambda e: not e.processed).write({'processed': False})
+        pending.exists().filtered(lambda e: not e.processed).write({'processed': False})
 
 
 class WhatsAppPermission(models.Model):
@@ -92,10 +141,13 @@ class WhatsAppPermission(models.Model):
     decision = fields.Selection([('accepted', 'Accepted'), ('rejected', 'Rejected')],
                                 required=True)
     expires_at = fields.Datetime()
+    sender_sid = fields.Char(readonly=True, copy=False)
 
     @api.model
     def _record_reply(self, message, data):
-        if (message.body != 'VOICE_CALL_REQUEST'
+        if (not is_phone(message.to_number) or not is_phone(message.from_number)
+                or message.message_type != 'WhatsApp' or data.get('Body') != 'VOICE_CALL_REQUEST'
+                or message.body != 'VOICE_CALL_REQUEST'
                 or data.get('ButtonPayload') not in ('ACCEPTED', 'REJECTED')):
             return
         accepted = data['ButtonPayload'] == 'ACCEPTED'
@@ -103,6 +155,7 @@ class WhatsAppPermission(models.Model):
         self.create({
             'account_sid': message.account_sid, 'message_sid': message.message_sid,
             'sender': message.to_number, 'recipient': message.from_number,
+            'sender_sid': message.twilio_wa_registration,
             'decision': 'accepted' if accepted else 'rejected',
             'expires_at': fields.Datetime.now() + timedelta(days=7) if accepted and temporary else False,
         })
@@ -115,6 +168,9 @@ class WhatsAppPermission(models.Model):
         ], limit=1)
         if not decision:
             return 'unknown'
+        registration = self.env['connect.whatsapp_sender']._registration(account, sender)
+        if registration.status == 'REMOVED' or decision.sender_sid != registration.sid:
+            return 'unknown'
         if decision.expires_at and decision.expires_at <= fields.Datetime.now():
             return 'expired'
         return decision.decision
@@ -122,5 +178,7 @@ class WhatsAppPermission(models.Model):
     @api.model
     def _require_grant(self, sender, recipient):
         account = self.env['connect.settings'].get_param('account_sid')
+        if not is_phone(sender) or not is_phone(recipient):
+            raise ValidationError('WhatsApp calling requires two international phone numbers.')
         if not account or self._state(account, sender, recipient) != 'accepted':
             raise ValidationError('Request WhatsApp calling permission from this customer first.')
