@@ -68,6 +68,10 @@ class MessagingConsent(models.Model):
     zip_code = fields.Char('Postal code', size=16)
     contact_state = fields.Selection(SYNC, 'Contact export', readonly=True)
     contact_error = fields.Char('Contact result', readonly=True)
+    may_export = fields.Boolean(compute='_compute_may_export')
+
+    def _compute_may_export(self):
+        self.may_export = self.env['connect.settings'].get_param('twilio_manage_consent')
 
     if release.version_info[0] >= 19:
         _scope_unique = models.Constraint(UNIQUE, DUPLICATE)
@@ -122,9 +126,9 @@ class MessagingConsent(models.Model):
         # forces a fresh transaction snapshot before either decision is used.
         self.env.cr.execute("""
             INSERT INTO connect_twilio_messaging_consent
-                (account_sid, region, recipient, sender, decision, next_source, create_uid, create_date,
+                (account_sid, region, recipient, sender, decision, next_source, quiet_channel, create_uid, create_date,
                  write_uid, write_date)
-            VALUES (%s, %s, %s, %s, 'unknown', 'offline', %s, NOW() AT TIME ZONE 'UTC',
+            VALUES (%s, %s, %s, %s, 'unknown', 'offline', 'SMS', %s, NOW() AT TIME ZONE 'UTC',
                     %s, NOW() AT TIME ZONE 'UTC')
             ON CONFLICT (account_sid, region, recipient, sender)
             DO UPDATE SET sender = EXCLUDED.sender RETURNING id
@@ -146,7 +150,9 @@ class MessagingConsent(models.Model):
         if msg.message_type == 'RCS' and (not msg.messaging_service_sid or not address.startswith('rcs:')):
             return False
         kind = data.get('OptOutType')
-        if not kind and not any(data.get(k) for k in ('ButtonPayload', 'ButtonText', 'InteractiveData')):
+        if any(data.get(k) for k in ('ButtonPayload', 'ButtonText', 'InteractiveData')) and kind != 'STOP':
+            return False
+        if not kind:
             text = (data.get('Body') or '').strip().upper()
             kind = 'STOP' if text in STOP else False
         if kind not in ('STOP', 'START', 'HELP'):
@@ -227,7 +233,7 @@ class MessagingConsent(models.Model):
             # The composing transaction can predate a STOP committed by another
             # worker. Check a fresh snapshot in addition to its own local changes.
             with self._independent_cursor() as cr:
-                reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args, strict=False)
+                reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args)
         if reason:
             raise DeliveryBlocked('Check recipient eligibility.' if staged else reason)
 

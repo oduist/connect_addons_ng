@@ -89,7 +89,8 @@ and service rows. Check scheduled messages separately.
 
 With access to [Compliance Toolkit](https://www.twilio.com/docs/messaging/features/compliance-toolkit)
 and Compliance Signals, check one US recipient on the consent form
-using the channel, use case, optional ZIP and send time. An empty time
+using the channel, use case, optional ZIP and send time. The channel
+defaults to SMS on new records. An empty time
 means now. Check again if any inputs change.
 
 Automatic checks are off by default. Choose a common intent only if it

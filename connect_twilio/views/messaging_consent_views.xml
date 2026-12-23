@@ -33,15 +33,16 @@
         <field name="arch" type="xml">
             <form string="Messaging consent" duplicate="0">
                 <header>
-                    <button type="object" name="action_opt_out" string="Record opt-out" class="btn-primary"
+                    <field name="may_export" invisible="1"/>
+                    <button type="object" name="action_opt_out" string="Record opt-out"
                             confirm="Block new messages on this route? Review any scheduled messages separately."/>
                     <button type="object" name="action_opt_in" string="Record opt-in"
                             confirm="Confirm that the current recipient granted consent for this scope and the evidence reference is correct."/>
                     <button type="object" name="action_export_consent" string="Export consent"
-                            invisible="region != 'us1' or decision not in ['opt-in', 'opt-out'] or sender == '*'"
+                            invisible="not may_export or region != 'us1' or decision not in ['opt-in', 'opt-out'] or sender == '*'"
                             confirm="Send this decision to Twilio? An opt-in may lift an existing STOP."/>
                     <button type="object" name="action_export_contact" string="Export contact"
-                            invisible="region != 'us1' or not zip_code or not country_code"
+                            invisible="not may_export or region != 'us1' or not zip_code or not country_code"
                             confirm="Send this recipient, country and postal code to Twilio?"/>
                 </header>
                 <sheet>

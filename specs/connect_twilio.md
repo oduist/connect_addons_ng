@@ -1751,4 +1751,5 @@ or redirects, require a valid complete report and keep a per-number
 a ComplianceSignals Check with QUIET_HOURS, an intent or the message
 body and any scheduled time. An ambiguous response blocks delivery.
 Admins also have a manual use-case check on a saved consent with a ZIP,
-time and channel. No signal acts as consent.
+time and channel. Recheck consent after a remote quiet hours evaluation.
+No signal acts as consent.

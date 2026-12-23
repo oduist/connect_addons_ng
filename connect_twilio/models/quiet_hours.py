@@ -92,6 +92,9 @@ class QuietHoursSettings(models.Model):
             raise DeliveryBlocked(UNKNOWN) from None
         if active:
             raise DeliveryBlocked('US quiet hours apply. Choose a different send time.')
+        # A STOP can arrive during the external check.
+        self.env[CONSENT].sudo().with_context({})._require(self.get_param('account_sid'), payload,
+                                                            staged=bool(payload.get('media_url')))
 
 
 class ConsentQuietHours(models.Model):
