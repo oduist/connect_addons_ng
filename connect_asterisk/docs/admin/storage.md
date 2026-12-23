@@ -49,7 +49,10 @@ Use an independent, protected backup for recovery from accidental deletion.
 ## Playback and recovery
 
 The recording permissions also apply to archive playback. Operators see
-audio after the PBX confirms its call leg. For a blind transfer, the
+audio after the PBX confirms its call leg. During a module upgrade the
+recordings remain hidden from operators until Odoo loads the Asterisk
+access fields. Upgrade Connect and Connect Asterisk together.
+For a blind transfer, the
 employee who left cannot play a separate recording that began after
 the transfer. Connect administrators retain access for review.
 

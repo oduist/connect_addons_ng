@@ -3,8 +3,13 @@
     <record id="rule_pbx_recording_participants" model="ir.rule">
         <field name="name">Oduist PBX recording participants</field>
         <field name="model_id" ref="connect.model_connect_recording"/>
+        <!-- During a core upgrade the stored rule can load before our fields.
+             Keep Asterisk media closed until the complete model is available. -->
         <field name="domain_force">
             ([(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            else [('source', '!=', 'asterisk')]
+            if 'asterisk_scope' not in user.env['connect.recording']
+               or 'asterisk_link_pending' not in user.env['connect.recording']
             else ['|', ('source', '!=', 'asterisk'),
                   '&amp;', ('asterisk_link_pending', '=', False),
                   '&amp;', ('asterisk_scope', '!=', 'private'),

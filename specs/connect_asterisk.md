@@ -153,7 +153,10 @@ that leg's audio. A restore or scheduled refresh rejects retired devices,
 accounts, secrets and reassigned mailbox owners.
 
 The global `rule_pbx_recording_participants` intersects the shared media
-ACL. Ordinary users wait for final linkage (`asterisk_link_pending`) and
+ACL. During a core upgrade the stored rule may load before the Asterisk
+fields. Until both fields exist, the rule excludes all Asterisk media for
+ordinary users and leaves other providers to the core rules.
+Ordinary users wait for final linkage (`asterisk_link_pending`) and
 cannot inherit a later leg through the original caller. The channel flag
 `asterisk_after_transfer` is set on a later answer, when the parent has
 left or if its hangup is reconstructed. Missing answer events also deny

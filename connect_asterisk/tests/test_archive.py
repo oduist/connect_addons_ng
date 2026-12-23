@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.tools.safe_eval import safe_eval
 
 from .common import AsteriskTestCommon
 
@@ -50,6 +51,23 @@ class TestRecordingArchive(AsteriskTestCommon):
                            access_key='test', new_secret='fake-test-secret', keep_local=False, retention_days=30)
         self.client = Bucket()
         self.patch(type(self.store), '_client', lambda _: nullcontext(self.client))
+
+    def test_recording_rule_during_core_upgrade(self):
+        # The installed rule is read while the core registry still lacks our fields.
+        rule = self.env.ref('connect_asterisk.rule_pbx_recording_participants')
+        other = self.env['connect.recording'].create({'source': 'other', 'called_user': self.user.id})
+        records = self.rec | other
+        for available in (set(), {'asterisk_scope'}, {'asterisk_link_pending'}):
+            user = SimpleNamespace(id=self.user.id, has_group=lambda group: False,
+                                   env={'connect.recording': available})
+            domain = safe_eval(rule.domain_force, {'user': user})
+            self.assertEqual(records.filtered_domain(domain), other)
+        # Once the full model is registered, the live rule checks the answering user.
+        self.rec.write({'asterisk_scope': 'answerer'})
+        self.assertTrue(self.rec.with_user(self.user).has_access('read'))
+        self.assertFalse(self.rec.with_user(self.other).has_access('read'))
+        self.rec.write({'asterisk_link_pending': True})
+        self.assertFalse(self.rec.with_user(self.user).has_access('read'))
 
     def test_explicit_opt_in_and_access(self):
         self.items._enqueue(self.rec)
