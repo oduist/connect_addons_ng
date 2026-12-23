@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.1
+- **Version:** 20.0.4.6.4
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -110,6 +110,7 @@ Order: `id desc`
 | Field | Type | Notes |
 |-------|------|-------|
 | `name` | Char | Computed |
+| `started_at` | Datetime | Required, indexed UTC start of the first leg. The provider may supply it at ingestion. Defaults to the Odoo transaction time. |
 | `channels` | One2many | `connect.channel` |
 | `recording` | Many2one | `connect.recording`, computed |
 | `transcript` | Text | Stored durable call transcript |
@@ -173,7 +174,7 @@ Order: `id desc`
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
-| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
+| `process_call_event(channel, error_data=None, *, started_at=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
@@ -218,7 +219,7 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri` (ADR-051). |
-| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, both updates and parent links use the oldest row. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
@@ -229,6 +230,12 @@ Order: `id desc`
 | `_check_softphone_recording_active()` | Reject runtime controls for completed/busy/failed/no-answer/canceled channels. |
 | `_dispatch_softphone_recording(payload, action)` | Shared dispatcher behind the three RPCs: routes to the provider hook `_softphone_recording_<action>_<provider>` (from `payload['provider']`), else answers unsupported. |
 | `_softphone_recording_payload(supported=True)` / `_softphone_recording_unsupported()` | Build the normalized state/support payload returned to the softphone. |
+
+Set `resolve_pbx_users=False` on a normalized event when the adapter
+supplies explicit user IDs and bare numbers must not be interpreted as
+provider login names. `_answering_user()` prefers the account saved on
+the answering leg. Adapters that supply only a PBX user retain the
+linked-account fallback. An adapter may require historical attribution.
 
 **What `process_channel_event()` refuses to overwrite.** Click-to-call creates
 the outgoing leg itself and knows two things the provider's status callback for
@@ -315,6 +322,10 @@ single-installed-provider fallback (see `_get_message_provider()`).
 ---
 
 ### 5. recording.py - `connect.recording`
+
+`_has_transcription_media()` checks for an attachment or media URL.
+A provider that retrieves private audio through `_fetch_media_to()` can
+also report verified, unexpired remote media through this hook.
 
 Inherits: `mail.thread`, `mail.activity.mixin`
 Order: `id desc`
@@ -460,7 +471,8 @@ links).
 | `_get_name()` | Compute name from linked res.users |
 | `_pbx_number_fields()` | Provider hook (`@api.model`): names of Char fields on connect.user holding a provider extension number. Returns `[]` in core; provider modules append their field (`twilio_exten_number`, `freeswitch_exten_number`, `asterisk_exten_number`). |
 | `get_pbx_number()` | First non-empty provider extension number of this user (iterates `_pbx_number_fields()`). Used e.g. by `connect.channel._get_channel_numbers()`. |
-| `get_user_by_exten_number()` | Lookup connect.user by extension number; searches across all `_pbx_number_fields()`, so it works with any combination of installed providers. |
+| `get_user_by_exten_number()` | Lookup connect.user by extension number across all `_pbx_number_fields()`. |
+| `_directory_hidden_numbers()` | Provider hook mapping number fields to sets of Connect user IDs. Both directory search and exact lookup exclude these numbers from matching and from the returned fields, preserving visible numbers from other providers. |
 | `search_directory(query, limit=10)` | Colleague directory for the softphones: matches `name` or any `_pbx_number_fields()` extension and returns a hand-built `{id, name, user_id, exten_number}` per hit. Gated on `connect.group_user`/`group_admin`, then runs `sudo()` — the `rule_connect_user_own` record rule otherwise resolves only the caller's own record, and widening it would expose the credentials provider modules hang off this model (`connect_twilio.password`/`username`/`sid`). The payload is an explicit dict, so a new field on `connect.user` can never leak through it. See ADR-063. |
 | `get_user_by_uri()` | No-op in core (returns empty recordset). Integration modules override to lookup connect.user by SIP URI or client identity. |
 | `manage_group()` | Add/remove security groups on linked res.users |
@@ -892,7 +904,14 @@ record rules apply to all aggregations. The pivot counts call IDs, sums
 `duration` and averages the stored Float `average_seconds` (including zero
 seconds). `contact_country` follows the current partner country and
 `recording_ids` is the inverse of `connect.recording.call`. The calendar
-uses `create_date`. Providers extend the search view for their own outcomes.
+uses `started_at`. Providers extend the search view for their own outcomes.
+
+On upgrade `_init_column` fills `started_at` from the original `create_date`
+before the required constraint is applied. Audit timestamps remain intact.
+The history, widget order, graph, date filters, day grouping and dashboard
+share this start time. Widget results retain `create_date` as well.
+The server controls the timestamp for ordinary users, including context
+defaults. Repeat events and subsequent legs never move it.
 
 When several devices ring together, a connected child leg takes priority
 over a declined or timed-out sibling in the live call status. A ringing

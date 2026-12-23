@@ -1,0 +1,148 @@
+<odoo>
+    <record id="pbx_trace_call" model="ir.ui.view">
+        <field name="name">connect.call.asterisk.trace</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <field name="asterisk_has_trace" invisible="1" groups="connect.group_admin"/>
+                <button name="action_pbx_trace" type="object" icon="stethoscope"
+                        string="PBX Diagnostics" class="oe_stat_button" groups="connect.group_admin"
+                        invisible="not asterisk_has_trace"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="pbx_trace_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.trace.list</field>
+        <field name="model">connect.asterisk.trace</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false" edit="false">
+                <field name="local_time"/>
+                <field name="observed_at" optional="hide"/>
+                <field name="channel_name"/>
+                <field name="kind" widget="badge" decoration-info="kind in ['channel','sip']"
+                       decoration-warning="kind == 'log'" decoration-success="kind == 'media'"/>
+                <field name="detail"/>
+                <field name="log_id" optional="hide"/>
+                <field name="sip_key" optional="hide"/>
+                <field name="cause" optional="hide" invisible="kind != 'hangup'"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_trace_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.trace.form</field>
+        <field name="model">connect.asterisk.trace</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false" edit="false">
+                <sheet>
+                    <h2><field name="detail"/></h2>
+                    <group>
+                        <group>
+                            <field name="observed_at"/>
+                            <field name="millisecond"/>
+                            <field name="kind"/>
+                            <field name="log_id" invisible="not log_id"/>
+                            <field name="sip_key" invisible="not sip_key"/>
+                            <field name="cause" invisible="kind != 'hangup'"/>
+                        </group>
+                        <group>
+                            <field name="call_id"/>
+                            <field name="channel_id"/>
+                            <field name="channel_name"/>
+                            <field name="peer"/>
+                        </group>
+                    </group>
+                    <group string="RTP audio" invisible="kind != 'media'">
+                        <group>
+                            <field name="rx_packets"/>
+                            <field name="tx_packets"/>
+                            <field name="lost"/>
+                            <field name="remote_lost"/>
+                        </group>
+                        <group>
+                            <field name="loss_pct"/>
+                            <field name="rx_jitter"/>
+                            <field name="tx_jitter"/>
+                            <field name="has_rtt" invisible="1"/>
+                            <field name="rtt_ms" invisible="not has_rtt"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="pbx_trace_search" model="ir.ui.view">
+        <field name="name">connect.asterisk.trace.search</field>
+        <field name="model">connect.asterisk.trace</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="detail"/>
+                <field name="peer"/>
+                <field name="channel_name"/>
+                <field name="call_id"/>
+                <field name="log_id"/>
+                <field name="sip_key"/>
+                <filter name="log" string="Asterisk log" domain="[('kind','=','log')]"/>
+                <filter name="route" string="Dialplan and routes" domain="[('kind','in',['route','dialplan'])]"/>
+                <filter name="sip" string="SIP" domain="[('kind','=','sip')]"/>
+                <filter name="hangup" string="Hangup" domain="[('kind','=','hangup')]"/>
+                <filter name="media" string="RTP" domain="[('kind','=','media')]"/>
+                <separator/>
+                <filter name="loss" string="Packet loss" domain="['|',('lost','&gt;',0),('remote_lost','&gt;',0)]"/>
+                <filter name="rtt" string="RTCP measured" domain="[('has_rtt','=',True)]"/>
+                <separator/>
+                <filter name="provider" string="Provider legs" domain="[('peer','=like','provider-%')]"/>
+                <separator/>
+                <filter name="period" string="Date" date="observed_at"/>
+                <group>
+                    <filter name="group_by_peer" string="Peer" context="{'group_by': 'peer'}"/>
+                    <filter name="group_by_channel" string="Channel" context="{'group_by': 'channel_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="pbx_quality_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.trace.quality</field>
+        <field name="model">connect.asterisk.trace</field>
+        <field name="priority">24</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false" edit="false" default_order="observed_at desc,id desc">
+                <field name="observed_at"/>
+                <field name="peer"/>
+                <field name="call_id"/>
+                <field name="rx_packets"/>
+                <field name="tx_packets"/>
+                <field name="lost" decoration-danger="lost &gt; 0"/>
+                <field name="remote_lost" decoration-danger="remote_lost &gt; 0"/>
+                <field name="loss_pct"/>
+                <field name="rx_jitter"/>
+                <field name="tx_jitter"/>
+                <field name="has_rtt" column_invisible="True"/>
+                <field name="rtt_ms" invisible="not has_rtt"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_quality_graph" model="ir.ui.view">
+        <field name="name">connect.asterisk.trace.graph</field>
+        <field name="model">connect.asterisk.trace</field>
+        <field name="arch" type="xml">
+            <graph type="line" string="Call Quality" sample="0">
+                <field name="observed_at" interval="day"/>
+                <field name="peer"/>
+                <field name="rx_jitter" type="measure"/>
+            </graph>
+        </field>
+    </record>
+    <record id="action_pbx_quality" model="ir.actions.act_window">
+        <field name="name">Call Quality</field>
+        <field name="res_model">connect.asterisk.trace</field>
+        <field name="view_mode">list,graph,form</field>
+        <field name="view_id" ref="pbx_quality_list"/>
+        <field name="domain">[('kind','=','media')]</field>
+        <field name="help" type="html">
+            <p>Audio statistics appear after the first managed SIP call with RTP traffic.</p>
+        </field>
+    </record>
+    <menuitem id="menu_pbx_quality" name="Call Quality" parent="menu_pbx_diagnostics"
+              action="action_pbx_quality" groups="connect.group_admin" sequence="20"/>
+</odoo>

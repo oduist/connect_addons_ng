@@ -1,10 +1,11 @@
 # Asterisk Integration
 
 The `connect_asterisk` module connects Odoo to an **existing Asterisk
-PBX** — FreePBX, Issabel or plain Asterisk (13–21). Unlike the
-FreeSWITCH integration, no PBX image is shipped: your dialplan keeps
-working as is, and Odoo only listens to call events and originates
-click-to-call calls.
+PBX** such as FreePBX, Issabel or plain Asterisk. In external mode
+your administrator manages the dialplan. The agent forwards events
+and originates calls. For a dedicated Asterisk server managed from
+Odoo, see [Oduist PBX](oduist-pbx.md) or follow the illustrated
+[Telnyx first call guide](telnyx-first-call.md).
 
 ## How it works
 
@@ -33,6 +34,11 @@ Agent Token is generated automatically.
 | Originate Context | Dialplan context for click-to-call (e.g. `from-internal`) |
 | Upload Recordings | Agent uploads MixMonitor files after hangup |
 
+Leave **Oduist PBX** off when connecting an existing server. Use the
+address of your own agent and a unique token.
+
+![Agent URL, AMI connection and originate context for an existing Asterisk server](images/pbx/agent-settings.png)
+
 When Asterisk is disabled, Odoo acknowledges and skips new event batches.
 Configuration and diagnostic requests remain available. Reload open web
 clients after changing web phone or provider settings.
@@ -57,16 +63,17 @@ classes are deliberately not granted.
 
 ## 4. Run the agent
 
+Set `ODOO_URL`, `AGENT_TOKEN`, `AMI_HOST` and `AMI_PASSWORD` in the
+deployment environment. Set `AGENT_BIND_IP` to a private address on the
+Docker host that Odoo can reach. Use `127.0.0.1` for a proxy on that host.
+
 ```bash
 docker run -d --name connect-asterisk-agent \
-  -e ODOO_URL=https://odoo.example.com \
-  -e AGENT_TOKEN=<agent token> \
-  -e AMI_HOST=<asterisk host> \
-  -e AMI_PASSWORD=<ami password> \
+  -e ODOO_URL -e AGENT_TOKEN -e AMI_HOST -e AMI_PASSWORD \
   -v /var/spool/asterisk/monitor:/var/spool/asterisk/monitor:ro \
   -v connect-asterisk-state:/var/lib/connect-asterisk \
-  -p 8082:8082 \
-  oduist/asterisk-agent:latest
+  -p "${AGENT_BIND_IP:?Set AGENT_BIND_IP}:8082:8082" \
+  oduist/asterisk-agent:2.2.1
 ```
 
 Press **PING AGENT** in the settings form — the status fields should

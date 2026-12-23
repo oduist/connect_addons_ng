@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_asterisk.Supervisor">
+        <main class="o_action overflow-auto o_connect_dashboard o_pbx_supervisor">
+            <div class="cd_body">
+                <t t-set="r" t-value="this.state.report"/>
+                <header class="cd_header">
+                    <div class="me-auto">
+                        <h1 class="h2 mb-1">Live Calls</h1>
+                        <span class="text-muted" t-if="this.state.updated">Updated <t t-out="this.state.updated"/> · every 5 seconds</span>
+                    </div>
+                    <select class="form-select w-auto" aria-label="Queue" t-if="r"
+                            t-on-change="e => this.setFilter('queue', e.target.value)">
+                        <option value="">All queues and direct calls</option>
+                        <option t-foreach="r.choices" t-as="q" t-key="q" t-att-value="q" t-att-selected="q === this.state.queue">
+                            Queue <t t-out="q"/>
+                        </option>
+                    </select>
+                    <button class="btn btn-secondary" t-on-click="this.refresh" title="Refresh calls" aria-label="Refresh calls">
+                        <i class="oi" data-icon="refresh" aria-hidden="true"/>
+                    </button>
+                    <button class="btn btn-secondary" t-on-click="() => this.action.doAction('connect_asterisk.action_pbx_supervision')">
+                        <i class="oi me-2" data-icon="history" aria-hidden="true"/>Supervision history
+                    </button>
+                </header>
+                <div t-if="this.state.error" class="alert alert-danger" role="alert" t-out="this.state.error"/>
+                <t t-if="r &amp;&amp; !this.state.error">
+                    <div t-if="!r.fresh" role="status" class="alert alert-warning mb-0">
+                        The PBX report is out of date. Check the agent connection. Supervision is paused.
+                    </div>
+                    <section class="cd_panel">
+                        <div class="cd_heading">
+                            <h2 class="h4 me-auto mb-0">Current calls (<t t-out="r.calls.length"/>)</h2>
+                            <span t-if="r.pending" role="status" class="fw-semibold">
+                                <t t-if="r.pending === 'active'">Supervision connected. Hang up your phone to leave.</t>
+                                <t t-else="">Waiting for your supervisor phone</t>
+                            </span>
+                        </div>
+                        <div class="table-responsive" t-if="r.calls.length">
+                            <table class="table align-middle mb-0">
+                                <thead><tr><th>Caller</th><th>Destination</th><th>Queue</th><th>Employee</th><th>Status</th>
+                                    <th>Elapsed</th><th t-if="r.source" class="text-end">Supervision</th></tr></thead>
+                                <tbody>
+                                    <t t-foreach="r.calls" t-as="c" t-key="c.id">
+                                        <tr>
+                                            <td><button class="btn btn-link p-0" t-on-click="() => this.openCall(c.call)" t-out="c.caller || 'Anonymous'"/></td>
+                                            <td t-out="c.called || '—'"/><td t-out="c.queue || '—'"/><td t-out="c.operator || '—'"/>
+                                            <td t-out="c.state"/><td t-out="this.duration(c.seconds)"/>
+                                            <td t-if="r.source" class="text-end">
+                                                <t t-if="c.target">
+                                                    <button class="btn btn-secondary btn-sm me-1" t-on-click="() => this.select(c, 'listen')">Listen</button>
+                                                    <button class="btn btn-secondary btn-sm" t-on-click="() => this.select(c, 'whisper')">Whisper</button>
+                                                </t>
+                                                <span t-else="" class="text-muted">Unavailable</span>
+                                            </td>
+                                        </tr>
+                                        <tr t-if="c.target &amp;&amp; this.state.target === c.target">
+                                            <td colspan="7">
+                                                <form class="d-flex gap-2 flex-wrap align-items-end py-2" t-on-submit.prevent="this.submit">
+                                                    <label class="flex-grow-1">Reason for supervision (saved in history)
+                                                        <input class="form-control mt-1" required="required" maxlength="250" t-model="this.state.reason"/>
+                                                    </label>
+                                                    <button type="submit" class="btn btn-primary" t-att-disabled="this.state.busy || !this.state.reason.trim()">Call my phone</button>
+                                                    <button type="button" class="btn btn-secondary" t-on-click="this.cancel">Cancel</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p t-else="" class="o_pbx_empty">No calls in progress.</p>
+                    </section>
+                    <div class="cd_ranks">
+                        <section class="cd_panel">
+                            <h2 class="h4">Queues</h2>
+                            <div class="table-responsive" t-if="r.queues.length">
+                                <table class="table align-middle mb-0">
+                                    <thead><tr><th>Queue</th><th class="text-end">Waiting</th><th class="text-end">Avg. hold</th><th class="text-end">Avg. talk</th></tr></thead>
+                                    <tbody><tr t-foreach="r.queues" t-as="q" t-key="q.number">
+                                        <td t-out="q.number"/><td class="text-end fw-bold" t-out="q.waiting"/>
+                                        <td class="text-end" t-out="this.duration(q.hold)"/><td class="text-end" t-out="this.duration(q.talk)"/>
+                                    </tr></tbody>
+                                </table>
+                            </div>
+                            <p t-else="" class="o_pbx_empty">No queues reported by the PBX.</p>
+                        </section>
+                        <section class="cd_panel">
+                            <h2 class="h4">Operator availability</h2>
+                            <div class="table-responsive" t-if="r.roster.length">
+                                <table class="table align-middle mb-0">
+                                    <thead><tr><th>Employee</th><th>Queue</th><th>Phone</th><th>Status</th>
+                                        <th class="text-end" title="Calls since the last queue statistics reset">Taken</th></tr></thead>
+                                    <tbody><tr t-foreach="r.roster" t-as="a" t-key="a.id">
+                                        <td t-out="a.name"/><td t-out="a.queue"/><td t-out="a.number"/>
+                                        <td><i class="oi me-2" data-icon="circle" aria-hidden="true" t-att-class="{
+                                            'text-success': a.code === 'ready', 'text-primary': ['talking', 'ringing'].includes(a.code),
+                                            'text-muted': !['ready', 'talking', 'ringing'].includes(a.code)}"/><t t-out="a.status"/></td>
+                                        <td class="text-end" t-out="a.taken"/>
+                                    </tr></tbody>
+                                </table>
+                            </div>
+                            <p t-else="" class="o_pbx_empty">No employees assigned to a queue.</p>
+                        </section>
+                    </div>
+                    <div class="cd_heading mt-2">
+                        <h2 class="h3 me-auto mb-0">Call history</h2>
+                        <div class="btn-group" role="group" aria-label="Reporting period">
+                            <button t-foreach="[1,7,30]" t-as="d" t-key="d" type="button"
+                                    t-attf-class="btn {{this.state.days === d ? 'btn-primary' : 'btn-secondary'}}"
+                                    t-att-aria-pressed="this.state.days === d" t-on-click="() => this.setFilter('days', d)">
+                                <t t-if="d === 1">24 hours</t><t t-else=""><t t-out="d"/> days</t>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="cd_ranks">
+                        <section class="cd_panel">
+                            <h2 class="h4">Answered by employee</h2>
+                            <div class="table-responsive" t-if="r.stats.length">
+                                <table class="table align-middle mb-0">
+                                    <thead><tr><th>Employee</th><th class="text-end">Calls</th><th class="text-end">Talk time</th><th class="text-end">Avg. talk</th></tr></thead>
+                                    <tbody><tr t-foreach="r.stats" t-as="s" t-key="s.uid">
+                                        <td t-out="s.name"/><td class="text-end" t-out="s.calls"/>
+                                        <td class="text-end" t-out="this.duration(s.seconds)"/><td class="text-end" t-out="this.duration(s.seconds / s.calls)"/>
+                                    </tr></tbody>
+                                </table>
+                            </div>
+                            <p t-else="" class="o_pbx_empty">No answered calls for this period.</p>
+                        </section>
+                        <section class="cd_panel">
+                            <div class="cd_heading">
+                                <h2 class="h4 me-auto mb-0">Caller ratings</h2>
+                                <button class="btn btn-link p-0" t-on-click="() => this.action.doAction('connect_asterisk.action_pbx_ratings')">All ratings</button>
+                            </div>
+                            <t t-if="r.total">
+                                <p class="my-2"><strong><t t-out="r.average"/> / 5</strong> · <t t-out="r.total"/> responses</p>
+                                <div class="o_pbx_score" t-foreach="r.ratings" t-as="rate" t-key="rate.score">
+                                    <span t-out="rate.score"/>
+                                    <progress t-att-value="rate.count" t-att-max="r.total" t-att-aria-label="'Score ' + rate.score"/>
+                                    <span t-out="rate.count"/>
+                                </div>
+                            </t>
+                            <p t-else="" class="o_pbx_empty">No survey responses for this period.</p>
+                        </section>
+                    </div>
+                </t>
+            </div>
+        </main>
+    </t>
+</templates>

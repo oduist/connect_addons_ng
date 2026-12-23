@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Recording upload webhook tests."""
 import time
+from unittest.mock import patch
 
-from odoo.tests import tagged, HttpCase
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged, HttpCase, new_test_user
 
 from .common import AGENT_TOKEN
 
@@ -37,6 +39,49 @@ class TestRecordingWebhook(HttpCase):
             'EventTime': time.time(),
         })
         return self.Channel.search([('sid', '=', sid)])
+
+    def test_archive_playback_checks_access_expiration_and_ranges(self):
+        actor = new_test_user(self.env, login='ast-audio', password='ast-audio', groups='connect.group_user')
+        outsider = new_test_user(self.env, login='ast-out', password='ast-out', groups='connect.group_user')
+        audio = self.Recording.create({'call_sid': 'private-audio', 'source': 'asterisk',
+                                       'asterisk_scope': 'answerer', 'called_user': actor.id})
+        archive = self.env['connect.asterisk.archive'].create({
+            'recording_id': audio.id, 'key': 'example.wav', 'state': 'ready', 'size': len(WAV)})
+        path = '/connect/asterisk/recording/%d' % audio.id
+        self.assertEqual(audio._get_media_src(True), path)
+
+        def download(record, output):
+            self.assertEqual(record.id, archive.id)
+            output.write(WAV)
+
+        self.authenticate(outsider.login, 'ast-out')
+        with patch.object(type(archive), '_download', autospec=True, side_effect=download) as fetch:
+            self.assertEqual(self.url_open(path).status_code, 404)
+            fetch.assert_not_called()
+            self.authenticate(actor.login, 'ast-audio')
+            response = self.url_open(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, WAV)
+            self.assertIn('no-store', response.headers['Cache-Control'])
+            self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
+            part = self.url_open(path, headers={'Range': 'bytes=0-3'})
+            self.assertEqual(part.status_code, 206)
+            self.assertEqual(part.content, b'RIFF')
+            self.assertEqual(part.headers['Content-Range'], 'bytes 0-3/%s' % len(WAV))
+            fetch.side_effect = ValidationError('storage offline')
+            self.assertEqual(self.url_open(path).status_code, 503)
+            fetch.reset_mock()
+            archive.state = 'expired'
+            self.assertEqual(self.url_open(path).status_code, 404)
+            fetch.assert_not_called()
+
+    def test_automatic_audio_removal_cannot_be_undone_by_an_upload_retry(self):
+        audio = self.Recording.create({'source': 'asterisk', 'call_sid': 'removed',
+                                       'asterisk_audio_removed': True, 'transcript': 'Private text'})
+        self.assertEqual(self._put('removed.wav').status_code, 200)
+        audio.invalidate_recordset()
+        self.assertFalse(audio.recording_attachment)
+        self.assertEqual(audio.transcript, 'Private text')
 
     def test_requires_token(self):
         self.assertEqual(self._put('uid-x.wav', token=None).status_code, 401)

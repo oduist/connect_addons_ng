@@ -196,6 +196,35 @@ class User(models.Model):
         return res
 
     @api.model
+    def _directory_hidden_numbers(self):
+        """Provider number field -> Connect user IDs withheld from the directory."""
+        return {}
+
+    @api.model
+    def _directory_read(self, number_fields, query, *, limit, exact=False):
+        hidden = self._directory_hidden_numbers()
+        terms = [] if exact else [[('name', 'ilike', query)]]
+        for field in number_fields:
+            term = [(field, '=', query)] if exact else [(field, '=ilike', '%{}%'.format(query))]
+            if hidden.get(field):
+                # Filtering only the payload would still confirm a guessed number.
+                term = ['&', ('id', 'not in', list(hidden[field]))] + term
+            terms.append(term)
+        domain = ['|'] * (len(terms) - 1) + [part for term in terms for part in term]
+        records = self.sudo().search_read(
+            domain, ['id', 'name', 'user'] + number_fields, order='name asc', limit=limit)
+        visible = []
+        for row in records:
+            restricted = False
+            for field, ids in hidden.items():
+                if row['id'] in ids:
+                    row[field] = False
+                    restricted = True
+            if not restricted or any(row.get(field) for field in number_fields):
+                visible.append(row)
+        return visible
+
+    @api.model
     def get_user_by_exten_number(self, search_query):
         has_group = self.env.user.has_group
         if not any([has_group('connect.group_user'), has_group('connect.group_admin')]):
@@ -203,10 +232,7 @@ class User(models.Model):
         number_fields = self._pbx_number_fields()
         if not number_fields:
             return False
-        domain = ['|'] * (len(number_fields) - 1) + [
-            [field_name, '=', search_query] for field_name in number_fields]
-        search_fields = ['id', 'name', 'user'] + number_fields
-        user = self.sudo().search_read(domain, search_fields, limit=1)
+        user = self._directory_read(number_fields, search_query, limit=1, exact=True)
         if not user:
             return False
         # Keep the historical key used by the transfer widget.
@@ -243,15 +269,7 @@ class User(models.Model):
         if not query:
             return []
         number_fields = self._pbx_number_fields()
-        # One OR less than the number of terms: the name plus one term per
-        # provider extension field.
-        domain = ['|'] * len(number_fields) + [('name', 'ilike', query)] + [
-            (field_name, '=ilike', '%{}%'.format(query))
-            for field_name in number_fields
-        ]
-        records = self.sudo().search_read(
-            domain, ['id', 'name', 'user'] + number_fields,
-            order='name asc', limit=limit)
+        records = self._directory_read(number_fields, query, limit=limit)
         return [
             {
                 'id': record['id'],

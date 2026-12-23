@@ -261,6 +261,11 @@ class Recording(models.Model):
         """Do not send the recording to speech recognition."""
         return self._uses_provider_transcript()
 
+    def _has_transcription_media(self):
+        """Providers may supply audio through their own _fetch_media_to adapter."""
+        self.ensure_one()
+        return bool(self.media_url or self.with_context(bin_size=True).recording_attachment)
+
     def get_transcript(self, fail_silently=False):
         self._check_transcription_access()
         summary_only = self._summary_only()
@@ -288,7 +293,7 @@ class Recording(models.Model):
             result['transcription_pending'] = False
             self.write(result)
             return
-        if not self.media_url and not self.recording_attachment:
+        if not self._has_transcription_media():
             raise ValidationError('Recording is not available yet!')
         self.transcribe_recording(openai_key, summary_prompt)
 

@@ -1,0 +1,173 @@
+<odoo>
+    <!-- Intersect the core caller rule with the ownership of a later leg. -->
+    <record id="rule_pbx_recording_participants" model="ir.access">
+        <field name="name">Oduist PBX recording participants</field>
+        <field name="model_id" ref="connect.model_connect_recording"/>
+        <!-- During a core upgrade the stored rule can load before our fields.
+             Keep Asterisk media closed until the complete model is available. -->
+        <field name="operation">crud</field>
+        <field name="domain">
+            ([(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            else [('source', '!=', 'asterisk')]
+            if 'asterisk_scope' not in user.env['connect.recording']
+               or 'asterisk_link_pending' not in user.env['connect.recording']
+            else ['|', ('source', '!=', 'asterisk'),
+                  '&amp;', ('asterisk_link_pending', '=', False),
+                  '&amp;', ('asterisk_scope', '!=', 'private'),
+                  '|', ('called_user', '=', user.id), ('asterisk_scope', '!=', 'answerer')])
+        </field>
+    </record>
+    <record id="access_pbx_exten_user" model="ir.access">
+        <field name="name">pbx_exten_user</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">r</field>
+        <field name="domain">[('listed','=',True)]</field>
+    </record>
+    <record id="access_pbx_exten_admin" model="ir.access">
+        <field name="name">pbx_exten_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_choice_admin" model="ir.access">
+        <field name="name">pbx_choice_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_choice"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_sound_admin" model="ir.access">
+        <field name="name">pbx_sound_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_sound"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_trunk_admin" model="ir.access">
+        <field name="name">pbx_trunk_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_trunk"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_route_admin" model="ir.access">
+        <field name="name">pbx_route_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_route"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_forwarding_user" model="ir.access">
+        <field name="name">pbx_forwarding_user</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">ru</field>
+        <field name="domain">[('extension_id.user_id.user','=',user.id)]</field>
+    </record>
+    <record id="access_pbx_forwarding_admin" model="ir.access">
+        <field name="name">pbx_forwarding_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_voicemail_user" model="ir.access">
+        <field name="name">pbx_voicemail_user</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">r</field>
+        <field name="domain">[('owner_id','=',user.id)]</field>
+    </record>
+    <record id="access_pbx_voicemail_admin" model="ir.access">
+        <field name="name">pbx_voicemail_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_revision_admin" model="ir.access">
+        <field name="name">pbx_revision_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_revision"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_firewall_admin" model="ir.access">
+        <field name="name">firewall_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_firewall"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">ru</field>
+    </record>
+    <record id="access_firewall_ban_admin" model="ir.access">
+        <field name="name">firewall_ban_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_firewall_ban"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_firewall_log_admin" model="ir.access">
+        <field name="name">firewall_log_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_firewall_log"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_health_admin" model="ir.access">
+        <field name="name">pbx_health_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_health"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_trace_admin" model="ir.access">
+        <field name="name">pbx_trace_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_trace"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_capture_admin" model="ir.access">
+        <field name="name">pbx_capture_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_capture"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_supervision_admin" model="ir.access">
+        <field name="name">pbx_supervision_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_supervision"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_storage_admin" model="ir.access">
+        <field name="name">pbx_storage_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_storage"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">ru</field>
+    </record>
+    <record id="access_pbx_archive_admin" model="ir.access">
+        <field name="name">pbx_archive_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_archive"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+    <record id="access_pbx_provisioning_admin" model="ir.access">
+        <field name="name">pbx_provisioning_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_provisioning"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">cru</field>
+    </record>
+    <record id="access_pbx_app_step_admin" model="ir.access">
+        <field name="name">pbx_app_step_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_app_step"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_pbx_announcement_admin" model="ir.access">
+        <field name="name">pbx_announcement_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">cru</field>
+    </record>
+    <record id="access_pbx_consent_admin" model="ir.access">
+        <field name="name">pbx_consent_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement_contact"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">cru</field>
+    </record>
+    <record id="access_pbx_delivery_admin" model="ir.access">
+        <field name="name">pbx_delivery_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement_attempt"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">r</field>
+    </record>
+</odoo>

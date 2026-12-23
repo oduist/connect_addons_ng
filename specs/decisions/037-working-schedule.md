@@ -142,3 +142,7 @@ panel calls a designer-only method that returns those two values under the
 same eligibility conditions as the public endpoints. This removes the need
 to grant website designers general read access to PBX routing records and
 working calendars. Existing Connect permissions continue to apply separately.
+
+## Oduist PBX (ADR-104)
+
+Oduist PBX consumes the shared schedule as rolling Unix time windows. Asterisk evaluates them locally during Odoo outages and uses the closed destination after expiry.
