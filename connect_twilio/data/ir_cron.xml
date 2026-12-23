@@ -42,5 +42,13 @@
             <field name="code">model._cron_expire_insights()</field>
             <field name="state">code</field>
         </record>
+        <record id="twilio_compare_stream_events" model="ir.cron">
+            <field name="name">Compare and expire Twilio stream events</field>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_stream_event"/>
+            <field name="code">model._cron_stream_events()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

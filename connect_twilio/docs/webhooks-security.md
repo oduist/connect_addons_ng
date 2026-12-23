@@ -169,3 +169,12 @@ Check Twilio directly if a day exceeds the read limit. HTTP headers,
 bodies, query strings and raw diagnostic text are excluded.
 
 For a signed spending or activity threshold see [Usage reports](admin/usage-reports.md).
+
+## Event Streams
+
+[Event Streams](admin/event-streams.md) uses signed JSON at
+`POST /twilio/webhook/streams/<id>`. Keep the query string including
+`bodySHA256` and the original body. Disabled verification or a paused
+receiver rejects delivery. A batch can contain up to 500 events and
+2 MiB of JSON. Foreign accounts fail the entire batch. Duplicate
+deliveries return HTTP 200 without another journal entry.

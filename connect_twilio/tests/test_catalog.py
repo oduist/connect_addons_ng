@@ -755,9 +755,36 @@ class TestTwilioTransport(TwilioTestCommon):
                     client.request('POST', 'https://%s.twilio.com/v2/PhoneNumbers' % host)
                 with self.assertRaises(ValidationError):
                     client.request('GET', 'https://%s.evil.twilio.com/' % host)
+            for url in ('https://events.twilio.com/v2/Sinks', 'https://events.example.org/v1/Sinks',
+                        'https://events.x.twilio.com/v1/Sinks', 'https://events.twilio.com/'):
+                with self.assertRaises(ValidationError):
+                    client.request('POST', url)
+            bulk = 'https://bulkexports.twilio.com/v1/Exports/'
+            for method, suffix in [('GET', 'Video/Days'), ('GET', 'Calls/Days/something'),
+                                   ('DELETE', 'Calls'), ('POST', 'Calls/Days'), ('POST', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Messages/Configuration?x=1'), ('DELETE', 'Messages/Jobs')]:
+                with self.assertRaises(ValidationError):
+                    client.request(method, bulk + suffix)
+            port = 'https://numbers.twilio.com/v1/Porting/PortIn'
+            parent = port + '/KW' + '1' * 32
+            child = parent + '/PhoneNumber/PU' + '2' * 32
+            for method, url in [('POST', parent), ('POST', port + '?bad=1'), ('DELETE', port),
+                                ('DELETE', parent + '/Other'), ('DELETE', child + '?bad=1'),
+                                ('POST', port.replace('numbers', 'lookups'))]:
+                with self.assertRaises(ValidationError):
+                    client.request(method, url)
             send.assert_not_called()
+            for method, suffix in [('GET', 'Calls'), ('GET', 'Messages/Days/2026-01-03'),
+                                   ('GET', 'Participants/Days'), ('GET', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Conferences/Configuration'), ('POST', 'Messages/Jobs'),
+                                   ('DELETE', 'Jobs/JS' + 'a' * 32)]:
+                client.request(method, bulk + suffix, allow_redirects=True)
+                self.assertIs(send.call_args.kwargs['allow_redirects'], False)
+            for method, url in [('POST', port), ('DELETE', parent), ('DELETE', child)]:
+                client.request(method, url, allow_redirects=True)
+                self.assertIs(send.call_args.kwargs['allow_redirects'], False)
             for url in ('https://lookups.twilio.com/v2/PhoneNumbers/', 'https://numbers.twilio.com/v2/RegulatoryCompliance/',
                         'https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content',
-                        'https://pricing.twilio.com/v2/Voice/Countries'):
+                        'https://events.twilio.com/v1/Sinks', 'https://pricing.twilio.com/v2/Voice/Countries'):
                 client.request('GET', url, allow_redirects=True)
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)
