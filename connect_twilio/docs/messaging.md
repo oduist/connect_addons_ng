@@ -237,6 +237,25 @@ Upgrade Connect Twilio with the installed CRM bridge. The former
 Do not uninstall the old package first. Verify an existing lead destination
 and its default values before resuming message delivery.
 
+## WhatsApp locations
+
+For a US1 company, open **Twilio Settings → WhatsApp**. Enable request
+verification, then opt into **WhatsApp location sharing** only if the
+company may receive, store and send precise coordinates. It is off by
+default. Other companies retain their own choice. Disabling it stops new
+location sharing and leaves previously saved locations in the ledger.
+
+The signed inbound [WhatsApp webhook](https://www.twilio.com/docs/whatsapp/message-features)
+is the source of the location. A duplicate cannot replace it. Unverified,
+out-of-region or ambiguously matched messages retain a generic marker
+without a point. A REST recovery cannot restore missing location metadata.
+Opening a message never sends coordinates to a third-party map provider.
+
+Review access to the message and any linked document. The technical
+location data is restricted to administrators. It is excluded from
+chatter. A remote message deletion does not erase the local receipt.
+Manual reconciliation of an uncertain send using a name alone is disabled.
+
 ## Message tools and retention
 
 Open **Twilio Settings → Messages** as administrator. Search by sender,

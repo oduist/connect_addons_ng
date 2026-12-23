@@ -76,3 +76,19 @@ user can deliberately send two identical messages.
 Retain Feedback enrollment on a retry. Require a fresh choice of time for
 a failed scheduled send. Its previous time can have passed and immediate
 delivery might be inappropriate. Never reuse an upload URL.
+
+## WhatsApp session locations
+
+The ordinary Message resource is insufficient to reconstruct a location
+from a body or to prove that a particular point was sent. Accept coordinates
+only on the original verified WhatsApp webhook or an explicit immediate
+operator send. Require a per-company switch for both directions, a trusted
+service window and an explicit choice of point for sending. Do not mix
+locations with templates, uploads, scheduled sends or link tracking.
+
+Store the point and descriptive text as protected provider data. The ledger
+body and chatter carry a generic marker. Compute the location details for
+operators after checking both the message and the associated document.
+Opening a card makes no request to a map provider. Do not silently retry
+a point as text, match a lost submission by its label, or recover coordinates
+from a later API response. Suppress storage if routing is ambiguous.

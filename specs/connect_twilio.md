@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.30.0
+- **Version:** 19.0.2.31.0
 - **Depends:** `connect`
 - **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -333,6 +333,24 @@ twilio_files field and GET/HEAD /twilio/media/file/<message>/<item> check
 message, company and document as the session user. A separate public GET/HEAD
 /twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound
 upload. Store only its digest. Remote removal preserves local copies.
+
+### WhatsApp session locations (ADR-104)
+
+`whatsapp_location.py` adds `twilio_wa_locations` to the company-dependent
+settings. Require opt-in, US1, verification and an active verified session
+for the sender, registration, company and recipient. `send_whatsapp`
+accepts an optional `location` with decimal latitude, longitude and
+optional label. The name goes in Body and one `geo:` action in
+`PersistentAction`. This path excludes uploads, templates, scheduling,
+link shortening, manual SID matching and Retry. Explicit selection in
+`connect.whatsapp_composer` is required for the UI.
+
+Store a marker in `body` and `twilio_has_location` on the receipt. Only
+signed, routed inbound callbacks or explicit outgoing sends can populate
+admin-only `twilio_location_data`. Compute `twilio_coordinates`,
+`twilio_place_name` and `twilio_place_label` with the message and
+document checks in `_twilio_can_read_files`. Keep coordinates out of
+chatter, logs, map requests and automatic contact updates.
 
 ### Queues (ADR-105)
 

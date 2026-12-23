@@ -60,6 +60,24 @@ international number on the web phone. Choose the WhatsApp icon labelled
 uses your preferred or default business sender, so use the message card
 for a specific sender. A declined or expired permission blocks the call.
 
+## Share a WhatsApp location
+
+Open a WhatsApp reply and select **Share a location**. Enter the place name
+and decimal latitude and longitude, using a decimal point. Enter an optional
+address or delivery instruction. Review the recipient, choose **Share
+location**, and confirm. Connect uses the point you enter. It does not read
+your device's location.
+
+Your company must enable this feature. Use an active conversation within
+24 hours of a verified message to the selected business sender. Send files,
+templates and links in a separate message. If delivery fails, confirm the
+location again in a new message.
+
+Chatter shows **WhatsApp location**. Open the linked message to see
+the place and copy its coordinates. This requires access to the message
+and its linked record. Some messages have no saved coordinates, for
+example if location sharing was turned off when the place arrived.
+
 ## Sending files
 
 Use the SMS composer to send text with up to ten MMS attachments. Keep the

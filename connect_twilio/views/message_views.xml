@@ -113,7 +113,19 @@
             </xpath>
             <xpath expr="//field[@name='from_city']/.." position="before">
                 <group invisible="not account_sid">
-                    <group string="Message" invisible="not body or twilio_rcs_alternatives" colspan="2">
+                    <field name="twilio_has_location" invisible="1"/>
+                    <group string="WhatsApp location" invisible="not twilio_has_location" colspan="2">
+                        <field name="twilio_place_name" invisible="not twilio_place_name"/>
+                        <field name="twilio_coordinates" widget="CopyClipboardChar" invisible="not twilio_coordinates"/>
+                        <field name="twilio_place_label" invisible="not twilio_place_label"/>
+                        <div class="text-muted" colspan="2" invisible="twilio_coordinates">
+                            Location details are unavailable or restricted.
+                        </div>
+                        <div class="text-muted" colspan="2" invisible="status not in ['failed', 'undelivered']">
+                            Open a new message and confirm the location again.
+                        </div>
+                    </group>
+                    <group string="Message" invisible="not body or twilio_rcs_alternatives or twilio_has_location" colspan="2">
                         <field name="body" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                     <group string="RCS preview" invisible="not twilio_rcs_alternatives" colspan="2">
@@ -211,7 +223,7 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or (num_media and not twilio_content_sid)))</attribute>
+                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
             </xpath>
         </field>
     </record>

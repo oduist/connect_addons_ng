@@ -116,7 +116,7 @@ class MessageApi(models.Model):
     @api.depends_context('uid', 'company')
     @api.depends('account_sid', 'message_type', 'direction', 'to_number', 'from_number', 'res_model', 'res_id',
                  'twilio_unmatched', 'twilio_deleted', 'status', 'message_sid', 'twilio_content_sid',
-                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id', 'twilio_message_region')
+                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id', 'twilio_message_region', 'twilio_has_location')
     def _compute_twilio_card_actions(self):
         account = self.env['connect.settings'].get_param('account_sid')
         for msg in self:
@@ -133,7 +133,8 @@ class MessageApi(models.Model):
 
     def _twilio_matchable(self):
         return (self.status == 'unconfirmed' and not self.message_sid and self.direction == 'outgoing'
-                and not self.twilio_content_sid and not self.twilio_send_at and not self.twilio_feedback)
+                and not self.twilio_content_sid and not self.twilio_send_at and not self.twilio_feedback
+                and not self.twilio_has_location)
 
     twilio_own_send = fields.Boolean(compute='_compute_twilio_own_send')
 

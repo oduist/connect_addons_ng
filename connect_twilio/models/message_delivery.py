@@ -12,6 +12,7 @@ from .message_event import ERRORS, ORDER, TERMINAL
 from .sms_options import ENCODINGS, usage
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
+from .whatsapp_location import MARKER, outbound_location
 from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ class MessageDelivery(models.Model):
     def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
                      content_sid=None, content_variables=None, call_request=False, composer_id=None,
                      send_at=None, feedback=False, shorten=False, rcs=False, rcs_expected=None,
-                     content_expected=None, sms=None):
+                     content_expected=None, sms=None, location=None):
         self.check_access('create')
         target = self._twilio_document(res_model, res_id)
         company = target and 'company_id' in target and target.company_id or self.env.company
@@ -53,6 +54,12 @@ class MessageDelivery(models.Model):
                 raise ValidationError('Use immediate SMS in IE1 without attachments, templates or link shortening.')
             if not is_phone(recipient) or recipient.startswith('+1'):
                 raise ValidationError('IE1 requires an international SMS recipient outside +1.')
+        place = None
+        if location is not None:
+            if not whatsapp or rcs or content_sid or send_at or composer_id or shorten or feedback:
+                raise ValidationError('Send a location as a separate WhatsApp session message.')
+            place, actions = outbound_location(self.env, company, body, location)
+            body = place['name']
         as_mms = bool(sms and sms.as_mms)
         route, template, media_fallback = None, {}, False
         if rcs:
@@ -139,6 +146,9 @@ class MessageDelivery(models.Model):
             'twilio_call_request': call_request,
             'twilio_shorten_urls': bool(domain), 'twilio_link_domain_sid': domain,
         }
+        if place:
+            payload['persistent_action'] = actions
+            values.update(twilio_has_location=True, twilio_location_data=place, body=MARKER)
         if sms:
             values.update(sms.receipt_fields())
         if route:
