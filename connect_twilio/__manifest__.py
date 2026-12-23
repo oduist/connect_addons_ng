@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '19.0.2.52.0',
+    'version': '19.0.2.53.0',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Twilio integration for Oduist Connect',
@@ -33,6 +33,7 @@
         'views/usage_report.xml',
         'views/event_stream.xml',
         'views/bulk_export.xml',
+        'views/live_voice.xml',
         'views/message_views.xml',
         'views/messaging_service_views.xml',
         'views/messaging_consent_views.xml',
@@ -54,6 +55,7 @@
             'connect_twilio/static/src/js/main.js',
             'connect_twilio/static/src/js/utils.js',
             'connect_twilio/static/src/widgets/phone_field/*',
+            'connect_twilio/static/src/widgets/live_voice/*',
             'connect_twilio/static/src/services/actions/*',
             'connect_twilio/static/src/services/errors/*',
             'connect_twilio/static/src/services/mail/*',

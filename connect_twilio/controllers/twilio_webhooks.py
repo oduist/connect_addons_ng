@@ -132,6 +132,25 @@ class ConnectTwilioController(Controller):
             return None, request.make_response('Invalid JSON', status=400)
         return data, None
 
+    @route('/twilio/webhook/live/<int:session_id>', methods=['POST'], type='http', auth='public', csrf=False)
+    def live_voice(self, session_id, **kw):
+        http = request.httprequest
+        settings = request.env['connect.settings'].sudo()
+        if (http.args or not settings.get_param('twilio_verify_requests') or not self.check_signature()):
+            return request.make_response('Forbidden', status=403)
+        if (http.content_length or 0) > 131072:
+            return request.make_response('Too large', status=413)
+        session = request.env['connect.twilio.voice.session'].with_user(
+            request.env.ref('connect.user_connect_webhook')).sudo().browse(session_id).exists()
+        try:
+            with request.env.cr.savepoint():
+                session._receive(http.form)
+        except AccessError:
+            return request.make_response('Forbidden', status=403)
+        except UserError:
+            return request.make_response('Invalid event', status=400)
+        return 'OK'
+
     @route('/twilio/webhook/streams/<int:stream_id>', methods=['POST'], type='http', auth='public', csrf=False)
     def event_stream_webhook(self, stream_id, **kw):
         settings = request.env['connect.settings'].sudo()
