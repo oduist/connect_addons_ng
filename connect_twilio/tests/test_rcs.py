@@ -156,6 +156,12 @@ class TestRcs(ServiceCommon):
         self.assertEqual((msg.status, msg.from_number), ('delivered', PHONE))
         self.assertEqual(len(self.api.sends), 1)
 
+    def test_phone_exclusion_blocks_rcs_with_sms_fallback(self):
+        self.env['phone.blacklist'].sudo().create({'number': CUSTOMER})
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            self.send()
+        self.assertFalse(self.api.sends)
+
     def test_senderless_status_and_checked_fetch(self):
         msg = self.send()
         self.receipt(msg.message_sid, source=None)

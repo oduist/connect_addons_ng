@@ -184,3 +184,23 @@ its webhook and opening a TwiML session on a different API version.
 Country-filtered destination-sender refreshes only mark missing members
 inside the requested country. Publication, delivery and dependency
 checks continue to read their full collections independently of UI filters.
+
+## Per-message privacy on immediate SMS
+
+Allow an administrator to expose two separate, optional requests on a
+linked US1 Messaging Service. The operator can ask Twilio to discard the
+body, obfuscate the destination, or both. Unselected fields are omitted
+so Connect cannot turn off account-level redaction. These choices do not
+erase the local message or prove a provider retention result. Do not edit
+Sticky Sender, opt-out lists, account policies or inbound webhook routes.
+Require a fresh negative Sticky Sender check before requesting address
+redaction. Keep the choices on the receipt and require the same choices
+on an explicit retry. Unlinking the service clears its permission.
+
+Twilio may replace the final four destination digits with XXXX. That
+string is not a unique identifier. Only a signed status callback or a
+read-only refresh for a known outgoing SMS may use it, with a matching
+account, message SID, service and visible prefix. Never use a mask to
+assign a message SID, recover a message, infer a new contact or authorize
+a remote write. Do not offer manual SID matching on an unconfirmed privacy
+request. The existing sender checks still apply.

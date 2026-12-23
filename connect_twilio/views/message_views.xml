@@ -28,6 +28,12 @@
                 <field name="twilio_validity_period" invisible="not twilio_validity_period"/>
                 <field name="twilio_smart_encoding" invisible="not twilio_smart_encoding"/>
                 <field name="twilio_as_mms" invisible="not twilio_as_mms"/>
+                <field name="twilio_discard_body" invisible="not twilio_discard_body"/>
+                <field name="twilio_obfuscate_phone" invisible="not twilio_obfuscate_phone"/>
+                <div class="text-muted" colspan="2" invisible="not (twilio_discard_body or twilio_obfuscate_phone)">
+                    Requested at Twilio. The original text and number remain in Odoo.
+                    <span invisible="status != 'unconfirmed'">Do not resend. Review the request at Twilio.</span>
+                </div>
                 <field name="twilio_attempt" invisible="twilio_attempt &lt; 2"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
@@ -69,6 +75,11 @@
                 <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
                 <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
             </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <div class="alert alert-warning mb-2" role="alert" invisible="not twilio_exclusion_notice">
+                    <field name="twilio_exclusion_notice" nolabel="1" class="text-wrap"/>
+                </div>
+            </xpath>
             <xpath expr="//field[@name='error_code']" position="attributes">
                 <attribute name="invisible">account_sid and not error_code</attribute>
             </xpath>
@@ -82,13 +93,13 @@
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed')</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed' or twilio_exclusion_notice)</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="after">
                 <field name="from_number" readonly="1"
                        invisible="not account_sid or twilio_sender_policy in ['pool', 'rcs'] or (not twilio_sender_policy and message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
                 <field name="to_number" readonly="1"
-                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
+                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed' and not twilio_exclusion_notice)"/>
             </xpath>
             <xpath expr="//field[@name='partner']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -223,7 +234,7 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
+                <attribute name="invisible">twilio_exclusion_notice or (account_sid and error_code == '21610') or (status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
             </xpath>
         </field>
     </record>

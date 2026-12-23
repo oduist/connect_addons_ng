@@ -18,6 +18,8 @@ from .common import TwilioTestCommon, fixture_number, response
 PDF = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
 BUSINESS = fixture_number(10)
 CUSTOMER = fixture_number(11)
+# Odoo validates the numbering plan when adding a phone blacklist entry.
+EXCLUDED_PHONE = '+12025550183'
 
 
 def key(prefix):
@@ -151,8 +153,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(len(msg), 1)
         return msg
 
-    def _send(self, **kw):
-        return self.messages.with_user(self.alice).send(CUSTOMER, 'Test', outgoing_callerid=BUSINESS, **kw)
+    def _send(self, customer=CUSTOMER, **kw):
+        return self.messages.with_user(self.alice).send(customer, 'Test', outgoing_callerid=BUSINESS, **kw)
 
     def test_incoming_two_files_once_and_no_chatter_urls(self):
         msg = self._receive()
@@ -380,9 +382,9 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(msg.partner or msg.res_id)
         self.assertFalse(self.env['mail.message'].search([('connect_message', '=', msg.id)]))
 
-    def _wizard(self, count=2):
+    def _wizard(self, count=2, customer=CUSTOMER):
         wizard = self.env['sms.composer'].with_user(self.alice).create({
-            'composition_mode': 'numbers', 'recipient_single_number_itf': CUSTOMER,
+            'composition_mode': 'numbers', 'recipient_single_number_itf': customer,
             'outgoing_callerid': BUSINESS, 'body': 'Test'})
         files = self.env['ir.attachment'].with_user(self.alice).create([{
             'name': 'upload-%s.pdf' % index, 'raw': PDF, 'res_model': wizard._name, 'res_id': wizard.id,
@@ -390,13 +392,34 @@ class TestMessageMedia(TwilioTestCommon):
         wizard.twilio_upload_ids = files
         return wizard, files
 
-    def _stage(self, wizard):
+    def _stage(self, wizard, customer=CUSTOMER):
         with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
-            msg = self._send(twilio_composer_id=wizard.id)
+            msg = self._send(customer=customer, twilio_composer_id=wizard.id)
         self.assertFalse(self.api.requests)
         self.assertFalse(msg.message_sid)
         self.assertEqual(msg.status, 'unconfirmed')
         return msg.sudo(), staged.call_args.args[-1]
+
+    def test_new_phone_exclusion_between_staging_and_delivery(self):
+        wizard, _ = self._wizard(customer=EXCLUDED_PHONE)
+        msg, payload = self._stage(wizard, customer=EXCLUDED_PHONE)
+        self.env['phone.blacklist'].sudo().create({'number': EXCLUDED_PHONE})
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual(msg.status, 'failed')
+        self.assertNotIn('phone blacklist', msg.error_message)
+        self.assertIn('phone blacklist', msg.with_user(self.alice).twilio_exclusion_notice)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertEqual(len(msg.twilio_media_ids), 2)
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def test_phone_exclusion_prevents_reservation(self):
+        wizard, files = self._wizard(customer=EXCLUDED_PHONE)
+        self.env['phone.blacklist'].sudo().create({'number': EXCLUDED_PHONE})
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            self._send(customer=EXCLUDED_PHONE, twilio_composer_id=wizard.id)
+        self.assertEqual(len(files.exists()), 2)
+        self.assertFalse(self.api.requests)
 
     def test_uploads_reserve_then_post_once(self):
         wizard, files = self._wizard()

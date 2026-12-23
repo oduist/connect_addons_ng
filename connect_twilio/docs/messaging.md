@@ -30,6 +30,41 @@ If the new receipt also fails, inspect it before trying again. Recompose
 scheduled messages and attachments explicitly. Check an unconfirmed
 send in Twilio before you send another copy.
 
+### Optional SMS redaction
+
+Check [Twilio Message Redaction](https://www.twilio.com/docs/messaging/guides/privacy-message-redaction)
+availability for the account before enabling **Offer SMS redaction** on a linked
+US1 Messaging Service. This exposes two independent requests under **Delivery
+options** for an immediate ordinary SMS. Keep webhook verification enabled.
+
+Omitting a choice preserves the provider policy for that field. Connect never
+sends `retain`. The phone option requires a live service read with Sticky
+Sender off. Connect does not reconfigure the service or change STOP handling.
+If using account-wide redaction, review inbound and fallback POST routes and
+recovery procedures. A masked address or cleared body may limit recovery.
+
+A redaction request is not an erasure certificate. The data remains in Odoo
+and Twilio can retain it for processing and compliance. The last four digits
+masked as `XXXX` can be used to check delivery of an already linked SMS with
+the same account, SID and service. A mask alone never authorizes matching,
+deletion or another remote modification. Review an unconfirmed submission
+at Twilio. The manual SID matching action is unavailable for these sends.
+
+### Odoo phone exclusions
+
+Connect checks active entries in Odoo's phone blacklist for SMS, MMS and
+RCS, including a scheduled request at submission time and an upload again
+after commit. The list applies across companies. Use one international
+destination with its country code and leading plus sign for API calls.
+An existing schedule needs separate cancellation at Twilio. A warning on
+the receipt helps the sender or administrator identify that case.
+
+[Twilio error 21610](https://www.twilio.com/docs/api/errors/21610) blocks
+retry of the rejected message even when Odoo has no entry. Keep Twilio's
+own opt-out handling enabled. The adapter does not add or remove a global
+Odoo entry from a provider error, synchronize consent, or apply the SMS
+list to WhatsApp identities.
+
 ## WhatsApp
 
 ### WhatsApp senders
