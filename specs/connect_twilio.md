@@ -135,7 +135,8 @@ user or connected recipient with record access can control a live call.
 For a recipient, both the root and their connected child must pass a live
 REST check. Independent queue legs must match the confirmed queue winner.
 An elevated TwiML preview cannot supply a trusted status event.
-`twilio_control` distinguishes cancel from hangup. The old fixed-target
+`twilio_control` distinguishes `action_twilio_cancel` from `action_twilio_hangup`.
+`action_twilio_refresh` reconciles a permitted call with its dial legs. The old fixed-target
 transfer prototype has been removed. The softphone still uses ADR-064.
 
 The channel has an admin-only `twilio_account_sid` and a unique account/SID
@@ -1082,7 +1083,7 @@ a current service window and reject scheduling.
 | File | Inherits | Changes |
 |------|----------|---------|
 | `views/user_views.xml` | `connect.view_connect_user_form`, `connect.view_connect_user_tree` | Add SIP/Client phone tab, username, domain, edge, whatsapp_sender, application, twilio_exten; list adds sip_enabled/client_enabled columns |
-| `views/call_views.xml` | `connect.view_connect_call_form` | Adds a **Twilio** page to the call form: `call_sid`, `price`, `price_unit`, `price_currency`, `is_price_fetched` |
+| `views/call_views.xml` | `connect.view_connect_call_form` | Adds a **Twilio** page with call controls, recovery, connectivity totals, admin-only leg details and legacy pricing |
 
 ### New Views
 

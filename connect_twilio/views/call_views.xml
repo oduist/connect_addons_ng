@@ -48,15 +48,15 @@
                            invisible="not twilio_price_state">
                         <list create="0" edit="0" delete="0" default_order="id asc">
                             <field name="sid" string="Call SID"/>
-                            <field name="status" string="Local status"/>
-                            <field name="twilio_charge_state" widget="badge"
+                            <field name="status" string="Outcome"/>
+                            <field name="twilio_charge_state" string="Charge" widget="badge"
                                    decoration-success="twilio_charge_state in ('free', 'priced')"
                                    decoration-warning="twilio_charge_state == 'pending'"
                                    decoration-danger="twilio_charge_state == 'unavailable'"/>
-                            <field name="twilio_charge_amount"/>
+                            <field name="twilio_charge_amount" string="Amount"/>
                             <field name="twilio_charge_unit"/>
-                            <field name="twilio_charge_checked" optional="show"/>
-                            <field name="twilio_charge_due" optional="show"/>
+                            <field name="twilio_charge_checked" string="Checked" optional="show"/>
+                            <field name="twilio_charge_due" string="Next check" optional="hide"/>
                             <field name="twilio_charge_attempts" optional="hide"/>
                         </list>
                     </field>

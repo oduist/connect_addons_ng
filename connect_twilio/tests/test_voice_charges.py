@@ -192,6 +192,7 @@ class TestVoiceCharges(TwilioTestCommon):
         self.settings.set_param('fetch_call_prices', True)
         self.calls.fetch_call_prices_batch()
         self.assertEqual(self.reads, [pending.sid])
+        self.assertEqual(unrelated.call.twilio_price_state, 'unavailable')
         self.assertEqual(legacy.call.price, 0.19)
         self.assertFalse(legacy.call.twilio_price_state)
         self.assertEqual(pending.call.twilio_connectivity_cost, '0.00750 USD')

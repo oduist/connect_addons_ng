@@ -3,7 +3,7 @@
 import logging
 import re
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from time import monotonic
 
 from odoo import api, fields, models
@@ -152,17 +152,19 @@ class Call(models.Model):
         if not root:
             return
         legs = self._twilio_charge_legs(root)
+        scheduled = False
         for leg in legs.filtered(lambda ch: ch.status in CALL_END_STATUSES):
             if leg.twilio_charge_state in ('free', 'priced'):
                 continue
             if leg.twilio_log_deleted_at or not valid_sid(leg.sid, 'CA'):
                 leg.write({'twilio_charge_state': 'unavailable', 'twilio_charge_due': False})
             elif not leg.twilio_charge_state or retry:
+                scheduled = True
                 leg.write({'twilio_charge_state': 'pending', 'twilio_charge_attempts': 0,
                            'twilio_charge_due': fields.Datetime.now()})
-        self._twilio_total_charges(root, legs)
+        self._twilio_total_charges(root, legs, scheduled=scheduled)
 
-    def _twilio_total_charges(self, root, legs):
+    def _twilio_total_charges(self, root, legs, *, scheduled=False):
         self.ensure_one()
         units = set(legs.filtered(lambda ch: ch.twilio_charge_state == 'priced').mapped('twilio_charge_unit'))
         states = set(legs.mapped('twilio_charge_state'))
@@ -181,10 +183,13 @@ class Call(models.Model):
             state = 'priced'
             unit = units.pop()
             total = abs(sum(Decimal(ch.twilio_charge_amount) for ch in legs if ch.twilio_charge_state == 'priced'))
-            values.update(price=float(total), price_unit=unit, price_currency=unit, is_price_fetched=True,
+            rounded = total.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+            values.update(price=float(rounded), price_unit=unit, price_currency=unit, is_price_fetched=True,
                           twilio_connectivity_cost='%s %s' % (format(total, 'f'), unit))
         values['twilio_price_state'] = state
-        if any(self[key] != value for key, value in values.items()):
+        # A newly queued leg must participate in the call's write conflict
+        # even when the previous aggregate also happened to be pending.
+        if scheduled or any(self[key] != value for key, value in values.items()):
             self.write(values)
 
     def action_twilio_retry_prices(self):
@@ -205,6 +210,11 @@ class Call(models.Model):
         account = settings.get_param('account_sid')
         if not settings.get_param('fetch_call_prices') or not valid_sid(account, 'AC'):
             return
+        # A manual trigger must not split the last two legs with the cron.
+        # Neither transaction would see the other one's confirmed price.
+        self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('connect_twilio.fetch_call_prices'), 0)")
+        if not self.env.cr.fetchone()[0]:
+            return
         now = fields.Datetime.now()
         deadline = monotonic() + 30
         # Older pending records can only resume via their authenticated root.
@@ -213,8 +223,12 @@ class Call(models.Model):
             ('channels.twilio_account_sid', '=', account), ('create_date', '>=', now - timedelta(days=30)),
         ], order='id', limit=BATCH)
         for call in legacy:
-            if call.channels.filtered(lambda ch: ch.twilio_account_sid == account and ch.sid == call.call_sid):
+            if call._twilio_root() and call.channels.filtered(
+                    lambda ch: ch.twilio_account_sid == account and ch.sid == call.call_sid):
                 call._twilio_prepare_charges()
+            else:
+                # Quarantine stale references so they cannot starve the next batch.
+                call.twilio_price_state = 'unavailable'
         legs = self.env['connect.channel'].search([
             ('twilio_account_sid', '=', account), ('call', '!=', False),
             ('twilio_charge_state', '=', 'pending'), ('twilio_charge_due', '<=', now),
@@ -224,7 +238,11 @@ class Call(models.Model):
             if monotonic() >= deadline:
                 break
             self.env.cr.execute('SELECT id FROM connect_channel WHERE id = %s FOR UPDATE SKIP LOCKED', (leg.id,))
-            if not self.env.cr.fetchone() or not leg.call._twilio_root():
+            if not self.env.cr.fetchone():
+                continue
+            if not leg.call._twilio_root() or not valid_sid(leg.sid, 'CA'):
+                leg.write({'twilio_charge_state': 'unavailable', 'twilio_charge_due': False})
+                leg.call.twilio_price_state = 'unavailable'
                 continue
             leg._twilio_check_charge(now)
             changed |= leg.call
