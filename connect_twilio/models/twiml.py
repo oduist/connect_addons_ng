@@ -14,7 +14,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import debug
 
 from .twilio_api import (
-    account_sid, callback_url, read_pages, reload_form, request, require_admin, valid_sid, verified_callbacks,
+    account_sid, callback_url, message_fallback, read_pages, reload_form, request, require_admin, valid_sid, verified_callbacks,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ def pretty_xml(content):
         pretty_content = dom.toprettyxml()
         return "\n".join([line for line in pretty_content.splitlines() if line.strip()])
     except Exception as e:
-        logger.error('Pretty XML parse error: %s', e)
+        logger.error('Cannot format TwiML (%s)', type(e).__name__)
         return 'Pretty XML parse error: {}\n{}'.format(e, str(content))
 
 
@@ -121,9 +121,10 @@ class TwiML(models.Model):
             'status_callback': callback_url(self.env, 'callstatus'), 'status_callback_method': 'POST',
         }
         if self.twilio_manage_sms:
+            sms_backup = message_fallback(self.env)
             values.update(
                 sms_url=callback_url(self.env, 'message'), sms_method='POST',
-                sms_fallback_url=callback_url(self.env, 'message', base=fallback) if fallback else '',
+                sms_fallback_url=callback_url(self.env, 'message', base=sms_backup) if sms_backup else '',
                 sms_fallback_method='POST', message_status_callback=callback_url(self.env, 'message_status'))
         for field, mode in [('voice_caller_id_lookup', self.twilio_caller_lookup),
                             ('public_application_connect_enabled', self.twilio_public_connect)]:
@@ -390,7 +391,7 @@ class TwiML(models.Model):
             res = self.render_python(request=request, params=params)
         elif self.code_type == 'model_method':
             res = str(self._model_handler()(request=request, params=params))
-        debug(self, 'TwiML render result: %s' % pretty_xml(res))
+        debug(self, 'Rendered TwiML application %s' % self.id)
         return res
 
     def render_twiml(self, request=None, params=None):
@@ -424,8 +425,8 @@ class TwiML(models.Model):
             })
             return self.twiml
         except Exception as e:
-            logger.exception('TwiML render error:')
-            raise ValidationError(str(e))
+            logger.error('TwiML application %s failed (%s)', self.id, type(e).__name__)
+            raise ValidationError('The TwiML application failed. Check its Python code.') from None
 
     def create_extension(self):
         self.ensure_one()

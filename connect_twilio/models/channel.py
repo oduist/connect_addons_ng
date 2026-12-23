@@ -324,7 +324,7 @@ class Channel(models.Model):
             return {'sid': other_sid}
 
         paid_request(self.env, 'UpdateCall', (channel.id, other_sid), options, forward)
-        debug(self, 'Forwarded channel %s' % other_sid)
+        debug(self, 'Forwarded channel for call %s' % self.call.id)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
     def _forward_target_sid(self, client):

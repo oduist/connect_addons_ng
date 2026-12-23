@@ -18,7 +18,6 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
     MAX_EXTEN_LEN, TWILIO_EDGES, strip_number)
-from .twiml import pretty_xml
 from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
@@ -108,10 +107,7 @@ class User(models.Model):
         callerid = self.env['connect.twilio.outgoing_callerid'].sudo()._active(self.twilio_outgoing_callerid).number
         if not callerid and self.username and self.domain:
             callerid = 'client:{}'.format(self.get_client_identity())
-        logger.warning(
-            'Exten not set for user %s, calling as %s',
-            self.name, callerid or '(no caller ID)',
-        )
+        logger.warning('No Twilio extension for PBX user %s. Caller ID available: %s', self.id, bool(callerid))
         return callerid or ''
 
     @api.model
@@ -125,7 +121,7 @@ class User(models.Model):
             user = self.env['connect.user'].search([
                 ('username', '=', found_username.group(1))])
             if user:
-                debug(self, 'Found user: {} by {}.'.format(user.name, userinfo))
+                debug(self, 'Found PBX user by Twilio URI')
                 return user
         return super().get_user_by_uri(userinfo)
 
@@ -558,7 +554,7 @@ class User(models.Model):
                 getattr(self, next_call_flow.method)(
                     response, request, params
                 )
-                debug(self, pretty_xml(response.to_xml()))
+                debug(self, 'Rendered Twilio user call flow')
                 return response.to_xml()
             else:
                 callflows = (
@@ -595,7 +591,7 @@ class User(models.Model):
                 done_ids + [next_flow.id]
             )
             getattr(self, next_flow.method)(response, request, params)
-            debug(self, pretty_xml(response.to_xml()))
+            debug(self, 'Rendered Twilio dial continuation')
             return response.to_xml()
 
     def _get_dial_action_url(self, done_callflows=None):
@@ -730,8 +726,8 @@ class User(models.Model):
                 ),
             }
         except Exception as e:
-            logger.exception('Error getting Twilio JWT:')
-            return {'error': str(e)}
+            logger.warning('Could not issue Twilio browser token (%s)', type(e).__name__)
+            return {'error': 'Could not issue the web phone token. Check Twilio credentials and the phone application.'}
 
     def _get_caller_id(self, request, params):
         caller_user = self.env['connect.user'].get_user_by_uri(

@@ -30,6 +30,11 @@ def account_sid(env):
     return sid
 
 
+def message_fallback(env):
+    settings = env['connect.settings']
+    return settings.get_param('twilio_message_fallback_url') or settings.get_param('api_fallback_url')
+
+
 def callback_url(env, path, *, edge=True, base=None):
     """Only build callbacks on the administrator's public Odoo origin."""
     settings = env['connect.settings'].sudo()
@@ -90,6 +95,17 @@ def reload_form():
 
 class TwilioTransport(TwilioHttpClient):
     """The SDK can follow absolute next-page URLs. Never pass auth off Twilio HTTPS."""
+
+    # The default client logs complete URLs, phone filters and response headers.
+    # Limit this transport's output without changing other SDK users' log level.
+    def log_request(self, kwargs):
+        method = kwargs.get('method')
+        if method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'):
+            self.logger.debug('Twilio REST %s', method)
+
+    def log_response(self, status_code, response):
+        if type(status_code) is int and 100 <= status_code < 600:
+            self.logger.debug('Twilio REST status %s', status_code)
 
     def request(self, method, url, **kwargs):
         try:

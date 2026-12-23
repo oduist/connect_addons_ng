@@ -56,7 +56,7 @@ move inbound routes, old messages or existing credentials.
 | Field | Default | Description |
 |-------|---------|-------------|
 | **Auto-sync managed changes** | Off | Publish edits to managed TwiML apps, verified caller ID names and SIP passwords. Upgrades keep the existing choice. |
-| **Fetch Call Prices** | Off | After each call completes, fetch its cost from the Twilio API (populated by a scheduled job — see [Maintenance](maintenance.md#scheduled-jobs)). |
+| **Fetch Call Prices** | Off | Retrieve the connection cost of each verified Twilio leg after it ends. See [Maintenance](maintenance.md#scheduled-jobs) for retries and limits. |
 | **Verify Twilio Requests** | On | Check the account and signature on Webhooks. Keep enabled. |
 
 ## Syncing the Twilio account

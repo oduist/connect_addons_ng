@@ -1,5 +1,6 @@
 # Tests for connect_twilio module.
 from . import test_callflow
+from . import test_history_search
 from . import test_channel_exten_number
 from . import test_domain_whatsapp_routing
 from . import test_exten
@@ -25,11 +26,13 @@ from . import test_queue_api
 from . import test_conference
 from . import test_message_events
 from . import test_voice_control
+from . import test_voice_charges
 from . import test_voice_routing
 from . import test_twiml_apps
 from . import test_voice_tools
 from . import test_message_media
 from . import test_whatsapp_identity
+from . import test_whatsapp_location
 from . import test_catalog
 from . import test_paid_request
 from . import test_messaging_service
@@ -41,3 +44,5 @@ from . import test_sender_admin
 from . import test_rcs
 from . import test_regions
 from . import test_sms_region
+from . import test_webhook_routes
+from . import test_log_privacy

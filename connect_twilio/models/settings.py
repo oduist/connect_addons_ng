@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import logging
 import re
 from functools import lru_cache
 from urllib.parse import urljoin, urlparse
@@ -12,14 +11,9 @@ from .twilio_api import (
     TwilioTransport, account_sid, messaging_client, paid_request, request, require_admin, valid_sid, verified_callbacks,
 )
 
-from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .whatsapp import dial_whatsapp
 
-
-logger = logging.getLogger(__name__)
-
-TWILIO_LOG_LEVEL = logging.WARNING
 
 MAX_EXTEN_LEN = 4
 
@@ -122,7 +116,7 @@ class Settings(models.Model):
     fetch_call_prices = fields.Boolean(
         default=False,
         string="Fetch Call Prices",
-        help="Enable fetching call prices from Twilio API after call completion."
+        help="Read each verified Twilio leg after it ends and show the total connectivity charge in the call."
     )
 
     @api.constrains('twilio_webhook_key', 'twilio_webhook_next_key', 'twilio_verify_requests', 'twilio_signature_mode')
@@ -196,7 +190,6 @@ class Settings(models.Model):
             twilio_edge = 'dublin' if ie_sms else self.sudo().get_param("twilio_edge")
             if twilio_edge:
                 client.edge = twilio_edge
-            client.http_client.logger.setLevel(TWILIO_LOG_LEVEL)
             return client
         except Exception as e:
             if "Credentials are required" in str(e):
@@ -529,11 +522,11 @@ class Settings(models.Model):
                for key in ('account_sid', 'twilio_region')):
             vals['twilio_balance'] = False
             vals['twilio_service_inventory'] = False
-            vals['twilio_search_result'] = False
-            vals['twilio_search_from'] = False
-            vals['twilio_search_to'] = False
-            vals['twilio_recover_message_sid'] = False
+            vals.update(self._twilio_empty_history_filters())
             vals.setdefault('twilio_service_lookup', False)
+            vals.setdefault('twilio_short_code_filter', False)
+            vals.setdefault('twilio_short_label_filter', False)
+            vals.setdefault('twilio_message_fallback_url', False)
             vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)
         if secrets or set(vals).intersection({

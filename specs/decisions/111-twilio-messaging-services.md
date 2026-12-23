@@ -163,3 +163,44 @@ company or the current company selects a service, require the user to
 switch to the document company before sending. This keeps the displayed
 service, allowed options and charged sender consistent. A direct send
 without a service keeps the original routing.
+
+## Keep inbound and delivery destinations independent
+
+A shared service webhook can belong to another application. Knowing
+that Twilio uses a shared destination is insufficient to identify it as
+Connect. An administrator publishing only a delivery callback must not
+change inbound traffic. Treat inbound settings as an explicit intent,
+defaulting to keep the current route after every read. A new service
+continues to use individual webhooks until a separate reviewed change.
+
+An existing fallback can receive incoming messages when the primary URL
+fails. If there is no configured Connect fallback, require an explicit
+decision to retain it when switching to Connect. Bind the complete old
+destination to the review digest, disclose only its host, and reset the
+choice after the operation. Apply the same rule to the SMS route of a
+single short code. Keep changing a short code's label independent of
+its webhook and opening a TwiML session on a different API version.
+
+Country-filtered destination-sender refreshes only mark missing members
+inside the requested country. Publication, delivery and dependency
+checks continue to read their full collections independently of UI filters.
+
+## Per-message privacy on immediate SMS
+
+Allow an administrator to expose two separate, optional requests on a
+linked US1 Messaging Service. The operator can ask Twilio to discard the
+body, obfuscate the destination, or both. Unselected fields are omitted
+so Connect cannot turn off account-level redaction. These choices do not
+erase the local message or prove a provider retention result. Do not edit
+Sticky Sender, opt-out lists, account policies or inbound webhook routes.
+Require a fresh negative Sticky Sender check before requesting address
+redaction. Keep the choices on the receipt and require the same choices
+on an explicit retry. Unlinking the service clears its permission.
+
+Twilio may replace the final four destination digits with XXXX. That
+string is not a unique identifier. Only a signed status callback or a
+read-only refresh for a known outgoing SMS may use it, with a matching
+account, message SID, service and visible prefix. Never use a mask to
+assign a message SID, recover a message, infer a new contact or authorize
+a remote write. Do not offer manual SID matching on an unconfirmed privacy
+request. The existing sender checks still apply.

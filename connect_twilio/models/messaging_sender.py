@@ -75,7 +75,7 @@ class MessagingSender(models.Model):
         raise AccessError('Refresh the Twilio sender to update its membership.')
 
     @api.model
-    def _record_pool(self, service, rows, kinds=()):
+    def _record_pool(self, service, rows, kinds=(), country=None):
         """Only mark missing rows for collections read in full."""
         now = fields.Datetime.now()
         old = {(m.kind, m.sid): m for m in service.sender_ids}
@@ -90,7 +90,8 @@ class MessagingSender(models.Model):
                 new.append(dict(values, service_id=service.id))
         if new:
             super().create(new)
-        missing = self.browse([m.id for m in old.values() if m.kind in kinds and m.present])
+        missing = self.browse([m.id for m in old.values()
+                               if m.kind in kinds and m.present and (not country or m.country == country)])
         if missing:
             missing._mark_missing()
 
@@ -118,20 +119,41 @@ class ServicePool(models.Model):
     _inherit = SERVICE
 
     pool_filter = fields.Selection(KINDS, 'Sender type to read', copy=False)
+    pool_country = fields.Many2one('res.country', string='Destination to read', copy=False)
+    short_label = fields.Char('New short code name', size=64, copy=False)
+    short_current_api = fields.Boolean('Use TwiML API 2010-04-01 for this short code', copy=False)
     add_kind = fields.Selection(KINDS, 'Sender type', default='phone', copy=False)
     add_sid = fields.Char('Sender SID', copy=False)
     add_alpha = fields.Char('Sender text', size=11, copy=False)
     add_country = fields.Many2one('res.country', string='Destination', copy=False)
     selected_sender = fields.Many2one(MEMBER, string='Current member', copy=False, ondelete='set null')
 
-    def _read_members(self, client, kinds=()):
+    def _save_service(self, vals, notice=False):
+        if any(('operation' in vals and vals['operation'] != rec.operation) or
+               ('selected_sender' in vals and vals['selected_sender'] != rec.selected_sender.id) for rec in self):
+            vals = {'keep_fallback': False, 'short_label': False, 'short_current_api': False,
+                    'publish_status': False, 'inbound_mode': 'keep', **vals}
+        return super()._save_service(vals, notice)
+
+    @api.onchange('operation', 'selected_sender')
+    def _onchange_route_target(self):
+        self.review_revision = self.review_preview = False
+        self.keep_fallback = self.short_label = self.short_current_api = False
+        self.publish_status = False
+        self.inbound_mode = 'keep'
+
+    def _read_members(self, client, kinds=(), *, country=None):
         deadline = time.monotonic() + 30
         result = []
         for kind in kinds or available_kinds(self):
             ref = resource(client, self, kind)
-            rows = read_pages(ref, 'sender pool (%s)' % kind, deadline=deadline)
-            result += [membership(self, kind, row) for row in
-                       check_rows(rows, RESOURCES[kind][1], self.account_sid, kind)]
+            filters = {'iso_country_code': country} if country and kind == 'destination' else {}
+            rows = read_pages(ref, 'sender pool (%s)' % kind, deadline=deadline, **filters)
+            for row in check_rows(rows, RESOURCES[kind][1], self.account_sid, kind):
+                data = membership(self, kind, row)
+                if country and data['country'] != country:
+                    raise UserError('Twilio returned a sender outside the requested country. Refresh the full pool.')
+                result.append(data)
         return result
 
     def action_read_pool(self):
@@ -139,9 +161,12 @@ class ServicePool(models.Model):
         client = self._check_service()
         self._remote(client)
         kinds = [self.pool_filter] if self.pool_filter else available_kinds(self)
-        rows = self._read_members(client, kinds)
-        self.env[MEMBER]._record_pool(self, rows, kinds)
-        self._save_service({'selected_sender': False}, 'Read %s memberships from Twilio.' % len(rows))
+        country = self.pool_country.code if self.pool_filter == 'destination' else None
+        rows = self._read_members(client, kinds, country=country)
+        self.env[MEMBER]._record_pool(self, rows, kinds, country=country)
+        scope = ' for %s' % country if country else ''
+        self._save_service({'selected_sender': False, 'short_label': False, 'short_current_api': False,
+                            'keep_fallback': False}, 'Sender count%s · %s' % (scope, len(rows)))
         return True
 
     def _sender_plan(self, client, row):
@@ -153,8 +178,8 @@ class ServicePool(models.Model):
         ref, data = member._fetch_member(client)
         if data['address'] != member.address or data['country'] != member.country:
             raise UserError('This sender changed. Refresh the pool before continuing.')
-        if self.operation == 'short_route':
-            return self._short_route(client, row, data)
+        if self.operation in ('short_route', 'short_name'):
+            return self._short_change(client, row, data)
         if self.operation != 'remove':
             raise ValidationError('Select a supported pool operation.')
         self._check_pending_messages()
@@ -164,30 +189,42 @@ class ServicePool(models.Model):
             member.address, member.sid)
         return text, data, lambda: self._remove_sender(ref, member)
 
-    def _short_route(self, client, row, data):
-        self._routing_allowed()
-        if data['kind'] != 'short' or not row.use_inbound_webhook_on_number:
-            raise ValidationError('Choose a short code on a service using individual sender webhooks.')
+    def _short_change(self, client, row, data):
+        if data['kind'] != 'short':
+            raise ValidationError('Choose a short code in this service.')
         ref = client.short_codes(data['sid'])
         old = verify(request('short code', ref.fetch), self.account_sid, 'SC', data['sid'])
         if old.short_code != data['address']:
             raise UserError('The account short code differs from the service member.')
-        wanted = {'sms_url': callback_url(self.env, 'message'), 'sms_method': 'POST'}
-        base = self.env['connect.settings'].get_param('api_fallback_url')
-        if base:
-            wanted.update(sms_fallback_url=callback_url(self.env, 'message', base=base), sms_fallback_method='POST')
-        before = {key: getattr(old, key) for key in ('sms_url', 'sms_method', 'sms_fallback_url', 'sms_fallback_method')}
+        note = ''
+        before = {key: getattr(old, key) for key in ('friendly_name', 'api_version', 'sms_url', 'sms_method',
+                                                   'sms_fallback_url', 'sms_fallback_method')}
+        if self.operation == 'short_name':
+            label = (self.short_label or '').strip()
+            if not label or not label.isprintable():
+                raise ValidationError('Enter a short code name of up to 64 printable characters.')
+            wanted = {'friendly_name': label}
+        else:
+            self._routing_allowed()
+            if not row.use_inbound_webhook_on_number:
+                raise ValidationError('Choose a short code on a service using individual sender webhooks.')
+            wanted = {'sms_url': callback_url(self.env, 'message'), 'sms_method': 'POST'}
+            if self.short_current_api:
+                wanted['api_version'] = '2010-04-01'
+            elif old.api_version and old.api_version != '2010-04-01':
+                raise ValidationError('Review the API version and enable TwiML API 2010-04-01 for this code.')
+            note = self._message_fallback(wanted, old.sms_fallback_url, 'sms_')
         delta = {key: val for key, val in wanted.items() if val != before[key]}
         if not delta:
-            return 'The short code already uses Connect.', {}, None
+            return 'The short code already has these settings.', {}, None
 
         def publish():
             result = verify(request('short code update', ref.update, **delta), self.account_sid, 'SC', data['sid'])
             if result.short_code != data['address'] or any(getattr(result, k) != v for k, v in delta.items()):
-                raise UserError('Twilio did not confirm the requested short code route.')
+                raise UserError('Twilio did not confirm the requested short code change.')
 
         text = 'Short code %s\n%s' % (old.short_code, changes(delta, before))
-        return text, (data, before, delta), publish
+        return text + note, (data, before, delta), publish
 
     def _addition(self, client, row):
         kind = self.add_kind

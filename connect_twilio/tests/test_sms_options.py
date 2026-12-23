@@ -35,6 +35,87 @@ class TestSmsOptions(ServiceCommon):
             'composition_mode': 'numbers', 'numbers': DESTINATION, 'body': TEXT,
             'twilio_delivery_options': True}, **kw))
 
+    def test_exclusion_applies_to_sms_mms_schedule_and_web_phone(self):
+        blocked = self.env['phone.blacklist'].sudo().create({'number': DESTINATION})
+        self.service.allow_text_mms = True
+        later = fields.Datetime.now() + timedelta(days=1)
+        for kw in ({}, {'twilio_as_mms': True}, {'twilio_send_at': later}):
+            with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+                self.send(**kw)
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            self.wizard()._action_send_sms()
+        self.assertFalse(self.api.changes)
+        blocked.active = False
+        self.assertTrue(self.send().message_sid)
+        self.assertEqual(len(self.api.changes), 1)
+
+    def test_failure_after_exclusion_and_unrelated_receipt(self):
+        msg = self.send()
+        msg.sudo()._apply_twilio_status('undelivered', '30003', 'unavailable')
+        self.env['phone.blacklist'].sudo().create({'number': DESTINATION})
+        self.assertIn('phone blacklist', msg.twilio_exclusion_notice)
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            msg.action_retry()
+        self.assertFalse(msg.twilio_retried)
+        self.assertEqual(len(self.api.changes), 1)
+        msg.sudo().sender_user = self.env.user
+        self.assertFalse(msg.twilio_exclusion_notice)
+        self.assertIn('phone blacklist', msg.with_user(self.env.user).twilio_exclusion_notice)
+
+    def test_pending_schedule_is_not_silently_canceled(self):
+        msg = self.send(twilio_send_at=fields.Datetime.now() + timedelta(days=1))
+        self.env['phone.blacklist'].sudo().create({'number': DESTINATION})
+        self.assertIn('still scheduled', msg.twilio_exclusion_notice)
+        self.assertEqual(msg.status, 'scheduled')
+        self.assertEqual(len(self.api.changes), 1)
+        msg.action_twilio_cancel()
+        self.assertEqual(msg.status, 'canceled')
+        self.assertFalse(msg.twilio_exclusion_notice)
+
+    def test_provider_opt_out_never_unblocks_old_retry(self):
+        msg = self.send()
+        msg.sudo()._apply_twilio_status('failed', '21610', 'private provider detail')
+        self.assertIn('opt-out', msg.twilio_exclusion_notice)
+        self.assertNotIn('private', msg.error_message)
+        with self.assertRaisesRegex(ValidationError, 'opt-out'):
+            msg.action_retry()
+        self.assertFalse(self.env['phone.blacklist'].sudo().search_count([('number', '=', DESTINATION)]))
+        self.assertEqual(len(self.api.changes), 1)
+
+    def test_immediate_opt_out_rejection_does_not_expose_provider_text(self):
+        self.api.unsubscribed = True
+        with self.assertRaisesRegex(ValidationError, 'opt-out') as error:
+            self.send()
+        self.assertNotIn('private', str(error.exception))
+        self.assertEqual(len(self.api.changes), 1)
+        self.assertFalse(self.api.sent)
+
+    def test_accepted_with_opt_out_status_retains_safe_reason(self):
+        self.api.on_send = lambda row: row.update(status='failed', error_code=21610, error_message='private')
+        msg = self.send()
+        self.assertIn('opt-out', msg.twilio_exclusion_notice)
+        self.assertEqual(msg.error_code, '21610')
+        self.assertNotIn('private', msg.error_message)
+
+    def test_single_address_cannot_select_another_transport(self):
+        for number in ('whatsapp:' + DESTINATION, 'rcs:' + DESTINATION, DESTINATION + ',' + DESTINATION):
+            with self.assertRaisesRegex(ValidationError, 'international phone'):
+                self.send(number)
+        self.assertFalse(self.api.changes)
+
+    def test_sms_composer_offers_privacy_only_when_configured(self):
+        self.assertFalse(self.wizard().twilio_can_redact)
+        self.service.allow_sms_redaction = True
+        self.api.service['sticky_sender'] = False
+        composer = self.wizard(twilio_hide_text=True, twilio_mask_recipient=True)
+        self.assertTrue(composer.twilio_can_redact)
+        composer._action_send_sms()
+        data = self.api.changes[-1][2]
+        self.assertEqual((data['ContentRetention'], data['AddressRetention']), ('discard', 'obfuscate'))
+        with self.assertRaises(ValidationError):
+            self.wizard(twilio_delivery_options=False, twilio_hide_text=True)._action_send_sms()
+        self.assertEqual(len(self.api.changes), 1)
+
     def test_service_defaults_are_preserved(self):
         self.service.write({'validity_period': 300, 'smart_encoding': True})
         msg = self.send()
