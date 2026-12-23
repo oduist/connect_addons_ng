@@ -1,0 +1,91 @@
+<odoo>
+    <record id="pbx_health_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.health.list</field>
+        <field name="model">connect.asterisk.health</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false" edit="false" default_order="observed_at desc,id desc">
+                <field name="observed_at"/>
+                <field name="kind"/>
+                <field name="peer"/>
+                <field name="provider_id" optional="show"/>
+                <field name="device_id" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-danger="state in ['unregistered', 'rejected', 'stopped', 'unreachable', 'low'] or (kind == 'agent' and state == 'offline')"
+                       decoration-success="state in ['registered', 'ok', 'reachable']"
+                       decoration-muted="state in ['offline', 'unmonitored'] and kind != 'agent'"/>
+                <field name="has_latency" column_invisible="True"/>
+                <field name="latency_ms" invisible="not has_latency"/>
+                <field name="free_mb" invisible="kind != 'disk'"/>
+                <field name="alert" decoration-danger="alert == 'loss'" decoration-success="alert == 'recovery'"/>
+                <field name="current" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_health_search" model="ir.ui.view">
+        <field name="name">connect.asterisk.health.search</field>
+        <field name="model">connect.asterisk.health</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="peer"/>
+                <field name="provider_id"/>
+                <field name="device_id"/>
+                <field name="state"/>
+                <filter name="latest" string="Latest" domain="[('current', '=', True)]"/>
+                <separator/>
+                <filter name="providers" string="Providers" domain="[('kind','=','provider')]"/>
+                <filter name="devices" string="Phones" domain="[('kind','=','device')]"/>
+                <filter name="disk" string="Storage" domain="[('kind','=','disk')]"/>
+                <separator/>
+                <filter name="alerts" string="Alerts and recoveries" domain="[('alert','!=',False)]"/>
+                <separator/>
+                <filter name="rtt" string="Latency readings" domain="[('has_latency','=',True)]"/>
+                <filter name="date" string="Date" date="observed_at"/>
+                <group>
+                    <filter name="by_peer" string="Source" context="{'group_by': 'peer'}"/>
+                    <filter name="by_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="pbx_health_graph" model="ir.ui.view">
+        <field name="name">connect.asterisk.health.graph</field>
+        <field name="model">connect.asterisk.health</field>
+        <field name="arch" type="xml">
+            <graph type="line" string="Health history" sample="0">
+                <field name="observed_at" interval="hour"/>
+                <field name="peer"/>
+                <field name="latency_ms" type="measure"/>
+            </graph>
+        </field>
+    </record>
+    <record id="action_pbx_health" model="ir.actions.act_window">
+        <field name="name">PBX Health</field>
+        <field name="res_model">connect.asterisk.health</field>
+        <field name="view_mode">list,graph</field>
+        <field name="context">{'search_default_latest': 1}</field>
+        <field name="help" type="html">
+            <p>Waiting for a managed PBX report. Clear Latest to see history.</p>
+        </field>
+    </record>
+    <record id="action_pbx_latency" model="ir.actions.act_window">
+        <field name="name">Provider Latency</field>
+        <field name="res_model">connect.asterisk.health</field>
+        <field name="view_mode">graph,list</field>
+        <field name="domain">[('kind','=','provider'),('has_latency','=',True)]</field>
+    </record>
+    <menuitem id="menu_pbx_diagnostics" parent="menu_pbx" groups="connect.group_admin" name="Diagnostics" sequence="77"/>
+    <menuitem id="menu_pbx_health" name="PBX Health" parent="menu_pbx_diagnostics"
+              action="action_pbx_health" groups="connect.group_admin" sequence="10"/>
+    <menuitem id="menu_pbx_latency" name="Provider Latency" parent="menu_pbx_diagnostics"
+              action="action_pbx_latency" groups="connect.group_admin" sequence="15"/>
+    <data noupdate="1">
+        <record id="cron_pbx_health" model="ir.cron">
+            <field name="name">Oduist PBX: Check agent reports</field>
+            <field name="model_id" ref="model_connect_asterisk_health"/>
+            <field name="state">code</field>
+            <field name="code">model._check_agent()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+        </record>
+    </data>
+</odoo>

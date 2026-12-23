@@ -1,0 +1,129 @@
+<odoo>
+    <data noupdate="1">
+        <record id="sip_firewall" model="connect.asterisk.firewall"/>
+    </data>
+    <record id="sip_firewall_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.firewall.form</field>
+        <field name="model">connect.asterisk.firewall</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_refresh" type="object" string="Refresh" icon="refresh"/>
+                </header>
+                <sheet>
+                    <div class="d-flex align-items-center gap-3 mb-3">
+                        <h1 class="mb-0">SIP Firewall</h1>
+                        <field name="state" widget="badge" decoration-success="state == 'active'"
+                            decoration-warning="state == 'pending'" decoration-danger="state in ['offline', 'disconnected']"/>
+                    </div>
+                    <group>
+                        <group><field name="last_seen"/></group>
+                        <group><field name="total"/></group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'offline'">
+                        No recent report from the firewall. The information below may be stale.
+                    </div>
+                    <div class="alert alert-info" role="alert" invisible="state != 'pending'">
+                        Waiting for the firewall to confirm the saved policy.
+                    </div>
+                    <notebook>
+                        <page string="Active bans" name="active_bans">
+                            <div class="text-muted mb-2">Automatic bans on IPv4 SIP ports 5060 (UDP and TCP) and 5061 (TLS). Use Policy to manage manual blocks.</div>
+                            <div class="alert alert-warning" role="alert" invisible="total &lt;= 512">The worker reports up to 512 IPs per poll.</div>
+                            <field name="ban_ids" nolabel="1">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="address"/>
+                                    <field name="reason"/>
+                                    <field name="create_date" string="First seen"/>
+                                    <field name="expires"/>
+                                    <field name="pending" string="Pending"/>
+                                    <button name="action_release" type="object" string="Unblock" icon="lock_open"
+                                        invisible="pending" confirm="Request early release of this IP address?"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Policy" name="policy">
+                            <div class="alert alert-info" role="alert">Saving sends this policy to the firewall on its next poll. All phones sharing a public IP are affected by a ban.</div>
+                            <group col="6">
+                                <field name="threshold"/>
+                                <field name="window"/>
+                                <field name="duration"/>
+                            </group>
+                            <div class="text-muted mb-2">Enter one IPv4 address or CIDR per line. Trusted and blocked networks cannot overlap.</div>
+                            <group>
+                                <group>
+                                    <field name="trusted" placeholder="192.0.2.10&#10;198.51.100.0/28"/>
+                                </group>
+                                <group>
+                                    <field name="blocked" placeholder="203.0.113.8"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Service access" name="service_access">
+                            <field name="acl_trial" invisible="1"/>
+                            <field name="acl_commit" invisible="1"/>
+                            <field name="acl_previous" invisible="1"/>
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+                                <field name="acl_state" widget="badge" decoration-success="acl_state == 'ready'"
+                                    decoration-danger="acl_state in ('offline', 'failed')" decoration-warning="acl_state == 'trial'"/>
+                                <button name="action_acl_preview" type="object" string="Preview changes" class="btn-primary" invisible="acl_trial"/>
+                                <button name="action_acl_try" type="object" string="Try for 120 seconds" class="btn-secondary"
+                                    invisible="not acl_preview or acl_state != 'ready' or state != 'active'"
+                                    confirm="Start a temporary trial? Check all affected services before keeping it. Unconfirmed rules expire automatically."/>
+                                <button name="action_acl_keep" type="object" string="Keep rules" class="btn-primary"
+                                    invisible="acl_state != 'trial' or state != 'active'" confirm="Keep the tested rules after the deadline?"/>
+                                <button name="action_acl_cancel" type="object" string="Roll back now" class="btn-secondary"
+                                    invisible="not acl_trial or acl_commit"/>
+                                <button name="action_acl_previous" type="object" string="Load previous as draft"
+                                    invisible="not acl_previous or acl_trial" confirm="Replace this draft with the previous confirmed rules?"/>
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="not acl_trial">
+                                <strong>Automatic rollback at <field name="acl_until" class="oe_inline"/></strong>
+                                <div>Refresh after the next poll. Keep the trial only after testing every affected service.</div>
+                            </div>
+                            <div class="alert alert-info" role="alert">
+                                Each list restricts one service to the IPv4 sources shown. Enter one address or CIDR per line.
+                                Leave a list empty to keep the host policy. Loopback is unaffected. Existing SIP bans still apply.
+                                Saving only updates this draft.
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="acl_sip" readonly="acl_trial" placeholder="Carrier and office networks"/>
+                                    <field name="acl_tls" readonly="acl_trial" placeholder="Encrypted SIP clients"/>
+                                    <field name="acl_rtp" readonly="acl_trial" placeholder="Media networks"/>
+                                    <field name="acl_agent" readonly="acl_trial" placeholder="Odoo or proxy addresses"/>
+                                </group>
+                                <group>
+                                    <field name="acl_ws" readonly="acl_trial" placeholder="Reverse proxy addresses"/>
+                                    <field name="acl_wss" readonly="acl_trial" placeholder="Direct WSS clients"/>
+                                    <field name="acl_probe" readonly="acl_trial" placeholder="Optional address to evaluate"/>
+                                </group>
+                            </group>
+                            <separator string="Confirmed rules → draft" invisible="not acl_preview"/>
+                            <field name="acl_preview" nolabel="1" invisible="not acl_preview"/>
+                        </page>
+                        <page string="Event log" name="event_log">
+                            <field name="log_ids" nolabel="1">
+                                <list create="0" edit="0" delete="0" limit="20">
+                                    <field name="create_date" string="Time"/>
+                                    <field name="action"/>
+                                    <field name="detail"/>
+                                    <field name="actor_id"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_sip_firewall" model="ir.actions.act_window">
+        <field name="name">SIP Firewall</field>
+        <field name="res_model">connect.asterisk.firewall</field>
+        <field name="view_mode">form</field>
+        <field name="res_id" ref="sip_firewall"/>
+        <field name="view_id" ref="sip_firewall_form"/>
+    </record>
+    <menuitem id="menu_pbx_firewall" name="SIP Firewall" parent="menu_pbx"
+              action="action_sip_firewall" groups="connect.group_admin" sequence="75"/>
+</odoo>

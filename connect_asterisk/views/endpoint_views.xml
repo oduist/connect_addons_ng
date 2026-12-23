@@ -44,7 +44,7 @@
                             <button name="action_regenerate_asterisk_sip_password"
                                     type="object"
                                     string="Regenerate" class="btn-link ms-2"
-                                    icon="fa-refresh" invisible="not id"/>
+                                    icon="refresh" invisible="not id"/>
                         </div>
                         <field name="asterisk_originate_enabled"
                                widget="boolean_toggle"/>
@@ -52,6 +52,25 @@
                                invisible="not asterisk_originate_enabled"/>
                         <field name="asterisk_auto_answer_header"
                                invisible="not asterisk_originate_enabled"/>
+                    </group>
+                    <field name="pbx_show" invisible="1" groups="connect.group_admin"/>
+                    <group string="Oduist PBX" groups="connect.group_admin" invisible="not pbx_show">
+                        <group string="Signaling">
+                            <field name="pbx_proxy" invisible="asterisk_sip_transport == 'webrtc'"/>
+                            <field name="pbx_proxy_port" invisible="not pbx_proxy or asterisk_sip_transport == 'webrtc'"/>
+                            <field name="pbx_qualify"/>
+                            <field name="pbx_dtmf"/>
+                        </group>
+                        <group string="Media and NAT">
+                            <field name="pbx_media" invisible="asterisk_sip_transport == 'webrtc'"/>
+                            <div class="text-muted" colspan="2" invisible="asterisk_sip_transport != 'webrtc'">
+                                WebRTC uses DTLS-SRTP.
+                            </div>
+                            <field name="pbx_codecs"/>
+                            <field name="pbx_rport"/>
+                            <field name="pbx_rewrite"/>
+                            <field name="pbx_symmetric"/>
+                        </group>
                     </group>
                 </sheet>
             </form>

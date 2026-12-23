@@ -1,0 +1,36 @@
+name: oduist-pbx-backup
+services:
+  backup:
+    build: .
+    image: oduist-pbx-backup:local
+    command: ["schedule", "--utc-hour", "${BACKUP_UTC_HOUR:-2}"]
+    restart: unless-stopped
+    env_file:
+      - ${BACKUP_ENV_FILE:?Set the absolute path to the backup credentials outside this repository}
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    networks: [database, default]
+    volumes:
+      - state:/var/lib/connect-asterisk:ro
+      - messages:/var/spool/asterisk:ro
+      - type: volume
+        source: odoo
+        target: /var/lib/odoo/filestore
+        read_only: true
+        volume:
+          subpath: filestore
+networks:
+  database:
+    external: true
+    name: ${DB_NETWORK:?Set the database network}
+volumes:
+  state:
+    external: true
+    name: ${PBX_STATE_VOLUME:-oduist-pbx_settings}
+  messages:
+    external: true
+    name: ${PBX_SPOOL_VOLUME:-oduist-pbx_messages}
+  odoo:
+    external: true
+    name: ${ODOO_DATA_VOLUME:?Set the Odoo data volume}

@@ -1,0 +1,16 @@
+.o_pbx_supervisor {
+    font-variant-numeric: tabular-nums;
+    .table-responsive { margin-top: 12px; }
+    .table > thead th { white-space: nowrap; color: var(--body-color); }
+    .table > tbody > tr:last-child > td { border-bottom: 0; }
+    [data-icon="circle"] { font-size: .75em; }
+    .o_pbx_empty { margin: 18px 0 4px; color: var(--secondary-color, var(--body-color)); }
+    .o_pbx_score {
+        display: grid;
+        grid-template-columns: 2ch minmax(0, 1fr) 5ch;
+        align-items: center;
+        gap: 12px;
+        text-align: right;
+        progress { width: 100%; accent-color: var(--cd-accent); }
+    }
+}
