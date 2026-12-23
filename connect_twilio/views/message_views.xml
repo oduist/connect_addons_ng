@@ -87,13 +87,13 @@
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed')</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed' or twilio_exclusion_notice)</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="after">
                 <field name="from_number" readonly="1"
                        invisible="not account_sid or twilio_sender_policy in ['pool', 'rcs'] or (not twilio_sender_policy and message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
                 <field name="to_number" readonly="1"
-                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
+                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed' and not twilio_exclusion_notice)"/>
             </xpath>
             <xpath expr="//field[@name='partner']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>

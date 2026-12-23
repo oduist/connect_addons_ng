@@ -41,7 +41,7 @@ on old-account and unconfirmed receipts.
 
 An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
 including fallback and retry. The warning on a failed receipt replaces
-**Retry**. If the receipt still says **scheduled**, use **Cancel** before
+**Retry** and hides contact shortcuts for that destination. If the receipt still says **scheduled**, use **Cancel** before
 the send time and check the returned status. Adding an exclusion in Odoo
 does not cancel a request already accepted by Twilio.
 

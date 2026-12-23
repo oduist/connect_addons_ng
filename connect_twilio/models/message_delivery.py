@@ -28,11 +28,13 @@ def excluded_number(env, number):
         ('number', '=', number), ('active', '=', True)], limit=1))
 
 
-def check_phone_recipient(env, number):
+def check_phone_recipient(env, number, *, staged=False):
     if not is_phone(number):
         raise DeliveryBlocked('Enter a single international phone number starting with +.')
     if excluded_number(env, number):
-        raise DeliveryBlocked(EXCLUDED)
+        # A deferred error is saved on a shared receipt. Recompute the
+        # actual reason only for its owner and administrators on the form.
+        raise DeliveryBlocked('Check recipient eligibility.' if staged else EXCLUDED)
 
 
 class MessageDelivery(models.Model):
@@ -354,7 +356,7 @@ class MessageDelivery(models.Model):
         elif original.env['connect.settings']._get_message_provider() != 'twilio':
             raise DeliveryBlocked('The messaging provider changed.')
         if not whatsapp:
-            check_phone_recipient(self.env, self.to_number)
+            check_phone_recipient(self.env, self.to_number, staged=True)
         prefix = 'whatsapp:' if whatsapp else ''
         sid = self.messaging_service_sid
         if (payload.get('to') != prefix + self.to_number or payload.get('messaging_service_sid', False) != sid
