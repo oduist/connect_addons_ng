@@ -56,7 +56,7 @@ Connect providers.
 6. [Messaging (SMS)](messaging.md) — sending, receiving, routing.
 7. [Webhooks & Security](webhooks-security.md) — routes, signature
    validation, access groups.
-8. [Maintenance](maintenance.md) — scheduled jobs, licensing, troubleshooting.
+8. [Maintenance](maintenance.md) — scheduled jobs and troubleshooting.
 
 ## Menu location
 

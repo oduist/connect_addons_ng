@@ -214,7 +214,8 @@ Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 `SmsStatus=received` → message + routing + chatter; otherwise status update
 from `MessageStatus`/`SmsStatus`), `send()` (dispatcher override for key
 `voicetel`, SMS only), `voicetel_client_send()` (Messages create with the
-status callback), `action_retry()`, `_compute_direction()` override.
+status callback), provider-aware `action_retry()` and `_check_retry_provider()`.
+`_owned_message_addresses()` adds VoiceTel numbers to the shared direction lookup.
 
 ### recording.py — `connect.recording` (inherit)
 
@@ -250,8 +251,10 @@ POST form; toggle `voicetel_verify_requests`):
 
 ## Wizard
 
-`sms.composer` (inherit): `outgoing_callerid` selection over
-`connect_voicetel_number`; `_action_send_sms()` calls `connect.message.send()`.
+`sms.composer` uses the core sender and recipient helpers. Only users with
+VoiceTel selected see its numbers in **From** (`voicetel_can_send_sms`).
+`_action_send_sms()` checks the sender and calls `connect.message.send()`
+for a single recipient. Other providers and bulk sends pass to `super()`.
 
 ---
 

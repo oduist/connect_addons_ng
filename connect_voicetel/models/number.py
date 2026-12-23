@@ -150,8 +150,6 @@ class Number(models.Model):
         request = dict(request or {})
         params = dict(params or {})
         self.ensure_one()
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         if self.destination == 'voiceml' and self.voiceml:
             return self.voiceml.render(request)
         elif self.destination == 'user' and self.user:

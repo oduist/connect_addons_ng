@@ -399,8 +399,6 @@ class Domain(models.Model):
     def route_call(self, request, params=None):
         """Route a call placed from a device registered on a SIP domain."""
         params = dict(params or {})
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         debug(self, "Domain call to %s" % request.get("To"))
         # Create call + channel
         self.env["connect.call"].on_voicetel_call_status(request)

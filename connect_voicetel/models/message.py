@@ -16,26 +16,13 @@ class ConnectMessage(models.Model):
 
     voicetel_account_sid = fields.Char('VoiceML Account SID')
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: a message from one of our VoiceTel numbers is outgoing."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.voicetel.number'].sudo().search(
-                    []).mapped('phone_number')
-                if rec.from_number in set(our_numbers):
-                    rec.direction = 'outgoing'
-                else:
-                    super(ConnectMessage, rec)._compute_direction()
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.voicetel.number'].sudo()
+        return super()._owned_message_addresses() | set(numbers.search([]).mapped('phone_number'))
 
     @api.model
     def voicetel_receive(self, params):
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return str(MessagingResponse())
         try:
             if params.get('AccountSid') != self.env[
                 'connect.settings'
@@ -288,7 +275,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         message_data = {
             'message_type': 'sms',
@@ -390,7 +376,20 @@ class ConnectMessage(models.Model):
             logger.exception(e)
             return False
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'voicetel' and any(rec.voicetel_account_sid for rec in self):
+            raise ValidationError('Select the original messaging provider before retrying.')
+
     def action_retry(self):
+        if not any(rec.status == 'failed' for rec in self):
+            return super().action_retry()
+        provider = self.env['connect.settings']._get_message_provider()
+        if provider != 'voicetel':
+            if any(rec.voicetel_account_sid for rec in self):
+                self._check_retry_provider(provider)
+            return super().action_retry()
+        self._check_retry_provider('voicetel')
         for rec in self:
             if rec.status != 'failed':
                 continue

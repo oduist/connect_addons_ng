@@ -4,13 +4,14 @@
 
 Messages are sent through the core **Send SMS** composer. When a user's
 **Messaging provider** is VoiceTel (or VoiceTel is the only messaging module
-installed), the composer offers the account's numbers as **Outgoing
-CallerID** and sends through the VoiceML Messages API.
+installed), select a VoiceTel number in **From** or leave it blank to use
+your default caller ID. The composer sends the edited recipient number
+through the VoiceML Messages API.
 
 The sent message is logged under **Connect ▸ VoiceTel ▸ Messages** and in
 the chatter of the record it was sent from. Delivery receipts
 (`sent`, `delivered`, `undelivered`, `failed`) arrive on the message webhook
-and update the message status; a failed message can be retried.
+and update the message status; retry failed VoiceTel messages with VoiceTel selected.
 
 ## Receiving
 
