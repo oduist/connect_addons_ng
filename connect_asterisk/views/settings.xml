@@ -27,6 +27,7 @@
                                             colspan="2"/>
                                 </group>
                                 <group string="Agent">
+                                    <field name="asterisk_managed" widget="boolean_toggle"/>
                                     <field name="asterisk_enabled"
                                            widget="boolean_toggle"/>
                                     <field name="asterisk_agent_url"
@@ -37,7 +38,7 @@
                                 </group>
                             </group>
                             <group>
-                                <group string="AMI">
+                                <group string="AMI" invisible="asterisk_managed">
                                     <field name="asterisk_ami_host"
                                            placeholder="127.0.0.1"/>
                                     <field name="asterisk_ami_port"/>
@@ -53,6 +54,8 @@
                                     <field name="asterisk_originate_timeout"/>
                                     <field name="asterisk_recordings_enabled"
                                            widget="boolean_toggle"/>
+                                    <field name="asterisk_record_by_default" groups="connect.group_admin"
+                                           invisible="not asterisk_managed or not asterisk_recordings_enabled"/>
                                 </group>
                             </group>
                             <group>
@@ -70,11 +73,58 @@
                                     <field name="asterisk_phone_trace_sip"/>
                                 </group>
                                 <group string="Web Phone Features">
-                                    <field name="asterisk_attended_transfer_sequence"/>
-                                    <field name="asterisk_disconnect_call_sequence"/>
+                                    <field name="asterisk_attended_transfer_sequence" invisible="asterisk_managed"/>
+                                    <field name="asterisk_disconnect_call_sequence" invisible="asterisk_managed"/>
                                     <field name="asterisk_transfer_contact_search"/>
                                 </group>
                             </group>
+                        </page>
+                        <page string="Oduist PBX" invisible="not asterisk_managed">
+                            <div class="alert alert-warning" role="alert" invisible="not asterisk_pbx_warning">
+                                <field name="asterisk_pbx_warning" nolabel="1"/>
+                            </div>
+                            <group>
+                                <group string="Configuration">
+                                    <field name="asterisk_pbx_music_id"/>
+                                    <field name="asterisk_pbx_revision_id"/>
+                                    <field name="asterisk_pbx_applied"/>
+                                    <field name="asterisk_pbx_status"/>
+                                </group>
+                                <group string="Changes">
+                                    <button name="action_pbx_preview" string="Check and preview" type="object"/>
+                                    <button name="action_pbx_apply" type="object" string="Apply configuration" class="btn-primary"
+                                        confirm="Publish all saved changes to Oduist PBX when there are no active channels?"/>
+                                </group>
+                            </group>
+                            <field name="asterisk_pbx_preview" nolabel="1"/>
+                            <group groups="connect.group_admin">
+                                <group string="Phone codes">
+                                    <field name="asterisk_pickup_code"/>
+                                    <field name="asterisk_blind_code"/>
+                                    <field name="asterisk_attended_transfer_sequence" string="Attended transfer"/>
+                                    <field name="asterisk_disconnect_call_sequence" string="Cancel consultation"/>
+                                </group>
+                                <group string="Call parking">
+                                    <field name="asterisk_park_number" options="{'format': False}"/>
+                                    <field name="asterisk_park_slots"/>
+                                    <field name="asterisk_park_seconds"/>
+                                </group>
+                            </group>
+                            <group groups="connect.group_admin">
+                                <group string="Health monitoring">
+                                    <field name="asterisk_health_seen"/>
+                                    <field name="asterisk_tls_ready"/>
+                                    <field name="asterisk_low_space"/>
+                                </group>
+                                <group string="Disk usage">
+                                    <field name="asterisk_storage" nolabel="1" colspan="2"/>
+                                </group>
+                            </group>
+                            <separator string="Phones, providers and queues"/>
+                            <div class="overflow-auto">
+                                <field name="asterisk_pbx_diagnostics" nolabel="1"
+                                       class="font-monospace" style="white-space: pre"/>
+                            </div>
                         </page>
                     </notebook>
                 </sheet>

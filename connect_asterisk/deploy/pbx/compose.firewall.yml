@@ -1,0 +1,31 @@
+# Optional overlay for the dedicated Linux host in compose.yml.
+services:
+  pbx:
+    volumes:
+      - ${PBX_FIREWALL_CONF:?Generate the firewall AMI config}:/etc/asterisk/manager.conf:ro
+  firewall:
+    build:
+      context: ..
+      dockerfile: firewall/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - pbx
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW, SETPCAP]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /run:size=1m,noexec,nosuid,nodev
+    volumes:
+      - ${PBX_FIREWALL_CONF:?Generate the firewall AMI config}:/etc/asterisk/manager.conf:ro
+      - firewall-policy:/var/lib/oduist-firewall
+    environment:
+      SIP_TRUSTED_NETWORKS: ${SIP_TRUSTED_NETWORKS:-}
+      SIP_MAX_FAILURES: ${SIP_MAX_FAILURES:-5}
+      SIP_WINDOW_SECONDS: ${SIP_WINDOW_SECONDS:-60}
+      SIP_BAN_SECONDS: ${SIP_BAN_SECONDS:-3600}
+      ODOO_URL: ${FIREWALL_ODOO_URL:-}
+      AGENT_TOKEN: ${ASTERISK_AGENT_TOKEN}
+volumes:
+  firewall-policy:

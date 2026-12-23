@@ -120,7 +120,7 @@
                                         <t t-else="">
                                             <span class="icon-call_made me-2"/>
                                         </t>
-                                        <t t-out="call.create_date"/>
+                                        <t t-out="call.started_at"/>
                                     </div>
                                     <div class="card-date">
                                         <span class="icon-call"/>
