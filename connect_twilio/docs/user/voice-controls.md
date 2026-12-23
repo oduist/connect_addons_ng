@@ -120,3 +120,7 @@ relative to Twilio. A dual-channel file normally separates the two sides. Missin
 track or channel information means it has not been reported. An unavailable,
 encrypted or pending-review recording has no player. A voicemail plays in the
 voicemail section. Your normal recording access rules apply.
+
+A transcript imported by an administrator appears on the recording and linked
+call under the normal access rules. **Text source** identifies Twilio text.
+A subsequent summary can use that text without recognizing the audio again.

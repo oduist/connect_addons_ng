@@ -82,6 +82,47 @@
                         invisible="not twilio_audio_state or twilio_audio_deleted or source == 'Conference' or status != 'completed'"
                         confirm="Permanently remove this recording from Twilio? Independent S3 files, local attachments and transcripts will remain."/>
             </xpath>
+            <page name="details" position="after">
+                <page name="twilio_results" string="Twilio results" groups="connect.group_admin"
+                      invisible="not twilio_audio_state or twilio_audio_deleted">
+                    <group>
+                        <group string="Legacy transcription">
+                            <field name="twilio_legacy_account"/>
+                            <div colspan="2" class="text-muted" invisible="not twilio_legacy_account">
+                                Reads the account index and shows matches for this recording only.
+                            </div>
+                            <button name="action_twilio_list_transcripts" type="object" string="List transcripts"/>
+                            <field name="twilio_legacy_log" nolabel="1" colspan="2" invisible="not twilio_legacy_log"/>
+                            <field name="twilio_legacy_sid" placeholder="TR…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_legacy_sid">
+                                <button name="action_twilio_import_transcript" type="object" string="Import text"
+                                        confirm="Show the selected transcript on the recording and the linked call?"/>
+                                <button name="action_twilio_delete_transcript" type="object" string="Remove transcript"
+                                        confirm="Permanently remove this transcript from Twilio? Imported text will remain in Odoo."/>
+                            </div>
+                        </group>
+                        <group string="Marketplace add-ons">
+                            <button name="action_twilio_list_results" type="object" string="List results"/>
+                            <field name="twilio_result_log" nolabel="1" colspan="2" invisible="not twilio_result_log"/>
+                            <field name="twilio_result_sid" placeholder="XR…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_result_sid">
+                                <button name="action_twilio_list_payloads" type="object" string="List payloads"/>
+                                <button name="action_twilio_delete_addon" type="object" string="Remove entire result"
+                                        confirm="Permanently remove this result, all its payloads and their data from Twilio?"/>
+                            </div>
+                            <field name="twilio_payload_sid" invisible="not twilio_result_sid" placeholder="XH…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_result_sid or not twilio_payload_sid">
+                                <button name="action_twilio_download_payload" type="object" string="Download data"/>
+                                <button name="action_twilio_delete_payload" type="object" string="Remove payload"
+                                        confirm="Permanently remove this payload and its data from Twilio?"/>
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </page>
+            <field name="status" position="after">
+                <field name="twilio_text_source" invisible="not twilio_text_source"/>
+            </field>
             <group name="summary" position="before">
                 <group name="twilio_capture" string="Twilio recording" invisible="not twilio_audio_state">
                     <group>

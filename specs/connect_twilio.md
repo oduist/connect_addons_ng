@@ -1789,3 +1789,12 @@ a per-leg track lookup. Administrator-only removal uses a fresh call recording f
 ordinary calls, an account recording for voicemail and a separate room operation.
 Independent S3 copies survive. Recording charges stay under the core pricing ACL.
 See [recording controls](../connect_twilio/docs/admin/recordings.md).
+
+The legacy transcription and Marketplace selections and result listings on
+`connect.recording` are administrator-only. `_twilio_result_access` checks the call,
+account, region, review state and privileges. `_twilio_receive_text` refuses
+double analysis and sets `twilio_text_source` for the core summary-only hook.
+GET `/twilio/recording/<id>/payload/<result>/<payload>` requires an authenticated
+administrator and a fresh matching selection. A bounded server download resolves
+the SDK's HTTP 307 JSON data pointer. No third-party data or temporary URL is stored.
+Remote result removal is controlled separately from recording deletion.

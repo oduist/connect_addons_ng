@@ -46,3 +46,20 @@ recording and confirm **Remove from Twilio** after checking retention obligation
 Conference removal has a separate switch on **Conferences**. Deleted provider
 audio cannot be restored by a callback. Local history, transcripts, attachments
 and independent bucket objects remain. Manage S3 retention separately.
+
+## Import text and review add-on results
+
+On the recording, open **Twilio results**. Use **List transcripts** and enter
+the TR identifier of a completed transcript. Enable **Search account index**
+only to reconcile the same recording against the account list. The lookup is
+bounded to 1,000 records. Import publishes the text on the recording and call.
+It refuses to overwrite an existing analysis or race a queued task.
+
+Use **List results**, select an XR identifier and **List payloads**. Enter the XH
+identifier to download a single attachment up to 8 MiB. Treat files as untrusted.
+Data stays out of the Odoo database. Selections are shared by administrators.
+
+**Allow transcription and add-on removal on Twilio** is off by default. Removing a
+[whole result](https://www.twilio.com/docs/marketplace/api/recording-add-on-results)
+purges all its payloads. Removing a single payload deletes its data. Deleting a
+remote transcript leaves the imported text and analysis in Odoo.

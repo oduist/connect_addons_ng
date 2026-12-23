@@ -44,3 +44,12 @@ The safety policy costs an explicit review step. It cannot certify what a speake
 guarantee the quality of masking, recover a discarded recording or remove files managed
 by an external retention policy. Operators use the same call and recording rules as before.
 Video remains out of scope.
+
+### Marketplace downloads
+
+The authenticated GET at `/twilio/recording/<id>/payload/<result>/<payload>`
+rechecks administrator rights and the selected identifiers, then resolves the
+parent record, result and payload with the SDK. Handle the documented HTTP 307
+JSON response only at the data endpoint. Download a bounded HTTPS object from
+Twilio or signed S3 without forwarding credentials, cookies or redirects. Return
+a non-cacheable attachment. No public media grant, signed URL or add-on data is stored.
