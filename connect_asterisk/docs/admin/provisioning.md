@@ -44,6 +44,8 @@ procedure **sets account 1** on the phone. Check that you can replace it.
 5. Clear the temporary login on the phone. Check registration under
    **PBX Health**, then test audio using the configured echo code.
 
+![Reception phone enrollment with the MAC address, SIP phone and server](images/pbx/enrollment.png)
+
 ## Recovery
 
 Use **Revoke** before delivery if the login was lost, disclosed or

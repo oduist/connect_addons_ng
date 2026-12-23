@@ -10,6 +10,8 @@ completed root calls once per answering employee over the last 24 hours,
 7 days or 30 days. It shows conversation time without IVR, waiting or
 survey time for managed incoming calls.
 
+![Live Calls with three simultaneous test calls, queue statistics and the operator roster](images/pbx/live-calls.png)
+
 ## Listen or coach
 
 Both modes are disabled until you set up all three permissions. Confirm

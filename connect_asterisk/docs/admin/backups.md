@@ -104,6 +104,12 @@ event queue, revision and file count. Restore requires a new database
 and four empty target directories. Inspect a failed restore in isolation.
 The worker never drops a database or clears a volume.
 
+Compare the creation time, revision and file count in the two results.
+This example shows the formatted JSON output of a recovery drill. Both
+operations returned `ok` for the same backup.
+
+![Successful verify and restore results for revision 1 with 27 filestore files](images/pbx/backup-restore.png)
+
 Mount recovered-files at `/var/lib/odoo/filestore`, recovered-state at
 `/var/lib/connect-asterisk`, recovered-spool at `/var/spool/asterisk`
 and, where used, recovered-firewall at `/var/lib/oduist-firewall`.

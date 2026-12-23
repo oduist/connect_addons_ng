@@ -48,6 +48,8 @@ calls are unaffected.
    **Cancel campaign** skips them. An attempt already dispatched may
    finish in either case. No entry is dialed again automatically.
 
+![Draft office hours announcement with one recipient and the prompt confirmation still unchecked](images/pbx/announcement.png)
+
 ## Read the delivery log
 
 **Acknowledged** means key 1 was received. **Prompt ended** only means

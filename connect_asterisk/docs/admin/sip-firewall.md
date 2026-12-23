@@ -31,6 +31,8 @@ read the latest report. **Offline** means no report in the last 30 seconds.
   releases. Administrative requests include the acting user. A daily cleanup
   removes events older than 90 days. A short ban between polls may not appear.
 
+![SIP firewall policy with five failures in sixty seconds and a one-hour ban](images/pbx/firewall-policy.png)
+
 ## Service access and rollback
 
 **Service access** limits each IPv4 listener to a list of source networks.
@@ -60,6 +62,12 @@ A service list cannot override a ban or open an otherwise closed port.
    stops. A restarted worker also restores the last confirmed policy.
 5. After confirmation, **Load previous as draft** brings back the prior
    lists for a new preview and trial.
+
+In this lab preview, only the carrier at `192.168.117.5` can reach SIP.
+The phone at `192.168.117.4` would lose service. Add the phone network
+and preview again before trying the rules.
+
+![Service access preview showing that the test source would lose SIP and agent access](images/pbx/service-access.png)
 
 The worker manages only the **ip oduist_acl** table. On a shared network
 namespace its rules also affect other applications on the same ports.

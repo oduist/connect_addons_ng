@@ -51,6 +51,8 @@ Reload your web phone after a new set of codes goes live.
 A listed number can also play an announcement or connect you to a
 different extension. Stay on the line during a short pause or hold music.
 
+![Reception sends busy calls to the support queue and other missed calls to voicemail](images/forwarding.png)
+
 Open **My Forwarding** to select destinations for busy, unavailable and
 unanswered calls. A blank choice uses the administrator's default. Saved
 changes take effect after the administrator publishes the configuration.

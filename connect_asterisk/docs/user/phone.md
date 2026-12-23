@@ -13,6 +13,11 @@ On Oduist PBX, dial `*43` to test audio. Speak into your microphone and
 listen for the echo. If the call takes a long time to connect, tell your
 administrator which network you are using.
 
+The green dot shows that the phone is registered. The echo code works
+even when no contact matches it. Select **Call** to begin the test.
+
+![A registered browser phone with the echo code *43 and the green Call button](images/web-phone.png)
+
 In **Connect → Calls**, an outbound call started by Oduist PBX through a
 Local channel appears as one call. Open it to see the outbound caller ID,
 destination and recording when recording is enabled.

@@ -34,6 +34,11 @@ Agent Token is generated automatically.
 | Originate Context | Dialplan context for click-to-call (e.g. `from-internal`) |
 | Upload Recordings | Agent uploads MixMonitor files after hangup |
 
+Leave **Oduist PBX** off when connecting an existing server. Use the
+address of your own agent and a unique token.
+
+![Agent URL, AMI connection and originate context for an existing Asterisk server](images/pbx/agent-settings.png)
+
 When Asterisk is disabled, Odoo acknowledges and skips new event batches.
 Configuration and diagnostic requests remain available. Reload open web
 clients after changing web phone or provider settings.

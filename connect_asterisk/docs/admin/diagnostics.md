@@ -37,6 +37,8 @@ generates a second notification. Phone changes are logged without popups.
 Old readings expire after 30 days. The latest status is kept until replaced
 or the peer is removed from the running configuration.
 
+![PBX Health showing a registered browser phone, an offline desk phone and the latest agent report](images/pbx/health.png)
+
 ## Storage
 
 Open **Status and Publication → Oduist PBX** to change the free-space

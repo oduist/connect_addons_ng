@@ -44,6 +44,8 @@ The job tracks the exact uploaded version. Manage other versions, partial
 uploads and backup copies through the storage provider's retention rules.
 Use an independent, protected backup for recovery from accidental deletion.
 
+![Private recording bucket, local copy and ninety-day retention before archiving is enabled](images/pbx/recording-storage.png)
+
 ## Playback and recovery
 
 The recording permissions also apply to archive playback. Operators see

@@ -73,6 +73,8 @@ number and route to a queue. Check both paths in **Routing Map → Saved
 draft**. Publish after the upgraded agent reports support. Test by
 dialing the application internally before assigning it to an inbound rule.
 
+![Extension 605 with the ordered steps for the support greeting](images/pbx/application.png)
+
 ## Manage queues
 
 Select **Call queue** under **Extensions**. Set **Wrap-up** to the time an
@@ -81,6 +83,8 @@ phones** off to skip busy devices. For estimated wait announcements select
 hold music, enable position announcements and enable the estimate. An
 estimate depends on the queue's recent answered calls. A periodic prompt
 uses a separate sound and interval (1–3600 seconds).
+
+![Support queue 600 with two agents, a round robin strategy and reception voicemail](images/pbx/queue.png)
 
 To escalate an unanswered call, choose a destination and 1–50 ringing
 rounds. A round follows the selected strategy. After each failed round

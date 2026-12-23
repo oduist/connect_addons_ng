@@ -23,6 +23,8 @@ The external sidecar leaves the customer's PJSIP configuration alone.
   replies, media return addresses and contact routing. Verify registration,
   inbound and outbound calling and two-way audio after any NAT change.
 
+![SIP and media settings for the lab carrier with RFC 4733 and symmetric RTP](images/pbx/sip-media.png)
+
 ## Direct SIP TLS
 
 Mount a separate certificate and unencrypted private key below the
@@ -63,6 +65,8 @@ belong to only one provider within that group. Calls appear under the
 primary SIP channel. **PBX Diagnostics** shows the route's logical provider.
 
 ## Normalize incoming numbers
+
+![Inbound identity with Request URI for the DID and Asterisk caller ID](images/pbx/inbound-identity.png)
 
 For managed incoming calls, Connect uses the normalized caller and DID
 to match contacts, leads and tickets. A trunk presenting the same digits
