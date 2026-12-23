@@ -165,3 +165,7 @@ Ask your administrator for a current rate if you need an estimate before
 a call. A rate is a unit price. The call's final cost can include several
 legs. Give the administrator the call time and reference when a charge
 needs checking.
+
+If calls fail immediately after switching offices or VPNs, mention the
+network change when reporting the issue. Your administrator can check
+the allowed address range without changing your phone credentials.

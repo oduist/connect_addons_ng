@@ -65,3 +65,5 @@ from . import test_dialing_permissions
 from . import test_sip_access
 
 from . import test_pricing
+
+from . import test_sip_lists

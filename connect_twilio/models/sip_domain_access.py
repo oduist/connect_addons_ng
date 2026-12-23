@@ -35,7 +35,7 @@ def sip_rows(resource, account, prefix, *, domain=None, limit=1000):
     return rows
 
 
-def sip_addresses(endpoint, account, sid):
+def sip_address_rows(endpoint, account, sid):
     addresses = {}
     for key, row in sip_rows(endpoint.ip_addresses, account, 'IP', limit=100).items():
         if row.ip_access_control_list_sid != sid:
@@ -44,10 +44,15 @@ def sip_addresses(endpoint, account, sid):
             prefix = 32 if row.cidr_prefix_length is None else row.cidr_prefix_length
             if not isinstance(row.ip_address, str) or type(prefix) is not int or not 1 <= prefix <= 32:
                 raise ValueError()
-            addresses[key] = str(IPv4Network((row.ip_address, prefix), strict=False))
+            network = str(IPv4Network((row.ip_address, prefix), strict=False))
+            addresses[key] = {'network': network, 'name': row.friendly_name or ''}
         except ValueError:
             raise ValidationError('Review the IPv4 ranges in Twilio.') from None
     return addresses
+
+
+def sip_addresses(endpoint, account, sid):
+    return {k: v['network'] for k, v in sip_address_rows(endpoint, account, sid).items()}
 
 
 def credential_users(sip, account, sid):

@@ -1898,3 +1898,17 @@ the full rate bands. Restrict the Pricing transport to GET on the exact
 host. Keep masked output separate from `connect.channel` charges and
 `connect.message` receipts. Reset shared draft numbers on success and scope
 change. An incomplete directory or failed lookup produces no partial result.
+
+### SIP IP access lists (ADR-121)
+
+`connect.twilio.sip.access.list` and `connect.twilio.sip.address` have
+full administrator ACLs. Neither model is exposed to operators or webhooks.
+A parent record tracks one account/region/AL and supplies the authorized
+create, import, add, edit and delete workflow. Load child IP rows only from
+verified responses. Preserve a list revision and repeat dependency checks
+against SIP domains and Elastic SIP trunks. Reject conflicting target SIDs,
+stale reviews, malformed or overlapping ranges, removal of the final
+attached entry and deletion of a list without verified Connect provenance.
+No write on local unlink. `twilio_manage_sip_access`, routing changes and
+verified callbacks gate publishing. Submitted changes require readback.
+A timeout or conflicting result leaves the draft locked for reconciliation.

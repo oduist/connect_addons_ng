@@ -545,4 +545,22 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
+    <record id="access_twilio_sip_access_list_admin" model="ir.model.access">
+        <field name="name">connect.twilio.sip.access.list admin</field>
+        <field name="model_id" ref="model_connect_twilio_sip_access_list"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_twilio_sip_address_admin" model="ir.model.access">
+        <field name="name">connect.twilio.sip.address admin</field>
+        <field name="model_id" ref="model_connect_twilio_sip_address"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>
