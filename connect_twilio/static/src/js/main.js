@@ -22,13 +22,13 @@ export const phoneService = {
                 mainComponents.add('connectPhone', {Component: Phone, props: {bus, token_data}})
             }
             else if (token_data.error) {
-                console.warn(token_data.error)
+                console.warn('[Connect Phone] Could not start the phone. Check the Twilio credentials and application.')
             }
             else {
                 console.log('Twilio Web Phone is not enabled for user.')
             }
         } else {
-            console.log(`[Phone] Doesn't work on path: ${pathname}`)
+            console.log('[Connect Phone] Phone is unavailable on this page.')
         }
     }
 }

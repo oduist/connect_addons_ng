@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="number_order_list" model="ir.ui.view">
+        <field name="name">connect.twilio.number.order.list</field>
+        <field name="model">connect.twilio.number.order</field>
+        <field name="arch" type="xml">
+            <list duplicate="0">
+                <field name="display_name" string="Resource"/>
+                <field name="address_sid" optional="hide"/>
+                <field name="country_id"/>
+                <field name="operation"/>
+                <field name="reference"/>
+                <field name="state" widget="badge" decoration-success="state == 'done' and port_status != 'canceled'"
+                       decoration-warning="state in ('queued','submitted')" decoration-danger="state == 'uncertain'"/>
+                <field name="port_status" optional="show"/>
+                <field name="review_reviewer"/>
+                <field name="checked"/>
+                <field name="account_sid" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="number_order_form" model="ir.ui.view">
+        <field name="name">connect.twilio.number.order.form</field>
+        <field name="model">connect.twilio.number.order</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <field name="enabled" invisible="1"/>
+                    <field name="blocked" invisible="1"/>
+                    <field name="review_revision" invisible="1"/>
+                    <button name="action_review" string="Review order" type="object" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_confirm" string="Purchase exact number" type="object" class="btn-primary"
+                            context="{'twilio_review_revision':review_revision}"
+                            invisible="state != 'draft' or operation != 'buy' or not enabled or blocked or not review_revision or not acknowledge"
+                            confirm="Purchase this exact number on the reviewed account and start recurring charges?"/>
+                    <button name="action_confirm" string="Release in Twilio" type="object" class="btn-danger"
+                            context="{'twilio_review_revision':review_revision}"
+                            invisible="state != 'draft' or operation != 'release' or not enabled or blocked or not review_revision or not acknowledge"
+                            confirm="Release this number? Traffic will stop. The number can be assigned to someone else."/>
+                    <button name="action_confirm" string="Link locally" type="object" class="btn-primary"
+                            context="{'twilio_review_revision':review_revision}"
+                            invisible="state != 'draft' or operation != 'link' or blocked or not review_revision"
+                            confirm="Link this number and caller ID to Connect without publishing any routes?"/>
+                    <button name="action_confirm" string="Apply address change" type="object" class="btn-primary"
+                            context="{'twilio_review_revision':review_revision}"
+                            invisible="state != 'draft' or operation not in ('address_create','address_update','address_delete') or not enabled or blocked or not review_revision or not acknowledge"
+                            confirm="Apply this address change on the selected Twilio account? Check the source contact and any external use first."/>
+                    <button name="action_confirm" string="Request cancellation" type="object" class="btn-danger"
+                            context="{'twilio_review_revision':review_revision}"
+                            invisible="state != 'draft' or operation not in ('port_cancel','port_remove') or not enabled or blocked or not review_revision or not acknowledge"
+                            confirm="Request cancellation for the reviewed port and number? This cannot be undone here."/>
+                    <button name="action_cancel" string="Cancel before dispatch" type="object"
+                            invisible="state != 'queued'" confirm="Cancel this queued order?"/>
+                    <button name="action_reconcile" string="Check result" type="object" class="btn-primary"
+                            invisible="state not in ('submitted','uncertain','tracking')"/>
+                    <button name="action_link_draft" string="Prepare local link" type="object" class="btn-primary"
+                            invisible="state != 'done' or operation != 'buy'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="state not in ('submitted','uncertain')">
+                        Do not submit a second order. Use Check result to read Twilio without repeating the change.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="operation" readonly="state != 'draft'"/>
+                            <field name="country_id" options="{'no_create':True,'no_open':True}"
+                                   readonly="state != 'draft'" invisible="operation in ('link','address_delete','port_cancel','port_remove')"/>
+                            <field name="number_type" readonly="state != 'draft'" invisible="operation not in ('buy','release','port')"/>
+                        </group>
+                        <group>
+                            <field name="account_sid"/>
+                            <field name="review_reviewer" invisible="not review_reviewer"/>
+                            <field name="review_checked" invisible="not review_checked"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="not blocked or state != 'draft'">
+                        This order is blocked. Resolve the dependencies listed in the review before continuing.
+                    </div>
+                    <group string="Find available numbers" invisible="operation != 'buy' or state != 'draft'">
+                        <group>
+                            <field name="area_code"/>
+                            <field name="contains" placeholder="Digits or letters"/>
+                            <field name="in_region"/>
+                            <field name="in_locality"/>
+                            <field name="in_postal_code"/>
+                        </group>
+                        <group>
+                            <label for="need_voice" string="Require"/>
+                            <div class="d-flex flex-wrap gap-2">
+                                <field name="need_voice"/><label for="need_voice"/>
+                                <field name="need_sms"/><label for="need_sms"/>
+                                <field name="need_mms"/><label for="need_mms"/>
+                                <field name="need_fax"/><label for="need_fax"/>
+                            </div>
+                            <field name="no_address"/>
+                            <field name="include_beta"/>
+                            <div colspan="2" class="d-flex gap-2">
+                                <button name="action_search" type="object" string="Find numbers" class="btn-secondary"/>
+                                <button name="action_countries" type="object" string="List markets" class="btn-link"/>
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Registration checks" invisible="operation != 'buy' or state != 'draft'">
+                        <group>
+                            <field name="end_user_type"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2">
+                                <button name="action_registration" type="object" string="Requirements and bundles" class="btn-secondary"/>
+                                <button name="action_addresses" type="object" string="Check addresses" class="btn-secondary"/>
+                            </div>
+                            <field name="evaluation_sid" invisible="not bundle_sid" placeholder="EL… or leave blank for all"/>
+                            <button name="action_registration_bundle" type="object" string="Check selected bundle" colspan="2"
+                                    class="btn-secondary" invisible="not bundle_sid"/>
+                        </group>
+                        <group>
+                            <field name="requirement_type_sid" placeholder="OY… or leave blank for all"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2">
+                                <button name="action_end_user_types" type="object" string="End user types" class="btn-secondary"/>
+                                <button name="action_document_types" type="object" string="Document types" class="btn-secondary"/>
+                            </div>
+                            <div class="text-muted" colspan="2">Keep proof of identity in Twilio. Enter only the approved bundle and address SIDs below.</div>
+                        </group>
+                    </group>
+                    <group string="Address" invisible="operation not in ('address_create','address_update','address_delete')">
+                        <group>
+                            <field name="address_contact_id" options="{'no_create':True}" readonly="state != 'draft'" invisible="operation == 'address_delete'"/>
+                            <button name="action_addresses" type="object" string="Check addresses and dependencies"
+                                    invisible="state != 'draft'" class="btn-secondary" colspan="2"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                Only ordinary addresses without dependent numbers can be changed.
+                                Check the contact's name and complete postal address before approval.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="US number transfer · Public Beta" invisible="operation not in ('port','port_cancel','port_remove')">
+                        <group invisible="operation != 'port'">
+                            <field name="end_user_type" string="Customer type" readonly="state != 'draft'"/>
+                            <field name="address_contact_id" string="Subscriber and billing address" options="{'no_create':True}" readonly="state != 'draft'"/>
+                            <field name="port_billing_phone" readonly="state != 'draft'" placeholder="+12025550144"/>
+                            <field name="port_signer_id" options="{'no_create':True}" readonly="state != 'draft'"/>
+                            <field name="port_bill_sid" readonly="state != 'draft'" placeholder="RD…"/>
+                            <field name="port_target" readonly="state != 'draft'"/>
+                        </group>
+                        <group>
+                            <field name="port_request_sid" invisible="operation == 'port'" readonly="state != 'draft'" placeholder="KW…"/>
+                            <field name="port_phone_sid" invisible="operation == 'port' and not port_phone_sid" readonly="state != 'draft'" placeholder="PU…"/>
+                            <field name="port_recovery_sid" invisible="operation != 'port' or receipt_sid or state not in ('submitted','uncertain')" placeholder="KW…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="state != 'draft'">
+                                <button name="action_portability" type="object" string="Check portability"
+                                        class="btn-secondary" invisible="operation != 'port' or not phone"/>
+                                <button name="action_port_directory" type="object" string="Find requests" class="btn-secondary"/>
+                                <button name="action_port_inspect" type="object" string="Check transfer"
+                                        class="btn-secondary" invisible="operation == 'port' or not port_request_sid"/>
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="operation != 'port'">
+                                Enter the number being transferred below. The subscriber and signer must match the carrier account.
+                                Upload a recent bill directly to Twilio. Never enter an account number or PIN in the order fields.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="operation == 'port'">
+                                Enter a request SID and check the transfer. Use the individual number action for a group request.
+                                Confirm the 72-hour deadline with the carrier.
+                            </div>
+                        </group>
+                    </group>
+                    <group invisible="not results or state != 'draft'">
+                        <field name="results" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="Order">
+                        <group>
+                            <field name="phone" invisible="operation in ('address_create','address_update','address_delete')" readonly="state != 'draft'" placeholder="+12025550144"/>
+                            <button name="action_lookup" type="object" string="Check format and ownership"
+                                    invisible="state != 'draft' or not phone or operation not in ('buy','link','release')" class="btn-link" colspan="2"/>
+                            <field name="number_sid" invisible="operation not in ('link','release')" readonly="state != 'draft'" placeholder="PN…"/>
+                            <field name="label" invisible="operation not in ('buy','address_create','address_update')" readonly="state != 'draft'"/>
+                            <field name="reference" readonly="state != 'draft'" placeholder="Ticket or approval"/>
+                        </group>
+                        <group>
+                            <field name="address_sid" invisible="operation not in ('buy','address_update','address_delete')" readonly="state != 'draft'" placeholder="AD…"/>
+                            <field name="bundle_sid" invisible="operation != 'buy'" readonly="state != 'draft'" placeholder="BU…"/>
+                            <field name="identity_sid" invisible="operation != 'buy'" readonly="state != 'draft'" placeholder="RI…"/>
+                            <field name="acknowledge" invisible="operation == 'link'" readonly="state != 'draft'"/>
+                            <div colspan="2" class="text-muted" invisible="enabled or state != 'draft'">
+                                Review only. Enable the corresponding number operation in Twilio Settings → Routing.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Review" invisible="not review_preview">
+                        <field name="review_preview" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="One-time carrier details" invisible="operation != 'port' or state != 'draft' or not enabled or not review_revision or blocked or not acknowledge">
+                        <field name="port_pin_required" widget="twilio_port_in" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Receipt" invisible="state == 'draft'">
+                        <group>
+                            <field name="submitted" invisible="not submitted"/>
+                            <field name="checked" invisible="not checked"/>
+                            <field name="receipt_sid" invisible="not receipt_sid"/>
+                            <field name="port_status" invisible="not port_status"/>
+                        </group>
+                        <group><field name="result" nolabel="1"/></group>
+                    </group>
+                    <group string="Confirmed rejection" invisible="state not in ('submitted','uncertain','closed') or receipt_sid">
+                        <group>
+                            <field name="case_reference" readonly="state == 'closed'"/>
+                            <field name="closed_by" invisible="state != 'closed'"/>
+                        </group>
+                        <group invisible="state == 'closed'">
+                            <div colspan="2">Use only if Twilio support confirmed the original order will not be fulfilled.</div>
+                            <button name="action_close_rejected" type="object" string="Close as unfulfilled" colspan="2"
+                                    context="{'twilio_case_reference': case_reference}" invisible="not case_reference"
+                                    confirm="Has Twilio confirmed that this change will not take place? This frees the local reservation."/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="number_order_action" model="ir.actions.act_window">
+        <field name="name">Number orders</field>
+        <field name="res_model">connect.twilio.number.order</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_number_orders" name="Number orders" parent="menu_connect_twilio"
+              action="number_order_action" sequence="63" groups="connect.group_admin"/>
+</odoo>

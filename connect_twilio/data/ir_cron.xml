@@ -10,5 +10,53 @@
             <field name="state">code</field>
             <field name="active">True</field>
         </record>
+        <record id="twilio_message_reconcile" model="ir.cron">
+            <field name="name">Twilio message receipt reconciliation</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_message_event"/>
+            <field name="code">model._reconcile()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="twilio_message_download" model="ir.cron">
+            <field name="name">Download Twilio message attachments</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_message_media"/>
+            <field name="code">model._cron_download()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="twilio_voice_reconcile" model="ir.cron">
+            <field name="name">Reconcile unfinished Twilio calls</field>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_channel"/>
+            <field name="code">model._cron_twilio_reconcile()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="twilio_expire_insights" model="ir.cron">
+            <field name="name">Expire Twilio Voice Insights exports</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">hours</field>
+            <field name="model_id" ref="model_connect_twilio_insights_report"/>
+            <field name="code">model._cron_expire_insights()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="twilio_compare_stream_events" model="ir.cron">
+            <field name="name">Compare and expire Twilio stream events</field>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_stream_event"/>
+            <field name="code">model._cron_stream_events()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="ir_cron_twilio_live_sessions" model="ir.cron">
+            <field name="name">Connect Twilio live caption cleanup</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_voice_session"/>
+            <field name="code">model._cron_live_sessions()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

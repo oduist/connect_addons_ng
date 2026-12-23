@@ -27,6 +27,7 @@ class Exten(models.Model):
             ('connect.user', 'User'),
             ('connect.twilio.callflow', 'Call Flow'),
             ('connect.twilio.twiml', 'TwiML'),
+            ('connect.twilio.queue', 'Queue'),
         ],
         compute='_get_dst', inverse='_set_dst')
     dst_name = fields.Char(compute='_get_dst')

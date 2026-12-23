@@ -10,6 +10,7 @@
                 <field name="destination"/>
                 <field name="user"/>
                 <field name="callflow"/>
+                <field name="queue" optional="show"/>
                 <field name="twiml"/>
                 <field name="is_ignored"/>
             </list>
@@ -31,7 +32,10 @@
                         <group string="Routing">
                             <field name="destination"/>
                             <field name="user" invisible="destination != 'user'"/>
+                            <field name="twilio_conference" groups="connect.group_admin"
+                                   invisible="destination != 'user' or not user"/>
                             <field name="callflow" invisible="destination != 'callflow'"/>
+                            <field name="queue" invisible="destination != 'queue'" required="destination == 'queue'"/>
                             <field name="twiml"
                                    invisible="destination != 'twiml'"
                                    required="destination == 'twiml'"/>
