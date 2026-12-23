@@ -7,10 +7,11 @@ from xml.etree import ElementTree
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, new_test_user, tagged
 
 from .common import fixture_number, response
 from .test_event_stream import delivery
+from .test_live_voice import utterance
 from ..models.stream_payload import EVENT, MESSAGE, STREAM
 
 
@@ -58,6 +59,34 @@ class TestWebhookRoutes(HttpCase):
         result = self.url_open(url, data=payload, headers=headers)
         self.assertEqual(result.status_code, code, path)
         return result.text
+
+    def test_signed_live_caption_requires_current_leg_and_sequence(self):
+        agent = new_test_user(self.env, login='live-hooks', groups='base.group_user,connect.group_user')
+        leg = self._root()
+        leg.write(dict(caller_user=agent.id, status='in-progress'))
+        leg.call.caller_user = agent
+        self.settings.set_param('twilio_live_enabled', True)
+        self.env['connect.twilio.voice.profile'].create(dict(
+            name='Test', operator_ids=[(6, 0, [agent.id])], enabled=True, approval='Test'))
+        call = leg.call.with_user(agent)
+        root, peer, profile, approval = call._live_plan()
+        rec = self.env['connect.twilio.voice.session']._reserve(call, root, peer, profile, approval)
+        rec._save(dict(sid='GT' + uuid4().hex, state='active'))
+        path = 'live/%s' % rec.id
+        form = utterance(rec, 13, 'Order 94')
+        self.assertEqual(self._post(path, form), 'OK')
+        self._post(path, form)
+        self._post(path, dict(form, CallSid='CA' + uuid4().hex), code=403)
+        self._post(path, dict(form, SequenceId='invalid'), code=400)
+        rec.invalidate_recordset()
+        self.assertEqual([x['phrase'] for x in rec.lines], ['Order 94'])
+        self._post(path, dict(form, TranscriptionEvent='transcription-stopped', SequenceId='14'))
+        self._post(path, form)
+        rec.invalidate_recordset()
+        self.assertFalse(rec.lines or rec.reservation)
+        self.settings.set_param('twilio_verify_requests', False)
+        self._post(path, form, code=403)
+        self.http.assert_not_called()
 
     def test_signed_usage_threshold_retries_old_and_mismatched_firings(self):
         sid = 'UT' + uuid4().hex
@@ -135,7 +164,7 @@ class TestWebhookRoutes(HttpCase):
         _stream, path = self._stream()
         yield path, delivery(self.account, 'SM' + uuid4().hex, MESSAGE + 'delivered')
         for path in (
-                'domain', 'callstatus', 'usage', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
+                'domain', 'callstatus', 'usage', 'live/1', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
                 'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
                 'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',

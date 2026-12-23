@@ -2090,3 +2090,31 @@ the administrator session, current file switch and inventory, reads the
 307 through the SDK, downloads signed S3 data with no Twilio credentials,
 validates bounded gzip JSON lines and returns a private attachment.
 No Odoo attachment, signed URL or original record is persisted.
+
+## Live Voice (ADR-128)
+
+`connect.twilio.voice.profile` and `connect.twilio.voice.session` are
+admin-only. A company can select one profile per US1 account. Explicit
+agent membership, `twilio_live_enabled`, signed callbacks, the call's
+company and the active primary leg or its connected agent leg gate
+starts. No room or paused recording is eligible. The call actions bind
+the confirmation to the call, agent, profile, parameters and callback
+origin. Selecting another account or region resets the opt-in.
+
+A partial unique reservation serializes concurrent starts. A committed
+claim precedes the single SDK create. Re-read eligibility and fetch the
+live provider leg before starting Transcriptions, Streams or Siprec.
+Validate response account, leg, resource prefix, name and state. A lost
+response retains the reservation. Stop via the known provider SID or
+unique generated name. Failure of an auxiliary resource never updates
+the call route or its ledger status.
+
+`POST /twilio/webhook/live/<session_id>` rejects unchecked requests,
+foreign accounts, duplicate form keys and wrong resource identities.
+Process only known event names. Replies cannot reopen terminal sessions.
+Normalize caption JSON to a bounded, ordered window of eight utterances
+with per-track provisional text. Omit provider payloads, errors and
+transcript data from technical logs and bus events. The owner's call
+widget polls `twilio_live_snapshot` while processing is active.
+Ordinary form reads contain no transcript. Clear text on termination,
+withdrawal or expiry. An automatic cleanup runs once per minute.

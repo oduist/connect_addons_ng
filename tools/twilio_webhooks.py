@@ -11,7 +11,7 @@ import re
 
 PREFIX = '/twilio/webhook/'
 STATIC = (
-    'domain', 'callstatus', 'usage', 'streams/<int:stream_id>', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/<int:flow_id>/manager',
+    'domain', 'callstatus', 'usage', 'streams/<int:stream_id>', 'live/<int:session_id>', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/<int:flow_id>/manager',
     'number', 'outgoing_callerid', 'callflow/<int:flow_id>/gather', 'vm_recordingstatus',
     'recordingstatus', 'callaction', 'twiml/<int:twiml_id>', 'message', 'message_status',
 )

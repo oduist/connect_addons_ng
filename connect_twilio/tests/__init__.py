@@ -79,3 +79,4 @@ from . import test_usage_report
 from . import test_event_stream
 
 from . import test_bulk_export
+from . import test_live_voice

@@ -12,6 +12,7 @@ nav:
   - Call Flows & TwiML Apps: call-flows-twiml.md
   - Conference Routing: admin/conferences.md
   - Recordings: admin/recordings.md
+  - Live Voice: admin/live-voice.md
   - Voice Insights: admin/voice-insights.md
   - Voice Dialing Permissions: admin/dialing-permissions.md
   - Account Rates: admin/pricing.md

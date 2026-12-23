@@ -50,5 +50,13 @@
             <field name="code">model._cron_stream_events()</field>
             <field name="state">code</field>
         </record>
+        <record id="ir_cron_twilio_live_sessions" model="ir.cron">
+            <field name="name">Connect Twilio live caption cleanup</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_voice_session"/>
+            <field name="code">model._cron_live_sessions()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

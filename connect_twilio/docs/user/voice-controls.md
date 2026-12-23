@@ -188,3 +188,25 @@ provider status, a comparison and the delivery delay in seconds.
 **Ledger advanced** means the local status is already further along.
 **Check status** means the observations disagree. The hint describes a call leg. An **ended** event without a reason only confirms that the leg ended.
 The administrator can investigate the technical event.
+
+## Read live captions
+
+On your active call, choose **Start live captions** if your administrator
+has enabled the feature for you. Refresh the form after answering if
+necessary. Confirm permission to process speech and the applicable
+costs. A customer can now dictate an order number while you read it
+back. Confirm the number with the caller before looking up the order.
+
+Text updates while the card is open. Italic phrases can still change.
+**Inbound** is audio entering Twilio on the primary leg. **Outbound** is
+audio leaving it. The labels can refer to different speakers depending
+on which side Twilio called first. The card keeps a short rolling window
+and clears it after processing stops. It does not write these words to
+your notes or to a permanent transcript.
+
+If the button says **Start media stream** or **Start SIPREC**, audio will
+go to an external system approved by your administrator. Use it only
+for that purpose. **Stop live processing** leaves the call connected.
+Stop before a transfer or a sensitive conversation. If Odoo shows
+**Check Twilio**, ask the administrator to confirm the state before
+trying again.

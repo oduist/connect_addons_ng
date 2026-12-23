@@ -20,6 +20,10 @@
                         groups="connect.group_user"
                         invisible="not twilio_root_sid or twilio_remote_deleted or twilio_in_conference"/>
             </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <field name="twilio_live_tools" widget="connect_twilio_live" nolabel="1"
+                       groups="connect.group_user" invisible="not twilio_live_tools"/>
+            </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="twilio" string="Twilio">
                     <group string="Call details" invisible="not twilio_root_sid">
