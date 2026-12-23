@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Click-to-call originate tests with a mocked agent."""
+from contextlib import ExitStack
 from datetime import timedelta
 from unittest.mock import patch, MagicMock
 
 import requests
 
-from odoo import fields
+from odoo import fields, release
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
@@ -24,6 +25,21 @@ def _agent_response(payload, status=200):
 @tagged('post_install', '-at_install', 'connect_asterisk')
 class TestOriginate(AsteriskTestCommon):
 
+    def _dispatch_after_commit(self):
+        # The callback opens new cursors. Keep them on the test transaction
+        # and reload changes made through those cursors before asserting.
+        with ExitStack() as stack, patch('requests.post'):
+            if release.version_info[0] >= 20:
+                stack.enter_context(self.registry_test_mode())
+            elif release.version_info[0] >= 19:
+                stack.enter_context(self.enter_registry_test_mode())
+            else:
+                self.env.flush_all()
+                self.registry.enter_test_mode(self.env.cr)
+                stack.callback(self.env.invalidate_all)
+                stack.callback(self.registry.leave_test_mode)
+            self.env.cr.postcommit.run()
+
     def _originate(self, agent_payload=None, number='+1 555 123-4567',
                    **kwargs):
         payload = agent_payload or {'response': {'Response': 'Success'}}
@@ -34,10 +50,7 @@ class TestOriginate(AsteriskTestCommon):
                 number, **kwargs)
             if self.Settings.get_param('asterisk_managed'):
                 mock.assert_not_called()
-                # The registry cursors used by the postcommit callback must
-                # share this test's uncommitted fixtures and savepoint.
-                with self.enter_registry_test_mode(), patch('requests.post'):
-                    self.env.cr.postcommit.run()
+                self._dispatch_after_commit()
         return mock
 
     def test_originate_creates_outbound_channel(self):
@@ -106,8 +119,7 @@ class TestOriginate(AsteriskTestCommon):
         target = 'odoo.addons.connect_asterisk.models.settings.requests.request'
         with patch(target, side_effect=requests.ReadTimeout()) as send:
             self.Settings.with_user(self.odoo_user).originate_call('+15551234567')
-            with self.enter_registry_test_mode(), patch('requests.post'):
-                self.env.cr.postcommit.run()
+            self._dispatch_after_commit()
         send.assert_called_once()
         sid = send.call_args.kwargs['json']['action']['ChannelId']
         root = self.Channel._asterisk_get(sid)
