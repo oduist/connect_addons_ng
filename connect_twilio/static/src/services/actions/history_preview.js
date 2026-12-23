@@ -9,7 +9,7 @@ class HistoryPreview extends Component {
     static props = { ...standardFieldProps }
     static template = xml`
         <div class="mt-3 mb-2">
-            <t t-set="page" t-value="this.page"/>
+            <t t-set="page" t-value="this.preview"/>
             <span t-if="!page" class="text-muted">Run the search again to display the results.</span>
             <t t-else="">
                 <div t-if="page.rows.length" class="table-responsive" style="max-height: 23rem">
@@ -54,7 +54,7 @@ class HistoryPreview extends Component {
         return this.props.name === "twilio_call_search_result"
     }
 
-    get page() {
+    get preview() {
         return historyRows(this.props.record.data[this.props.name], this.calls)
     }
 
