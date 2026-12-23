@@ -36,7 +36,7 @@ class Domain(models.Model):
         required=True,
         default=lambda self: self.get_domain_app(),
     )
-    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False)
+    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False, groups="connect.group_admin")
     subdomain = fields.Char(required=True)
     domain_name = fields.Char(compute="_get_domain_name")
     edge_domains = fields.Text(compute="_get_domain_name")
@@ -194,6 +194,7 @@ class Domain(models.Model):
         if (remote.account_sid != account or remote.sid != self.sid or remote.domain_name != self.domain_name
                 or remote.byoc_trunk_sid or 'IP_ACL' in str(remote.auth_type)):
             raise ValidationError('Check the current SIP domain ownership and authentication in Twilio.')
+        self._check_sip_retirement(endpoint, account)
         auth = endpoint.auth
         for route in (auth.registrations, auth.calls):
             mappings = read_pages(route.credential_list_mappings, 'SIP mappings')

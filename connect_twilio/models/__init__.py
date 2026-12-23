@@ -66,3 +66,4 @@ from . import insights_conference
 from . import insights_report
 
 from . import dialing_permissions
+from . import sip_domain_access

@@ -41,6 +41,32 @@ protection. The action removes both mappings and the domain. The empty
 list remains unless explicitly selected for cleanup in an account with
 no other SIP domain or trunk. Keep a record of the identifiers first.
 
+### Review SIP access
+
+On a linked **SIP Domain**, choose **Inspect lists and mappings** and click
+**Review SIP access**. Verify the employee credential list on both REGISTER
+and INVITE. The review also shows the account's credential lists and the IP
+lists associated with calls. No phone password is requested or displayed.
+
+To grant or remove calling access, select one secondary credential list (CL)
+or IP access list (AL) by SID. Check the effect on other applications,
+acknowledge it and review again. A new credential list allows its members
+to place calls. A change to IP ranges can prevent phones from connecting
+or broaden access. The primary list cannot be detached. To change only
+its display name, choose **Rename employee list**. Renaming a shared list
+affects other applications and can prevent its automatic cleanup later.
+
+Enable both **Allow routing changes in Twilio** and **Allow SIP list and
+mapping changes** in **Settings → Routing**, with webhook verification
+configured, to use **Apply SIP change**. The same administrator must confirm
+within 15 minutes. Check the result after confirmation. An unconfirmed
+outcome requires inspection in Twilio before attempting another change.
+
+Leave **Use direct domain mappings** off unless an existing deployment
+uses the older domain-level endpoints. Check their availability in that
+account first. A change uses one API path only. The compatibility option
+is cleared after application.
+
 ## Per-user telephony setup
 
 Editing a PBX user, the Twilio integration adds these fields.

@@ -152,3 +152,9 @@ A country can allow ordinary calls while blocking some special service or
 high-cost destinations. If Twilio rejects a call, give the administrator
 the affected call and destination for review. A working SMS route does not
 confirm permission to call the same destination.
+
+### When a SIP phone stops connecting
+
+If a phone registers but cannot place calls, tell the administrator which
+phone and network you used and when the call failed. Registration and
+calling permissions are checked separately. Do not send your SIP password.

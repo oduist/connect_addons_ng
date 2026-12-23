@@ -1871,3 +1871,19 @@ and unacknowledged high-risk or inheritance changes are rejected.
 `action_twilio_dialing_verify` reads unresolved changes without submitting.
 A country code is insufficient to predict whether a call is permitted.
 Voice and SMS permission controls remain independent.
+
+### SIP domain authentication (ADR-110)
+
+`connect.twilio.domain.action_twilio_sip_review` validates the domain,
+primary REGISTER/INVITE mappings, directory and, for one proposed change,
+the exact list and member set. A changed membership, duplicate username,
+cross-account mapping, invalid address or change of review owner stops
+confirmation. `action_twilio_sip_apply` requires administrator rights,
+verified callbacks, routing permission and `twilio_manage_sip_access`.
+The latter resets on account/region change or routing disable. Only a
+primary list rename or one secondary mapping change is submitted. The
+direct domain compatibility path requires a domain SID match. The
+documented Auth/Calls path is the default. Never mirror writes across paths.
+Protect list identifiers and review fields from operator and webhook RPC.
+Retirement checks actual IP mappings and any used compatibility bindings.
+The SIP password workflow and routes are independent of these actions.

@@ -66,6 +66,36 @@
                                 help="Twilio Edges are regional connection points for Twilio. Choose the one closest to your users or infrastructure to reduce latency and improve call quality."/>
                         </group>
                     </group>
+                    <group string="SIP authentication" groups="connect.group_admin" invisible="not sid">
+                        <group>
+                            <field name="twilio_sip_operation"/>
+                            <field name="twilio_sip_target" invisible="twilio_sip_operation not in ['attach', 'detach']"
+                                placeholder="CL… or AL…"/>
+                            <field name="twilio_sip_name" invisible="twilio_sip_operation != 'rename'"/>
+                            <field name="twilio_sip_direct" invisible="twilio_sip_operation == 'rename'"/>
+                            <field name="twilio_sip_ack" invisible="twilio_sip_operation == 'inspect'"/>
+                        </group>
+                        <group>
+                            <field name="twilio_sip_review_revision" invisible="1"/>
+                            <field name="twilio_sip_enabled" invisible="1"/>
+                            <div colspan="2" class="text-muted" invisible="not twilio_sip_direct">
+                                Use direct domain mappings only for an existing compatible deployment.
+                                Connect will not retry a change through a second API.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="twilio_sip_enabled or twilio_sip_operation == 'inspect'">
+                                Review only. Enable routing and SIP changes in Twilio Settings to apply.
+                            </div>
+                            <button name="action_twilio_sip_review" type="object" string="Review SIP access"
+                                class="btn-secondary" colspan="2"/>
+                            <button name="action_twilio_sip_apply" type="object" string="Apply SIP change"
+                                class="btn-primary" colspan="2"
+                                invisible="not twilio_sip_review_revision or not twilio_sip_ack or not twilio_sip_enabled"
+                                context="{'twilio_review_revision': twilio_sip_review_revision}"
+                                confirm="Change the reviewed SIP list or mapping in Twilio? Phones and other applications may lose or gain calling access."/>
+                        </group>
+                        <field name="twilio_sip_review_preview" colspan="2" invisible="not twilio_sip_review_preview"/>
+                        <field name="twilio_sip_result" colspan="2" invisible="not twilio_sip_result"/>
+                    </group>
                 </sheet>
             </form>
         </field>

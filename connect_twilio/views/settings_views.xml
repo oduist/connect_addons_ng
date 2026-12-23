@@ -172,6 +172,7 @@
                                 </group>
                                 <group string="Publication">
                                     <field name="twilio_allow_routing"/>
+                                    <field name="twilio_manage_sip_access" invisible="not twilio_allow_routing"/>
                                     <field name="twilio_message_fallback_url" placeholder="https://backup.example.org/"/>
                                     <div colspan="2" class="text-muted">
                                         Set a second public address for the same Connect database.

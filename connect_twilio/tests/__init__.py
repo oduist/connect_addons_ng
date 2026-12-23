@@ -61,3 +61,5 @@ from . import test_voice_insights
 from . import test_insights_reports
 
 from . import test_dialing_permissions
+
+from . import test_sip_access

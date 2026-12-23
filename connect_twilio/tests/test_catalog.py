@@ -115,6 +115,8 @@ class CatalogHTTP:
             return response(self.mapping)
         if path == PREFIX + '/SIP/CredentialLists.json':
             return response(self.mapping, 201)
+        if path.endswith('/IpAccessControlListMappings.json'):
+            return response({'contents': []})
         if path.endswith('/CredentialListMappings.json'):
             item = dict(self.mapping, sid=self.invite_list) if '/Calls/' in path else self.mapping
             return response(item, 201) if method == 'POST' else response({'credential_list_mappings': [item]})
