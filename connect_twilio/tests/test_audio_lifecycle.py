@@ -1,9 +1,9 @@
 from unittest.mock import patch
 
-from odoo.addons.connect.models.recording import Recording as CoreRecording
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
+from ..models.recording_access import Recording as TwilioRecording
 from .audio_common import AudioCommon
 from .common import response
 
@@ -106,9 +106,12 @@ class TestAudioLifecycle(AudioCommon):
 
     def test_other_provider_can_skip_before_transcription_policy(self):
         rec = self.env['connect.recording'].create({'call': self.call.id})
-        with patch.object(CoreRecording, 'get_transcript', return_value=False) as downstream, \
+        # Intercept the next adapter, which need not be the core implementation.
+        mro = type(rec).__mro__
+        adapter = next(cls for cls in mro[mro.index(TwilioRecording) + 1:] if 'get_transcript' in vars(cls))
+        with patch.object(adapter, 'get_transcript', return_value=False) as downstream, \
                 patch.object(type(rec), '_check_transcription_access') as policy:
-            self.assertFalse(rec.get_transcript(fail_silently=True))
+            self.assertFalse(TwilioRecording.get_transcript(rec, fail_silently=True))
             downstream.assert_called_once_with(fail_silently=True)
             policy.assert_not_called()
 
