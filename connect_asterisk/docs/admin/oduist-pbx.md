@@ -150,6 +150,8 @@ both approval fields to withdraw permission, then publish again.
    selects this database. Never put the token in a URL.
 3. Use `oduist/pbx:2.2.1` on a dedicated Linux AMD64 or ARM64 host.
    The standard image runs Asterisk and the AMI agent as the PBX user.
+   The build sets read permissions for the static defaults even on a
+   host with a restrictive umask. Keep runtime secrets out of the image.
    Run these commands from the repository root.
 
 ```bash

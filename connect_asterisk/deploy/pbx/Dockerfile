@@ -44,7 +44,9 @@ RUN pip install --no-cache-dir --only-binary=av '/app[managed]' \
     && useradd --system --home /var/lib/asterisk pbx \
     && mkdir -p /var/cache/asterisk /var/lib/connect-asterisk /var/run/asterisk /var/log/asterisk /var/spool/asterisk/monitor \
     && chown -R pbx:pbx /var/cache/asterisk /var/lib/connect-asterisk /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk
-COPY pbx/etc/ /etc/asterisk/
+# Static defaults contain no credentials. Runtime secrets live in the
+# separate protected include generated at startup.
+COPY --chmod=0644 pbx/etc/*.conf /etc/asterisk/
 ENV PYTHONUNBUFFERED=1 HTTP_BIND_HOST=0.0.0.0 MANAGED_PBX=true RECONCILE_INTERVAL=15
 USER pbx
 VOLUME ["/var/lib/connect-asterisk", "/var/spool/asterisk"]
