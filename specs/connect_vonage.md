@@ -167,6 +167,10 @@ executed as `connect.user_connect_webhook` after JWT validation
 
 ## Web phone
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 `static/src/` mirrors the connect_twilio widget tree; the device layer
 is a `VonageSession` adapter over the Vonage Client SDK
 (`createSession(token)`, `serverCall({to})`, `callInvite`/`callHangup`/

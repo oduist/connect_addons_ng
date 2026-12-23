@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { ConnectBrand } from "@connect/components/brand/brand";
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { user } from "@web/core/user";
@@ -14,7 +15,7 @@ import { combineGuides, outline } from "./navigation";
 
 export class BookApp extends Component {
     static template = "connect_book.BookApp";
-    static components = { Alchemy };
+    static components = { Alchemy, ConnectBrand };
     props = useProps();
 
     setup() {

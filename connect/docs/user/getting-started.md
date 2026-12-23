@@ -3,6 +3,9 @@
 You can call from an Odoo contact whether you use a headset, desk phone or mobile.
 For a first test, choose a colleague who can answer.
 
+On desktop, the Oduist logo next to **Connect** in the top bar is part of
+the application link. Select it to return to the Connect start screen.
+
 ## Call from a contact
 
 1. Open **Contacts** and select your colleague.

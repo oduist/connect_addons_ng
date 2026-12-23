@@ -11,6 +11,7 @@
                 <span class="o_csp_who" t-out="this.headerTitle"/>
                 <span t-if="this.headerSub" class="o_csp_sub" t-out="this.headerSub"/>
                 <span class="o_csp_spacer"/>
+                <ConnectBrand t-if="this.state.isDisplay &amp;&amp; !this.isCallScreen" variant="'phone'" onNavigate.bind="this._onClickClose"/>
                 <button t-if="this.state.isForward" class="o_csp_iconbtn" aria-label="Cancel forward"
                         title="Cancel forward" t-on-click="this._onClickForwardBack">
                     <t t-call="connect_twilio.icon_close"/>

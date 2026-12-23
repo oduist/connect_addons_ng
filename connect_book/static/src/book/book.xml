@@ -63,6 +63,7 @@
                             t-on-click="() => this.state.browsing = !this.state.browsing">Contents</button>
                 </div>
                 <t t-call="connect_book.Search"/>
+                <ConnectBrand variant="'reader'" onNavigate.bind="this.showCatalog"/>
             </div>
             <div class="o_connect_book_content flex-grow-1 overflow-auto"
                  t-ref="this.contentRef" t-on-click="this.onContentClick" t-on-scroll="this.onScroll">

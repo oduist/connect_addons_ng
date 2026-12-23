@@ -320,6 +320,10 @@ RPCs surface a generic error with the numeric server code when available.
 
 ### Web phone layout
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 The floating and dropdown modes share a 356 × 548 CSS pixel panel capped
 to the available viewport. The header displays Verto state and a hide
 button on both tabs. An incoming event selects Dialer, including when

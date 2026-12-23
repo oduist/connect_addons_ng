@@ -9,6 +9,10 @@ Open the phone icon in the top bar. The header shows your SIP login after
 registration. Drag the header to move the phone, or use the minus button
 to hide it without ending a call.
 
+When the phone is idle, select **Oduist** in its header to open the
+product card. If you have access to **Documentation**, select it there
+to hide the phone and open the guides.
+
 - **Keypad** lets you dial with the buttons or type a number and press
   **Enter**. Search by name, phone number or extension and select a match
   to call. Select a customer's avatar to open their record.

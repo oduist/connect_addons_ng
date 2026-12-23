@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect LiveKit',
-    'version': '20.0.1.0.2',
+    'version': '20.0.1.0.3',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'LiveKit integration for Oduist Connect',

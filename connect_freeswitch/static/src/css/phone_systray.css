@@ -71,6 +71,7 @@
 }
 
 .o_fs_phone .o_phone_status {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -84,7 +85,8 @@
 .o_fs_phone .o_phone_status i { font-size: 8px; color: #ffce68; }
 .o_fs_phone .o_phone_status[data-state="registered"] i { color: #78ebc5; }
 .o_fs_phone .o_phone_status:is([data-state="error"],[data-state="disconnected"]) i { color: #ffa89f; }
-.o_fs_phone .o_phone_dialpad_header button { width: 30px; height: 30px; border-radius: 8px; }
+.o_fs_phone .o_phone_dialpad_header .o_connect_brand_phone { flex: none; font-size: 13px; padding: 2px; }
+.o_fs_phone .o_phone_dialpad_header button:last-child { flex: none; width: 30px; height: 30px; border-radius: 8px; }
 .o_fs_phone .o_phone_dialpad_header button:hover { background: rgba(255,255,255,.16); }
 
 .o_fs_phone .o_phone_panel_tabs {
