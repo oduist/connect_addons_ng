@@ -38,6 +38,7 @@ from . import test_paid_request
 from . import test_messaging_service
 from . import test_messaging_consent
 from . import test_messaging_protection
+from . import test_registration
 from . import test_service_delivery
 from . import test_sms_options
 from . import test_link_domain
@@ -48,3 +49,15 @@ from . import test_regions
 from . import test_sms_region
 from . import test_webhook_routes
 from . import test_log_privacy
+
+from . import test_audio_lifecycle
+
+from . import test_recording_results
+
+from . import test_voice_configuration
+from . import test_batch_transcription
+
+from . import test_voice_insights
+from . import test_insights_reports
+
+from . import test_dialing_permissions

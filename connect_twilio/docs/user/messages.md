@@ -272,3 +272,7 @@ may be visible on a received message. Do not send a second confirmation.
 If US quiet hours apply, choose an eligible delivery time. If the check
 cannot be completed or a carrier has deactivated the number, contact the
 administrator before sending. Quiet hours and consent are separate checks.
+
+For a US carrier registration or verification rejection, ask a Connect
+administrator to check the brand, campaign or Toll-Free number. An approved
+application still requires the recipient's permission.

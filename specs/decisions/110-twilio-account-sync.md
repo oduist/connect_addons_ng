@@ -76,3 +76,22 @@ Managed SIP provisioning requires administrator opt-in.
 Content drafts have their own create, submit, refresh and remove actions.
 Editing a draft keeps its old, immutable remote version. Old approval links
 are retained for compatibility and never used as request destinations.
+
+## Voice dialing geographic permissions
+
+[Twilio Voice permissions](https://www.twilio.com/docs/voice/api/dialing-permissions-resources)
+are account-wide controls with three independent risk classes. Keep them
+separate from Messaging country permissions and from routing publication.
+Use the same administrator-only settings singleton and bound review. Listing
+destinations is read-only. A write requires named countries, a reviewed
+snapshot, current inheritance state and explicit permission to change the
+account. Never interpret a search filter as a change set. Require an
+additional acknowledgement for opening high-risk ranges or changing account
+inheritance. A subaccount cannot change its country flags during inheritance.
+Review switching to independent settings as a separate account change.
+
+A successful HTTP acceptance does not prove propagation. Verify every
+requested flag or the new inheritance state by reading it back. Report an
+uncertain result without resubmitting when checking is inconclusive. Keep
+the original Connect dialing behavior. Twilio enforces its current policy,
+including high-risk ranges that cannot be reconstructed from a country code.

@@ -45,7 +45,7 @@ class TestWebhookRoutes(HttpCase):
         url = self.base_url() + '/twilio/webhook/' + path
         headers = {}
         payload = form
-        if path in ('voice_message', 'link_event'):
+        if path in ('voice_message', 'link_event', 'batch_transcription'):
             headers['Content-Type'] = 'application/json'
             payload = json.dumps(form)
             url += '?bodySHA256=' + self.validator.compute_hash(payload)
@@ -77,7 +77,7 @@ class TestWebhookRoutes(HttpCase):
 
     def _routes(self):
         for path in (
-                'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/1/manager',
+                'domain', 'callstatus', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
                 'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
                 'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',
@@ -85,12 +85,14 @@ class TestWebhookRoutes(HttpCase):
                 'queue/1/render_wait_app', 'queue/1/on_action', 'queue/1/answer/1', 'queue/1/leg_status/1',
                 'queue/1/bridge/1', 'queue/1/digit/1', 'queue/1/redirect/1'):
             data = {'account_sid': self.account} if path == 'link_event' else self.voice
+            if path == 'batch_transcription':
+                data = {'accountId': self.account}
             yield path, data
 
     def test_require_signature_and_account_on_every_route(self):
         # No record lookup, TwiML rendering or network access before authentication.
         for path, data in self._routes():
-            account_key = 'account_sid' if path == 'link_event' else 'AccountSid'
+            account_key = {'link_event': 'account_sid', 'batch_transcription': 'accountId'}.get(path, 'AccountSid')
             with self.subTest(path=path, check='unsigned'):
                 self._post(path, data, signed=False, code=403)
             with self.subTest(path=path, check='foreign_account'):
@@ -190,6 +192,40 @@ class TestWebhookRoutes(HttpCase):
         saved = self.env['connect.recording'].search([('sid', '=', sid)])
         self.assertEqual((saved.call, saved.channel, saved.media_url, saved.duration), (leg.call, leg, source, 16))
         self.assertEqual(self.http.call_count, 2)
+
+    def test_signed_missing_recording_keeps_only_metadata(self):
+        leg = self._root()
+        data = dict(self.voice, RecordingSid='RE' + uuid4().hex, RecordingStatus='failed', ErrorCode='16115',
+                    RecordingUrl='https://invalid.example/private')
+        self._post('recordingstatus', data, signed=False, code=403)
+        self.assertFalse(leg.call.recording_ids)
+        self._post('recordingstatus', data)
+        self._post('recordingstatus', data)
+        leg.call.invalidate_recordset()
+        rec = leg.call.recording_ids
+        self.assertEqual((rec.status, rec.twilio_audio_error), ('failed', '16115'))
+        self.assertFalse(rec.media_url or rec.recording_widget or rec.transcription_pending)
+        self.http.assert_not_called()
+
+    def test_batch_json_is_signed_correlated_and_idempotent(self):
+        leg = self._root()
+        sid, job = 'RE' + uuid4().hex, 'voice_transcription_' + uuid4().hex[:26]
+        config = 'voice_transcriptionconfiguration_' + uuid4().hex[:26]
+        selected = dict(accountId=self.account, id=job, sourceId=sid, transcriptionConfigurationId=config,
+                        status='completed', sentences=[{'sentenceIndex': 1, 'text': 'Support call'}])
+        self._post('batch_transcription', selected, code=503)
+        rec = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'twilio_account_sid': self.account, 'twilio_audio_region': 'us1', 'channel': leg.id, 'call': leg.call.id,
+            'call_sid': leg.sid, 'sid': sid, 'media_url': 'https://api.twilio.com/audio',
+            'twilio_audio_state': 'available', 'twilio_batch_job': job, 'twilio_batch_config': config,
+            'twilio_batch_state': 'pending'})
+        self._post('batch_transcription', dict(selected, sourceId='RE' + uuid4().hex), code=400)
+        self._post('batch_transcription', dict(selected, sentences=[]), code=400)
+        self._post('batch_transcription', selected)
+        self._post('batch_transcription', selected)
+        rec.invalidate_recordset()
+        self.assertEqual((rec.twilio_batch_state, rec.transcript), ('text', 'Support call'))
+        self.http.assert_not_called()
 
     def test_queue_leg_answer_and_bridge(self):
         caller = self._root()
