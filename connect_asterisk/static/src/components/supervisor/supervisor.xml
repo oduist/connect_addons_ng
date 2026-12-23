@@ -108,7 +108,7 @@
                         <div class="btn-group" role="group" aria-label="Reporting period">
                             <button t-foreach="[1,7,30]" t-as="d" t-key="d" type="button"
                                     t-attf-class="btn {{state.days === d ? 'btn-primary' : 'btn-secondary'}}"
-                                    t-att-aria-pressed="state.days === d" t-on-click="() => this.setFilter('days', d)">
+                                    t-att-aria-pressed="state.days === d ? 'true' : 'false'" t-on-click="() => this.setFilter('days', d)">
                                 <t t-if="d === 1">24 hours</t><t t-else=""><t t-out="d"/> days</t>
                             </button>
                         </div>

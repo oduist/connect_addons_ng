@@ -684,6 +684,9 @@ identifies the logical route provider in the administrator trace.
 
 ## Live calls and supervision
 
+The report period buttons expose the selected interval through explicit
+`aria-pressed` values so the visual and accessible states agree.
+
 The admin-only client action `connect_asterisk.supervisor` reads current
 root channels, acknowledged queue metrics, assignments and period totals
 from `connect.asterisk.supervision.dashboard`. Direct and queued calls use

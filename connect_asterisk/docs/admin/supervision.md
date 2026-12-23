@@ -7,8 +7,9 @@ and talk time and the Taken column come from Asterisk's last queue
 report. The PBX resets these counters when it resets queue statistics.
 Escalating calls can make more than one attempt. Call history counts
 completed root calls once per answering employee over the last 24 hours,
-7 days or 30 days. It shows conversation time without IVR, waiting or
-survey time for managed incoming calls.
+7 days or 30 days. The selected period appears as a pressed button to
+screen readers. For managed incoming calls, conversation time excludes
+the IVR, waiting time and the survey.
 
 ![Live Calls with three simultaneous test calls, queue statistics and the operator roster](images/pbx/live-calls.png)
 
