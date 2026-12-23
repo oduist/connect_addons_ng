@@ -89,9 +89,9 @@ def evidence():
 def successful(key, code):
     # These GETs return JSON redirect_to with HTTP 307 as their only
     # success response. The SDK parses it with redirects disabled.
-    redirect = {('messaging_v1', 'FetchDeactivation'),
+    redirect = {('messaging_v1', 'FetchDeactivation'), ('bulkexports_v1', 'FetchDay'),
                 ('api_v2010', 'FetchRecordingAddOnResultPayloadData')}
-    return str(code).startswith('2') or (key in redirect and str(code) == '307')
+    return str(code) == '307' if key in redirect else str(code).startswith('2')
 
 
 def trace(log):

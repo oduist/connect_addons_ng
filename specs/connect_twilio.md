@@ -248,7 +248,7 @@ Extends core message with Twilio message handling - implements the abstract `sen
 
 ---
 
-### Receipt processing and calling permissions (ADR-104)
+### Receipt processing and calling permissions (ADR-127)
 
 The two message routes accept MessageSid or SmsSid and MessageStatus or
 SmsStatus for the configured account. An atomic insert claims each account,
@@ -334,7 +334,7 @@ message, company and document as the session user. A separate public GET/HEAD
 /twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound
 upload. Store only its digest. Remote removal preserves local copies.
 
-### WhatsApp session locations (ADR-104)
+### WhatsApp session locations (ADR-127)
 
 `whatsapp_location.py` adds `twilio_wa_locations` to the company-dependent
 settings. Require opt-in, US1, verification and an active verified session
@@ -407,6 +407,9 @@ current joined user IDs, state, time stamps and recording metadata.
 The customer can stay on the original business call after the first
 agent leaves. End-of-call registration runs once at room end. Ordinary
 Dial, blind transfer, recording controls and queue behavior are separate.
+For channels without a room, the adapter passes all call event options
+through to core, including a provider's UTC `started_at` when supplied.
+A new leg inside a room keeps the existing call and its original timestamp.
 
 `twilio_conferences` and a direct user number's `twilio_conference` flag
 enable inbound routing. Changing this flag alone does not publish number
@@ -1671,7 +1674,7 @@ SIDs and a requested phone mask. The sender checks still apply. The adapter
 never constructs a new binding from a mask, relaxes a write guard or replaces
 the destination in Odoo. Unconfirmed privacy requests exclude manual matching.
 
-### Existing phone exclusions (ADR-104)
+### Existing phone exclusions (ADR-127)
 
 SMS, MMS and RCS accept one E.164 destination. Before submission the adapter
 checks active `phone.blacklist` entries from Odoo's existing SMS dependency.
@@ -2059,3 +2062,31 @@ differences and expires old journal rows. Both ledgers expose computed
 `twilio_stream_result` hints only on accessible cards. Message hints
 also check linked documents. Administrative refresh uses the existing
 REST adapters.
+
+## Account-wide log exports (ADR-126)
+
+`connect.twilio.bulk.export` holds an administrator-only US1 job,
+a read-only index of available UTC days and an optional status comparison.
+No user or webhook ACL. `twilio_manage_bulk_exports` and
+`twilio_read_bulk_files` are independent, off by default and reset on
+account or region changes. The bulkexports host is restricted to the
+resource, date, job and configuration routes used by the SDK.
+
+Use `action_status` for job or daily configuration reads, `action_review`
+and `action_apply` for a custom job, cancellation or daily configuration
+change. The current administrator must present the reviewed revision.
+A unique reservation protects equal active account/resource/range tuples.
+Recover an unconfirmed POST by its generated reference and scope. No
+external notification endpoint is provisioned. Completed and canceled
+jobs release their reservation. A confirmed absence after eight days
+can retire an unconfirmed submission without assuming success.
+
+`action_files` reads Day metadata. `action_compare` compares account
+and SID with existing ledger records and stores only counters and up to
+20 exception SIDs. `action_download` generates a URL bound to the
+current user, selection and file metadata.
+`GET /twilio/export/<int:record_id>/<string:day>/<string:digest>` checks
+the administrator session, current file switch and inventory, reads the
+307 through the SDK, downloads signed S3 data with no Twilio credentials,
+validates bounded gzip JSON lines and returns a private attachment.
+No Odoo attachment, signed URL or original record is persisted.

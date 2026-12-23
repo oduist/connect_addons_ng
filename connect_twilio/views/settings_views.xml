@@ -173,6 +173,8 @@
                                 <group string="Publication">
                                     <field name="twilio_manage_usage_triggers"/>
                                     <field name="twilio_manage_event_streams"/>
+                                    <field name="twilio_manage_bulk_exports"/>
+                                    <field name="twilio_read_bulk_files"/>
                                     <field name="twilio_buy_numbers"/>
                                     <field name="twilio_release_numbers"/>
                                     <field name="twilio_manage_addresses"/>

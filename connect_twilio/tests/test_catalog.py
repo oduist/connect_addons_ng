@@ -759,6 +759,12 @@ class TestTwilioTransport(TwilioTestCommon):
                         'https://events.x.twilio.com/v1/Sinks', 'https://events.twilio.com/'):
                 with self.assertRaises(ValidationError):
                     client.request('POST', url)
+            bulk = 'https://bulkexports.twilio.com/v1/Exports/'
+            for method, suffix in [('GET', 'Video/Days'), ('GET', 'Calls/Days/something'),
+                                   ('DELETE', 'Calls'), ('POST', 'Calls/Days'), ('POST', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Messages/Configuration?x=1'), ('DELETE', 'Messages/Jobs')]:
+                with self.assertRaises(ValidationError):
+                    client.request(method, bulk + suffix)
             port = 'https://numbers.twilio.com/v1/Porting/PortIn'
             parent = port + '/KW' + '1' * 32
             child = parent + '/PhoneNumber/PU' + '2' * 32
@@ -768,6 +774,12 @@ class TestTwilioTransport(TwilioTestCommon):
                 with self.assertRaises(ValidationError):
                     client.request(method, url)
             send.assert_not_called()
+            for method, suffix in [('GET', 'Calls'), ('GET', 'Messages/Days/2026-01-03'),
+                                   ('GET', 'Participants/Days'), ('GET', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Conferences/Configuration'), ('POST', 'Messages/Jobs'),
+                                   ('DELETE', 'Jobs/JS' + 'a' * 32)]:
+                client.request(method, bulk + suffix, allow_redirects=True)
+                self.assertIs(send.call_args.kwargs['allow_redirects'], False)
             for method, url in [('POST', port), ('DELETE', parent), ('DELETE', child)]:
                 client.request(method, url, allow_redirects=True)
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)

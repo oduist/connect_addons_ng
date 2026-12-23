@@ -617,4 +617,13 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
+    <record id="access_twilio_bulk_export_admin" model="ir.model.access">
+        <field name="name">connect.twilio.bulk.export admin</field>
+        <field name="model_id" ref="model_connect_twilio_bulk_export"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>
