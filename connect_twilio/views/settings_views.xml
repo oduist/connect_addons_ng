@@ -427,6 +427,16 @@
                                 </group>
                             </group>
                         </page>
+                        <page string="Live voice" name="twilio_live_voice" groups="connect.group_admin">
+                            <group string="Live processing during calls">
+                                <field name="twilio_live_enabled"/>
+                                <div colspan="2" class="text-muted">
+                                    Select a profile and agents in Twilio → Live voice → Profiles.
+                                    Review audio processing, participant consent and charges before use.
+                                    Turning this off prevents new sessions. Stop existing sessions in the session list.
+                                </div>
+                            </group>
+                        </page>
                         <page string="Conferences" name="twilio_conferences" groups="connect.group_admin">
                             <group>
                                 <group string="Routing">
