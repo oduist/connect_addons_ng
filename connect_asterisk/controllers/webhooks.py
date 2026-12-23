@@ -179,8 +179,7 @@ class AsteriskWebhooksController(http.Controller):
                     'Recording for %s already exists (id=%s), skipping.',
                     uniqueid, existing.id)
                 return Response('OK', status=200)
-            channel = request.env['connect.channel'].sudo().search(
-                [('sid', '=', uniqueid)], limit=1)
+            channel = request.env['connect.channel'].sudo()._asterisk_get(uniqueid)
             vals = {
                 'call_sid': uniqueid,
                 'status': 'completed',
@@ -189,15 +188,9 @@ class AsteriskWebhooksController(http.Controller):
                 'recording_filename': filename,
             }
             if channel:
-                vals.update({
-                    'call': channel.call.id if channel.call else False,
-                    'channel': channel.id,
-                    'partner': channel.partner.id if channel.partner else False,
-                    'duration': channel.duration,
-                    'caller_number': channel.caller_number,
-                    'called_number': channel.called_number,
-                    'called_user': channel._asterisk_recording_owner().id,
-                })
+                vals.update(channel._asterisk_recording_values())
+            elif settings.get_param('asterisk_managed'):
+                vals['asterisk_link_pending'] = True
             recording = Recording.sudo().create(vals)
             request.env['connect.asterisk.archive'].sudo()._enqueue(recording)
             logger.info(

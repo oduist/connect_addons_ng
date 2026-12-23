@@ -137,6 +137,24 @@ class Channel(models.Model):
                     old_call.unlink()
             debug(self, 'Linked orphan channel %s to parent %s' % (
                 orphan.id, self.id))
+        self._asterisk_relink_media()
+
+    def _asterisk_recording_values(self):
+        self.ensure_one()
+        return {
+            'channel': self.id,
+            'call': self.call.id,
+            'partner': self.partner.id,
+            'duration': self.duration,
+            'caller_number': self.caller_number,
+            'called_number': self.called_number,
+            'called_user': self._asterisk_recording_owner().id,
+            'asterisk_link_pending': self.status not in CALL_END_STATUSES and bool(
+                self.env['connect.settings'].sudo().get_param('asterisk_managed')),
+        }
+
+    def _asterisk_relink_media(self):
+        self.ensure_one()
         managed = self.env['connect.settings'].sudo().get_param('asterisk_managed')
         finalize = managed and self.status in CALL_END_STATUSES
         recordings = self.env['connect.recording'].sudo().search([
@@ -151,16 +169,32 @@ class Channel(models.Model):
                 'call_id': self.call.id,
             })
         if recordings:
-            recordings.write({
-                'channel': self.id,
-                'call': self.call.id if self.call else False,
-                'partner': self.partner.id if self.partner else False,
-                'duration': self.duration,
-                'caller_number': self.caller_number,
-                'called_number': self.called_number,
-                'called_user': self._asterisk_recording_owner().id,
-            })
+            recordings.write(self._asterisk_recording_values())
             logger.info('Linked %d recording(s) to channel %s', len(recordings), self.sid)
+
+    @api.model
+    def _asterisk_reconcile_media(self, limit=200):
+        """Repair uploads committed concurrently with their AMI transaction."""
+        self.env['connect.recording'].flush_model(['source', 'call_sid', 'asterisk_link_pending'])
+        self.env['connect.asterisk.voicemail'].flush_model(['filename', 'call_id'])
+        self.flush_model(['sid', 'call', 'asterisk_channel', 'status'])
+        # Limit only rows that can be resolved. Missing events for one SID
+        # must not starve other files. A SID may itself contain hyphens.
+        self.env.cr.execute("""
+            WITH pending AS (
+                SELECT call_sid AS sid FROM connect_recording
+                 WHERE source = 'asterisk' AND asterisk_link_pending
+                UNION
+                SELECT substring(filename from '^[0-9]+-(.+)[.]wav$')
+                  FROM connect_asterisk_voicemail WHERE call_id IS NULL
+            )
+            SELECT min(c.id) FROM connect_channel c JOIN pending p ON c.sid = p.sid
+             WHERE c.call IS NOT NULL AND c.asterisk_channel IS NOT NULL
+               AND c.status = ANY(%s)
+             GROUP BY c.sid ORDER BY min(c.id) LIMIT %s
+        """, (CALL_END_STATUSES, limit))
+        for channel in self.sudo().browse([row[0] for row in self.env.cr.fetchall()]):
+            channel._asterisk_relink_media()
 
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         if self.env.context.get('asterisk_event'):

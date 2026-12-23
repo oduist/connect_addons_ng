@@ -3,6 +3,11 @@
 Only **Connect Admin** can inspect infrastructure and call diagnostics.
 Use **Connect → Asterisk → Oduist PBX → Diagnostics** on a managed server.
 
+After an Odoo outage, the agent can deliver audio and call events at the
+same time. The minute health job links pending recordings and voicemail
+to completed channels in batches of 200. Allow the event queue to drain
+before investigating missing call links.
+
 ## Registrations and latency
 
 **PBX Health** shows the last observed state for each published SIP

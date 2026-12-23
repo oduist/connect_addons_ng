@@ -153,6 +153,8 @@ class Health(models.Model):
         self.env['connect.asterisk.provisioning'].sudo()._expire()
         self.env['connect.asterisk.announcement'].sudo()._expire()
         settings = self.env['connect.settings'].sudo().search([], limit=1)
+        if settings.asterisk_enabled and settings.asterisk_managed:
+            self.env['connect.channel'].sudo()._asterisk_reconcile_media()
         if (settings.asterisk_enabled and settings.asterisk_managed and settings.asterisk_health_seen
                 and settings.asterisk_health_seen < fields.Datetime.now() - timedelta(minutes=3)):
             self.sudo()._observe([{'kind': 'agent', 'peer': 'PBX agent', 'state': 'offline'}])

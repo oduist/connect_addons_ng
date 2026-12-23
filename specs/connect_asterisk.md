@@ -325,6 +325,12 @@ with active channels, uses the `;2` unique ID for the root and recording,
 and maps SIP child links to that ID. Nested Local helpers and Local channels
 on external PBXs stay filtered.
 
+Managed uploads with no final channel set the admin-only
+`connect.recording.asterisk_link_pending` flag. The minute health job
+matches pending audio and unlinked voicemail to finalized Asterisk
+channels by exact SID in a fresh transaction. This closes the race between
+the media upload and the AMI transaction, including stale duration or owner.
+
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).
 Recordings move with a child when its temporary call is removed.

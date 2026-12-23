@@ -10,6 +10,8 @@ logger = logging.getLogger(__name__)
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
+    asterisk_link_pending = fields.Boolean(readonly=True, copy=False, index='btree_not_null',
+                                           groups='connect.group_admin')
     asterisk_archive_ids = fields.One2many('connect.asterisk.archive', 'recording_id', readonly=True,
                                           groups='connect.group_admin')
 

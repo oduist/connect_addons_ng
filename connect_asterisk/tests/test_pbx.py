@@ -176,6 +176,35 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertEqual(messages.with_user(employee).search(
             [('id', 'in', messages.ids)]).ids, messages[:1].ids)
 
+    def test_health_job_repairs_concurrent_uploads_after_final_event(self):
+        self.settings.asterisk_managed = True
+        sid = 'replay-with-hyphens-123'
+        event = self._ami_event('Newchannel', sid, exten='222', event_time=1700150000)
+        self.Channel._on_ami_new_channel(event)
+        channel = self.Channel._asterisk_get(sid)
+        # The upload transaction still sees a ringing channel. Its write
+        # becomes visible only after Hangup has looked for pending audio.
+        stale = channel._asterisk_recording_values()
+        self.assertTrue(stale['asterisk_link_pending'])
+        self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up', EventTime=1700150001))
+        self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=1700150011))
+        records = self.env['connect.recording'].create([
+            dict(source='asterisk', call_sid='missing', asterisk_link_pending=True),
+            dict(stale, source='asterisk', call_sid=sid),
+            dict(source='asterisk', call_sid=sid, asterisk_link_pending=True),
+        ])
+        mail = self.env['connect.asterisk.voicemail'].create({
+            'owner_id': self.odoo_user.id, 'filename': f'{self.odoo_user.id}-{sid}.wav',
+            'audio': b'YXVkaW8='})
+        self.Channel._asterisk_reconcile_media(limit=1)
+        self.assertEqual(mail.call_id, channel.call)
+        self.assertTrue(records[0].asterisk_link_pending)
+        for record in records[1:]:
+            self.assertEqual(record.call, channel.call)
+            self.assertEqual(record.channel, channel)
+            self.assertEqual(record.duration, channel.duration)
+            self.assertFalse(record.asterisk_link_pending)
+
     def test_calendar_refresh_preserves_published_routing(self):
         self.settings.asterisk_managed = True
         closed = self.Ext.create({'name': 'Evening', 'number': '902', 'kind': 'conference'})
