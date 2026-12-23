@@ -1951,6 +1951,14 @@ request in a transaction retry loop or use area code provisioning. `action_close
 a case reference for a confirmed provider refusal without a positive receipt
 and repeat checks of unchanged inventory. It records `closed_by`.
 
+### Transcription in shared installations
+
+`connect.recording.get_transcript` checks the Twilio hold locally only
+for withheld audio. It enforces transcription access before silently
+skipping or raising on those records. All other recordings delegate
+with the original `fail_silently` flag. Another provider can therefore
+apply its own policy in the correct order.
+
 ### Twilio usage reports (ADR-124)
 
 `connect.twilio.usage.report` is an administrator-only, US1 account-bound

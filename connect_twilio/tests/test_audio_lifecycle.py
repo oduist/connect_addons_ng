@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from odoo.addons.connect.models.recording import Recording as CoreRecording
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
@@ -101,6 +104,14 @@ class TestAudioLifecycle(AudioCommon):
         self.assertEqual(missing.media_url, self.url)
         self.assertEqual(missing.twilio_audio_track, 'both')
 
+    def test_other_provider_can_skip_before_transcription_policy(self):
+        rec = self.env['connect.recording'].create({'call': self.call.id})
+        with patch.object(CoreRecording, 'get_transcript', return_value=False) as downstream, \
+                patch.object(type(rec), '_check_transcription_access') as policy:
+            self.assertFalse(rec.get_transcript(fail_silently=True))
+            downstream.assert_called_once_with(fail_silently=True)
+            policy.assert_not_called()
+
     def test_encrypted_voicemail_no_playback_or_openai(self):
         self.settings.set_param('transcript_calls', True)
         key = 'CR' + '1' * 32
@@ -114,6 +125,9 @@ class TestAudioLifecycle(AudioCommon):
             rec._fetch_media_to(None)
         with self.assertRaises(UserError):
             rec.get_transcript()
+        self.assertFalse(rec.get_transcript(fail_silently=True))
+        with self.assertRaises(AccessError):
+            rec.with_user(self.other).get_transcript(fail_silently=True)
         self.assertFalse(rec.with_user(self.owner).recording_widget)
         with self.assertRaises(AccessError):
             rec.with_user(self.owner).read(['twilio_audio_key'])

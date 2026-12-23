@@ -208,8 +208,11 @@ class Recording(models.Model):
         return super()._fetch_media_to(temp_file)
 
     def get_transcript(self, fail_silently=False):
-        self._check_transcription_access()
+        self.ensure_one()
+        # The next provider may handle silent exclusions before its policy
+        # check. Intercept only recordings that Twilio itself must withhold.
         if self.twilio_audio_state in BLOCKED:
+            self._check_transcription_access()
             if fail_silently:
                 return False
             raise UserError('This recording is unavailable for analysis.')
