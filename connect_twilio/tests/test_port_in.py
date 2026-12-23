@@ -109,7 +109,7 @@ class TestPortIn(TwilioTestCommon):
             order.action_confirm()
         with self.assertRaises(UserError):
             order._confirm_port('', '')
-        order.port_signer_id.email = 'other@example.org'
+        self.env['res.partner'].browse(order.port_signer_id.id).email = 'other@example.org'
         with self.assertRaises(UserError):
             order._confirm_port('carrier-private', '')
         self.assertFalse(self.api.changes)
