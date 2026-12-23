@@ -225,8 +225,8 @@ export class Phone extends Component {
         })
 
         onMounted(() => {
-            for (let key in this.phone_configs) {
-                if (key !== 'sip_auth_user' && !this.phone_configs[key]) {
+            for (const key in this.phone_configs) {
+                if (!['sip_auth_user', 'phone_stun_server'].includes(key) && !this.phone_configs[key]) {
                     console.error(`Missing config: "${key}" for Phone!`)
                     this.state.isActive = false
                 }
@@ -537,9 +537,11 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
-        const stun = /^stuns?:/i.test(phone_stun_server)
-            ? phone_stun_server : `stun:${phone_stun_server}`
-        self.pcConfig = {iceServers: [{urls: stun}]}
+        const stun = (phone_stun_server || '').trim()
+        self.pcConfig = {iceServers: []}
+        if (stun) {
+            self.pcConfig.iceServers.push({urls: /^stuns?:/i.test(stun) ? stun : `stun:${stun}`})
+        }
         self.configuration = {
             sockets: [self.socket],
             ws_servers: phone_websocket,

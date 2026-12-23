@@ -9,6 +9,19 @@ Open the phone icon in the top bar. The header shows your SIP login after
 registration. Drag the header to move the phone, or use the minus button
 to hide it without ending a call.
 
+On Oduist PBX, dial `*43` to test audio. Speak into your microphone and
+listen for the echo. If the call takes a long time to connect, tell your
+administrator which network you are using.
+
+The green dot shows that the phone is registered. The echo code works
+even when no contact matches it. Select **Call** to begin the test.
+
+![A registered browser phone with the echo code *43 and the green Call button](images/web-phone.png)
+
+In **Connect → Calls**, an outbound call started by Oduist PBX through a
+Local channel appears as one call. Open it to see the outbound caller ID,
+destination and recording when recording is enabled.
+
 When the phone is idle, select **Oduist** in its header to open the
 product card. If you have access to **Documentation**, select it there
 to hide the phone and open the guides.

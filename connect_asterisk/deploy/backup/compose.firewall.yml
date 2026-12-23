@@ -1,0 +1,8 @@
+services:
+  backup:
+    volumes:
+      - firewall:/var/lib/oduist-firewall:ro
+volumes:
+  firewall:
+    external: true
+    name: ${PBX_FIREWALL_VOLUME:?Set the firewall cache volume}

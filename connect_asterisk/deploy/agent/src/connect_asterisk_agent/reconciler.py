@@ -48,6 +48,9 @@ class Reconciler:
         self.ami = ami
         self.handler = handler
         self.call_state = call_state
+        if settings.managed_pbx:
+            from .pbx import Publisher
+            self.publisher = Publisher()
         self._wakeup = asyncio.Event()
         self._scopes: set[str] = set()
 
@@ -62,6 +65,12 @@ class Reconciler:
     async def _pull_config(self) -> None:
         config = await self.odoo.get("/asterisk/api/config")
         if not isinstance(config, dict):
+            return
+        if self.settings.managed_pbx:
+            if self.handler.recordings is not None:
+                self.handler.recordings.set_enabled(bool(config.get("recordings_enabled")))
+            if "pbx_revision" in config:
+                await self.publisher.sync(self.odoo, config["pbx_revision"], self.ami)
             return
         ami = config.get("ami") or {}
         cache = {
@@ -108,7 +117,7 @@ class Reconciler:
             info = self.call_state.get(uniqueid)
             logger.info("Reconcile: emitting synthetic Hangup for %s (%s)",
                         uniqueid, info.channel if info else "?")
-            self.handler.handle({
+            await self.ami.queue_reconciled_hangup({
                 "Event": "Hangup",
                 "Uniqueid": uniqueid,
                 "Linkedid": uniqueid,
@@ -117,7 +126,8 @@ class Reconciler:
                 "Cause-txt": "agent-reconciled",
                 "ChannelStateDesc": "Unknown",
             })
-        evicted = self.call_state.evict_stale()
+        # Preserve both new calls and legs awaiting an ordered synthetic end.
+        evicted = self.call_state.evict_stale(alive=alive | self.call_state.active_uniqueids())
         if evicted:
             logger.debug("Evicted %d stale channel entries", evicted)
 

@@ -37,6 +37,15 @@ class AsteriskTestCommon(TransactionCase):
                 'phone': '+15551234567',
             })
 
+    def _activate_phone(self):
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.asterisk_managed = True
+        self.env['connect.asterisk.exten'].create({
+            'name': 'Office', 'number': '101', 'user_id': self.connect_user.id})
+        settings.action_pbx_apply()
+        settings.asterisk_pbx_applied = settings.asterisk_pbx_revision_id.id
+        return settings
+
     @classmethod
     def _ami_event(cls, event, uniqueid, channel='PJSIP/101-0000af', **kw):
         """Build an AMI-shaped event dict as the agent forwards it."""

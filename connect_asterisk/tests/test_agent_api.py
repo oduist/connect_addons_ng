@@ -84,3 +84,72 @@ class TestAgentAPI(HttpCase):
         self.assertIn('[connect-agent]', response.text)
         self.assertIn('secret = ami-secret', response.text)
         self.assertIn('read = call,dialplan,user', response.text)
+
+    def test_pbx_publication_requires_management_and_bearer(self):
+        path = '/asterisk/api/pbx'
+        self.Settings.set_param('asterisk_enabled', True)
+        self.assertEqual(self._get(path).status_code, 401)
+        self.Settings.set_param('asterisk_managed', True)
+        self.env['connect.asterisk.exten'].create({
+            'name': 'Alice', 'number': '201', 'user_id': self.connect_user.id})
+        self.Settings.sudo().search([], limit=1).action_pbx_apply()
+        self.assertEqual(self._get(path, token=None).status_code, 401)
+        self.assertEqual(self._get(path, bearer=False).status_code, 401)
+        response = self._get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response.headers['Cache-Control'])
+        self.assertIn('snapshot', response.json())
+        self.Settings.set_param('asterisk_managed', False)
+        self.assertEqual(self._get(path).status_code, 401)
+
+    def test_firewall_requires_managed_mode_and_bearer(self):
+        url = self.base_url() + '/asterisk/api/firewall'
+        report = {'ami': True, 'applied': '', 'total': 0, 'bans': []}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.asterisk_enabled = True
+        settings.asterisk_managed = False
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)
+        settings.asterisk_managed = True
+        self.assertEqual(self.opener.post(url, json=report).status_code, 401)
+        self.assertEqual(self.opener.post(url, json={}, headers=headers).status_code, 400)
+        reply = self.opener.post(url, json=report, headers=headers)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()['policy']['SIP_MAX_FAILURES'], 5)
+        self.assertEqual(reply.headers['Cache-Control'], 'no-store')
+
+    def test_health_report_auth_compatibility_and_validation(self):
+        url = self.base_url() + '/asterisk/webhook/pbx'
+        report = {'revision': 1, 'free_mb': 2000, 'pending': 0}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.write({'asterisk_enabled': True, 'asterisk_managed': True})
+        self.assertEqual(self.opener.post(url, json=report).status_code, 401)
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        report['peers'] = [dict(peer='201', state='registered', latency_ms=-10)]
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 400)
+        report['peers'][0]['latency_ms'] = 0
+        report['capabilities'] = ['applications', 'unknown']
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        settings.invalidate_recordset(['asterisk_pbx_capabilities'])
+        self.assertEqual(settings.asterisk_pbx_capabilities, ['applications'])
+        report.pop('capabilities')
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        settings.invalidate_recordset(['asterisk_pbx_capabilities'])
+        self.assertFalse(settings.asterisk_pbx_capabilities)
+        settings.asterisk_managed = False
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)
+
+    def test_capture_requires_managed_mode_and_bearer(self):
+        url = self.base_url() + '/asterisk/api/capture'
+        payload = {'key': 'a' * 32, 'state': 'begin'}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.write({'asterisk_enabled': True, 'asterisk_managed': False})
+        self.assertEqual(self.opener.post(url, json=payload, headers=headers).status_code, 401)
+        settings.asterisk_managed = True
+        self.assertEqual(self.opener.post(url, json=payload).status_code, 401)
+        self.assertEqual(self.opener.post(url, json={}, headers=headers).status_code, 400)
+        reply = self.opener.post(url, json=payload, headers=headers)
+        self.assertFalse(reply.json()['active'])
+        self.assertEqual(reply.headers['Cache-Control'], 'no-store')

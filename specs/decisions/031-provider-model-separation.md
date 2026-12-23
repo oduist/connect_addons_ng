@@ -128,3 +128,7 @@ All decided by the product owner:
 - Versions: connect 19.0.4.0.0, connect_twilio 19.0.2.0.0,
   connect_freeswitch 19.0.2.0.0, connect_asterisk 19.0.2.0.0.
 - No 18.0 backport for now (owner decision).
+
+## Oduist PBX (ADR-104)
+
+Managed Asterisk owns its numbering plan, provider credentials, forwarding, routes and revisions inside connect_asterisk. The shared ledger and provider selection remain unchanged.
