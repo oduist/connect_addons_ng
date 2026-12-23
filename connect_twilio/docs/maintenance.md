@@ -47,8 +47,8 @@ the audio back from the bucket.
 
 | Symptom | Check |
 |---------|-------|
-| Sync fails with *"Error authenticating requests to the Twilio API"* | Wrong Account SID / Auth Token (Twilio error `20003`). Re-enter credentials. |
-| Sync refuses to run | Account SID / Auth Token empty, or the core **API URL** is invalid. |
+| Preview reports an API error | Check the Account SID, credentials, region and permissions. Select a smaller import scope to isolate an unavailable resource. |
+| Import or publication stops | Preview again after a failed page or a change. Apply within 15 minutes as the reviewer. Check the public HTTPS URL and webhook credentials before publication. |
 | Webhooks do nothing / log *"Twilio request is not valid!"* | Signature mismatch — confirm the Auth Token matches the account and that Odoo is reachable over the exact public HTTPS URL configured as **API URL**. |
 | Webhooks log *"Twilio requires HTTPS to be setup!"* | Odoo is being reached over plain HTTP. Terminate TLS in front of Odoo and use an `https://` API URL. |
 | Web phone will not register | Verify **API Key SID / Secret** in settings and that **Web Phone Enabled** is on for the user. |
@@ -80,3 +80,39 @@ Every five minutes Connect selects up to 20 known legs created in the last
 [Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource).
 A call with no local events needs manual recovery. Polling never places
 a call or repeats an earlier cancel or hangup request.
+
+## Diagnose a single call leg
+
+Under **Connect → Calls → Channels**, open the relevant Twilio leg as
+a Connect administrator. Each browser, SIP and customer leg can have a
+different SID.
+
+- Use **Load Call Events** at least 15 minutes after the call ends. It
+  shows up to 200 events. Check the HTTP result and latency. To review
+  private details, open the original event in Twilio.
+- Under **Alerts**, enter a Monitor Alert SID beginning with NO. The
+  alert must belong to this leg and account. The deprecated per-call
+  notification list and detail require **Twilio → Settings → Voice tools
+  → Legacy Call Notifications** and may be unavailable on some accounts.
+- For an active browser phone, enable **Voice SDK notes** and reload the
+  operator's phone. Start a subscription on the channel, send a private
+  note of up to 512 UTF-8 bytes and wait for acknowledgement. The latest
+  note replaces the previous one. Stop the subscription when done.
+  Odoo retains the identifiers and times. The operator must explicitly
+  acknowledge the note. No customer message is sent.
+
+## Remote log removal
+
+**Allow remote call log deletion** defaults to off. Enable it only for
+approved requests, then disable it after use. On an ended channel,
+**Delete Twilio Log** removes this leg's log, call events and archive.
+**Delete Archive Only** uses the verified UTC call date. Refresh the
+call first if the start time is missing. Archive removal can take up to
+a week. Removing the archive of a call older than 13 months can remove
+its last remote copy. These actions preserve the local ledger, recordings
+and transcripts. After deletion the call card still shows local details
+and disables remote refresh. Deletion on Twilio cannot be undone.
+
+See [Call Events](https://www.twilio.com/docs/voice/api/call-event-resource),
+[Monitor Alerts](https://www.twilio.com/docs/usage/monitor-alert) and
+[Bulk Export](https://www.twilio.com/docs/usage/bulkexport).

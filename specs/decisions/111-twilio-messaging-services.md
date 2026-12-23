@@ -1,0 +1,74 @@
+# 111 — Twilio Messaging Services and sender pools
+
+## Context
+
+A service SID used for scheduling does not say which sender Twilio chose.
+The initial response may be accepted with no From address. A phone number,
+short code, channel or alphanumeric sender can belong to a service managed
+by another application. Attaching it can change where customers' replies go.
+
+## Decision
+
+Keep two provider-owned models, `connect.twilio.messaging.service` and
+`connect.twilio.messaging.sender`. Both are administrator-only, as agreed
+with the owner. Operators receive immutable receipt data through the existing
+message rules. Selecting a service must not give an operator a lookup of
+services, members or webhook settings. Attach a service to one company,
+account and region. Preserve the existing standalone scheduling SID.
+
+A link reads the existing configuration. Local edits and pool refreshes
+must not publish, move or delete anything at Twilio. Confirmation requires
+a fresh comparison by the same administrator, the displayed revision, the
+management switch and the same remote state. Recheck the account and every
+parent SID. Separate service options from routing. Preserve per-number
+routes by default. Never move a sender out of another service, release
+a rented number or replace an unrelated callback on import. Membership
+removal only releases the association. Remote service removal is limited
+to empty, unused services created here. Keep local history after removal.
+
+Use independent SMS and WhatsApp selections. An automatic SMS pool omits
+From and can receive the actual address in a later signed receipt or REST
+lookup. A pinned sender must still belong to the selected pool. Keep
+WhatsApp pinned because identity and permission are business-specific.
+Preserve the chosen service when delivery races the local commit, and
+refuse to switch service or policy silently on a retry.
+
+Link Shortening is optional and affects domains that may be shared across
+services. Verify all associations explicitly and keep certificate material
+out of persistent fields, reviews, logs and the message ledger.
+
+## Consequences
+
+The service inventory is separate from the phone and Content catalogs.
+There is no background write-back. A missing API permission can block a
+specific confirmation. An administrator can still review the other sender
+types separately. The module does not buy numbers, register brands or
+acquire domains through this workflow.
+
+## Link domains, TLS and events
+
+A domain is owned at the Twilio organization level. The public association
+API is scoped to one service and cannot prove that a certificate is unused
+by other accounts. Keep the DN supplied by the administrator separate
+from the confirmed association. Require a second, explicit management
+switch, refreshed comparison and confirmation for remote domain changes.
+Require matching account Auth Token credentials for APIs which omit the
+account SID. Never automatically replace another domain or remove an
+associated certificate. At send time recheck both the association and a digest of the domain
+configuration that the administrator enabled. A callback change could
+disclose the customer's visit to a different party, while a changed
+fallback could redirect an expired link elsewhere. Require fresh approval
+after either change. Domain onboarding and DNS changes stay with the owner.
+
+Support managed certificates and optional customer-provided PEM via a
+domain-specific process secret. Never put key material in an Odoo record,
+wizard, request from the browser, review text or log. Check for changes
+between review and submission without saving the PEM. A server administrator
+must provision the secret for that exact account and domain first.
+
+Shortening is an explicit choice on supported messages. Store the request
+and first observed preview and click times separately. Accept only signed
+JSON callbacks on `/twilio/webhook/link_event` bound to the exact body,
+account, service and outgoing message. The existing private receipt queue
+handles early and repeated callbacks. It does not retain link targets or
+user agents. A preview is not a click, and neither confirms SMS Feedback.

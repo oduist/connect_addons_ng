@@ -28,11 +28,11 @@ class TestWhatsappOriginate(TwilioTestCommon):
         cls.pbx_user = cls._create_connect_user(
             'wa_caller', originate_provider='twilio')
         cls.caller = cls.pbx_user.user
-        cls.env['connect.whatsapp_sender'].sudo().create({
+        cls.pbx_user.whatsapp_sender_id = cls.env['connect.whatsapp_sender'].sudo().create({
             'number': '+19990001111', 'status': 'ONLINE'})
-        # No outgoing_callerid fixture: creating a default one requires a
-        # validated number. What matters here is only that the outer leg's
-        # From is never the whatsapp: identity, whatever it falls back to.
+        cls.voice_id = cls.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'Voice', 'number': '+12025550180', 'callerid_type': 'number',
+            'twilio_account_sid': 'ACtest', 'is_default': True})
         cls.settings = cls.env['connect.settings'].sudo()
 
         cls.settings.set_param('account_sid', 'ACtest')
@@ -56,7 +56,8 @@ class TestWhatsappOriginate(TwilioTestCommon):
         def create(**kwargs):
             captured.update(kwargs)
             result = MagicMock()
-            result.sid = 'CAtest0000000000000000000000000001'
+            result.sid = 'CA' + '1' * 32
+            result.account_sid = 'ACtest'
             return result
 
         fake.calls.create.side_effect = create
@@ -67,6 +68,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
 
     def test_whatsapp_leg_keeps_a_voice_caller_id(self):
         kwargs = self._originate('+37360681783', True)
+        self.assertEqual(kwargs['from_'], self.voice_id.number)
         self.assertFalse(
             str(kwargs['from_']).startswith('whatsapp:'),
             'the voice leg to the agent must not carry a whatsapp: From')
@@ -84,6 +86,14 @@ class TestWhatsappOriginate(TwilioTestCommon):
         kwargs = self._originate('+37360681783', False)
         self.assertFalse(str(kwargs['from_']).startswith('whatsapp:'))
         self.assertNotIn('<WhatsApp', kwargs['twiml'])
+        self.assertEqual(kwargs['from_'], self.voice_id.number)
+
+    def test_foreign_voice_id_cannot_start_a_phone_call(self):
+        self.voice_id.twilio_account_sid = 'ACother'
+        fake = MagicMock()
+        with patch.object(type(self.settings), 'get_client', return_value=fake), self.assertRaises(ValidationError):
+            self.settings.with_user(self.caller).originate_call('+12025550111')
+        fake.calls.create.assert_not_called()
 
     # --- the ledger has to know it was WhatsApp ---
     # Nothing on the outer leg says so: its From is a plain voice caller
@@ -93,7 +103,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
 
     def _originated_channel(self):
         return self.env['connect.channel'].sudo().search(
-            [('sid', '=', 'CAtest0000000000000000000000000001')], limit=1)
+            [('sid', '=', 'CA' + '1' * 32)], limit=1)
 
     def test_originate_marks_the_leg_as_whatsapp(self):
         self._originate('+37360681783', True)

@@ -4,6 +4,8 @@ import logging
 import re
 from datetime import timedelta, timezone
 
+from psycopg2.errors import UniqueViolation
+
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -44,17 +46,46 @@ class Channel(models.Model):
         account = self.env['connect.settings'].get_param('account_sid')
         channel = self.search([('sid', '=', sid)], limit=1)
         if channel:
+            if channel.twilio_account_sid and channel.twilio_account_sid != account:
+                raise ValidationError('The call SID already belongs to another account.')
             # An early callback can already have created a call.
             channel.write(dict(values, twilio_account_sid=account))
             if channel.call:
                 channel.call.write({key: values[key] for key in (
                     'caller_user', 'caller_pbx_user', 'partner', 'called', 'call_type')})
         else:
-            channel = self.create(dict(values, sid=sid, status='queued', twilio_account_sid=account))
+            try:
+                with self.env.cr.savepoint():
+                    channel = self.create(dict(values, sid=sid, status='queued', twilio_account_sid=account))
+            except UniqueViolation as exc:
+                if exc.diag.constraint_name != 'connect_channel_twilio_leg':
+                    raise
+                # A signed callback committed after this snapshot was taken.
+                # Merge our business context in a fresh transaction. Never
+                # repeat the phone call or replace the callback's status.
+                self._twilio_merge_origin(account, sid, values)
+                return self.browse()
         if not channel.call:
             self.env['connect.call'].process_call_event(channel)
         channel._twilio_link_waiting_children()
         return channel
+
+    @api.model
+    def _twilio_merge_origin(self, account, sid, values):
+        registry = self.env.registry
+
+        def merge():
+            try:
+                with registry.cursor() as cr:
+                    env = api.Environment(cr, SUPERUSER_ID, {})
+                    channels = env['connect.channel']
+                    if (account == env['connect.settings'].get_param('account_sid')
+                            and channels.search_count([('sid', '=', sid), ('twilio_account_sid', '=', account)])):
+                        channels._twilio_originated(sid, values)
+            except Exception as exc:
+                _logger.warning('Could not merge Twilio call context (%s)', type(exc).__name__)
+
+        self.env.cr.postcommit.add(merge)
 
     def _twilio_link_waiting_children(self):
         if not self.twilio_account_sid:
@@ -252,13 +283,13 @@ class Channel(models.Model):
         client = settings.get_client()
         seen = set()
         for leg in legs:
-            sid = leg.sid if leg.twilio_queue_entry_id else (leg.parent_sid or leg.sid)
+            sid = leg.sid if leg.twilio_queue_entry_id or leg.twilio_room_id else (leg.parent_sid or leg.sid)
             if sid in seen:
                 continue
             seen.add(sid)
             try:
                 with self.env.cr.savepoint():
-                    if leg.twilio_queue_entry_id:
+                    if leg.twilio_queue_entry_id or leg.twilio_room_id:
                         leg._twilio_apply_snapshot(leg._twilio_fetch(client, leg.sid))
                     else:
                         leg._twilio_recover(client, sid)
@@ -270,6 +301,7 @@ class Channel(models.Model):
 class Call(models.Model):
     _inherit = 'connect.call'
 
+    twilio_remote_deleted = fields.Boolean('Twilio log deleted', compute='_compute_twilio_control')
     twilio_root_sid = fields.Char('Root Call SID', compute='_compute_twilio_control')
     twilio_control = fields.Selection([('cancel', 'Cancel'), ('hangup', 'End')],
                                       compute='_compute_twilio_control')
@@ -295,7 +327,7 @@ class Call(models.Model):
         return roots if len(roots) == 1 else roots.browse()
 
     def _twilio_control_for(self, root):
-        if not root or root.status not in PROGRESS:
+        if not root or root.twilio_room_id or root.twilio_log_deleted_at or root.status not in PROGRESS:
             return False
         # An inbound parent can remain 'ringing' locally while the Dial
         # callback already confirms a connected operator.
@@ -316,11 +348,12 @@ class Call(models.Model):
     @api.depends('channels.status', 'channels.twilio_answered_by', 'channels.twilio_checked_at',
                  'channels.twilio_detection_ms', 'channels.twilio_account_sid', 'channels.sid',
                  'channels.twilio_started_at', 'channels.parent_channel', 'channels.parent_sid',
-                 'channels.caller_user', 'channels.called_user')
+                 'channels.caller_user', 'channels.called_user', 'channels.twilio_log_deleted_at')
     def _compute_twilio_control(self):
         for call in self:
             root = call._twilio_root()
             amd = root.call.channels.filtered('twilio_answered_by')[:1]
+            call.twilio_remote_deleted = bool(root.twilio_log_deleted_at)
             call.twilio_root_sid = root.sid
             call.twilio_control = call._twilio_control_for(root)
             call.twilio_answered_by = amd.twilio_answered_by
@@ -332,12 +365,16 @@ class Call(models.Model):
         self.ensure_one()
         self.check_access('read')
         root = self._twilio_root()
+        if root.twilio_log_deleted_at:
+            raise UserError('The Twilio log was deleted. Local call details are still available.')
         if not root:
             raise UserError('No unambiguous call in the current Twilio account.')
         return root
 
     def action_twilio_refresh(self):
         root = self._twilio_action_root()
+        if root.twilio_room_id and not root.twilio_room_id.ended_at:
+            return root.twilio_room_id.with_env(self.env).action_refresh()
         client = self.env['connect.settings'].get_client()
         root._twilio_recover(client, root.sid)
         return {'type': 'ir.actions.client', 'tag': 'reload'}
