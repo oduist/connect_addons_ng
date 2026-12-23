@@ -156,6 +156,10 @@ scope and duplicate rows before saving a preview. Results contain identifiers,
 UTC timestamps, direction and status only. Filters reset their preview.
 An account or region change clears both previews, filters and recovery SIDs.
 Neither action imports into the ledger or modifies a provider resource.
+The `twilio_history_preview` field renders a JSON preview with a local
+**Use SID** action for calls and received messages. It cannot initiate
+recovery. The separate confirmation passes the displayed account, region
+and SID to the server so stale selections cannot import a different record.
 
 The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
 `_twilio_recover` verifies the account and parent relationship before

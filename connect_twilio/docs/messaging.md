@@ -247,8 +247,10 @@ older messages. The preview omits message bodies and phone numbers and
 does not import messages. Filters and results are shared with other
 Connect administrators. Clear the filters after use.
 
-To recover a missed incoming SMS, MMS, WhatsApp or RCS message, copy
-its SID into **Incoming Message SID** and select **Recover incoming**. The
+To recover a missed incoming SMS, MMS, WhatsApp or RCS message, select
+**Use SID** next to a received message or fill in **Incoming Message SID**
+manually. Then choose **Recover incoming** and confirm. Outgoing results
+are for review only. The
 destination must belong to this installation. Recovery applies normal
 routing and keeps the original timestamp. It cannot grant calling permission.
 A repeated recovery opens the existing receipt. Review messages marked

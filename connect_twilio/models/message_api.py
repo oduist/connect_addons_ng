@@ -46,9 +46,7 @@ class MessagingSettings(models.Model):
                 raise ValidationError('Enter an MG Messaging Service SID.')
 
     def action_twilio_recover_message(self):
-        self.ensure_one()
-        require_admin(self)
-        sid = self.twilio_recover_message_sid
+        sid = self._twilio_recovery_sid('twilio_recover_message_sid')
         account = account_sid(self.env)
         if not valid_sid(sid, MESSAGE):
             raise ValidationError('Enter an SM or MM Message SID.')

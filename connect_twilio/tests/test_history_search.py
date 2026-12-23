@@ -1,5 +1,6 @@
 """History previews exercise the real 2010 API serializers without importing rows."""
 
+import json
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -58,7 +59,8 @@ class TestHistorySearch(TwilioTestCommon):
             'StartTime>': '2026-12-01', 'StartTime<': '2026-12-09', 'EndTime>': '2026-12-08', 'EndTime<': '2026-12-10',
         })
         result = self.settings.twilio_call_search_result
-        for expected in [self.call['sid'], self.call['parent_call_sid'], '2026-12-09 15:11:12', 'More results']:
+        self.assertTrue(json.loads(result)['more'])
+        for expected in [self.call['sid'], self.call['parent_call_sid'], '2026-12-09 15:11:12']:
             self.assertIn(expected, result)
         for hidden in [CALLER, DESTINATION, '/more']:
             self.assertNotIn(hidden, result)
@@ -90,7 +92,7 @@ class TestHistorySearch(TwilioTestCommon):
         })
         self.settings.action_twilio_search_calls()
         self.assert_query('Calls', {'StartTime': day, 'EndTime': day})
-        self.assertEqual(self.settings.twilio_call_search_result, 'No calls found.')
+        self.assertEqual(json.loads(self.settings.twilio_call_search_result), {'rows': [], 'more': False})
         self.settings.twilio_call_end_since = False
         self.assertFalse(self.settings.twilio_call_search_result)
         self.settings.action_twilio_search_calls()
@@ -99,7 +101,7 @@ class TestHistorySearch(TwilioTestCommon):
         self.settings.twilio_search_day = day
         self.settings.action_twilio_search_messages()
         self.assert_query('Messages', {'DateSent': day})
-        self.assertEqual(self.settings.twilio_search_result, 'No messages found.')
+        self.assertEqual(json.loads(self.settings.twilio_search_result), {'rows': [], 'more': False})
         self.settings.write({'twilio_search_day': False, 'twilio_search_since': day})
         self.assertFalse(self.settings.twilio_search_result)
         self.assertTrue(self.settings.twilio_call_search_result)
@@ -161,6 +163,15 @@ class TestHistorySearch(TwilioTestCommon):
             self.settings.write(change)
             for name in self.settings._twilio_empty_history_filters():
                 self.assertFalse(self.settings[name], name)
+
+    def test_reject_stale_recovery_selection(self):
+        self.settings.write({'twilio_recover_message_sid': self.message['sid'], 'twilio_recover_sid': self.call['sid']})
+        for method, sid in [('action_twilio_recover_call', self.call['sid']),
+                            ('action_twilio_recover_message', self.message['sid'])]:
+            for selection in [[self.account, 'us1', key(sid[:2])], [key('AC'), 'us1', sid], [self.account, 'ie1', sid]]:
+                with self.assertRaisesRegex(UserError, 'SID changed'):
+                    getattr(self.settings.with_context(twilio_recovery=selection), method)()
+        self.api.assert_not_called()
 
     def test_only_admin(self):
         settings = self.settings.with_user(self.agent)

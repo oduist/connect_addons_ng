@@ -309,7 +309,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertNotIn('private', self.panel.twilio_search_result)
         self.assertFalse(self.messages.search([('message_sid', '=', sid)]))
         self.panel.twilio_recover_message_sid = sid
-        action = self.panel.action_twilio_recover_message()
+        action = self.panel.with_context(
+            twilio_recovery=[self.account, 'us1', sid]).action_twilio_recover_message()
         self.assertEqual(action['res_id'], self.panel.action_twilio_recover_message()['res_id'])
         self.assertEqual(self.panel.twilio_recover_sid, call_sid)
         msg = self.messages.browse(action['res_id'])

@@ -87,8 +87,9 @@ if there are more. The preview omits phone numbers and creates no ledger
 entries. The settings and last results are shared with other Connect
 administrators. Clear the filters after use.
 
-Copy the required parent or child Call SID into **Recover a selected call**
-on the same tab, or use **Recover a call** in the main settings. Confirm
+Choose **Use SID** on the parent or child call to fill **Recover a selected
+call**. You can also enter the SID manually under **Recover a call** in
+the main settings. Selecting a row does not start the import. Confirm
 **Recover Call** to proceed. This fetches the root and up to
 100 direct dial legs in the configured account. A larger call is rejected.
 Normal call logging and CRM actions can run for a recovered call. The

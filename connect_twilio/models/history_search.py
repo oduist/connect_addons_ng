@@ -1,5 +1,7 @@
 """Bounded read-only Twilio history searches for the admin recovery tools."""
 
+import json
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
@@ -35,7 +37,7 @@ def addresses(origin, destination):
             if value and value.strip()}
 
 
-def first_page(fetch, options, describe, empty):
+def first_page(fetch, options, describe):
     # A history lookup is a preview, not a bulk import. Never follow a next-page link.
     page = fetch(page_size=PAGE_SIZE, **options)
     lines = []
@@ -45,9 +47,12 @@ def first_page(fetch, options, describe, empty):
             raise UserError('Twilio returned an unexpected history page.')
         lines.append(describe(row))
         seen.add(row.sid)
-    if page.next_page_url:
-        lines.append('More results available. Narrow your filters.')
-    return '\n'.join(lines) or empty
+    return json.dumps({'rows': lines, 'more': bool(page.next_page_url)})
+
+
+def preview(row, when, parent=None):
+    return {'sid': row.sid, 'time': fields.Datetime.to_string(utc_naive(when)) if when else '',
+            'direction': row.direction or '', 'status': row.status or '', 'parent': parent or ''}
 
 
 class HistorySearch(models.Model):
@@ -95,6 +100,15 @@ class HistorySearch(models.Model):
             vals = dict(vals, twilio_search_result=False)
         return super().write(vals)
 
+    def _twilio_recovery_sid(self, name):
+        self.ensure_one()
+        require_admin(self)
+        # Another admin may have saved the shared settings after the form was opened.
+        selected = self.env.context.get('twilio_recovery')
+        if selected is not None and selected != [self.account_sid, self.twilio_region, self[name]]:
+            raise UserError('The selected Twilio account, region or SID changed. Reload and select the record again.')
+        return (self[name] or '').strip()
+
     def action_twilio_search_messages(self):
         self.ensure_one()
         require_admin(self)
@@ -106,11 +120,11 @@ class HistorySearch(models.Model):
 
         def describe(row):
             checked_message(row, account)
-            return '%s  %s  %s  %s' % (row.sid, utc_naive(row.date_sent) or '', row.direction, row.status)
+            return preview(row, row.date_sent)
 
         self.twilio_search_result = request(
             'message search', first_page, fetch=sms_client(self).messages.page,
-            options=options, describe=describe, empty='No messages found.')
+            options=options, describe=describe)
         return True
 
     def action_twilio_search_calls(self):
@@ -138,10 +152,9 @@ class HistorySearch(models.Model):
             if (row.parent_call_sid and not valid_sid(row.parent_call_sid, 'CA')
                     or parent and row.parent_call_sid != parent):
                 raise UserError('Twilio returned an unexpected parent call.')
-            return '%s  %s  %s  %s  %s' % (
-                row.sid, utc_naive(row.start_time) or '', row.direction, row.status, row.parent_call_sid or '')
+            return preview(row, row.start_time, row.parent_call_sid)
 
         self.twilio_call_search_result = request(
             'call search', first_page, fetch=self.get_client().calls.page,
-            options=options, describe=describe, empty='No calls found.')
+            options=options, describe=describe)
         return True
