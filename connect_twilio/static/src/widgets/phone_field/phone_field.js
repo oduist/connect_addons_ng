@@ -26,10 +26,10 @@ patch(PhoneField.prototype, {
         return buttons
     },
 
-
     setup() {
         super.setup()
         this.action = useService("action")
+        this.twilioOrm = useService("orm")
     },
 
     get twilioShortcuts() {
@@ -40,7 +40,7 @@ patch(PhoneField.prototype, {
         e?.preventDefault()
         const {resModel, resId} = this.props.record
         const args = [this.props.record.data[this.props.name], resModel, resId]
-        const result = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        const result = await this.twilioOrm.call("connect.settings", "originate_call", args, {})
         if (result?.type) return this.action.doAction(result)
     },
 
@@ -48,7 +48,7 @@ patch(PhoneField.prototype, {
         e?.preventDefault()
         const record = this.props.record
         const args = [record.data[this.props.name], record.resModel, record.resId]
-        await this.env.model.orm.call("connect.settings", "originate_twilio_whatsapp", args)
+        await this.twilioOrm.call("connect.settings", "originate_twilio_whatsapp", args)
     },
 
     async _onClickWhatsappMessageButton(e){
@@ -69,10 +69,7 @@ patch(PhoneField.prototype, {
                 },
             },
             {
-                onClose: () => {
-                    this.props.record.load()
-                    this.props.record.model.notify()
-                },
+                onClose: () => this.props.record.load(),
             }
         )
     }

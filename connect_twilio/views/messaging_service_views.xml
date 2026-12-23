@@ -173,7 +173,7 @@
                                     <field name="sid" optional="show"/>
                                     <field name="present"/>
                                     <field name="checked" optional="hide"/>
-                                    <button name="action_read_sender" string="Read" type="object" icon="fa-refresh"/>
+                                    <button name="action_read_sender" string="Read" type="object" icon="refresh"/>
                                 </list>
                             </field>
                         </page>

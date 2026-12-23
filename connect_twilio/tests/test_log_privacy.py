@@ -29,6 +29,11 @@ class TestLogPrivacy(TwilioTestCommon):
             access.info('127.0.0.1 "%s" %d', 'GET ' + path + ' HTTP/1.1', 200)
             access.info('HEAD ' + path.replace('/', '%2F') + ' HTTP/1.1 404')
             access.info('GET %s HTTP/1.1 %d', normal, 403)
+            line = 'GET ' + path + ' HTTP/1.1'
+            access.info(line, extra={'http_request_line': line, 'colored_message': line + ' 200'})
+        record = captured.records[-1]
+        self.assertEqual(record.http_request_line, 'GET /twilio/media/fetch/[redacted] HTTP/1.1')
+        self.assertEqual(record.colored_message, record.http_request_line + ' 200')
         combined = '\n'.join(captured.output)
         self.assertNotIn(marker, combined)
         self.assertIn('GET /twilio/media/fetch/[redacted] HTTP/1.1" 200', combined)

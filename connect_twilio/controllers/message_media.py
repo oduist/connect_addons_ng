@@ -25,6 +25,12 @@ class _HideMediaGrant(logging.Filter):
                for value in (record.msg, *(args or ()))):
             record.msg = self._path.sub('/twilio/media/fetch/[redacted]', record.getMessage())
             record.args = ()
+        # Odoo 20 keeps both a separate console message and a structured
+        # request line. Formatters may use either instead of getMessage().
+        for name in ('colored_message', 'http_request_line'):
+            value = getattr(record, name, None)
+            if isinstance(value, str) and self._path.search(value):
+                setattr(record, name, self._path.sub('/twilio/media/fetch/[redacted]', value))
         return True
 
 
