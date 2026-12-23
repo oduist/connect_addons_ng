@@ -37,6 +37,24 @@ SMS. A failed scheduled message needs a new time in the composer. For
 attachments, review and select the files again. Phone shortcuts are hidden
 on old-account and unconfirmed receipts.
 
+### Request less storage at Twilio
+
+If your administrator has enabled SMS redaction for the selected US1
+service, open **Delivery options** on an immediate text SMS.
+
+- **Hide text at Twilio** requests removal of the message body at Twilio.
+- **Mask recipient at Twilio** requests replacement of the final four
+  destination digits with `XXXX`. Sticky Sender must be off at Twilio.
+- You can select either option or both. Leave both clear to follow the
+  account policy. The options cannot be combined with attachments,
+  scheduling, templates, MMS, RCS, feedback or shortened links.
+
+The receipt shows what was requested. Odoo retains the original number
+and text. Twilio may retain data for processing and compliance. Retry
+keeps the original requests and checks the service again. If a submission
+is **unconfirmed**, ask an administrator to review it at Twilio before any
+new send. A partial phone number cannot identify a message.
+
 ### When a send is blocked
 
 An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
