@@ -1474,6 +1474,12 @@ is required for each change. The control response can precede cutover.
 
 ## Messaging Services (ADR-111)
 
+`ServiceReceipt._compute_direction` treats a stored Twilio account and
+outbound sender policy as evidence of an outgoing service request. This
+survives removal of the author, an unknown From and later assignment of a
+short code. Received and unrelated rows continue through the ledger.
+Direction alone grants no permission to act on an ownerless receipt.
+
 The administrator-only models `connect.twilio.messaging.service` and
 `connect.twilio.messaging.sender` store account, region, company, MG SID,
 selected options, and a snapshot of five sender types. The service key is

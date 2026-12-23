@@ -184,6 +184,22 @@ class TestServiceDelivery(ServiceCommon):
         self.assertEqual(msg.twilio_service_name, 'Customer care')
         self.assertFalse(self.events.search([('message_sid', '=', msg.message_sid)]).sender)
 
+    def test_pool_receipts_outlive_their_author_without_gaining_a_new_owner(self):
+        pending = self.send()
+        scheduled = self.send(twilio_send_at=fields.Datetime.now() + timedelta(days=1))
+        batch = pending | scheduled
+        self.assertFalse(any(batch.mapped('twilio_actual_sender')))
+        batch.sudo().write({'sender_user': False})
+        self.assertEqual(batch.mapped('direction'), ['outgoing', 'outgoing'])
+        self.assertFalse(any(batch.mapped('twilio_own_send')))
+        self.receipt(pending.message_sid)
+        self.receipt(scheduled.message_sid, From='44220')
+        self.assertEqual(batch.mapped('twilio_actual_sender'), [PHONE, '44220'])
+        self.assertEqual(batch.mapped('status'), ['delivered', 'delivered'])
+        self.assertEqual(batch.mapped('direction'), ['outgoing', 'outgoing'])
+        self.assertFalse(any(batch.mapped('twilio_own_send')))
+        self.assertEqual(len(self.api.changes), 2)
+
     def test_early_sender_and_repeat_before_and_after_matching(self):
         self.api.on_send = lambda row: self.receipt(row['sid'])
         msg = self.send()

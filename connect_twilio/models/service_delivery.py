@@ -236,6 +236,17 @@ class ServiceReceipt(models.Model):
                                              string='Sender selection', readonly=True, copy=False)
     twilio_actual_sender = fields.Char('Confirmed sender', readonly=True, copy=False)
 
+    @api.depends('status', 'sender_user', 'from_number', 'account_sid', 'twilio_sender_policy')
+    def _compute_direction(self):
+        # Only outbound requests store a sender policy. A pending pool may
+        # have no local number, and removing the author clears sender_user.
+        sent = self.filtered(lambda msg: msg.account_sid and msg.twilio_sender_policy and msg.status != 'received')
+        for msg in sent:
+            msg.direction = 'outgoing'
+        remaining = self - sent
+        if remaining:
+            super(ServiceReceipt, remaining)._compute_direction()
+
     @api.depends('from_number', 'create_date', 'message_type', 'twilio_sender_policy',
                  'twilio_actual_sender', 'twilio_service_name', 'status', 'twilio_delivery_channel')
     def _compute_name(self):

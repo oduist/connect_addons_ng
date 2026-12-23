@@ -153,7 +153,9 @@ business sender.
 On the message, **Messaging Service** identifies the route in use at
 send time. **Confirmed sender** shows the actual address once available.
 You can also show both columns in the message list. An accepted or
-scheduled message can still be waiting for this address.
+scheduled message can still be waiting for this address. It stays
+outgoing even if its author is removed from Odoo. This does not give
+another operator permission to resend it.
 Use **Refresh from Twilio** if the delivery update did not arrive.
 Do not resend to find out which sender was used. When settings change,
 review the new route before creating a new message.
