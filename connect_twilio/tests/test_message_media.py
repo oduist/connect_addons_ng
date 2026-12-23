@@ -577,6 +577,7 @@ class TestMessageMedia(TwilioTestCommon):
         msg = msg.sudo()
         msg._twilio_submit_files(staged.call_args.args[-1])
         self.assertEqual(msg.status, 'failed')
+        self.assertIn('linked document', msg.error_message)
         self.assertFalse(msg.twilio_media_ids.filtered('fetch_digest'))
         self.assertFalse(self.api.requests)
 
@@ -622,6 +623,7 @@ class TestMessageMedia(TwilioTestCommon):
         sender, incoming, (msg, payload) = self._stage_whatsapp_file()
         incoming.twilio_received_at = fields.Datetime.now() - timedelta(days=1)
         msg._twilio_submit_files(payload)
+        self.assertIn('24-hour WhatsApp window', msg.error_message)
         self.assertEqual(msg.status, 'failed')
         self.assertFalse(msg.twilio_media_ids.fetch_digest)
         self.assertFalse(self.api.requests)

@@ -8,6 +8,7 @@
             <xpath expr="//field[@name='message_type']" position="after">
                 <field name="twilio_delivery_channel" optional="hide"/>
                 <field name="twilio_service_name" optional="hide"/>
+                <field name="twilio_actual_sender" optional="hide"/>
             </xpath>
         </field>
     </record>
@@ -17,7 +18,7 @@
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
-                <field name="account_sid" invisible="not account_sid"/>
+                <field name="account_sid" invisible="1"/>
                 <field name="twilio_message_region" invisible="not twilio_message_region"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
@@ -25,7 +26,6 @@
                 <field name="twilio_button_type" invisible="not twilio_button_type"/>
                 <field name="twilio_button_payload" groups="connect.group_admin" invisible="not twilio_button_payload"/>
                 <field name="twilio_service_name" invisible="not twilio_service_name"/>
-                <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
                 <field name="twilio_sender_policy" invisible="not twilio_sender_policy"/>
                 <field name="twilio_actual_sender" invisible="not twilio_sender_policy or not twilio_actual_sender"/>
                 <div colspan="2" class="text-muted" invisible="not twilio_sender_policy or twilio_actual_sender or status in ['failed', 'canceled', 'unconfirmed']">
@@ -60,7 +60,11 @@
                 <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
                 <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
             </xpath>
+            <xpath expr="//field[@name='error_code']" position="attributes">
+                <attribute name="invisible">account_sid and not error_code</attribute>
+            </xpath>
             <xpath expr="//field[@name='message_sid']" position="attributes">
+                <attribute name="invisible">account_sid and not message_sid</attribute>
                 <attribute name="readonly">account_sid != False</attribute>
             </xpath>
             <xpath expr="//field[@name='from_number']" position="attributes">
@@ -158,6 +162,8 @@
             </xpath>
             <xpath expr="//sheet" position="inside">
                 <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
+                    <field name="account_sid"/>
+                    <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
                     <field name="twilio_can_match" invisible="1"/>
                     <label for="twilio_candidate_sid" invisible="not twilio_can_match"/>
                     <div class="d-flex flex-wrap gap-2 align-items-center" invisible="not twilio_can_match">

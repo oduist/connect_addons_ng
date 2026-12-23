@@ -1562,3 +1562,9 @@ callback, destination and per-file download URLs before creating a Message.
 On a known preflight failure the private files remain, fetch tokens are
 invalidated and the receipt is failed. On a submission timeout keep the
 reservation unconfirmed and prevent a second attempt.
+
+The message form groups account and service SIDs in the administrator
+section. This is a presentation change. The service and sender registry
+ACLs and existing receipt fields are unchanged. Service name and confirmed
+sender are optional columns in the message list. Local failures show only
+fixed guidance and omit empty Twilio codes.

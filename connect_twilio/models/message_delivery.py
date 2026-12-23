@@ -9,7 +9,7 @@ from odoo.exceptions import UserError, ValidationError
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL
-from .service_delivery import PENDING, ie_sender, sender_address
+from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
 from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
 
@@ -230,58 +230,64 @@ class MessageDelivery(models.Model):
         author, company = self.sender_user, self.twilio_company_id
         if not author or not company or (author.id != SUPERUSER_ID and (
                 not author.active or company not in author.company_ids)):
-            raise ValidationError('The sender no longer has access to this company.')
+            raise DeliveryBlocked('The sender no longer has access to this company.')
         original = self.with_user(author).with_context({}, allowed_company_ids=[company.id])
-        original.env['connect.message'].check_access('create')
-        original.check_access('read')
-        original._twilio_document(self.res_model, self.res_id)
+        try:
+            original.env['connect.message'].check_access('create')
+            original.check_access('read')
+            original._twilio_document(self.res_model, self.res_id)
+        except UserError:
+            raise DeliveryBlocked('Check your access to the message and the linked document.') from None
         if (account_sid(self.env) != self.account_sid or region(self.env) != 'us1'
                 or not self._twilio_same_region() or not settings.get_param('twilio_allow_uploads')):
-            raise ValidationError('The upload configuration changed.')
+            raise DeliveryBlocked('The upload configuration changed.')
         verified_callbacks(self.env)
         callback = callback_url(self.env, 'message_status') + '&rp=ct,rt,5xx&rc=2'
         root = callback_url(self.env, 'message_status', edge=False).removesuffix('webhook/message_status')
         links = payload.get('media_url') or []
         if (not links or len(self.twilio_media_ids) != len(links)
                 or payload.get('status_callback') != callback):
-            raise ValidationError('The file reservation changed.')
+            raise DeliveryBlocked('The file reservation changed.')
         for item, link in zip(self.twilio_media_ids, links):
             token = link.rsplit('/', 1)[-1]
             if link != '%smedia/fetch/%d/%s' % (root, item.id, token) or not item._fetch_allowed(token):
-                raise ValidationError('The file reservation expired or changed.')
+                raise DeliveryBlocked('The file reservation expired or changed.')
 
         whatsapp = self.message_type == 'WhatsApp'
         if whatsapp:
             registration = self.env['connect.whatsapp_sender']._registration(self.account_sid, self.from_number)
             if (not registration or registration.sid != self.twilio_wa_registration
                     or registration.no_sync or registration.status != 'ONLINE'):
-                raise ValidationError('The WhatsApp sender changed.')
+                raise DeliveryBlocked('The WhatsApp sender changed.')
             registration.with_user(author).check_access('read')
-            registration._check_service_window(self.account_sid, self.to_number, fields.Datetime.now())
+            try:
+                registration._check_service_window(self.account_sid, self.to_number, fields.Datetime.now())
+            except ValidationError:
+                raise DeliveryBlocked('The 24-hour WhatsApp window closed before submission.') from None
         elif original.env['connect.settings']._get_message_provider() != 'twilio':
-            raise ValidationError('The messaging provider changed.')
+            raise DeliveryBlocked('The messaging provider changed.')
         prefix = 'whatsapp:' if whatsapp else ''
         sid = self.messaging_service_sid
         if (payload.get('to') != prefix + self.to_number or payload.get('messaging_service_sid', False) != sid
                 or bool(payload.get('shorten_urls')) != self.twilio_shorten_urls):
-            raise ValidationError('The file delivery route changed.')
+            raise DeliveryBlocked('The file delivery route changed.')
         if self.twilio_sender_policy == 'rcs':
             route = settings.with_company(self.twilio_company_id)._rcs_route(
                 self.twilio_company_id, media=True, live=True, expected=self.twilio_rcs_route)
             if (route.sid != sid or payload.get('fallback_from', False) != route.fallback
                     or 'from_' in payload or self.twilio_shorten_urls):
-                raise ValidationError('The RCS route changed.')
+                raise DeliveryBlocked('The RCS route changed.')
             return route
 
         sender, selected, policy, _name = settings._message_route(
             self.twilio_company_id, self.from_number, whatsapp, False, media=True)
         if (selected != sid or policy != self.twilio_sender_policy or sender and sender != self.from_number
                 or payload.get('from_', False) != (prefix + sender if sender else False)):
-            raise ValidationError('The sender changed.')
+            raise DeliveryBlocked('The sender changed.')
         if self.twilio_shorten_urls:
             domain = self._check_shortening(self.twilio_company_id, whatsapp, sid, self.body, False)
             if domain != self.twilio_link_domain_sid:
-                raise ValidationError('The short link domain changed.')
+                raise DeliveryBlocked('The short link domain changed.')
         if policy == 'pool':
             settings._check_sms_channels(self.twilio_company_id, sid)
         return None
@@ -295,11 +301,12 @@ class MessageDelivery(models.Model):
         try:
             route = self._twilio_prepare_files(settings, payload)
             client = settings.get_client()
-        except UserError:
+        except UserError as exc:
             # No create request has started. Invalidate the tokens and leave
             # the local copy available to the operator under its normal ACL.
-            self.write({'status': 'failed', 'has_error': True, 'error_message':
-                        'Files were not sent. Check the service and upload settings, then compose a new message.'})
+            reason = str(exc) if isinstance(exc, DeliveryBlocked) else 'Check the service and upload settings.'
+            self.write({'status': 'failed', 'has_error': True,
+                        'error_message': 'Files were not sent. ' + reason})
             self.twilio_media_ids.write({'fetch_digest': False})
             settings.connect_notify(self.error_message, title='Twilio', notify_uid=self.sender_user.id,
                                     warning=True, sticky=True)

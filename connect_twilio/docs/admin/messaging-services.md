@@ -139,6 +139,10 @@ after saving, along with the SMS provider or WhatsApp registration and
 conversation window. If these checks fail, the temporary links expire
 immediately and the receipt records a local failure.
 
+The **Twilio account** section in the administrator's message form shows
+the account and service identifiers for troubleshooting. The operator's
+form shows the service name and confirmed sender.
+
 Twilio may accept a request before choosing a sender. The delivery
 callback supplies that address. Use **Refresh from Twilio** on the
 message to recover from a missed update. A signed inbound message with

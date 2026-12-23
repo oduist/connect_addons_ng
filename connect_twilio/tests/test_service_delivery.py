@@ -290,6 +290,7 @@ class TestServiceDelivery(ServiceCommon):
         self.assertTrue(msg.has_error)
         self.assertEqual(msg.status, 'failed')
         self.assertIn('not sent', msg.error_message)
+        self.assertIn('sender pool', msg.error_message)
         self.assertNotIn(SERVICE, msg.error_message)
         self.api.pool.remove('ChannelSenders')
         msg._twilio_submit_files(payload)

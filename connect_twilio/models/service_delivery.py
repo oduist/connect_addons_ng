@@ -15,6 +15,11 @@ SMS_POLICIES = [('pool', 'Twilio selects the sender'), ('caller', 'Selected call
 PENDING = 'Awaiting sender'
 
 
+class DeliveryBlocked(ValidationError):
+    # Only use with fixed guidance safe to show on the shared receipt.
+    pass
+
+
 def ie_sender(value):
     """Distinguish international numbers, short codes and alphanumeric IDs."""
     return isinstance(value, str) and (
@@ -97,11 +102,11 @@ class ServiceSelection(models.Model):
         try:
             rows = service._read_members(messaging_client(settings), ('channel',))
         except UserError:
-            raise ValidationError('Cannot verify the SMS service. No message was sent. '
+            raise DeliveryBlocked('Cannot verify the SMS service. No message was sent. '
                                   'Ask your administrator to check the sender pool.') from None
         if has_rcs(rows) or any((r['channel_type'] or '').strip().lower() not in ('whatsapp', 'messenger')
                                 for r in rows):
-            raise ValidationError('Automatic SMS selection is unavailable for this service. '
+            raise DeliveryBlocked('Automatic SMS selection is unavailable for this service. '
                                   'Ask your administrator to check the sender pool.')
 
     @api.model
