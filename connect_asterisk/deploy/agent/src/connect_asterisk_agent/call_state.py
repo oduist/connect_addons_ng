@@ -29,6 +29,7 @@ class ChannelInfo:
     stop_pending: bool = False
     stop_acknowledged: bool = False
     withhold_recording: bool = False
+    interrupted: bool = False
     hung_up: bool = False
     local_control: str = ""
     local_root: str = ""
@@ -126,6 +127,9 @@ class CallState:
         """A saturated FIFO cannot prove where a selective recording ended."""
         sid = event.get("Uniqueid")
         name = event.get("Event")
+        if (event.get("_session_start") is True or name in ("Newchannel", "Pickup", "Hangup")
+                or (name == "Newstate" and event.get("ChannelStateDesc") == "Up")):
+            self.interrupt_recordings()
         if not sid:
             return
         if name == "VarSet" and event.get("Variable") == "PBX_SCOPED_RECORD" and event.get("Value") == "1":
@@ -141,10 +145,16 @@ class CallState:
 
     def interrupt_recordings(self) -> None:
         """A missing interval in the AMI stream can hide an entire transfer."""
+        changed = False
         for info in self._channels.values():
+            if not info.interrupted:
+                info.interrupted = True
+                changed = True
             if info.scoped:
+                changed |= not info.withhold_recording
                 info.withhold_recording = True
-        self._save()
+        if changed:
+            self._save()
 
     def stopped(self, sid: str) -> None:
         info = self._channels.get(sid)

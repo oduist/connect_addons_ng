@@ -166,6 +166,25 @@ async def test_stop_response_cannot_overtake_a_queued_transfer(transfer_first):
         await asyncio.gather(task, return_exceptions=True)
 
 
+async def test_whole_call_hangup_reports_an_ami_gap_before_upload(tmp_path):
+    channel = dict(Uniqueid='outside', Linkedid='outside', Channel='PJSIP/provider-5-0001')
+    async def stream():
+        yield dict(channel, Event='Newchannel')
+        yield dict(channel, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value='outside.wav')
+        yield {'_session_start': True}
+        yield dict(channel, Event='Hangup')
+        yield dict(channel, Event='Newchannel', Uniqueid='next', Linkedid='next')
+        yield dict(channel, Event='Hangup', Uniqueid='next', Linkedid='next')
+
+    handler = AMIHandler(odoo=MagicMock(), call_state=CallState(path=tmp_path / 'channels.json'),
+                         recordings=MagicMock(), managed=True)
+    await ami_loop(handler, MagicMock(events=stream))
+    ends = [call.args[0] for call in handler.odoo.enqueue_event.call_args_list if call.args[0]['Event'] == 'Hangup']
+    assert ends[0]['PBXInterrupted'] is True
+    assert 'PBXInterrupted' not in ends[1]
+    handler.recordings.schedule.assert_called_once_with('outside', 'outside.wav')
+
+
 def test_ami_reconnect_withholds_unconfirmed_selective_recordings_only(tmp_path):
     path = tmp_path / 'channels.json'
     state = CallState(path=path)
@@ -175,4 +194,5 @@ def test_ami_reconnect_withholds_unconfirmed_selective_recordings_only(tmp_path)
     state.interrupt_recordings()
     restored = CallState(path=path)
     assert not restored.pop_recording('desk')
+    assert restored.get('regular').interrupted
     assert restored.pop_recording('regular') == 'regular.wav'

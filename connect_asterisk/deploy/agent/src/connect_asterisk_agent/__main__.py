@@ -51,6 +51,9 @@ def setup_logging(level: str) -> None:
 async def ami_loop(handler: AMIHandler, ami: AMIClient) -> None:
     async for event in ami.events():
         if handler.managed:
+            if event.get("_session_start") is True:
+                handler.call_state.interrupt_recordings()
+                continue
             try:
                 phone = handler.call_state.scoped_recording(event)
                 if phone:
@@ -184,8 +187,6 @@ async def run(settings: AgentSettings, stop: asyncio.Event | None = None) -> Non
 
     async def _on_ami_connect() -> None:
         # Heal whatever happened while AMI was down.
-        if settings.managed_pbx:
-            call_state.interrupt_recordings()
         reconciler.trigger("channels")
 
     ami.on_connect = _on_ami_connect

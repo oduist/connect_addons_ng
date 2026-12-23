@@ -162,6 +162,12 @@ class TestPhoneConfig(AsteriskTestCommon):
     def test_upgrade_with_only_a_root_recording_and_two_answers(self):
         self._whole_call_transfer('upgrade')
 
+    def test_synthetic_first_hangup_does_not_grant_the_last_employee_the_entire_wav(self):
+        self._whole_call_transfer('unknown')
+
+    def test_whole_recording_spanning_an_unseen_ami_interval_is_private(self):
+        self._whole_call_transfer('interrupted')
+
     def _whole_call_transfer(self, scenario):
         employee = new_test_user(self.env, login='next-owner', groups='base.group_user')
         owner = self.env['connect.user'].create({'user': employee.id})
@@ -174,12 +180,19 @@ class TestPhoneConfig(AsteriskTestCommon):
         first = self._ami_event('Newchannel', 'one', linkedid='outside')
         last = self._ami_event('Newchannel', 'two', channel='PJSIP/102-0001', linkedid='outside')
         for event in (root, first, last):
+            if event is first and scenario == 'interrupted':
+                continue
             self.Channel._on_ami_new_channel(event)
+            if event is first and scenario == 'unknown':
+                self.Channel._on_ami_hangup(dict(event, Cause='16', ChannelStateDesc='Unknown',
+                                                 **{'Cause-txt': 'agent-reconciled'}))
+                continue
             if event is not last or scenario != 'lost-up':
                 self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
             if event is not root:
                 self.Channel._on_ami_hangup(dict(event, Cause='16', ChannelStateDesc='Up'))
-        self.Channel._on_ami_hangup(dict(root, Cause='16', ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(root, Cause='16', ChannelStateDesc='Up',
+                                         PBXInterrupted=scenario == 'interrupted'))
         origin = self.Channel._asterisk_get('outside')
         self.assertEqual(origin.call.answered_user, employee)
         Recording = self.env['connect.recording']
@@ -192,6 +205,8 @@ class TestPhoneConfig(AsteriskTestCommon):
             wav = Recording.create(dict(origin._asterisk_recording_values(), source='asterisk', call_sid='outside'))
             wav.transcript = 'Private A'
         self.assertFalse(wav.called_user)
+        if scenario in ('interrupted', 'unknown'):
+            self.assertEqual(wav.asterisk_scope, 'private')
         self.assertFalse(Recording.with_user(employee).search([('id', '=', wav.id)]))
         self.assertFalse(wav.call.with_user(employee).transcript)
         self.assertEqual(wav.transcript, 'Private A')

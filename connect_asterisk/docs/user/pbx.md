@@ -33,6 +33,8 @@ to the completed call. If you transfer a call and disconnect, only the
 employee who answers can play the new leg as an operator.
 Open the recording itself to see its transcript and summary. Separate
 conversations from a transfer do not share these results.
+If the PBX lost track of the participants during the call, ask your
+administrator to review the recording.
 
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.

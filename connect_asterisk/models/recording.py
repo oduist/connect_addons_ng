@@ -14,6 +14,7 @@ class Recording(models.Model):
                                            groups='connect.group_admin')
     asterisk_scope = fields.Selection([
         ('call', 'Whole call'), ('leg', 'First bridge'), ('answerer', 'Answering employee only'),
+        ('private', 'Uncertain recording boundary'),
     ], readonly=True, copy=False, groups='connect.group_admin')
     asterisk_audio_removed = fields.Boolean(readonly=True, copy=False, groups='connect.group_admin')
     asterisk_archive_ids = fields.One2many('connect.asterisk.archive', 'recording_id', readonly=True,
@@ -28,7 +29,7 @@ class Recording(models.Model):
             if rec.source != 'asterisk':
                 return True
             audio = rec.sudo()
-            if audio.asterisk_link_pending or audio.asterisk_scope in ('leg', 'answerer'):
+            if audio.asterisk_link_pending or audio.asterisk_scope in ('leg', 'answerer', 'private'):
                 return False
             if audio.asterisk_scope == 'call' and audio.call:
                 readers = audio.call.caller_user | audio.call.called_users | audio.call.answered_user

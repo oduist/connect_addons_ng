@@ -226,6 +226,10 @@ class AMIClient:
             try:
                 await self._open()
                 backoff = 1.0
+                if self.pbx_revision:
+                    # Preserve the boundary after all events already read
+                    # from the previous stream and before the next message.
+                    await self._events.put({"_session_start": True})
                 if self.on_connect is not None:
                     asyncio.ensure_future(self.on_connect())
                 ping_task = asyncio.create_task(self._ping_loop())

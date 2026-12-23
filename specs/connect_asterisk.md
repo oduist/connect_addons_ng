@@ -165,6 +165,11 @@ and lets the archive worker retire the detached object.
 For whole-call audio with multiple answered legs, completed legs count
 even without an Up event. The last answer grants no access to the mixed
 recording, and the transcript stays private on the recording.
+Managed Hangup marks `PBXInterrupted` after an AMI session boundary.
+This or a reconciled hangup sets `asterisk_interrupted` on the leg.
+A full recording that spans any affected channel receives the private
+scope even if the transfer itself was never observed. The agent still
+uploads it for administrator review and retention.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts

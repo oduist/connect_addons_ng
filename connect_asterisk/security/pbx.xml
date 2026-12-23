@@ -7,6 +7,7 @@
             ([(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
             else ['|', ('source', '!=', 'asterisk'),
                   '&amp;', ('asterisk_link_pending', '=', False),
+                  '&amp;', ('asterisk_scope', '!=', 'private'),
                   '|', ('called_user', '=', user.id), ('asterisk_scope', '!=', 'answerer')])
         </field>
     </record>

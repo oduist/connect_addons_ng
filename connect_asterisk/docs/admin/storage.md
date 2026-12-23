@@ -64,6 +64,11 @@ If one file spans more than one answered leg, answering the transferred
 call does not grant access to the earlier conversation. Ask a Connect
 administrator to review the complete file when necessary.
 
+An AMI interruption can hide a transfer. In that case, the full recording
+and transcript are available only for administrator review. The normal
+storage and retention policy still applies. An Odoo outage with AMI
+connected merely delays event delivery.
+
 Operators use the existing player on recordings they can access.
 Odoo reads and verifies the object before returning audio. The bucket
 stays private. To restore an Odoo attachment, open a verified item under

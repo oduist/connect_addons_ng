@@ -43,6 +43,7 @@ class Channel(models.Model):
 
     asterisk_transferred_at = fields.Datetime(readonly=True, string='Transferred At')
     asterisk_after_transfer = fields.Boolean(readonly=True, copy=False)
+    asterisk_interrupted = fields.Boolean(readonly=True, copy=False)
     asterisk_identity_pending = fields.Boolean(readonly=True, copy=False)
     asterisk_route = fields.Char(readonly=True, string='PBX Route')
     asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
@@ -110,7 +111,8 @@ class Channel(models.Model):
         """A missing Up can still leave a completed leg in the history."""
         self.ensure_one()
         legs = self.call.channels
-        return (any(leg.asterisk_after_transfer or leg.asterisk_transferred_at for leg in legs)
+        return (any(leg.asterisk_after_transfer or leg.asterisk_transferred_at or leg.asterisk_interrupted
+                    for leg in legs)
                 or sum(1 for leg in legs if leg.parent_channel == self
                        and (leg.asterisk_answered or leg.status == 'completed')) > 1)
 
@@ -165,7 +167,10 @@ class Channel(models.Model):
                    or (self.parent_sid and not self.parent_channel)
                    or any(leg.status not in CALL_END_STATUSES for leg in self.call.channels))
         scope = 'call'
-        if self.parent_sid or self.parent_channel:
+        if (self.asterisk_interrupted or (not self.parent_sid and not self.parent_channel
+                                         and any(leg.asterisk_interrupted for leg in self.call.channels))):
+            scope = 'private'
+        elif self.parent_sid or self.parent_channel:
             missing_earlier_answer = any(
                 leg.id < self.id and leg.parent_channel == self.parent_channel
                 and leg.status == 'completed' and not leg.asterisk_answered for leg in self.call.channels)
@@ -445,8 +450,10 @@ class Channel(models.Model):
             duration = max(duration, 0)
         else:
             duration = 0
-        if (not channel.parent_channel and event.get('Cause-txt') == 'agent-reconciled'
+        if ((event.get('PBXInterrupted') is True or event.get('Cause-txt') == 'agent-reconciled')
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            channel.sudo().asterisk_interrupted = True
+        if not channel.parent_channel and channel.asterisk_interrupted:
             # The original caller may have already left before the latest
             # answer reached AMI. Never infer their presence across this gap.
             channel.call.sudo().channels.filtered(

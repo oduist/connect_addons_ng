@@ -99,6 +99,10 @@ class AMIHandler:
                    if key in event}
         if self.managed and type(event.get("_pbx_revision")) is int:
             trimmed["PBXRevision"] = event["_pbx_revision"]
+        if self.managed and name == "Hangup":
+            info = self.call_state.get(event.get("Uniqueid"))
+            if info and info.interrupted:
+                trimmed["PBXInterrupted"] = True
         trimmed["EventTime"] = time.time()
         self.odoo.enqueue_event(trimmed)
         self.forwarded_count += 1

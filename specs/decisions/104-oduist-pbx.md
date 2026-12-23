@@ -367,3 +367,11 @@ new message. Leg transcripts and summaries stay with the recording,
 including when processed audio is removed. A new participant can join
 the call after a leg has already ended, so the set of users visible at
 the time of transcription alone cannot authorize publication.
+
+On managed AMI reconnect, enqueue a boundary before processing the new
+session. The outbox retains `PBXInterrupted` on the Hangup of each
+affected leg. This identifies a potentially unobserved bridge even if
+the entire transfer happened while AMI was offline. Restrict whole-call
+audio and its analysis to infrastructure roles in that case. Selective
+audio without a confirmed recording boundary stays local. A delay on
+the separate Odoo delivery connection does not change this policy.
