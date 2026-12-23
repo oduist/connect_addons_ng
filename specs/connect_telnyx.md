@@ -1556,6 +1556,10 @@ The frontend uses normal Odoo views and reloads the card after closing.
 
 ## Web phone controls
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 The Telnyx OWL phone scopes its layout to `.o_tnx_phone`. The first tab
 switches from Keypad to Call during a conversation. DTMF opens the in-call
 keypad. Device selection and ringer mute flank the idle Call button.

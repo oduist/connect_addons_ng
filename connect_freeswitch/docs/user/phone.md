@@ -11,6 +11,10 @@ or use the keypad. **Backspace** removes the last digit. Select **Call**
 or press Enter. Allow microphone access when prompted. **End call**
 also works while the browser is waiting for microphone permission.
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 An incoming call opens **Dialer** even if you were viewing **Parking**.
 Select **Answer** or **Decline**. The phone handles one conversation at
 a time. A second caller receives a busy signal. If you decline a direct

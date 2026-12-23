@@ -20,6 +20,7 @@
                         <i class="oi oi-filled" data-icon="circle" aria-hidden="true"/>
                         <t t-esc="this.getStateText()"/>
                     </span>
+                    <ConnectBrand t-if="this.state.callState === 'idle'" variant="'phone'" onNavigate.bind="this.closeDialpad"/>
                     <button aria-label="Hide" title="Hide" t-on-click="this.closeDialpad">
                         <i class="oi oi-filled" data-icon="remove" aria-hidden="true"/>
                     </button>

@@ -5,6 +5,10 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 You can use click-to-call with your regular Connect access. If the first
 call after an upgrade reports a setup error, ask a Connect administrator
 to check **Number Calls** and the account connection.

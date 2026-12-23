@@ -4,17 +4,18 @@
         <div class="o_connect_book o_alchemy h-100 overflow-auto" t-att-class="{light: this.state.light}">
             <div class="al_wrap">
                 <header class="al_top">
-                    <div>
-                        <h1>Connect <span>Alchemy</span></h1>
-                        <p><t t-out="this.elements.length"/> modules · <t t-out="this.integrationCount"/> integrations</p>
-                    </div>
+                    <ConnectBrand variant="'catalog'"/>
                     <div class="al_search" t-att-class="{searching: this.props.searching}">
                         <t t-call-slot="default"/>
                     </div>
                     <button class="al_control" type="button" t-on-click="this.theme" title="Switch theme" aria-label="Switch theme">
-                        <i t-att-class="this.state.light ? 'fa fa-moon-o' : 'fa fa-sun-o'"/>
+                        <i class="oi oi-filled" t-att-data-icon="this.state.light ? 'dark_mode' : 'light_mode'"/>
                     </button>
                 </header>
+                <div class="al_heading">
+                    <h1>Connect <span>Alchemy</span></h1>
+                    <span><t t-out="this.elements.length"/> modules · <t t-out="this.integrationCount"/> integrations</span>
+                </div>
                 <div t-if="this.elements.length" class="al_filters">
                     <button type="button" t-att-aria-pressed="!this.state.category ? 'true' : 'false'"
                             t-on-click="() => this.filter('')">All modules <small t-out="this.elements.length"/></button>
@@ -25,7 +26,7 @@
                     </button>
                     <button type="button" class="al_control al_motion" t-on-click="() => this.state.paused = !this.state.paused"
                             aria-label="Toggle shimmer" title="Toggle shimmer">
-                        <i t-att-class="this.state.paused ? 'fa fa-play' : 'fa fa-pause'"/>
+                        <i class="oi oi-filled" t-att-data-icon="this.state.paused ? 'play_arrow' : 'pause'"/>
                     </button>
                 </div>
                 <div t-if="!this.elements.length" class="p-3" role="status">No documentation found.</div>
@@ -40,18 +41,19 @@
                                         t-on-focus="() => this.state.current = mod.id"
                                         t-on-click="() => this.props.openGuide(mod.pages[0].id)">
                                     <span class="al_number"><t t-out="mod.stats?.lines ?? '—'"/>
-                                        <i t-att-class="'fa fa-' + this.icons[mod.family]"/></span>
+                                        <i class="oi oi-filled" t-att-data-icon="this.icons[mod.family]"/></span>
                                     <b t-out="mod.symbol"/><span class="al_name" t-out="mod.label"/>
                                 </button>
                                 <button class="al_info" t-att-class="{al_more: mod.integrations.length}" type="button" t-on-click="() => this.preview(mod)"
-                                        t-att-aria-label="'Preview ' + mod.label"><span t-if="mod.integrations.length">+<t t-out="mod.integrations.length"/></span><i t-else="" class="fa fa-info-circle"/></button>
+                                        t-att-aria-label="'Preview ' + mod.label"><span t-if="mod.integrations.length">+<t t-out="mod.integrations.length"/></span><i t-else="" class="oi oi-filled" data-icon="info"/></button>
                             </div>
                         </div>
                         <button t-if="this.props.saved" type="button" class="al_resume"
                                 t-on-click="() => this.props.openGuide(this.props.saved.id)">
-                            <i class="fa fa-history"/> Continue reading · <t t-out="this.props.saved.module.title"/> /
+                            <i class="oi oi-filled" data-icon="history"/> Continue reading · <t t-out="this.props.saved.module.title"/> /
                             <t t-out="this.props.saved.title"/>
                         </button>
+                        <footer class="al_credit"><t t-call="connect.Credit"/></footer>
                     </div>
                     <div class="al_desktop"><t t-call="connect_book.Specimen"/></div>
                     <dialog t-ref="this.dialog" class="al_dialog" aria-label="Module preview">
@@ -67,7 +69,7 @@
         <aside class="al_card" t-att-data-family="item.family">
             <div class="al_sky">
                 <div class="al_row">
-                    <span><i t-att-class="'fa fa-' + this.icons[item.family]"/> <t t-out="this.labels[item.family]"/></span>
+                    <span><i class="oi oi-filled" t-att-data-icon="this.icons[item.family]"/> <t t-out="this.labels[item.family]"/></span>
                     <span t-if="item.stats?.lines != null" title="Counted from installed files by Odoo"><t t-out="item.stats.lines"/> lines of code</span>
                 </div>
                 <div class="al_atom">
@@ -99,10 +101,10 @@
                             t-on-click="() => this.props.openGuide(dep.pages[0].id)" t-out="dep.label"/>
                 </div>
                 <div class="al_actions">
-                    <button type="button" t-on-click="() => this.props.openGuide(item.pages[0].id)">Open guide <i class="fa fa-arrow-right"/></button>
+                    <button type="button" t-on-click="() => this.props.openGuide(item.pages[0].id)">Open guide <i class="oi oi-filled" data-icon="arrow_forward"/></button>
                     <t t-if="this.visible.length > 1">
-                        <button type="button" aria-label="Previous module" t-on-click="() => this.cycle(-1)"><i class="fa fa-angle-left"/></button>
-                        <button type="button" aria-label="Next module" t-on-click="() => this.cycle(1)"><i class="fa fa-angle-right"/></button>
+                        <button type="button" aria-label="Previous module" t-on-click="() => this.cycle(-1)"><i class="oi oi-filled" data-icon="chevron_left"/></button>
+                        <button type="button" aria-label="Next module" t-on-click="() => this.cycle(1)"><i class="oi oi-filled" data-icon="chevron_right"/></button>
                     </t>
                 </div>
             </div>

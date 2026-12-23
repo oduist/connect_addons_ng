@@ -35,13 +35,16 @@
     .o_header_content {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      width: 100%;
+      margin: 0;
       min-height: 46px;
       padding: 6px 10px 6px 16px;
       cursor: move;
       user-select: none;
     }
-    .o_header_title { line-height: 1.2; }
+    .o_header_title { margin: 0; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+    .o_connect_brand_phone { flex: none; font-size: 13px; padding: 2px; }
     button {
       background: transparent;
       color: white;
@@ -51,7 +54,11 @@
       border-radius: 8px;
       &:hover { background: rgba(255,255,255,.16); }
     }
+    .o_header_close { margin: 0; }
     button.o_tnx_health {
+      max-width: 42%;
+      flex: none;
+      overflow-wrap: anywhere;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -59,10 +66,10 @@
       font-size: 12px;
       background: rgba(255,255,255,.1);
       margin-left: auto;
-      .fa { font-size: 8px; color: #ffce68; }
-      &[data-status="ready"] .fa { color: #78ebc5; }
-      &[data-status="error"] .fa, &[data-status="offline"] .fa { color: #ffa89f; }
-      &[data-status="practice"] { background: #ffda8b; color: #50370d; .fa { color: #83550b; } }
+      .oi { font-size: 8px; color: #ffce68; }
+      &[data-status="ready"] .oi { color: #78ebc5; }
+      &[data-status="error"] .oi, &[data-status="offline"] .oi { color: #ffa89f; }
+      &[data-status="practice"] { background: #ffda8b; color: #50370d; .oi { color: #83550b; } }
     }
   }
 

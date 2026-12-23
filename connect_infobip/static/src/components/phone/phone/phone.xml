@@ -8,11 +8,12 @@
             <!--Header-->
             <div class="o_header_phone" t-ref="this.phoneHeader">
                 <div class="o_header_content">
-                    <i class="fa fa-phone" role="img"/>
+                    <i class="oi oi-filled" data-icon="phone" role="img"/>
                     <div class="o_header_title">
                         <b t-out="this.title"/>
                     </div>
-                    <div aria-label="Hide" class="fa fa-window-minimize o_header_close" title="Hide" t-on-click="this._onClickClose"/>
+                    <ConnectBrand t-if="this.state.isDisplay &amp;&amp; !this.state.inCall &amp;&amp; !this.state.inIncoming &amp;&amp; !this.state.isDialingPanel" variant="'phone'" onNavigate.bind="this._onClickClose"/>
+                    <div aria-label="Hide" class="oi oi-filled o_header_close" data-icon="remove" title="Hide" t-on-click="this._onClickClose"/>
                 </div>
             </div>
             <div t-attf-class="o_dial_panel o_phone_tabs flex-container">

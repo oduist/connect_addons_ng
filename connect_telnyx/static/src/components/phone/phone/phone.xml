@@ -61,25 +61,26 @@
             <!--Header-->
             <div class="o_header_phone" t-ref="this.phoneHeader">
                 <div class="o_header_content">
-                    <i class="fa fa-phone" aria-hidden="true"/>
+                    <i class="oi oi-filled" data-icon="phone" aria-hidden="true"/>
                     <div class="o_header_title">
                         <b t-if="this.state.health.role === 'window'">Phone window</b>
-                        <b t-else="" t-out="this.title"/>
+                        <b t-else="">Phone</b>
                         <span t-if="this.state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
                             t-att-data-status="this.state.health.status" t-on-click="this._checks">
-                        <i class="fa fa-circle" aria-hidden="true"/>
+                        <i class="oi oi-filled" data-icon="circle" aria-hidden="true"/>
                         <span t-if="this.state.health.audio?.mos and this.state.health.status === 'ready' and !this.state.isHeld">
                             MOS <t t-out="this.state.health.audio.mos"/>
                         </span>
                         <span t-else="" t-out="this.state.health.label"/>
                     </button>
+                    <ConnectBrand t-if="this.state.isDisplay &amp;&amp; !this.state.inCall &amp;&amp; !this.state.inIncoming &amp;&amp; !this.state.remote &amp;&amp; !this.state.isDialingPanel" variant="'phone'" onNavigate.bind="this._onClickClose"/>
                     <button t-if="this.state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
-                        <i class="fa fa-window-restore" aria-hidden="true"/>
+                        <i class="oi oi-filled" data-icon="open_in_new" aria-hidden="true"/>
                     </button>
-                    <button aria-label="Hide" class="fa fa-minus o_header_close" title="Hide" t-on-click="this._onClickClose"/>
+                    <button aria-label="Hide" class="oi oi-filled o_header_close" data-icon="remove" title="Hide" t-on-click="this._onClickClose"/>
                 </div>
             </div>
             <section t-if="this.state.remote" class="o_tnx_remote">

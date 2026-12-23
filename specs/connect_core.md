@@ -816,6 +816,13 @@ Connect (root, seq 10)
 
 ## Frontend (connect/static/src/)
 
+The desktop navbar uses the existing app link with
+`data-menu-xmlid="connect.menu_connect_root"` to show the local Oduist mark.
+The switcher and the link retain their default actions. The shared
+`ConnectBrand` component in `components/brand/` opens a native dialog.
+It looks up the optional Documentation entry in the user's visible menus.
+The logo uses the bundled icon and loads no third-party assets.
+
 Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
