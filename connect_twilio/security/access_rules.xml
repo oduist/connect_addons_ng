@@ -563,4 +563,22 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
+    <record id="access_twilio_byoc_route_admin" model="ir.model.access">
+        <field name="name">connect.twilio.byoc.route admin</field>
+        <field name="model_id" ref="model_connect_twilio_byoc_route"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_twilio_byoc_target_admin" model="ir.model.access">
+        <field name="name">connect.twilio.byoc.target admin</field>
+        <field name="model_id" ref="model_connect_twilio_byoc_target"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>

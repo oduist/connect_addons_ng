@@ -169,3 +169,11 @@ needs checking.
 If calls fail immediately after switching offices or VPNs, mention the
 network change when reporting the issue. Your administrator can check
 the allowed address range without changing your phone credentials.
+
+### Carrier routing
+
+On click-to-call and conference calls, **Carrier route requested** in
+the Twilio tab means Connect requested the company's configured carrier
+for the external customer leg. It does not confirm that the carrier answered.
+Use the normal call status to check the outcome. A carrier configuration
+warning needs administrator attention.

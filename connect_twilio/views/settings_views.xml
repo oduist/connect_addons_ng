@@ -172,6 +172,8 @@
                                 </group>
                                 <group string="Publication">
                                     <field name="twilio_allow_routing"/>
+                                    <field name="twilio_manage_byoc" invisible="not twilio_allow_routing"/>
+                                    <field name="twilio_byoc_route_id" invisible="not twilio_byoc_route_id"/>
                                     <field name="twilio_manage_sip_access" invisible="not twilio_allow_routing"/>
                                     <field name="twilio_message_fallback_url" placeholder="https://backup.example.org/"/>
                                     <div colspan="2" class="text-muted">

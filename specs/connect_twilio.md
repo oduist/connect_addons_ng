@@ -1912,3 +1912,18 @@ attached entry and deletion of a list without verified Connect provenance.
 No write on local unlink. `twilio_manage_sip_access`, routing changes and
 verified callbacks gate publishing. Submitted changes require readback.
 A timeout or conflicting result leaves the draft locked for reconciliation.
+
+### BYOC carrier routes (ADR-122)
+
+Administrator-only `connect.twilio.byoc.route` owns BY, NY, termination SD,
+IL and IB entries. `connect.twilio.byoc.target` stores the verified NE
+members of a policy. `ByocAPI` validates account and parent SIDs and reads
+the two parents for mappings. `ByocPlan` binds the requested change and
+remote dependencies to the administrator review. `action_apply` requires
+verified callbacks and the routing and BYOC switches. Publication writes
+one resource or one target and reads it back. Activation separately
+sets `twilio_byoc_route_id` on settings. Scope changes reset selection.
+The telephone customer gets the BYOC trunk via Dial/Number or the conference
+participant option. The initial employee invitation has no BYOC argument.
+`twilio_byoc_sid` is private on channel records. The call projects the
+boolean `twilio_byoc_requested` to readers without granting registry access.

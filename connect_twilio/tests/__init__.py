@@ -67,3 +67,5 @@ from . import test_sip_access
 from . import test_pricing
 
 from . import test_sip_lists
+
+from . import test_byoc

@@ -436,6 +436,27 @@ class TestConference(TwilioTestCommon):
         self.assertNotIn(supervisor.sid, self.api.members)
         self.assertFalse(self.room.supervisor_id)
 
+    def test_byoc_only_routes_the_external_customer_leg(self):
+        from .byoc_http import CarrierHTTP
+        from .test_byoc import activate
+        carrier = CarrierHTTP(self.account)
+        _, _, sid = carrier.seed_trunk()
+        self.settings.set_param('twilio_allow_routing', True)
+        self.settings.set_param('twilio_manage_byoc', True)
+        with patch.object(self.client.http_client, 'request', side_effect=carrier):
+            activate(self.env, sid)
+        self.settings.set_param('twilio_conference_outbound', True)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        self.room = self.rooms.search([('account_sid', '=', self.account)], limit=1)
+        self.api.name = self.room.name
+        self.assertNotIn('Byoc', self.api.sent[0][2])
+        self._join(self.room.operator_id)
+        self.assertEqual(self.api.invitations()[0]['Byoc'], sid)
+        call = self.room.call_id.with_user(self.alice.user)
+        self.assertTrue(call.twilio_byoc_requested)
+        with self.assertRaises(AccessError):
+            self.room.customer_id.with_user(self.alice.user).read(['twilio_byoc_sid'])
+
     def test_click_to_call_after_agent_answer(self):
         self.settings.set_param('twilio_conference_outbound', True)
         self.settings.set_param('twilio_amd', 'Enable')

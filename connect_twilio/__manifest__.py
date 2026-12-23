@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '19.0.2.43.0',
+    'version': '19.0.2.44.0',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Twilio integration for Oduist Connect',
@@ -16,6 +16,7 @@
         'views/twiml_views.xml',
         'views/domain_views.xml',
         'views/sip_access_list.xml',
+        'views/byoc.xml',
         'views/user_views.xml',
         'views/exten_views.xml',
         'views/callflow_views.xml',

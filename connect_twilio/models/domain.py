@@ -335,7 +335,7 @@ class Domain(models.Model):
             )
         else:
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
-        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url))
+        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url, number))
         response.append(dial)
         debug(self, 'Rendered TwiML for external call')
         return response
