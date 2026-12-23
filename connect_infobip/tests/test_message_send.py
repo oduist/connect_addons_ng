@@ -100,9 +100,11 @@ class TestInfobipMessageSend(InfobipTestCommon):
         self.assertTrue({source.phone_number, sender.number}.issubset(
             self.env['connect.message']._owned_message_addresses()))
         wizard = self.env['sms.composer']
+        self.assertTrue(wizard.new({}).infobip_can_send_sms)
         self.assertIn(source.phone_number, dict(wizard._list_all_numbers()))
         with patch.object(type(self.env['connect.settings']), '_get_message_provider',
                           return_value='another-provider'):
+            self.assertFalse(wizard.new({}).infobip_can_send_sms)
             self.assertNotIn(source.phone_number, dict(wizard._list_all_numbers()))
 
     def test_send_without_callerid_raises(self):

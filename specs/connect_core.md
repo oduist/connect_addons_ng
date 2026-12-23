@@ -304,7 +304,9 @@ Order: `create_date DESC`
 8x8 and Infobip contribute addresses to the shared direction calculation
 alongside Twilio and Telnyx. Infobip includes its WhatsApp senders. A
 provider switch changes the composer choices without reclassifying the
-history. The 8x8, Infobip and Vonage retry adapters delegate to `super()`
+history. Each adapter hides its own sender control when inactive, including
+`eightx8_can_send_sms`, `infobip_can_send_sms` and `bird_can_send_sms`.
+This leaves automatic pools free to omit the manual selector. The 8x8, Infobip and Vonage retry adapters delegate to `super()`
 unless selected and validate the batch before dispatch. The check relies
 on provider identifiers available on the original receipts.
 

@@ -202,7 +202,9 @@ POST /bird/webhook   (type='http', auth='public', csrf=False, readonly=False)
 ## Wizards
 
 - `sms.composer` uses the corrected number from the single-contact form.
-  Bird appends SMS-capable senders only for Connect users. Other providers,
+  `bird_can_send_sms` hides the sender selector unless Bird is active.
+  Only Connect users can select an SMS-capable Bird number. The adapter
+  runs `_check_composer_provider` before delivery. Other providers,
   non-Connect users and bulk sends continue through the inherited method.
 - `connect.bird.whatsapp_composer` serves both contact template actions.
   Its `product` selection filters the template picker and determines sender

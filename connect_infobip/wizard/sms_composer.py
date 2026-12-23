@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import api, models, fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
@@ -9,6 +9,15 @@ class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
+    infobip_can_send_sms = fields.Boolean(compute='_compute_infobip_can_send_sms')
+
+    @api.depends_context('uid', 'company')
+    def _compute_infobip_can_send_sms(self):
+        try:
+            selected = self.env['connect.settings']._get_message_provider()
+        except UserError:
+            selected = False
+        self.infobip_can_send_sms = selected == 'infobip'
 
     @api.model
     def _list_all_numbers(self):

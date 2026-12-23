@@ -111,6 +111,13 @@ class TestEightX8Messaging(EightX8TestCommon):
         composer = self.env['sms.composer'].with_user(self.sender.user)
         self.assertIn(('ODOO', 'ODOO'), composer._list_all_numbers())
 
+    def test_composer_shows_one_active_sender_selector(self):
+        wizard = self.env['sms.composer'].with_user(self.sender.user)
+        self.assertTrue(wizard.new({}).eightx8_can_send_sms)
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another-provider'):
+            self.assertFalse(wizard.new({}).eightx8_can_send_sms)
+
     def test_composer_does_not_offer_8x8_for_another_provider(self):
         self.env['connect.settings'].sudo().set_param('eightx8_sms_sender', 'ODOO')
         composer = self.env['sms.composer'].with_user(self.sender.user)

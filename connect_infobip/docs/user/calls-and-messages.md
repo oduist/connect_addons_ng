@@ -23,7 +23,7 @@ the phone numbers match. Connect follows the last outgoing message on
 the same channel. If it has no linked record, Connect uses the destination
 your administrator configured for that number.
 
-The SMS sender list follows your selected messaging provider. Reopen a
+The **From** list shows Infobip numbers only when Infobip is selected. Reopen a
 draft if your provider changed and check the recipient and sender.
 If **Retry** asks for the original provider, switch back before retrying.
 Earlier messages keep their direction when you switch.
