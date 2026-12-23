@@ -1753,3 +1753,20 @@ body and any scheduled time. An ambiguous response blocks delivery.
 Admins also have a manual use-case check on a saved consent with a ZIP,
 time and channel. Recheck consent after a remote quiet hours evaluation.
 No signal acts as consent.
+
+### US messaging registrations (ADR-116)
+
+The Connect Admin form `connect_settings_form_twilio_registrations` on
+`connect.settings` owns one shared draft (`twilio_reg_*`). All input,
+review and receipt fields require Connect Admin. US1 reads cover brands,
+vetting, service purposes, eligible campaign use cases, service campaigns
+and Toll-Free verification with account-only filters. Normalize identifiers,
+states, edit eligibility and rejection reasons. Use linked services in
+active companies and verify number ownership before new applications.
+
+`twilio_manage_registration` gates writes after a fee review and 15-minute
+comparison. The action maps named inputs to one SDK mutation for a brand,
+OTP, vetting, managed or external campaign or Toll-Free application.
+A mismatched or uncertain response blocks new submissions until explicit
+reconciliation. Clear the draft after submission and when changing account
+or region. No routing, consent or operator access changes.

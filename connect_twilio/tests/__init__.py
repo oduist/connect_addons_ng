@@ -38,6 +38,7 @@ from . import test_paid_request
 from . import test_messaging_service
 from . import test_messaging_consent
 from . import test_messaging_protection
+from . import test_registration
 from . import test_service_delivery
 from . import test_sms_options
 from . import test_link_domain

@@ -13,6 +13,7 @@ nav:
   - Messaging (SMS, MMS, WhatsApp and RCS): messaging.md
   - Messaging Services: admin/messaging-services.md
   - Messaging Consent: admin/messaging-consent.md
+  - US Messaging Registrations: admin/us-registrations.md
   - Content Templates: admin/content.md
   - Webhooks & Security: webhooks-security.md
   - S3 Recording Storage: s3-recording-storage.md
