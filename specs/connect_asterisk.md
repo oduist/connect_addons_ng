@@ -648,6 +648,13 @@ over the same authenticated upload path.
 
 ### Managed recording archive
 
+Managed inbound trunk roots set `asterisk_identity_pending` until the
+dialplan supplies the final caller after DID rewriting, a provider match,
+or a terminal hangup. Bypass extension lookup on the raw trunk values and
+defer record matching until then. Refresh linked recordings on hangup so
+early uploads receive the final party, partner and duration. Explicit queue
+status and announcement start actions request a fresh agent poll.
+
 `connect.asterisk.storage` is a Connect Admin read/write singleton.
 The secret input is write-only and stored in a server parameter.
 `connect.asterisk.archive` is a read-only admin ledger, one unique

@@ -42,6 +42,7 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     asterisk_transferred_at = fields.Datetime(readonly=True, string='Transferred At')
+    asterisk_identity_pending = fields.Boolean(readonly=True, copy=False)
     asterisk_route = fields.Char(readonly=True, string='PBX Route')
     asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
     asterisk_queue_number = fields.Char(readonly=True, groups='connect.group_admin')
@@ -68,6 +69,19 @@ class Channel(models.Model):
     def _asterisk_get(self, sid):
         return self.sudo().search([('sid', '=', sid)], limit=1,
                                   order='id asc')
+
+    def _ready_for_registration(self):
+        return super()._ready_for_registration() and not self.asterisk_identity_pending
+
+    def _asterisk_resolve_identity(self, caller):
+        """Only the final carrier identity may select partner and business records."""
+        self.ensure_one()
+        partner = self.with_context(asterisk_event=True)._find_partner(
+            False, False, caller, self.called, 'inbound')
+        self.write({'caller': caller, 'partner': partner.id, 'asterisk_identity_pending': False})
+        if self.call:
+            self.call.write({'caller': self.caller_number, 'partner': partner.id})
+            self.call.sudo()._match_call_records()
 
     def _asterisk_update_params(self, status, duration=None):
         """Build process_channel_event params that update the status of an
@@ -123,19 +137,21 @@ class Channel(models.Model):
                     old_call.unlink()
             debug(self, 'Linked orphan channel %s to parent %s' % (
                 orphan.id, self.id))
-        orphan_recordings = self.env['connect.recording'].sudo().search([
+        managed = self.env['connect.settings'].sudo().get_param('asterisk_managed')
+        finalize = managed and self.status in CALL_END_STATUSES
+        recordings = self.env['connect.recording'].sudo().search([
             ('call_sid', '=', self.sid),
             ('source', '=', 'asterisk'),
-            ('channel', '=', False),
+            ('channel', 'in', [False, self.id] if finalize else [False]),
         ])
-        if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+        if managed:
             self.env['connect.asterisk.voicemail'].sudo().search([
                 ('call_id', '=', False), ('filename', '=like', '%-' + self.sid + '.wav'),
             ]).filtered(lambda m: m.filename.partition('-')[2] == self.sid + '.wav').write({
                 'call_id': self.call.id,
             })
-        if orphan_recordings:
-            orphan_recordings.write({
+        if recordings:
+            recordings.write({
                 'channel': self.id,
                 'call': self.call.id if self.call else False,
                 'partner': self.partner.id if self.partner else False,
@@ -144,8 +160,7 @@ class Channel(models.Model):
                 'called_number': self.called_number,
                 'called_user': self._asterisk_recording_owner().id,
             })
-            logger.info('Linked %d orphan recording(s) to channel %s',
-                        len(orphan_recordings), self.sid)
+            logger.info('Linked %d recording(s) to channel %s', len(recordings), self.sid)
 
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         if self.env.context.get('asterisk_event'):
@@ -225,8 +240,20 @@ class Channel(models.Model):
             params['technical_direction'] = 'inbound'
             if connect_user:
                 params['caller_pbx_user_id'] = connect_user.id
+        carrier = (params['technical_direction'] == 'inbound'
+                   and channel_name.startswith('PJSIP/provider-')
+                   and settings.get_param('asterisk_managed'))
+        if carrier and existing:
+            # A replay must not replace the identity already chosen by the dialplan.
+            return existing.id
+        metadata = {'asterisk_channel': channel_name}
+        if carrier:
+            # Raw carrier numbers may collide with any provider's extension.
+            # Preserve them for unmatched hangups without doing a URI lookup.
+            metadata.update(caller=params['caller'], called=params['called'], asterisk_identity_pending=True)
+            params.update(caller=False, called=False, caller_pbx_user_id=False)
         channel = self.with_context(asterisk_event=True).process_channel_event(params)
-        channel.sudo().asterisk_channel = channel_name
+        channel.sudo().write(metadata)
         # The durable agent can replay several days of calls in one transaction.
         stamp = event.get('EventTime')
         started = (_event_time(event) if type(stamp) in (int, float) and 0 < stamp <= time.time() + 60
@@ -319,6 +346,8 @@ class Channel(models.Model):
         if channel.status in CALL_END_STATUSES:
             # Replay or reconciler duplicate — already final.
             return channel.id
+        if channel.asterisk_identity_pending:
+            channel._asterisk_resolve_identity(channel.caller)
         answered = bool(channel.asterisk_answered) or \
             event.get('ChannelStateDesc') == 'Up'
         if answered and channel.asterisk_answered:
@@ -460,25 +489,26 @@ class Channel(models.Model):
                 return False
             channel.sudo().write({'asterisk_queue_number': match[2], 'asterisk_queue_revision': revision.id})
             return channel.id
-        if (event.get('Variable') in ('PBX_DID', 'PBX_CALLER')
+        if (event.get('Variable') in ('PBX_DID', 'PBX_CALLER', 'PBX_PROVIDER')
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             number = event.get('Value') or ''
             channel = self._asterisk_get(event.get('Uniqueid'))
-            if (not channel or not re.fullmatch(r'[+]?[0-9]{1,20}', number)
-                    or channel.status in CALL_END_STATUSES or channel.parent_sid
+            if (not channel or channel.status in CALL_END_STATUSES or channel.parent_sid
                     or channel.technical_direction != 'inbound'
                     or not (channel.asterisk_channel or '').startswith('PJSIP/provider-')):
+                return False
+            if event['Variable'] == 'PBX_PROVIDER':
+                if channel.asterisk_identity_pending and re.fullmatch(r'provider-[0-9]+', number):
+                    channel._asterisk_resolve_identity(channel.caller)
+                return channel.id
+            if not re.fullmatch(r'[+]?[0-9]{1,20}', number):
                 return False
             if event['Variable'] == 'PBX_DID':
                 channel.write({'called': number, 'to': number})
                 if channel.call:
                     channel.call.called = channel.called_number
-            elif channel.caller != number:
-                partner = channel.with_context(asterisk_event=True)._find_partner(
-                    False, False, number, channel.called, 'inbound')
-                channel.write({'caller': number, 'partner': partner.id})
-                if channel.call:
-                    channel.call.write({'caller': channel.caller_number, 'partner': partner.id})
+            elif channel.asterisk_identity_pending:
+                channel._asterisk_resolve_identity(number)
             return channel.id
         if (event.get('Variable') in ('PBX_DEST', 'PBX_QUEUE_RESULT')
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):

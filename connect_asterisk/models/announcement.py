@@ -223,6 +223,7 @@ class Announcement(models.Model):
         now = fields.Datetime.now()
         self._transition(state='running', slot='active', started_by=self.env.uid, started_at=now,
                          session=s.asterisk_announcement_session, until=now + timedelta(minutes=15), note=False)
+        s._asterisk_agent_sync()
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def action_pause(self):

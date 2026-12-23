@@ -82,3 +82,39 @@ class TestSIPProfiles(AsteriskTestCommon):
         self.Channel._on_ami_var_set(dict(event, Event='VarSet', Uniqueid='other-leg',
                                            Variable='PBX_CALLER', Value='+15555550101'))
         self.assertEqual(self.Channel._asterisk_get('other-leg').caller, '101')
+
+    def test_inbound_identity_precedes_matching_and_early_upload_is_finalized(self):
+        matched = []
+        self.patch(type(self.Call), '_match_call_records',
+                   lambda call: matched.append((call.direction, call.caller, call.called)))
+        event = self._ami_event('Newchannel', 'header-early', channel='PJSIP/provider-3-00000001',
+                                caller='101', exten='101', event_time=1700010000)
+        audio = self.env['connect.recording'].create(dict(source='asterisk', call_sid=event['Uniqueid']))
+        self.Channel._on_ami_new_channel(event)
+        ch = self.Channel._asterisk_get(event['Uniqueid'])
+        self.assertFalse(ch.caller_user or ch.called_user)
+        self.assertFalse(matched)
+        self.assertEqual(audio.channel, ch)
+        for variable, value in [('PBX_DID', '+15550000000'), ('PBX_CALLER', self.partner.phone)]:
+            self.Channel._on_ami_var_set(dict(event, Event='VarSet', Variable=variable, Value=value))
+        self.assertEqual(matched, [('incoming', self.partner.phone, '+15550000000')])
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=1700010017))
+        self.assertEqual(audio.partner, self.partner)
+        self.assertEqual(audio.caller_number, self.partner.phone)
+        self.assertEqual(audio.called_number, '+15550000000')
+        self.assertEqual(audio.duration, 17)
+        self.assertEqual(ch.call.direction, 'incoming')
+        self.assertFalse(ch.call.caller_user or ch.call.called_users)
+
+    def test_unmatched_trunk_resolves_on_hangup(self):
+        event = self._ami_event('Newchannel', 'unmatched-1', channel='PJSIP/provider-1-00001',
+                                caller=self.partner.phone, exten='101')
+        self.Channel._on_ami_new_channel(event)
+        ch = self.Channel._asterisk_get(event['Uniqueid'])
+        self.assertFalse(ch._ready_for_registration())
+        self.Channel._on_ami_hangup(dict(event, Cause='21'))
+        self.assertTrue(ch._ready_for_registration())
+        self.assertEqual(ch.call.partner, self.partner)
+        self.assertFalse(ch.called_user)

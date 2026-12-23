@@ -77,6 +77,7 @@ class QueueAgent(models.Model):
         if not self.active:
             raise ValidationError('This assignment has expired.')
         self.sudo().write({'desired': desired, 'observed': 'pending'})
+        self.env['connect.settings']._asterisk_agent_sync()
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def action_ready(self):

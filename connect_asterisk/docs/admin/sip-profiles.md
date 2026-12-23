@@ -64,6 +64,11 @@ primary SIP channel. **PBX Diagnostics** shows the route's logical provider.
 
 ## Normalize incoming numbers
 
+For managed incoming calls, Connect uses the normalized caller and DID
+to match contacts, leads and tickets. A trunk presenting the same digits
+as an employee extension still counts as an external caller. If no rule
+matches, Connect finishes matching when the call ends.
+
 By default, the Request URI supplies the DID and Asterisk supplies the
 caller ID. On the primary provider choose **Inbound identity**. For the DID
 you can instead select To, P-Called-Party-ID, Diversion, X-Original-To or

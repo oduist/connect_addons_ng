@@ -124,7 +124,7 @@ class TestBackup(TransactionCase):
 
             def run(args, **kw):
                 if args[0] == 'pg_dump':
-                    Path(args[-2]).write_bytes(b'dump')
+                    Path(args[-2].removeprefix('--file=')).write_bytes(b'dump')
 
             with patch.dict('os.environ', {'PGDATABASE': 'example', 'PBX_OWNER': '999:999',
                                            'ODOO_OWNER': '100:101'}), patch('psycopg2.connect', return_value=db), \
