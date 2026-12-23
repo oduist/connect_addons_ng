@@ -428,7 +428,7 @@ class QueueEntry(models.Model):
         response = VoiceResponse()
         options = {}
         if self.queue_id.record_calls:
-            options.update(record='record-from-answer', recording_status_callback=urljoin(
+            options.update(record='record-from-answer', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
                 self.env['connect.settings'].get_param('api_url'), 'twilio/webhook/recordingstatus'))
         response.dial(**options).queue(self.queue_id.name, url=self.queue_id._url('bridge/%s' % self.id))
         return response.to_xml()

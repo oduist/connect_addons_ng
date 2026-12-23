@@ -111,7 +111,7 @@ class TwilioTransport(TwilioHttpClient):
         try:
             parsed = urlsplit(url)
             valid = (parsed.scheme == 'https' and not parsed.fragment
-                     and re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc))
+                     and re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc))
         except ValueError:
             valid = False
         if not valid:
@@ -219,7 +219,7 @@ def paid_request(env, operation, scope, payload, submit):
     return result
 
 
-def read_pages(resource, label, *, deadline=None, **filters):
+def read_pages(resource, label, *, deadline=None, page_size=50, max_items=1000, check_page=None, **filters):
     """Rebuild each page with the original SDK resource and filters, never a remote URL."""
     deadline = deadline or time.monotonic() + 30
     version = resource._version
@@ -231,11 +231,13 @@ def read_pages(resource, label, *, deadline=None, **filters):
     for _index in range(20):
         if time.monotonic() >= deadline:
             raise UserError('Catalog read timed out. Select a smaller scope and preview again.')
-        page = request(label, resource.page, page_size=50, **filters, **page_args)
+        page = request(label, resource.page, page_size=page_size, **filters, **page_args)
         try:
+            if check_page:
+                check_page(page, _index)
             items.extend(page)
             following = page.next_page_url
-            if len(items) > 1000:
+            if len(items) > max_items:
                 break
             if not following:
                 return items
@@ -259,4 +261,4 @@ def read_pages(resource, label, *, deadline=None, **filters):
                 page_args['page_token'] = token
         except (TypeError, AttributeError, KeyError, ValueError):
             raise UserError('Invalid %s page. No changes were applied.' % label) from None
-    raise UserError('The %s catalog exceeds the limit of 20 pages or 1,000 records.' % label)
+    raise UserError('The %s catalog exceeds the limit of 20 pages or %s records.' % (label, format(max_items, ',')))

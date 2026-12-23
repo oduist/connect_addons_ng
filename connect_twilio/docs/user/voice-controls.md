@@ -106,3 +106,49 @@ recordings, conferences and other features are separate.
 - **Incomplete charges** or **Different currencies** means Connect cannot
   give one reliable total. Ask an administrator to review the individual legs.
 - **Legacy pricing** shows the amount previously saved for a single leg.
+
+## Pause, resume and review audio
+
+On a connected Twilio call you control, use **Pause recording** before a sensitive
+part of the conversation. Wait for the confirmation. Twilio inserts silence until
+you select **Resume recording**. The pause indicator clears after confirmation. If the operation fails or more than one live
+recording is found, check with your administrator before continuing. Conferences
+use their own controls. A pause cannot remove audio already captured.
+
+Open the **Twilio** tab of a call to see its recordings. The recorded track is
+relative to Twilio. A dual-channel file normally separates the two sides. Show the optional start time and status columns to distinguish several recordings. Missing
+track or channel information means it has not been reported. An unavailable,
+encrypted or pending-review recording has no player. A voicemail plays in the
+voicemail section. Your normal recording access rules apply.
+
+A transcript imported by an administrator appears on the recording and linked
+call under the normal access rules. **Text source** identifies Twilio text.
+A subsequent summary can use that text without recognizing the audio again.
+
+Batch recognition can show **Pending**, **Running**, **Waiting for transcript**,
+**Failed** or **Transcript available**. A completed Twilio job can still be
+waiting for its text. For an uncertain job ask the administrator to reconcile
+the existing attempt. The recording can show each speaker's channel as [1] or [2].
+Channel numbers depend on the recording settings.
+
+## Check the sound quality of a completed call
+
+If your administrator has retrieved Voice Insights, open the call and select
+**Twilio → Voice quality**. Each visible connection has a separate summary.
+For example, high packet loss may explain missing words, while high jitter
+means the spacing between arriving packets varied. A higher round-trip time
+(RTT) can make a conversation feel delayed. A higher mean opinion score (MOS)
+indicates better speech quality.
+
+**Partial** means Twilio is still processing the call. A missing measurement
+does not indicate good or poor quality. After a conference ends you can see your
+own connection's audio measurements if the administrator retrieved them.
+The closed conference and other participants' actions remain private. Detailed diagnostics, changes to
+Twilio and account-wide reports are managed by an administrator.
+
+## When a destination is blocked
+
+A country can allow ordinary calls while blocking some special service or
+high-cost destinations. If Twilio rejects a call, give the administrator
+the affected call and destination for review. A working SMS route does not
+confirm permission to call the same destination.

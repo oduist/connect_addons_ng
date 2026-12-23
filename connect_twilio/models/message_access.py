@@ -35,7 +35,7 @@ class MessageAccess(models.Model):
         # Check the final values, including defaults supplied through RPC context.
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
                 rec.account_sid or rec.twilio_message_region or rec.messaging_service_sid
-                or rec.twilio_company_id or rec.twilio_unmatched
+                or rec.twilio_company_id or rec.twilio_unmatched or rec.twilio_opt_out_type
                 or rec.twilio_validity_period or rec.twilio_smart_encoding or rec.twilio_as_mms
                 or rec.twilio_discard_body or rec.twilio_obfuscate_phone
                 or rec.twilio_attempt or rec.twilio_sent_at or rec.twilio_num_segments or rec.twilio_reported_price
