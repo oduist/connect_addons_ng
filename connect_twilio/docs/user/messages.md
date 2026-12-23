@@ -268,3 +268,7 @@ closed even after consent is restored.
 
 Twilio handles automatic keyword replies. A verified STOP, START or HELP
 may be visible on a received message. Do not send a second confirmation.
+
+If US quiet hours apply, choose an eligible delivery time. If the check
+cannot be completed or a carrier has deactivated the number, contact the
+administrator before sending. Quiet hours and consent are separate checks.

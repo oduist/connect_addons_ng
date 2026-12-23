@@ -57,6 +57,7 @@ class MessagingConsent(models.Model):
     source = fields.Selection(SOURCES + [('opt-in-message', 'Verified START'), ('opt-out-message', 'Verified STOP'),
                                ('rejected', 'Twilio 21610'), ('carrier', 'Carrier report')], readonly=True)
     reference = fields.Char('Evidence reference', readonly=True)
+    carrier_date = fields.Date('Last deactivation report', readonly=True)
     local_hold = fields.Boolean('Administrative hold', readonly=True)
     provider_hold = fields.Boolean('Twilio hold', readonly=True)
     sync_state = fields.Selection(SYNC, 'Consent export', readonly=True)
@@ -82,14 +83,18 @@ class MessagingConsent(models.Model):
             if not is_phone(rec.recipient) or not scope_valid(rec.sender):
                 raise ValidationError('Check the international recipient and sender address or service SID.')
             if (rec.decision != 'unknown' or rec.source or rec.reference or rec.decided_at or rec.provider_hold
+                    or rec.carrier_date or rec.quiet_result or rec.quiet_checked
                     or rec.local_hold or rec.sync_state or rec.sync_error or rec.contact_state or rec.contact_error):
                 raise AccessError('Record a decision through its consent action.')
         return records
 
     def write(self, vals):
         require_admin(self)
-        if set(vals) - {'next_source', 'next_reference', 'country_code', 'zip_code'}:
+        if set(vals) - {'next_source', 'next_reference', 'country_code', 'zip_code',
+                        'quiet_channel', 'quiet_at', 'quiet_use'}:
             raise AccessError('Use the decision actions. The account and addresses are fixed.')
+        if {'country_code', 'zip_code', 'quiet_channel', 'quiet_use', 'quiet_at'} & vals.keys():
+            vals = dict(vals, quiet_result=False, quiet_checked=False)
         if {'country_code', 'zip_code'} & vals.keys():
             vals = dict(vals, contact_state=False, contact_error=False)
         return super().write(vals)
@@ -225,6 +230,20 @@ class MessagingConsent(models.Model):
                 reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args, strict=False)
         if reason:
             raise DeliveryBlocked('Check recipient eligibility.' if staged else reason)
+
+    @api.model
+    def _deactivate(self, account, day, numbers):
+        require_admin(self)
+        for number in numbers:
+            hold = self._scope(account, 'us1', number, '*')
+            if hold.carrier_date and hold.carrier_date >= day:
+                continue
+            old = self.search([('account_sid', '=', account), ('region', '=', 'us1'),
+                               ('recipient', '=', number), ('decision', '=', 'opt-in')])
+            (hold | old)._save({'decision': 'deactivated', 'decided_at': fields.Datetime.now(),
+                                'source': 'carrier', 'reference': day.isoformat(), 'local_hold': True,
+                                'sync_state': False, 'sync_error': False})
+            hold._save({'carrier_date': day})
 
     def _record(self, grant):
         require_admin(self)

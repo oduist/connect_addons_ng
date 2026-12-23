@@ -51,3 +51,49 @@ Confirm external state before repeating an uncertain update.
 **Export contacts** sends the recipient number, country and postal code
 with a correlation ID. Choose one row per recipient. Contact export never
 changes consent. Do not copy private correspondence into evidence fields.
+
+## Account protection
+
+Open **Twilio settings → Messaging protection** for a US1 account.
+Select a feature and choose **Review**. Leave the country empty to read
+all [SMS Geo Permissions](https://www.twilio.com/docs/messaging/guides/sms-geo-permissions).
+Change one country at a time. Review inheritance separately for subaccounts.
+
+Enabling [SMS Pumping Protection](https://www.twilio.com/docs/messaging/features/sms-pumping-protection-programmable-messaging)
+replaces the full policy. Check the intent, level and all four lists.
+Empty lists clear overrides. Disabling protection affects every country.
+Adding a [Global Safe List](https://www.twilio.com/docs/usage/global-safe-list)
+entry exempts the address from Twilio fraud controls across products.
+A suffix of `xxx` applies to a range of up to 1,000 numbers. Remove the
+exception when it is no longer needed. Neither operation grants consent.
+
+To make remote changes, enable the risk control switch first, review
+the proposed change and choose **Apply to Twilio** within 15 minutes.
+Check current state after an uncertain result. Verify feature availability,
+applicable charges and account permissions before enabling any options.
+
+## US deactivation reports
+
+Choose **US deactivations** and a completed UTC day, review the number of
+matched recipients, then choose **Block in Odoo**. Repeat for each relevant
+day. Odoo rechecks the [carrier report](https://www.twilio.com/docs/messaging/api/deactivations-resource)
+and blocks only known recipients from this account's US1 consent or
+outgoing SMS, MMS and RCS history. An unreadable, malformed or oversized
+report (over 32 MiB) aborts the review. No signed URL is saved.
+
+The `*` row covers all sending addresses. Review the current subscriber
+before recording new evidence for that row and the affected sender
+and service rows. Check scheduled messages separately.
+
+## US quiet hours
+
+With access to [Compliance Toolkit](https://www.twilio.com/docs/messaging/features/compliance-toolkit)
+and Compliance Signals, check one US recipient on the consent form
+using the channel, use case, optional ZIP and send time. An empty time
+means now. Check again if any inputs change.
+
+Automatic checks are off by default. Choose a common intent only if it
+fits every US message on the account. Classification sends the body to
+the service and requires 1–1,600 characters of plain text. Charges may
+apply. A blocked or indeterminate check stops submission. It cannot
+change a scheduled message already held by Twilio.

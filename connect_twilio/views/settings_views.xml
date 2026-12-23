@@ -311,6 +311,62 @@
                             </group>
                             <field name="twilio_service_inventory" nolabel="1" invisible="not twilio_service_inventory"/>
                         </page>
+                        <page string="Messaging protection" name="twilio_protection" groups="connect.group_admin"
+                              invisible="twilio_region != 'us1'">
+                            <group>
+                                <group string="US Compliance Signals">
+                                    <field name="twilio_quiet_rule"/>
+                                    <div colspan="2" class="text-muted">
+                                        Automatic checks use the same intent for all US messages or send the text
+                                        for classification. Charges may apply. An unknown answer blocks delivery.
+                                    </div>
+                                </group>
+                                <group string="Account controls">
+                                    <field name="twilio_manage_protection"/>
+                                    <div colspan="2" class="text-muted">
+                                        Review the current account and destination before enabling changes.
+                                        Reading a report or policy does not change Twilio.
+                                    </div>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Scope">
+                                    <field name="twilio_protection_kind"/>
+                                    <field name="twilio_protection_goal" invisible="twilio_protection_kind == 'report'"/>
+                                    <field name="twilio_protection_country" invisible="twilio_protection_kind != 'geo'"
+                                           placeholder="Leave empty to read all countries"/>
+                                    <field name="twilio_protection_address" invisible="twilio_protection_kind != 'safe'"
+                                           placeholder="+12025550144 or +12025550xxx"/>
+                                    <field name="twilio_protection_date" invisible="twilio_protection_kind != 'report'"/>
+                                    <div class="text-muted" colspan="2" invisible="twilio_protection_kind != 'report'">
+                                        This checks known recipients against a daily US carrier report.
+                                        Applying the result blocks matching numbers in Odoo.
+                                    </div>
+                                </group>
+                                <group string="Replacement policy" invisible="twilio_protection_kind != 'pump' or twilio_protection_goal != 'on'">
+                                    <field name="twilio_pump_level"/>
+                                    <field name="twilio_pump_intent"/>
+                                    <div colspan="2" class="text-muted">
+                                        Enter comma-separated country codes. Empty lists remove existing overrides.
+                                    </div>
+                                    <field name="twilio_pump_low"/>
+                                    <field name="twilio_pump_medium"/>
+                                    <field name="twilio_pump_high"/>
+                                    <field name="twilio_pump_disabled"/>
+                                </group>
+                            </group>
+                            <field name="twilio_protection_revision" invisible="1"/>
+                            <button name="action_twilio_review_protection" string="Review" type="object" class="btn-secondary me-2"/>
+                            <button name="action_twilio_apply_protection" string="Apply to Twilio" type="object" class="btn-primary"
+                                    invisible="twilio_protection_kind == 'report' or not twilio_manage_protection or not twilio_protection_revision"
+                                    context="{'twilio_review_revision': twilio_protection_revision}"
+                                    confirm="Change the reviewed risk controls now? This may affect all senders, fraud protection and charges."/>
+                            <button name="action_twilio_apply_protection" string="Block in Odoo" type="object" class="btn-primary"
+                                    invisible="twilio_protection_kind != 'report' or not twilio_protection_revision"
+                                    context="{'twilio_review_revision': twilio_protection_revision}"
+                                    confirm="Block matching recipients and withdraw existing opt-ins for these numbers? Review scheduled messages separately."/>
+                            <field name="twilio_protection_preview" class="mt-3" nolabel="1" invisible="not twilio_protection_preview"/>
+                        </page>
                         <page string="Messages" name="twilio_messages" groups="connect.group_admin">
                             <div class="alert alert-info" role="status" invisible="twilio_region != 'ie1'">
                                 IE1 supports immediate SMS outside +1. File attachments, scheduling and link shortening are unavailable.

@@ -1733,3 +1733,21 @@ signed callbacks record known scopes. Cancellation remains explicit.
 Use one to 25 distinct entries, correlate individual responses, store
 numeric failures or uncertainty and keep failed opt-ins blocked. Contact
 fields and confirmation are independent. Never send local evidence notes.
+
+### US1 recipient protection
+
+`connect.settings` owns the review fields under `twilio_protection_*` and
+`twilio_pump_*`. Only admins can read or change them. The 15-minute review
+and a fresh comparison gate Accounts v1 GeoPermissions, inheritance,
+SMS Pumping Protection and SafeList mutations. The account-level switch
+is `twilio_manage_protection`. Read and update responses are verified
+separately. A reviewed Messaging v1 Deactivations report applies only
+to known recipients. Stream the signed Twilio S3 file without credentials
+or redirects, require a valid complete report and keep a per-number
+`carrier_date` on the `*` scope for idempotent local holds.
+
+`twilio_quiet_rule` defaults to off. New US SMS/MMS/RCS sends can require
+a ComplianceSignals Check with QUIET_HOURS, an intent or the message
+body and any scheduled time. An ambiguous response blocks delivery.
+Admins also have a manual use-case check on a saved consent with a ZIP,
+time and channel. No signal acts as consent.

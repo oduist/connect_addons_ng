@@ -242,6 +242,7 @@ class MessageDelivery(models.Model):
                 if policy == 'pool':
                     settings._check_sms_channels(company, service)
                 self.env[CONSENT].sudo().with_context({})._require(account, payload)
+                settings._check_quiet_hours(payload, values['message_type'])
                 return self._twilio_submit(client, payload, account, route, media_fallback)
 
             result = paid_request(self.env, 'CreateMessage', (company.id, res_model, res_id), payload, submit)
@@ -422,6 +423,7 @@ class MessageDelivery(models.Model):
         try:
             route = self._twilio_prepare_files(settings, payload)
             self.env[CONSENT].sudo().with_context({})._require(self.account_sid, payload, staged=True)
+            settings._check_quiet_hours(payload, self.message_type)
             client = settings.get_client()
         except UserError as exc:
             # No create request has started. Invalidate the tokens and leave

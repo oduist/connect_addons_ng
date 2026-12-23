@@ -49,3 +49,25 @@ ever recorded is a deployment choice, never evidence of consent.
 - [Keyword callbacks](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out)
 - [Scheduled messages and opt-outs](https://www.twilio.com/docs/messaging/features/message-scheduling)
 - [Contact updates](https://www.twilio.com/docs/messaging/features/contact-api)
+
+## Account protection and carrier reports
+
+Use the existing settings review mechanism and a dedicated opt-in for
+remote changes. An administrator sees the current and proposed policy,
+including the consequences of inheritance, disabled levels and Safe List
+exceptions, and confirms a fresh, account-bound comparison. A Safe List
+entry changes Twilio risk controls. It must never lift an Odoo exclusion
+or constitute a recipient's consent.
+
+Evaluate quiet hours separately. Use the specified US intent, channel,
+recipient and time or a reviewed message body. Never treat a signal result
+as an opt-in. Optional checks on new US sends fail closed on an unknown
+answer. A local restriction takes precedence over any remote call.
+
+Treat a [deactivation report](https://www.twilio.com/docs/messaging/api/deactivations-resource)
+as sensitive, temporary input. Re-fetch on confirmation, process only known
+US recipients and retain neither the signed URL nor unrelated numbers.
+Apply a recipient-wide hold for this account and disable old positive
+decisions. Do not edit the address book. Later verification of the new
+subscriber is an administrative action. Repeating the old report cannot
+clear an opt-out or reverse that review.

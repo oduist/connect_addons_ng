@@ -41,6 +41,8 @@ from . import messaging_service
 from . import messaging_sender
 from . import service_delivery
 from . import messaging_consent
+from . import messaging_protection
+from . import quiet_hours
 from . import message_delivery
 from . import link_domain
 from . import link_event

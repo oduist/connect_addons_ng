@@ -62,6 +62,7 @@
                             <field name="decided_at"/>
                             <field name="source"/>
                             <field name="reference"/>
+                            <field name="carrier_date" invisible="not carrier_date"/>
                             <field name="local_hold"/>
                             <field name="provider_hold"/>
                         </group>
@@ -78,6 +79,16 @@
                         <group string="Contact for quiet hours" invisible="region != 'us1'">
                             <field name="country_code" placeholder="US"/>
                             <field name="zip_code"/>
+                        </group>
+                        <group string="US quiet hours" invisible="region != 'us1'">
+                            <field name="quiet_channel"/>
+                            <field name="quiet_use"/>
+                            <field name="quiet_at" placeholder="Now"/>
+                            <button name="action_check_quiet_hours" type="object" string="Check quiet hours"
+                                    invisible="not quiet_use or not quiet_channel"
+                                    confirm="Submit the recipient, ZIP code if present, channel, time and use case to Twilio Compliance Signals? Charges may apply."/>
+                            <field name="quiet_checked" invisible="not quiet_result"/>
+                            <field name="quiet_result" invisible="not quiet_result"/>
                         </group>
                     </group>
                 </sheet>
