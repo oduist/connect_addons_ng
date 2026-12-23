@@ -477,8 +477,13 @@ class Settings(models.Model):
             # An old masked secret must never be submitted with a new access key ID.
             vals['display_aws_secret_access_key'] = False
         if 'account_sid' in vals and any(rec.account_sid != vals['account_sid'] for rec in self):
-            vals['twilio_sms_ie_key'] = False
-            vals['display_twilio_sms_ie_secret'] = False
+            # A new account can be configured in one save, but must never
+            # inherit either half of the regional credentials.
+            if not (vals.get('display_twilio_sms_ie_secret') or '').strip('*'):
+                vals['twilio_sms_ie_key'] = False
+                vals['display_twilio_sms_ie_secret'] = False
+            elif not vals.get('twilio_sms_ie_key'):
+                raise ValidationError('Enter the new account’s IE1 key SID and secret together.')
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_', 'twilio_sms_ie_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)

@@ -169,6 +169,20 @@ class TestSmsRegion(ServiceCommon):
         self.assertFalse(self.settings.twilio_sms_ie_key or self.settings.sudo().twilio_sms_ie_secret)
         self.assertFalse(self.api.changes)
 
+    def test_new_account_needs_both_halves_of_the_regional_key(self):
+        new_key = 'SK' + 'c' * 32
+        with self.assertRaisesRegex(ValidationError, 'together'), self.env.cr.savepoint():
+            self.settings.write({'account_sid': OTHER, 'display_twilio_sms_ie_secret': 'new'})
+        self.settings.write({'account_sid': OTHER, 'twilio_sms_ie_key': new_key,
+                             'display_twilio_sms_ie_secret': 'new'})
+        self.assertEqual(self.settings.display_twilio_sms_ie_secret, '****')
+        client = self.settings._twilio_client(ie_sms=True, migration=True)
+        self.assertEqual((client.account_sid, client.username, client.password), (OTHER, new_key, 'new'))
+        self.settings.write({'account_sid': ACCOUNT, 'twilio_sms_ie_key': new_key,
+                             'display_twilio_sms_ie_secret': '****'})
+        self.assertFalse(self.settings.twilio_sms_ie_key or self.settings.sudo().twilio_sms_ie_secret)
+        self.assertFalse(self.api.calls)
+
     def test_us1_read_only_without_a_second_credential(self):
         self.settings.twilio_sms_ie_key = False
         self.assertFalse(self.compare())

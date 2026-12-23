@@ -1407,7 +1407,8 @@ through `connect.message.action_twilio_chatter_reply`.
 from US1 with account credentials. A separate, optional admin-entered
 `twilio_sms_ie_key` and protected `twilio_sms_ie_secret` enable regional
 preflight and take precedence over the normal IE1 SMS pair. The pair is
-cleared on an account change. A review targets one PN or one SC with its
+cleared on an account change unless a complete replacement is supplied.
+A review targets one PN or one SC with its
 country. It prepares the target webhook or changes `messagingRegion`.
 Publication requires a fresh comparison of ownership, target webhooks,
 both pools, the Voice region and local pending sends. A separate action

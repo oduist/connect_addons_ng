@@ -39,9 +39,9 @@ of the sender itself leaves the Voice region and Odoo settings unchanged.
    or enter the SC SID and country. Select the destination region and
    **Move SMS traffic**. **Compare route** reads the existing region.
 2. To prepare a move, enter a dedicated IE1 SMS API key pair for the same
-   account. This pair takes precedence for SMS in IE1. It is cleared if
-   you change accounts. Save the settings and verify the webhook credentials
-   for the destination.
+   account. This pair takes precedence for SMS in IE1. Changing accounts
+   clears the old pair. You can enter both new values in the same save.
+   Verify the webhook credentials for the destination.
 3. Select **Prepare target webhook**. Compare, review and publish that
    change first, using **Allow routing changes in Twilio** and **Apply
    route in Twilio**. Connect verifies the sender in both regions. This
