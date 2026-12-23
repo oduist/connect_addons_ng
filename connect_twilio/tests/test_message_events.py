@@ -123,10 +123,23 @@ class TestMessageEvents(TwilioTestCommon):
     def test_preview_uses_default_us_messaging_hosts_only_in_us1(self):
         for region in ('us1', 'ie1'):
             client = MagicMock(region=region, edge='ashburn' if region == 'us1' else 'dublin')
-            with patch.object(type(self.settings), 'get_client', side_effect=[self.client, client]):
-                self.settings.search([], limit=1).action_twilio_preview()
+            settings = self.settings.search([], limit=1)
+            settings.twilio_region = region
+            with patch.object(type(settings), 'get_client', side_effect=[self.client, client]), \
+                    patch.object(type(settings), '_twilio_client', return_value=client) as regional:
+                settings.action_twilio_preview()
+            if region == 'ie1':
+                regional.assert_called_once_with(ie_sms=True)
+            else:
+                regional.assert_not_called()
             self.assertEqual(client.edge, None if region == 'us1' else 'dublin')
             self.assertEqual(client.region, None if region == 'us1' else 'ie1')
-            client.messaging.v2.channels_senders.page.assert_called_once_with(
-                page_size=50, channel='whatsapp')
+            client.messaging.v1.services.page.assert_called_once_with(page_size=50)
+            if region == 'us1':
+                client.messaging.v2.channels_senders.page.assert_called_once_with(
+                    page_size=50, channel='whatsapp')
+                client.content.v1.contents.page.assert_called_once_with(page_size=50)
+            else:
+                client.messaging.v2.channels_senders.page.assert_not_called()
+                client.content.v1.contents.page.assert_not_called()
             client.messages.create.assert_not_called()

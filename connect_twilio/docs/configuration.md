@@ -46,21 +46,29 @@ Find these in the [Twilio Console](https://console.twilio.com/):
 Changing the **Region** automatically resets the **Edge** to a sensible default
 (`us1 → ashburn`, `ie1 → dublin`, `au1 → sydney`). You can then override it.
 
+For [SMS in Ireland](admin/messaging-services.md#regional-sms), enter a key
+pair created in IE1. SMS uses Dublin even if you choose a different Voice
+edge. AU1 has no messaging in Connect. Selecting a region here does not
+move inbound routes, old messages or existing credentials.
+
 ## Options
 
 | Field | Default | Description |
 |-------|---------|-------------|
 | **Auto-sync managed changes** | Off | Publish edits to managed TwiML apps, verified caller ID names and SIP passwords. Upgrades keep the existing choice. |
-| **Fetch Call Prices** | Off | After each call completes, fetch its cost from the Twilio API (populated by a scheduled job — see [Maintenance](maintenance.md#scheduled-jobs)). |
+| **Fetch Call Prices** | Off | Retrieve the connection cost of each verified Twilio leg after it ends. See [Maintenance](maintenance.md#scheduled-jobs) for retries and limits. |
 | **Verify Twilio Requests** | On | Check the account and signature on Webhooks. Keep enabled. |
 
 ## Syncing the Twilio account
 
-**Preview account** checks the first page of seven resources. A result of
+**Preview account** checks the first page of up to seven resources. A result of
 **50+** means more pages are available. An unavailable resource does not
-hide the other counts. This check creates no records or webhooks.
+hide the other counts. Calls unavailable in this region are marked as
+skipped. A full import in IE1 or AU1 includes numbers with their DID caller
+IDs and skips verified external caller IDs, WhatsApp and Content. This check
+creates no records or webhooks.
 
-REST uses the account Auth Token when present, otherwise the API key pair
+Except for IE1 SMS, REST prefers the Auth Token, then the API key pair
 and Account SID. WhatsApp sender import and routing require the account
 Auth Token because sender responses omit the account SID. With a key
 pair alone choose another import scope. Configure [webhook verification](webhooks-security.md#signature-validation)
@@ -104,7 +112,8 @@ No import publishes URLs, creates credentials or deletes resources.
 
 Connect leaves an existing fallback unchanged when no fallback is set in
 Odoo. It refuses to replace a trunk or an application already controlling
-the selected number. SMS routing requires a capable number in US1.
+the selected number. SMS callbacks need an SMS-capable number in US1 or IE1. Changing where
+Twilio processes SMS is a [separate reviewed change](admin/messaging-services.md#move-an-sms-sender).
 TwiML applications and SIP domains have their own link and creation actions.
 
 ## Account balance

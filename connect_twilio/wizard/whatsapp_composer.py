@@ -2,6 +2,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from ..models.twilio_api import require_us1
 from ..models.whatsapp import address, is_bsuid, is_phone
 
 
@@ -34,6 +35,14 @@ class ConnectWhatsappComposer(models.TransientModel):
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
+    twilio_can_locate = fields.Boolean(compute='_compute_twilio_options')
+    twilio_send_location = fields.Boolean('Share a location', copy=False)
+    twilio_place_name = fields.Char('Place name', copy=False)
+    twilio_latitude = fields.Char('Latitude', copy=False)
+    twilio_longitude = fields.Char('Longitude', copy=False)
+    twilio_location_label = fields.Char('Address or label', copy=False)
+
+    @api.depends_context('company')
     @api.depends('content_template_id')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
@@ -41,6 +50,8 @@ class ConnectWhatsappComposer(models.TransientModel):
         self.twilio_can_shorten = bool(service and service.link_enabled and service._shortening_ready())
         self.twilio_service_label = service.friendly_name if service else False
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
+        self.twilio_can_locate = (settings.get_param('twilio_wa_locations')
+                                  and settings.get_param('twilio_verify_requests'))
         for wizard in self:
             template = wizard.content_template_id
             wizard.twilio_request = template.is_contact_request or template.is_call_request
@@ -49,6 +60,7 @@ class ConnectWhatsappComposer(models.TransientModel):
 
     @api.model
     def default_get(self, fields_list):
+        require_us1(self.env, 'WhatsApp')
         vals = super().default_get(fields_list)
         ctx = dict(self.env.context or {})
         res_model = ctx.get('default_res_model', ctx.get('active_model'))
@@ -137,16 +149,21 @@ class ConnectWhatsappComposer(models.TransientModel):
         self.ensure_one()
         if not self.phone:
             raise ValidationError('Recipient number is required')
-        if not self.content_template_id and not self.twilio_upload_ids and not (self.body and self.body.strip()):
-            raise ValidationError('Message body is required')
         kwargs = {}
+        if self.twilio_send_location:
+            if not self.twilio_can_locate:
+                raise ValidationError('Enable location sharing and webhook verification for this company.')
+            kwargs['location'] = {'latitude': self.twilio_latitude, 'longitude': self.twilio_longitude,
+                                  'label': self.twilio_location_label}
+        elif not self.content_template_id and not self.twilio_upload_ids and not (self.body and self.body.strip()):
+            raise ValidationError('Message body is required')
         if self.twilio_upload_ids:
             kwargs['composer_id'] = self.id
         if self.twilio_shorten_urls:
             kwargs['shorten'] = True
         if self.twilio_send_at:
             kwargs['send_at'] = self.twilio_send_at
-        body_to_send = self.body
+        body_to_send = self.twilio_place_name if self.twilio_send_location else self.body
         if self.content_template_id and not self.content_template_id.sid:
             raise ValidationError('Create the template in Twilio before sending.')
         if self.content_template_id:

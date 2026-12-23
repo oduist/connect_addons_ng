@@ -6,7 +6,7 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
-from .twilio_api import callback_url, reload_form, request, valid_sid, verified_callbacks
+from .twilio_api import callback_url, region, reload_form, request, valid_sid, verified_callbacks
 from .voice_history import ADMIN
 
 
@@ -33,7 +33,7 @@ class Channel(models.Model):
     @api.depends('status', 'to', 'caller', 'called', 'twilio_account_sid', 'call', 'sid')
     def _compute_sdk_available(self):
         settings = self.env['connect.settings']
-        enabled = settings.get_param('twilio_sdk_messages')
+        enabled = region(self.env) != 'au1' and settings.get_param('twilio_sdk_messages')
         account = settings.get_param('account_sid')
         for leg in self:
             leg.twilio_sdk_available = bool(
@@ -46,7 +46,7 @@ class Channel(models.Model):
 
     def _twilio_browser_resource(self):
         settings = self._twilio_admin_leg()
-        if not settings.get_param('twilio_sdk_messages') or not self.twilio_sdk_available:
+        if region(self.env) == 'au1' or not settings.get_param('twilio_sdk_messages') or not self.twilio_sdk_available:
             raise UserError('Enable Voice SDK notes and choose an active Twilio browser channel.')
         verified_callbacks(self.env)
         client = settings.get_client()
@@ -78,6 +78,8 @@ class Channel(models.Model):
         # stop an existing subscription.
         settings = self._twilio_admin_leg()
         if self.twilio_sdk_subscription:
+            if region(self.env) == 'au1':
+                raise ValidationError('Switch to the original Voice SDK region to remove this subscription.')
             if not valid_sid(self.twilio_sdk_subscription, 'ZY'):
                 raise ValidationError('Invalid subscription SID.')
             resource = settings.get_client().calls(self.sid).user_defined_message_subscriptions(

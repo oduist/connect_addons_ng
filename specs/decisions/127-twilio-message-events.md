@@ -1,4 +1,4 @@
-# 104 — Twilio delivery receipts and WhatsApp calling permissions
+# 127 — Twilio delivery receipts and WhatsApp calling permissions
 
 ## Problem
 
@@ -76,3 +76,38 @@ user can deliberately send two identical messages.
 Retain Feedback enrollment on a retry. Require a fresh choice of time for
 a failed scheduled send. Its previous time can have passed and immediate
 delivery might be inappropriate. Never reuse an upload URL.
+
+## WhatsApp session locations
+
+The ordinary Message resource is insufficient to reconstruct a location
+from a body or to prove that a particular point was sent. Accept coordinates
+only on the original verified WhatsApp webhook or an explicit immediate
+operator send. Require a per-company switch for both directions, a trusted
+service window and an explicit choice of point for sending. Do not mix
+locations with templates, uploads, scheduled sends or link tracking.
+
+Store the point and descriptive text as protected provider data. The ledger
+body and chatter carry a generic marker. Compute the location details for
+operators after checking both the message and the associated document.
+Opening a card makes no request to a map provider. Do not silently retry
+a point as text, match a lost submission by its label, or recover coordinates
+from a later API response. Suppress storage if routing is ambiguous.
+
+## Existing exclusions and rejected attempts
+
+The Twilio path of the SMS composer sends through the provider dispatcher,
+so it does not pass through Odoo's standard SMS exclusion step. Respect the
+active Odoo phone blacklist before submitting SMS, MMS or RCS with a phone
+fallback. Require one international address at the provider boundary. Check
+again from the new cursor before delivering uploaded files. For direct
+requests, put the exclusion check inside the paid request guard so a database
+retry can still record a response already accepted by Twilio.
+
+A 21610 rejection belongs to the failed attempt. Never offer to repeat that
+attempt. A caller may compose a new message after consent is restored.
+Do not turn this rejection into a database-wide blacklist entry or infer new
+consent from a reply. This change only reads existing Odoo exclusions. It
+does not write preferences, change Twilio's own opt-out handling or cancel
+existing schedules. WhatsApp has its own addressing and permission flow.
+Only the original sender or an administrator with access to the receipt and
+its document gets a warning about an existing Odoo exclusion on that receipt.

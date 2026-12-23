@@ -96,6 +96,8 @@ class TypingIndicator(models.Model):
 
     def _typing_data(self):
         self.ensure_one()
+        if not self._twilio_same_region():
+            raise ValidationError('Check the Messaging region on the original message.')
         self.check_access('read')
         settings = self.env['connect.settings']
         if (not self.env.su and not self.env.user.has_group('connect.group_user')

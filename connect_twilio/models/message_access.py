@@ -34,14 +34,18 @@ class MessageAccess(models.Model):
         records = super().create(vals_list)
         # Check the final values, including defaults supplied through RPC context.
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
-                rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
+                rec.account_sid or rec.twilio_message_region or rec.messaging_service_sid
+                or rec.twilio_company_id or rec.twilio_unmatched or rec.twilio_opt_out_type
+                or rec.twilio_validity_period or rec.twilio_smart_encoding or rec.twilio_as_mms
+                or rec.twilio_discard_body or rec.twilio_obfuscate_phone
+                or rec.twilio_attempt or rec.twilio_sent_at or rec.twilio_num_segments or rec.twilio_reported_price
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
                 or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration
                 or rec.twilio_delivery_channel or rec.twilio_rcs_fallback or rec.twilio_rcs_route
                 or rec.twilio_rcs_senders or rec.twilio_rcs_observed or rec.twilio_rcs_media or rec.twilio_rcs_content
                 or rec.twilio_rcs_alternatives or rec.twilio_button_text or rec.twilio_button_type
-                or rec.twilio_button_payload
+                or rec.twilio_button_payload or rec.twilio_has_location or rec.twilio_location_data
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records
@@ -132,6 +136,7 @@ class MessageAccess(models.Model):
             return {sender}, []
         history = [
             ('account_sid', '=', values['account_sid']), ('message_type', '=', 'WhatsApp'),
+            ('twilio_message_region', 'in', [False, 'us1']),
             ('direction', '=', 'incoming'), ('to_number', '=', values['to_number']),
             ('twilio_identity_verified', '=', True),
             ('twilio_wa_registration', '=', values['twilio_wa_registration']),

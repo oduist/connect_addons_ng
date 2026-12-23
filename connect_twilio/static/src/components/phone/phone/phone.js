@@ -8,6 +8,8 @@ import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {session} from "@web/session"
+import {voiceDiagnostic} from "./diagnostics"
 import {listenForVoiceNotes} from "./voice_notes"
 import {prepareWhatsappDial} from "./whatsapp_dial"
 
@@ -21,27 +23,6 @@ const LOG_PREFIX = '[Connect Phone]'
 const clog = (...args) => console.log(LOG_PREFIX, ...args)
 const cwarn = (...args) => console.warn(LOG_PREFIX, ...args)
 const cerror = (...args) => console.error(LOG_PREFIX, ...args)
-
-// Human-readable hints for the most common Twilio Voice error codes so the
-// reason a phone won't connect is obvious straight from the console.
-function explainTwilioError(error) {
-    const code = error && error.code
-    const hints = {
-        20101: 'Invalid Access Token — check Twilio API Key/Secret and Account SID in Connect settings.',
-        20104: 'Access Token expired — the token TTL elapsed; it should auto-refresh.',
-        31005: 'Connection error (transport/WebSocket to Twilio failed) — check network/firewall/proxy and that wss to Twilio is allowed.',
-        31009: 'Transport error — no transport available to send the message.',
-        31201: 'Error acquiring microphone — no audio input device available.',
-        31202: 'Microphone permission denied by the user/browser.',
-        31208: 'Microphone permission prompt was dismissed — grant mic access for this site.',
-        31402: 'Media acquisition failed — the browser could not get the microphone (permissions, no device, or it is used by another app). This is the #1 reason an outgoing call ends instantly.',
-        31003: 'ICE connection failed — media path could not be established (NAT/firewall blocking UDP/media).',
-        31000: 'General/unknown Twilio Voice error.',
-        31204: 'Access Token: invalid signature.',
-        31205: 'Access Token expired.',
-    }
-    return hints[code] || (error && error.explanation) || ''
-}
 
 export class Phone extends Component {
     static template = 'connect_twilio.phone'
@@ -483,6 +464,10 @@ export class Phone extends Component {
         return screen === 'keypad' || screen === 'contacts' || screen === 'dtmf'
     }
 
+    get twilioShortcuts() {
+        return session.connect_twilio_shortcuts || {}
+    }
+
     get showDialActions() {
         return this.screen === 'keypad' ||
             (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
@@ -675,7 +660,7 @@ export class Phone extends Component {
                 number,
             }])
         } catch (error) {
-            cerror('Forwarding the call failed:', error)
+            cerror('Forwarding the call failed.', voiceDiagnostic(error))
             this.notification.add(error.message || String(error),
                 {title: 'Forward', type: 'danger'})
             return
@@ -702,7 +687,7 @@ export class Phone extends Component {
         // user is owed an explanation instead.
         const phone = (props && props.phone ? String(props.phone) : '').trim()
         if (!phone) {
-            cwarn('Refusing to place a call with no number.', props)
+            cwarn('Refusing to place a call with no number.')
             this.notification.add('That contact has no number to call.',
                 {title: 'Connect', type: 'warning'})
             return
@@ -835,7 +820,7 @@ export class Phone extends Component {
                 if (attempt < attempts - 1) {
                     continue
                 }
-                console.warn('Recording state sync failed:', error)
+                cwarn('Recording state sync failed.')
                 this.state.recordingState = 'error'
                 this.state.recordingError = error.message || String(error)
                 this._broadcastRecordingState()
@@ -921,7 +906,7 @@ export class Phone extends Component {
         const result = await this.orm.call('connect.user', 'get_client_token')
         const {token, error} = result || {}
         if (error) {
-            cerror('get_client_token returned an error:', error)
+            cerror('Could not renew the web phone token. Check Twilio credentials.')
             return
         }
         if (token) {
@@ -939,35 +924,25 @@ export class Phone extends Component {
             return
         }
 
-        // Log what we start with: a missing/empty token means the server
-        // (connect.user.get_client_token) refused — usually client not
-        // enabled, or username/domain/TwiML app missing in Connect settings.
-        clog('Initializing Twilio Device', {
-            tokenPresent: !!self.token,
-            tokenLength: self.token ? String(self.token).length : 0,
-            edge: self.edge,
-        })
+        clog('Initializing Twilio Device')
         if (!self.token) {
             cerror('No Twilio access token — cannot connect. Check the user is Client Enabled and that Twilio username/domain/TwiML app are configured.')
         }
 
-        // logLevel: 2 = "info" (loglevel scale: 0 trace, 1 debug, 2 info,
-        // 3 warn, 4 error, 5 silent). At info the Twilio SDK itself logs
-        // registration and connection lifecycle so "registered"/"connecting"
-        // messages are visible when diagnosing a phone that won't connect.
+        // Own the diagnostic messages. The SDK can log full signaling payloads.
         self.userAgent = new Twilio.Device(self.token, {
             edge: self.edge,
-            logLevel: 2,
+            logLevel: "silent",
             codecPreferences: ["opus", "pcmu"]
         })
 
         // Device lifecycle: these tell you exactly how far the connection got.
         self.userAgent.on('registering', () => {
-            clog('Device registering… (edge:', self.userAgent.edge, ')')
+            clog('Device registering…')
         })
         self.userAgent.on('registered', () => {
             self.state.registered = true
-            clog('Device REGISTERED — web phone is connected to Twilio (identity:', self.userAgent.identity, ', edge:', self.userAgent.edge, ')')
+            clog('Device REGISTERED — web phone is connected to Twilio.')
         })
         self.userAgent.on('unregistered', () => {
             self.state.registered = false
@@ -981,13 +956,7 @@ export class Phone extends Component {
         })
 
         self.userAgent.on('error', (error) => {
-            // Always surface the full error with a decoded reason.
-            cerror('Device error:', {
-                name: error && error.name,
-                code: error && error.code,
-                message: error && error.message,
-                reason: explainTwilioError(error),
-            }, error)
+            cerror('Device error:', voiceDiagnostic(error))
             if (error.name === 'AccessTokenExpired') {
                 clog('AccessTokenExpired — refreshing token…')
                 self.updateToken().then()
@@ -1096,7 +1065,7 @@ export class Phone extends Component {
                 try {
                     await self.searchPartner(phoneNumber)
                 } catch (error) {
-                    console.warn("Caller lookup failed", error)
+                    cwarn('Caller lookup failed.')
                 }
                 if (ended || self.session !== session) return
             }
@@ -1124,12 +1093,7 @@ export class Phone extends Component {
         self.userAgent.register().then(() => {
             clog('device.register() resolved (registration accepted).')
         }).catch((error) => {
-            cerror('device.register() FAILED — web phone did not connect:', {
-                name: error && error.name,
-                code: error && error.code,
-                message: error && error.message,
-                reason: explainTwilioError(error),
-            }, error)
+            cerror('device.register() FAILED — web phone did not connect:', voiceDiagnostic(error))
         })
     }
 
@@ -1166,22 +1130,14 @@ export class Phone extends Component {
         // A call needs microphone access (getUserMedia). If the device is not
         // registered, or the mic can't be acquired, connect() throws here —
         // this is the most common "call ends instantly" failure.
-        clog('Placing outgoing call', {
-            to: phoneNumber,
-            deviceState: self.userAgent && self.userAgent.state,
-        })
+        clog('Placing outgoing call')
         if (self.userAgent && self.userAgent.state !== 'registered') {
             cwarn('Placing a call while device is not "registered" (state:', self.userAgent && self.userAgent.state, ') — the call may fail.')
         }
         try {
             self.session = await self.userAgent.connect({params})
         } catch (error) {
-            cerror('Failed to start outgoing call — connect() threw:', {
-                name: error && error.name,
-                code: error && error.code,
-                message: error && error.message,
-                reason: explainTwilioError(error),
-            }, error)
+            cerror('Failed to start outgoing call — connect() threw:', voiceDiagnostic(error))
             self.state.phone_status = self.status.ended
             await self.setCallStatus('Failed')
             await self.endCall()
@@ -1192,12 +1148,7 @@ export class Phone extends Component {
         self.listenForVoiceNotes(self.session)
         // Surface call-level errors (e.g. media/ICE failures) during the call.
         self.session.on("error", function (error) {
-            cerror('Call error:', {
-                name: error && error.name,
-                code: error && error.code,
-                message: error && error.message,
-                reason: explainTwilioError(error),
-            }, error)
+            cerror('Call error:', voiceDiagnostic(error))
         })
 
         self.session.on("accept", async function () {
