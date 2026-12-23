@@ -52,3 +52,9 @@ messaging_v2,CreateChannelsSender,body,webhook,Другой шаг,Привяз�
 messaging_v2,ListChannelsSender,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
 
 voice_v3,ListV3Transcriptions,query,createdAfter createdBefore languageCode status,Другой шаг,Для поиска потерянного ответа проверяются все состояния и языки заданий по источнику. Ограничение периода может скрыть нужную запись.
+
+insights_v1,FetchAccountSettings,query,SubaccountSid,Изоляция,Настройки читаются для настроенного аккаунта без переключения на дочерний.
+insights_v1,UpdateAccountSettings,body,SubaccountSid,Изоляция,Подтверждённое изменение действует только в настроенном аккаунте.
+insights_v1,ListCallSummaries ListConference,query,Subaccount,Изоляция,Поиск не переключает аккаунт через фильтры.
+insights_v1,ListConferenceParticipant,query,Events Label ParticipantSid,Другой шаг,Для сопоставления по Call SID загружается полный состав конференции без ограничения по имени и событиям.
+insights_v1,FetchConferenceParticipant,query,Events Metrics,По умолчанию,Сохраняются только возвращённые числовые показатели и счётчики действий. Отдельные фильтры не передаются.

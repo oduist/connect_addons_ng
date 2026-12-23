@@ -59,3 +59,10 @@ from . import rcs_route
 from . import rcs_content
 from . import rcs
 from . import shortcuts
+
+from . import insights_settings
+from . import insights_call
+from . import insights_conference
+from . import insights_report
+
+from . import dialing_permissions

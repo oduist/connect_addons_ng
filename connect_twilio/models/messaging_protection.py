@@ -136,7 +136,7 @@ class MessagingProtection(models.Model):
     twilio_manage_protection = fields.Boolean('Allow changes to Twilio risk controls', groups=ADMIN)
     twilio_protection_kind = fields.Selection(FEATURES, 'Review', default='geo', groups=ADMIN)
     twilio_protection_goal = fields.Selection([('read', 'Check current state'), ('on', 'Enable or add'),
-                                               ('off', 'Disable or remove')], 'Change', default='read', groups=ADMIN)
+                                               ('off', 'Disable or remove')], 'Messaging protection change', default='read', groups=ADMIN)
     twilio_protection_country = fields.Char('Country (ISO)', size=2, groups=ADMIN)
     twilio_protection_address = fields.Char('Number or prefix', groups=ADMIN)
     twilio_protection_date = fields.Date('Report date (UTC)', groups=ADMIN)
