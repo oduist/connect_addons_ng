@@ -1646,6 +1646,23 @@ ACLs and existing receipt fields are unchanged. Service name and confirmed
 sender are optional columns in the message list. Local failures show only
 fixed guidance and omit empty Twilio codes.
 
+### Service-scoped SMS privacy (ADR-111)
+
+`allow_sms_redaction` is local to a linked US1 service, defaults off and
+resets on unbinding. The SMS composer and the ledger expose `twilio_discard_body`
+and `twilio_obfuscate_phone`. The dispatcher requires a verified service and an
+immediate SMS without attachments, tracking, scheduling, templates or MMS.
+It requests only `ContentRetention=discard` and/or `AddressRetention=obfuscate`.
+A live service read must report Sticky Sender off for obfuscation. Retry
+preserves the original choices and performs the checks again.
+
+The ordinary recipient comparison remains exact. A verified status callback
+or the read-only outbound API refresh can accept an exact four-digit mask
+on an existing US1 SMS receipt with the same account, message and service
+SIDs and a requested phone mask. The sender checks still apply. The adapter
+never constructs a new binding from a mask, relaxes a write guard or replaces
+the destination in Odoo. Unconfirmed privacy requests exclude manual matching.
+
 ### Existing phone exclusions (ADR-104)
 
 SMS, MMS and RCS accept one E.164 destination. Before submission the adapter

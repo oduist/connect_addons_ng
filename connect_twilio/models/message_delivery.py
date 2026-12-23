@@ -52,6 +52,8 @@ class MessageDelivery(models.Model):
     twilio_feedback = fields.Selection([('pending', 'Awaiting customer action'), ('confirmed', 'Confirmed')],
                                        string='Feedback', readonly=True, copy=False)
 
+    twilio_discard_body = fields.Boolean('Text redaction requested', readonly=True, copy=False)
+    twilio_obfuscate_phone = fields.Boolean('Phone redaction requested', readonly=True, copy=False)
     twilio_exclusion_notice = fields.Char('Delivery restriction', compute='_compute_twilio_exclusion_notice')
 
     @api.depends_context('uid', 'company')
@@ -212,6 +214,11 @@ class MessageDelivery(models.Model):
             def submit():
                 if not whatsapp:
                     check_phone_recipient(self.env, recipient)
+                if sms and (sms.discard_body or sms.obfuscate_phone):
+                    selected_service = settings.with_company(company)._delivery_service(False)
+                    if not selected_service:
+                        raise ValidationError('Choose a US1 Messaging Service for SMS redaction.')
+                    selected_service._check_sms_redaction(company, service, sms.obfuscate_phone)
                 if as_mms:
                     selected_service = settings.with_company(company)._delivery_service(False)
                     if not selected_service:
@@ -259,6 +266,10 @@ class MessageDelivery(models.Model):
         identity = {}
         selected = payload.get('messaging_service_sid')
         to, source = getattr(sent, 'to', None), getattr(sent, 'from_', None)
+        if (payload.get('address_retention') or payload.get('content_retention')) and (
+                to != payload['to'] or not selected or getattr(sent, 'messaging_service_sid', None) != selected):
+            # A mask in the initial response cannot establish recipient ownership.
+            return unknown
         if not selected:
             # Even without a service, never pair another recipient's usage or
             # address with this document. Omitted addresses do not prove a price.
