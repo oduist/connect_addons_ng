@@ -122,6 +122,7 @@ class TestBulkExport(TwilioTestCommon):
         other = self.env[EXPORT].with_context(default_job_sid='fake', default_state='complete').create({})
         self.assertFalse(other.job_sid)
         self.assertEqual(other.state, 'draft')
+        self.assertEqual((other.start, other.end), (bulk_jobs.last_day(), bulk_jobs.last_day()))
         self.assertFalse(self.api.calls or self.files.called)
 
     def test_review_date_limits_flags_and_cancel(self):

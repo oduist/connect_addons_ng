@@ -51,7 +51,7 @@ def _details(record, details):
                 or days is not None and (not isinstance(days, list) or len(days) != count)):
             raise UserError(INVALID)
         for day in days or []:
-            if day in seen or not record.start <= iso_day(day) <= record.end:
+            if not record.start <= iso_day(day) <= record.end or day in seen:
                 raise UserError(INVALID)
             seen.add(day)
         if count:
