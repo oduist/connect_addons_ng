@@ -142,6 +142,9 @@ have posting access on the selected chatter target before sending.
 | `_compute_direction()` | Received Bird messages are incoming, all other Bird messages are outgoing. Other providers use the inherited compute. |
 | `action_retry()` | Retry failed Bird messages with the original template, channel and stored sender where available. Delegate other records to the inherited method. |
 
+The shared receipt form hides empty Bird Message ID and Bird Number
+fields, including on receipts from other providers.
+
 #### `connect.user` — models/user.py
 
 | Field | Type | Notes |
@@ -202,7 +205,9 @@ POST /bird/webhook   (type='http', auth='public', csrf=False, readonly=False)
 ## Wizards
 
 - `sms.composer` uses the corrected number from the single-contact form.
-  Bird appends SMS-capable senders only for Connect users. Other providers,
+  `bird_can_send_sms` hides the sender selector unless Bird is active.
+  Only Connect users can select an SMS-capable Bird number. The adapter
+  runs `_check_composer_provider` before delivery. Other providers,
   non-Connect users and bulk sends continue through the inherited method.
 - `connect.bird.whatsapp_composer` serves both contact template actions.
   Its `product` selection filters the template picker and determines sender

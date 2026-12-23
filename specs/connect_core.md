@@ -308,6 +308,15 @@ Order: `create_date DESC`
 | `send(recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs)` | Messaging dispatcher terminal (mirror of `originate_call()`). Provider modules override: each handles the message when `connect.settings._get_message_provider()` returns its key, otherwise falls through to `super()`. The core base raises a `UserError` when no provider can handle the message. |
 | `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
 
+8x8 and Infobip contribute addresses to the shared direction calculation
+alongside Twilio and Telnyx. Infobip includes its WhatsApp senders. A
+provider switch changes the composer choices without reclassifying the
+history. Each adapter hides its own sender control when inactive, including
+`eightx8_can_send_sms`, `infobip_can_send_sms` and `bird_can_send_sms`.
+This leaves automatic pools free to omit the manual selector. The 8x8, Infobip and Vonage retry adapters delegate to `super()`
+unless selected and validate the batch before dispatch. The check relies
+on provider identifiers available on the original receipts.
+
 `composer_numbers` resolves the selected provider and reads its numbers
 through the caller's ORM permissions. The 8x8 composer adds the default
 alphanumeric sender only for 8x8 users with number access.
