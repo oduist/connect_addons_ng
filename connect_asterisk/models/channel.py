@@ -237,14 +237,16 @@ class Channel(models.Model):
             self.env['connect.call'].process_call_event(channel)
             return channel.id
 
-        endpoint = self.env['connect.asterisk.endpoint'].get_endpoint_by_channel(
-            channel_name)
+        phones = self.env['connect.asterisk.endpoint'].sudo()
+        plan = phones._applied_phone_plan()
+        endpoint = phones.get_endpoint_by_channel(channel_name)._owned_phones(plan, at=_event_time(event))
         connect_user = endpoint.connect_user_id if endpoint else None
         params = {
             'sid': sid,
             'caller': event.get('CallerIDNum') or '',
             'called': event.get('Exten') or '',
             'to': event.get('Exten') or '',
+            'resolve_pbx_users': plan is None,
             'status': 'ringing',
             'call_type': 'phone',
         }
@@ -274,6 +276,8 @@ class Channel(models.Model):
             params['technical_direction'] = 'inbound'
             if connect_user:
                 params['caller_pbx_user_id'] = connect_user.id
+                if plan is not None:
+                    params['called_pbx_user_id'] = phones._managed_destination(plan, params['called'])
         carrier = (params['technical_direction'] == 'inbound'
                    and channel_name.startswith('PJSIP/provider-')
                    and settings.get_param('asterisk_managed'))

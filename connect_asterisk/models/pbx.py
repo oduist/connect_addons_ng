@@ -499,6 +499,15 @@ class Revision(models.Model):
         settings._check_managed()
         spec = json.loads(self.snapshot)
         settings._check_capabilities(spec)
+        phones = {e.asterisk_sip_user: e for e in self.env['connect.asterisk.endpoint'].sudo().search([])}
+        for dest in spec['destinations']:
+            for peer in dest.get('peers', []):
+                phone = phones.get(peer['login'])
+                if (not phone or not phone.connect_user_id.active
+                        or (phone.connect_user_id.user.id or None) != dest.get('owner')
+                        or phone.asterisk_sip_password != peer['password']):
+                    raise ValidationError('This revision contains a retired phone or credential. '
+                                          'Publish the current employee and device settings instead.')
         self._publish(spec, self.calendar_ids, f'Restore #{self.id}')
 
     @api.model

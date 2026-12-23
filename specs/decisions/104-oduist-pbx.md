@@ -322,3 +322,13 @@ queue. Pass the original UTC time to the common ledger on creation
 Use the same call start for the supervisor's elapsed time and reporting
 periods. Restarting a PBX or draining its outbox cannot start a second
 conversation or reset its clock.
+
+### Employee reassignment
+
+A saved draft can revoke access immediately. Grant access to an existing
+managed phone only when its current owner also appears in the acknowledged
+phone plan. Rotate the device secret when either side of the employee
+link changes. Do not reactivate retired credentials by restoring an old
+plan. The recorded user on a call leg remains historical, even if the
+employee changes before Hangup. A SIP login identifies a device only on
+its own channel. Numeric destinations belong to the published dialplan.

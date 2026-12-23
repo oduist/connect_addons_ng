@@ -41,6 +41,8 @@ class User(models.Model):
         changed = self.filtered(lambda u: u.user.id != vals['user']) if 'user' in vals else self.browse()
         result = super().write(vals)
         if changed:
+            if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+                changed.sudo().with_context(active_test=False).asterisk_endpoint_ids._change_owner()
             self.env['connect.asterisk.exten'].sudo().search([
                 ('user_id', 'in', changed.ids), ('kind', '=', 'user'),
             ])._reset_personal_settings()
@@ -72,10 +74,16 @@ class User(models.Model):
             return super().get_user_by_uri(userinfo)
         match = RE_SIP_URI.search(userinfo)
         name = match.group(1) if match else userinfo
-        endpoint = self.env['connect.asterisk.endpoint'].sudo().search(
-            [('asterisk_sip_user', '=', name)], limit=1)
+        phones = self.env['connect.asterisk.endpoint'].sudo()
+        plan = phones._applied_phone_plan()
+        if plan is not None and not match:
+            owner = phones._managed_destination(plan, name)
+            return self.sudo().browse(owner) if owner else super().get_user_by_uri(userinfo)
+        endpoint = phones.search([('asterisk_sip_user', '=', name)], limit=1)._owned_phones(plan)
         if endpoint and endpoint.connect_user_id:
             return endpoint.connect_user_id
+        if plan is not None:
+            return super().get_user_by_uri(userinfo)
         user = self.sudo().search([('asterisk_exten_number', '=', name)], limit=1)
         if user:
             return user

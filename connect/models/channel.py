@@ -185,7 +185,7 @@ class Channel(models.Model):
             if params.get('caller_pbx_user_id'):
                 caller_pbx_user = self.env['connect.user'].browse(
                     params['caller_pbx_user_id'])
-            elif params.get('caller'):
+            elif params.get('caller') and params.get('resolve_pbx_users', True):
                 caller_pbx_user = self.env['connect.user'].get_user_by_uri(
                     params['caller'])
 
@@ -198,7 +198,7 @@ class Channel(models.Model):
             if params.get('called_pbx_user_id'):
                 called_pbx_user = self.env['connect.user'].browse(
                     params['called_pbx_user_id'])
-            elif params.get('called'):
+            elif params.get('called') and params.get('resolve_pbx_users', True):
                 called_pbx_user = self.env['connect.user'].get_user_by_uri(
                     params['called'])
 

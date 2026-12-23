@@ -231,6 +231,11 @@ Order: `id desc`
 | `_dispatch_softphone_recording(payload, action)` | Shared dispatcher behind the three RPCs: routes to the provider hook `_softphone_recording_<action>_<provider>` (from `payload['provider']`), else answers unsupported. |
 | `_softphone_recording_payload(supported=True)` / `_softphone_recording_unsupported()` | Build the normalized state/support payload returned to the softphone. |
 
+Set `resolve_pbx_users=False` on a normalized event when the adapter
+supplies explicit user IDs and bare numbers must not be interpreted as
+provider login names. Answer attribution uses the account saved on the
+answering leg even when its PBX user has since changed accounts.
+
 **What `process_channel_event()` refuses to overwrite.** Click-to-call creates
 the outgoing leg itself and knows two things the provider's status callback for
 that same leg cannot report, because the leg is an ordinary voice call to the

@@ -59,7 +59,7 @@ class TestOriginate(AsteriskTestCommon):
         self.assertEqual(action['Context'], 'custom-ctx')
 
     def test_managed_originate_preserves_dial_string_and_requires_remote_answer(self):
-        self.Settings.set_param('asterisk_managed', True)
+        self._activate_phone()
         for raw, exact in [('+1 555 123-4567', '+15551234567'), ('00 (1555) 100', '001555100')]:
             mock = self._originate(number=raw)
             action = mock.call_args.kwargs['json']['action']
@@ -76,7 +76,7 @@ class TestOriginate(AsteriskTestCommon):
             self._originate(number='12+34')
 
     def test_managed_ami_error_after_commit_marks_only_queued_channels_failed(self):
-        self.Settings.set_param('asterisk_managed', True)
+        self._activate_phone()
         self.env.cr.postcommit.clear()
         mock = self._originate(agent_payload={'response': {'Response': 'Error', 'Message': 'Busy'}})
         sid = mock.call_args.kwargs['json']['action']['ChannelId']
@@ -88,7 +88,7 @@ class TestOriginate(AsteriskTestCommon):
         self.assertEqual(channel.status, 'ringing')
 
     def test_managed_originate_is_cancelled_with_rolled_back_request(self):
-        self.Settings.set_param('asterisk_managed', True)
+        self._activate_phone()
         with patch('odoo.addons.connect_asterisk.models.settings.requests.request') as send:
             self.Settings.with_user(self.odoo_user).originate_call('00202001')
             self.assertEqual(self.Channel.search([('called', '=', '00202001')]).status, 'queued')

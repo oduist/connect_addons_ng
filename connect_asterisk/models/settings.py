@@ -362,7 +362,10 @@ class Settings(models.Model):
         if managed and not re.fullmatch(r"[+]?[0-9]{1,20}", number):
             raise ValidationError("Invalid phone number.")
         if managed:
-            endpoints = endpoints[:1]
+            plan = endpoints._applied_phone_plan()
+            endpoints = endpoints._owned_phones(plan)[:1]
+            if not endpoints:
+                raise ValidationError("Wait for the PBX to confirm this phone's owner before calling.")
         for endpoint in endpoints:
             channel_id = str(uuid.uuid4())
             other_channel_id = str(uuid.uuid4())
@@ -373,6 +376,8 @@ class Settings(models.Model):
                 "technical_direction": "outbound-api",
                 "status": "queued",
                 "caller_pbx_user_id": connect_user.id,
+                "resolve_pbx_users": not managed,
+                "called_pbx_user_id": endpoints._managed_destination(plan, number) if managed else False,
             })
             channel.asterisk_channel = endpoint.asterisk_channel
             Call.process_call_event(channel)

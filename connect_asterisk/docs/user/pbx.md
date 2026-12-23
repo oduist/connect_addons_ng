@@ -17,6 +17,10 @@ them the model and MAC printed on the device. After setup, check the
 extension on the screen and dial the echo code to test audio. Report
 a lost phone promptly so the administrator can replace its SIP password.
 
+If a phone has just been assigned to you, wait for the administrator to
+publish the change. Refresh Odoo once the PBX confirms the new owner.
+The web phone and click-to-call become available after confirmation.
+
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.
 

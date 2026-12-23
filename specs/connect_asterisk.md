@@ -123,6 +123,14 @@ clears its matching number mirror. Reassigning the extension or the linked
 Odoo account clears personal overrides, mobile approval and supervision
 permissions. Extension-level routing defaults remain in the draft.
 
+Managed endpoints store the last reassignment in admin-only
+`owner_changed_at`. Moving a phone or relinking the Connect user's Odoo
+account rotates its SIP secret. Browser credentials, click-to-call and
+AMI device attribution require matching current and applied owners.
+Replayed events predating a device reassignment cannot identify the new
+owner. Resolve dialed extensions against the acknowledged phone plan
+separately from device logins. A restore rejects retired devices and secrets.
+
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts
 (`ivr_attempts`). Each successful key jumps to a literal internal extension.

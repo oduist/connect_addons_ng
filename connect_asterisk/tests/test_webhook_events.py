@@ -86,7 +86,7 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual(b_chan.call.direction, 'internal')
 
     def test_managed_service_without_second_phone_is_internal(self):
-        self.Settings.set_param('asterisk_managed', True)
+        self._activate_phone()
         for kind in ('application', 'ivr', 'conference', 'queue', 'user', 'mailbox'):
             with self.subTest(kind=kind):
                 sid = 'service-' + kind
@@ -108,7 +108,7 @@ class TestAmiAdapters(AsteriskTestCommon):
                     self.assertEqual(root.call.duration, 0)
 
     def test_managed_service_keeps_incoming_and_unrelated_calls_external(self):
-        self.Settings.set_param('asterisk_managed', True)
+        self._activate_phone()
         for sid, device, number, marker, expected in (
                 ('trunk', 'PJSIP/provider-1-000001', '650', 'application-650', 'incoming'),
                 ('out', 'PJSIP/101-000002', '+15551234567', 'queue-650', 'outgoing'),

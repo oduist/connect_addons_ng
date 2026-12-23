@@ -39,6 +39,7 @@ class ConnectEndpoint(models.Model):
     name = fields.Char(string='Name', required=True)
     connect_user_id = fields.Many2one('connect.user', string='Connect User', ondelete='cascade')
     active = fields.Boolean(default=True)
+    owner_changed_at = fields.Datetime(readonly=True, copy=False, groups='connect.group_admin')
     # Asterisk numbering lives in the customer's dialplan; Odoo only mirrors
     # a plain string per endpoint (used as caller-id fallback for originate).
     exten_number = fields.Char(string='Extension Number')
@@ -121,7 +122,48 @@ class ConnectEndpoint(models.Model):
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')
                 and set(vals) - {'name', 'asterisk_originate_enabled'}):
             raise ValidationError('Only administrators can change managed device settings.')
-        return super().write(vals)
+        moved = self.browse()
+        if ('connect_user_id' in vals
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            moved = self.filtered(lambda e: e.connect_user_id.id != vals['connect_user_id'])
+        result = super().write(vals)
+        moved._change_owner()
+        return result
+
+    def _change_owner(self):
+        for endpoint in self.sudo():
+            super(ConnectEndpoint, endpoint).write({
+                'asterisk_sip_password': generate_passphrase(),
+                'owner_changed_at': fields.Datetime.now(),
+            })
+
+    @api.model
+    def _applied_phone_plan(self):
+        settings = self.env['connect.settings'].sudo()
+        if not settings.get_param('asterisk_managed'):
+            return None
+        applied = settings.get_param('asterisk_pbx_applied')
+        rev = self.env['connect.asterisk.revision'].sudo().browse(applied).exists() if applied else None
+        return (rev.phone_plan or {}) if rev else {}
+
+    def _owned_phones(self, plan, *, at=None):
+        if plan is None:
+            return self
+        return self.filtered(lambda e: (
+            e.active and e.connect_user_id.active and e.connect_user_id.user.active
+            and plan.get(e.asterisk_sip_user, {}).get('owner') == e.connect_user_id.user.id
+            and not (at and e.owner_changed_at and at <= e.owner_changed_at)))
+
+    @api.model
+    def _managed_destination(self, plan, number):
+        # A dialed extension can equal an unrelated device's numeric SIP login.
+        owners = {item['owner'] for item in plan.values()
+                  if item.get('number') == number and item.get('owner')}
+        if len(owners) != 1:
+            return False
+        return self.env['connect.user'].sudo().search([
+            ('user', '=', owners.pop()), ('user.active', '=', True),
+        ], limit=1).id
 
     @api.model_create_multi
     def create(self, vals_list):

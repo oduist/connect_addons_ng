@@ -109,6 +109,13 @@ permissions. The administrator's default destinations remain in place.
 Clear **Listed** to hide an employee's Asterisk number from the phone
 directories. Anyone who already knows the number can still dial it.
 
+Moving a managed phone to another employee or changing the linked Odoo
+account generates a new SIP password. Publish immediately, wait for the
+active revision, then provision the phone again. The old device may still
+be registered until the PBX applies the change and its contact expires.
+Disconnect a returned device first. A restore that would reactivate a
+retired phone or password is refused.
+
 Select an employee under **Extensions**. Enter the mobile number in E.164
 format with a leading plus, select an active outgoing route with a caller
 ID and set the ring time. A prefix starting with a plus matches the full
