@@ -10,6 +10,8 @@ from twilio.rest import Client
 from odoo.tests import HttpCase, tagged
 
 from .common import fixture_number, response
+from .test_event_stream import delivery
+from ..models.stream_payload import EVENT, MESSAGE, STREAM
 
 
 @tagged('post_install', '-at_install')
@@ -45,7 +47,7 @@ class TestWebhookRoutes(HttpCase):
         url = self.base_url() + '/twilio/webhook/' + path
         headers = {}
         payload = form
-        if path in ('voice_message', 'link_event', 'batch_transcription'):
+        if path.startswith('streams/') or path in ('voice_message', 'link_event', 'batch_transcription'):
             headers['Content-Type'] = 'application/json'
             payload = json.dumps(form)
             url += '?bodySHA256=' + self.validator.compute_hash(payload)
@@ -99,7 +101,39 @@ class TestWebhookRoutes(HttpCase):
         self._post('message', data)
         self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-in'})
 
+    def _stream(self):
+        stream = self.env[STREAM].create({'enabled': True})
+        stream._save(dict(sink_sid='DG' + uuid4().hex, subscription_sid='DF' + uuid4().hex,
+                          subscribed={MESSAGE + 'delivered': 8}))
+        return stream, 'streams/%d' % stream.id
+
+    def test_signed_stream_batch_ignores_duplicate_and_rejects_mixed_accounts(self):
+        stream, path = self._stream()
+        sid = 'SM' + uuid4().hex
+        msg = self.env['connect.message'].create(dict(
+            message_sid=sid, account_sid=self.account, from_number=self.source, to_number=self.target,
+            sender_user=self.env.user.id, status='delivered', message_type='sms'))
+        data = delivery(self.account, sid, MESSAGE + 'delivered', body='Not in the journal', to=self.target)
+        other = delivery('AC' + uuid4().hex, sid, MESSAGE + 'delivered')
+        journal = self.env[EVENT]
+        domain = [('stream_id', '=', stream.id)]
+        self._post(path, [data, other], code=403)
+        self.assertFalse(journal.search(domain))
+        self._post(path, [data, data])
+        self._post(path, data)
+        event = journal.search(domain)
+        self.assertEqual(event.message_id, msg)
+        self.assertEqual(event.outcome, 'match')
+        self.assertNotIn('Not in the journal', str(event.read()))
+        self.assertNotIn(self.target, str(event.read()))
+        self._post(path, [dict(data, id='invalid')], code=400)
+        self.settings.set_param('twilio_verify_requests', False)
+        self._post(path, data, code=403)
+        self.http.assert_not_called()
+
     def _routes(self):
+        _stream, path = self._stream()
+        yield path, delivery(self.account, 'SM' + uuid4().hex, MESSAGE + 'delivered')
         for path in (
                 'domain', 'callstatus', 'usage', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
@@ -120,7 +154,10 @@ class TestWebhookRoutes(HttpCase):
             with self.subTest(path=path, check='unsigned'):
                 self._post(path, data, signed=False, code=403)
             with self.subTest(path=path, check='foreign_account'):
-                self._post(path, {**data, account_key: 'AC' + uuid4().hex}, code=403)
+                foreign = 'AC' + uuid4().hex
+                payload = (dict(data, data=dict(data['data'], accountSid=foreign)) if path.startswith('streams/')
+                           else {**data, account_key: foreign})
+                self._post(path, payload, code=403)
         self.http.assert_not_called()
 
     def test_reject_incorrect_signature_on_every_route(self):

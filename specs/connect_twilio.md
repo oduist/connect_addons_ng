@@ -2033,3 +2033,29 @@ Single-number cancellation and removal from a larger request share a
 separate reservation per KW SID. Neither starts another transfer.
 A terminal provider outcome opposite to the instruction closes it as
 unfulfilled and frees its local reservation after reconciliation.
+
+## Event Streams (ADR-125)
+
+`connect.twilio.event.stream` owns a US1 webhook sink and a subscription
+to a subset of 12 Voice and Messaging events. Admin-only ACLs on the
+configuration and `connect.twilio.stream.event` journal. The
+`twilio_manage_event_streams` settings flag resets after a region or
+account change. Read and review use SDK catalog pages and scoped resource
+fetches. A remote change requires the same administrator, the displayed
+revision and fresh ownership checks. An unconfirmed change blocks further
+operations until readback. Test IDs come only from the signed receiver.
+
+`POST /twilio/webhook/streams/<int:stream_id>` verifies the signed raw
+JSON and account even if other callbacks permit unsigned traffic. Limit
+2 MiB and 500 CloudEvents, validate the entire batch before any insert.
+Use the normal webhook identity with a narrow elevated private call.
+An event without an explicit account can match only a known Voice leg in
+the configured account. Deduplicate in SQL by account and event ID.
+Use only selected types, versions, times and normalized states.
+No raw payloads and no automatic ledger mutations. The local comparison
+uses the provider account and resource SID, with a separate status for
+unqualified terminal call notifications. The cron rechecks recent
+differences and expires old journal rows. Both ledgers expose computed
+`twilio_stream_result` hints only on accessible cards. Message hints
+also check linked documents. Administrative refresh uses the existing
+REST adapters.

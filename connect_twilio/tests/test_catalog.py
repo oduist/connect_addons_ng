@@ -755,6 +755,10 @@ class TestTwilioTransport(TwilioTestCommon):
                     client.request('POST', 'https://%s.twilio.com/v2/PhoneNumbers' % host)
                 with self.assertRaises(ValidationError):
                     client.request('GET', 'https://%s.evil.twilio.com/' % host)
+            for url in ('https://events.twilio.com/v2/Sinks', 'https://events.example.org/v1/Sinks',
+                        'https://events.x.twilio.com/v1/Sinks', 'https://events.twilio.com/'):
+                with self.assertRaises(ValidationError):
+                    client.request('POST', url)
             port = 'https://numbers.twilio.com/v1/Porting/PortIn'
             parent = port + '/KW' + '1' * 32
             child = parent + '/PhoneNumber/PU' + '2' * 32
@@ -769,6 +773,6 @@ class TestTwilioTransport(TwilioTestCommon):
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)
             for url in ('https://lookups.twilio.com/v2/PhoneNumbers/', 'https://numbers.twilio.com/v2/RegulatoryCompliance/',
                         'https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content',
-                        'https://pricing.twilio.com/v2/Voice/Countries'):
+                        'https://events.twilio.com/v1/Sinks', 'https://pricing.twilio.com/v2/Voice/Countries'):
                 client.request('GET', url, allow_redirects=True)
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)

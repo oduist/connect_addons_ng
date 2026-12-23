@@ -122,6 +122,8 @@ class TwilioTransport(TwilioHttpClient):
             valid = (parsed.scheme == 'https' and not parsed.fragment
                      and (parsed.netloc in ('pricing.twilio.com', 'lookups.twilio.com', 'numbers.twilio.com')
                           and method == 'GET'
+                          or (parsed.netloc == 'events.twilio.com' and parsed.path.startswith('/v1/')
+                              and method in ('GET', 'POST', 'DELETE'))
                           or self._port_write(method, parsed)
                           or re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|'
                                           r'conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc)))
