@@ -27,11 +27,15 @@ class ByocPlan:
         self.body, self.dependencies = {}, {}
         self.child = None
         self.active = record.env['connect.settings'].get_param('twilio_byoc_route_id')
-        if (record.state not in ('linked', 'draft') or record.lookup or self.op not in ACTIONS
+        local_reset = self.op == 'deactivate'
+        if ((record.state not in ('linked', 'draft') and not (local_reset and record.state == 'uncertain'))
+                or record.lookup or self.op not in ACTIONS
                 or not self.sid and self.op != 'save'):
             raise ValidationError('Use a linked BYOC resource or create a new draft.')
-        self.before = api.get(self.kind, self.sid) if self.sid else {}
-        if self.sid and record.remote_revision != revision(self.before):
+        if local_reset:
+            self.dependencies['local'] = (record.state, record.remote_revision)
+        self.before = api.get(self.kind, self.sid) if self.sid and not local_reset else {}
+        if self.sid and not local_reset and record.remote_revision != revision(self.before):
             raise UserError('This BYOC resource changed in Twilio. Reload it first.')
         self.lines = ['%s · %s · %s' % (record.account_sid, KINDS[self.kind][1], self.sid or 'new'),
                       '%s · %s' % (ACTIONS[self.op], text(record.reference, 255))]
@@ -67,7 +71,8 @@ class ByocPlan:
         if self.op == 'deactivate':
             if self.active != self.record:
                 raise ValidationError('This trunk is not selected.')
-            self.lines.append('Return external telephone calls to the default Twilio route.')
+            self.lines.append('Return external telephone calls to the default Twilio route. '
+                              'This changes local selection only. Twilio resources stay unchanged.')
         else:
             if self.active == self.record:
                 raise ValidationError('The trunk is already selected.')
@@ -178,8 +183,8 @@ class ByocPlan:
             raise ValidationError('Select a valid outbound policy. An empty field cannot detach it.')
         if rec.domain_sid:
             domain = self._related('domain', rec.domain_sid)
-            if self.sid and domain['byoc_trunk_sid'] != self.sid:
-                raise ValidationError('Use a termination domain assigned to this trunk.')
+            self.lines.append('From identity · %s · incoming trunk stays %s' % (
+                domain['domain_name'], domain['byoc_trunk_sid']))
             self.body['from_domain_sid'] = rec.domain_sid
         elif self.before.get('from_domain_sid'):
             raise ValidationError('Preserve the current From domain or select another verified domain.')

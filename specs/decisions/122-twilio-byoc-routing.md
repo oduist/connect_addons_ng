@@ -37,3 +37,12 @@ conference invitation paths. The initial click-to-call API call dials the
 employee's SIP or Client identity. Agent, WhatsApp and internal extension
 legs stay independent. The operator can see a carrier request on the call,
 without direct access to route details, endpoints or trunk identifiers.
+
+## From identity and recovery
+
+A SIP From domain controls the identity shown to the outbound carrier.
+Verify its existing termination domain and show its inbound trunk in
+the review. Choosing it never moves incoming traffic to the new trunk.
+Connect can remove an outbound selection even if the carrier resource
+is unreachable. This requires the same administrator review, is bound
+to the current selection, and leaves disputed remote changes unresolved.

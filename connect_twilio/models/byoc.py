@@ -146,7 +146,9 @@ class ByocRoute(models.Model):
             raise AccessError('Use the BYOC actions to change the remote snapshot.')
         for rec in self:
             rec._scope()
-            if (rec.state == 'removed' or rec.state == 'uncertain' and (rec.sid or set(vals) != {'lookup'})
+            reset = (rec.state == 'uncertain' and rec.outbound and rec.operation == 'deactivate'
+                     and set(vals) == {'reference'})
+            if (rec.state == 'removed' or rec.state == 'uncertain' and not reset and (rec.sid or set(vals) != {'lookup'})
                     or rec.sid and ('kind' in vals or 'lookup' in vals)
                     or rec.sid and rec.kind == 'ip' and 'ip_network' in vals):
                 raise ValidationError('The identity and status of this carrier resource are protected.')
@@ -227,8 +229,14 @@ class ByocRoute(models.Model):
         self._load(sid, data)
         return reload_form()
 
+    def _plan(self):
+        if self.operation == 'deactivate':
+            self._scope()
+            return ByocPlan(self, None)
+        return ByocPlan(self, self._api())
+
     def action_review(self):
-        plan = ByocPlan(self, self._api())
+        plan = self._plan()
         self._save(review_values(self, 'review', plan.digest, '\n'.join(plan.lines)))
         return reload_form()
 
@@ -237,15 +245,20 @@ class ByocRoute(models.Model):
         settings = self.env['connect.settings']
         if not (settings.get_param('twilio_allow_routing') and settings.get_param('twilio_manage_byoc')):
             raise AccessError('Enable routing changes and BYOC management first.')
-        verified_callbacks(self.env)
-        plan = ByocPlan(self, self._api())
+        if self.operation != 'deactivate':
+            verified_callbacks(self.env)
+        plan = self._plan()
         if plan.digest != self.review_revision:
             raise UserError('The carrier configuration changed. Review it again.')
         op, sid = plan.op, plan.sid
         result_text = '%s UTC\n%s' % (fields.Datetime.now(), '\n'.join(plan.lines))
         if op in ('activate', 'deactivate'):
             settings.search([], limit=1)._set_byoc_route(self if op == 'activate' else False)
-            self._load(sid, plan.before, result='Routing changed · ' + result_text)
+            if op == 'deactivate':
+                self._save(dict(review_values(self, 'review', False, False), reference=False, operation='save',
+                                result='Routing changed · ' + result_text + '\n' + (self.result or '')))
+            else:
+                self._load(sid, plan.before, result='Routing changed · ' + result_text)
             return reload_form()
         try:
             receipt = paid_request(self.env, 'ByocRoute', plan.digest, plan.body,
@@ -253,8 +266,11 @@ class ByocRoute(models.Model):
             sid = receipt['sid']
             data = plan.verify(receipt)
         except UserError:
-            self._save(dict(review_values(self, 'review', False, False), state='uncertain', sid=sid,
-                            result='Unconfirmed · ' + result_text))
+            update = dict(review_values(self, 'review', False, False), state='uncertain', sid=sid,
+                          result='Unconfirmed · ' + result_text)
+            if plan.active == self:
+                update.update(operation='deactivate', reference=False)
+            self._save(update)
         else:
             self._load(sid, data, created_here=not plan.sid or self.created_here, result='Verified · ' + result_text)
         return reload_form()

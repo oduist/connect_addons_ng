@@ -157,6 +157,41 @@ class TestByoc(TwilioTestCommon):
         self._apply(rec, 'deactivate')
         self.assertFalse(self.settings.twilio_byoc_route_id)
 
+    def test_from_identity_on_creation_preserves_the_inbound_route(self):
+        incoming = self._apply(self._draft('trunk'))
+        domain = self._apply(self._draft('domain', hostname='origin.sip.twilio.com', trunk_sid=incoming.sid))
+        outbound = self._draft('trunk', domain_sid=domain.sid)
+        review = self._review(outbound)
+        self.assertIn('origin.sip.twilio.com', review.review_preview)
+        self.assertIn(incoming.sid, review.review_preview)
+        review.action_apply()
+        self.assertEqual(self.api.changes[-1][2]['FromDomainSid'], domain.sid)
+        self.assertNotIn('VoiceUrl', self.api.changes[-1][2])
+        self._apply(outbound, name='New label')
+        self.assertEqual(self.api.rows('Domains')[domain.sid]['byoc_trunk_sid'], incoming.sid)
+        self.assertEqual(self.api.rows('ByocTrunks')[outbound.sid]['from_domain_sid'], domain.sid)
+
+    def test_local_recovery_does_not_clear_an_uncertain_remote_write(self):
+        _, _, sid = self.api.seed_trunk()
+        rec = activate(self.env, sid)
+        self.api.timeout = True
+        self._review(rec, name='Rename during outage').action_apply()
+        self.assertEqual(rec.state, 'uncertain')
+        with self.assertRaises(ValidationError):
+            self.settings._twilio_byoc('+12025550144')
+        calls = len(self.api.calls)
+        with self.assertRaises(ValidationError):
+            rec.operation = 'save'
+        rec.reference = 'Return to default during outage'
+        rec.action_review()
+        with self.assertRaises(UserError):
+            rec.action_apply()
+        rec.with_context(twilio_review_revision=rec.review_revision).action_apply()
+        self.assertFalse(self.settings.twilio_byoc_route_id)
+        self.assertEqual(rec.state, 'uncertain')
+        self.assertIn('Unconfirmed', rec.result)
+        self.assertEqual(len(self.api.calls), calls)
+
     def test_interconnect_records_mappings_and_deletion_order(self):
         trunk = self._apply(self._draft('trunk'))
         domains = [self._apply(self._draft('domain', hostname=host + '.sip.twilio.com', trunk_sid=trunk.sid))

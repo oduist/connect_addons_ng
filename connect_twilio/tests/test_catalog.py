@@ -570,11 +570,13 @@ class TestCatalog(TwilioTestCommon):
             domain.subdomain = 'renamed'
         self.assertFalse(self.api.changes)
         self.settings.write({'twilio_route_kind': 'domain', 'twilio_route_domain': domain.id,
-                             'twilio_allow_routing': True})
+                             'api_fallback_url': 'https://alternate.example.org/', 'twilio_allow_routing': True})
         self.settings.action_twilio_compare_route()
         self._apply_route()
         self.assertEqual(set(self.api.changes[0][2]), {
-            'VoiceUrl', 'VoiceMethod', 'VoiceStatusCallbackUrl', 'VoiceStatusCallbackMethod'})
+            'VoiceUrl', 'VoiceMethod', 'VoiceStatusCallbackUrl', 'VoiceStatusCallbackMethod',
+            'VoiceFallbackMethod', 'VoiceFallbackUrl'})
+        self.assertIn('alternate.example.org', self.api.changes[0][2]['VoiceFallbackUrl'])
         self.settings.twilio_route_kind = 'domain_region'
         self.settings.action_twilio_compare_route()
         self._apply_route()
@@ -585,8 +587,11 @@ class TestCatalog(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             domain.action_twilio_create_domain()
         self.assertFalse(self.api.calls)
-        self.settings.twilio_allow_routing = True
+        self.settings.write({'twilio_allow_routing': True, 'api_fallback_url': 'https://alternate.example.org/'})
         domain.action_twilio_create_domain()
+        body = next(data for _, path, data in self.api.changes if path.endswith('/Domains.json'))
+        self.assertIn('alternate.example.org', body['VoiceFallbackUrl'])
+        self.assertEqual(body['VoiceFallbackMethod'], 'POST')
         self.assertEqual(domain.sid, DOMAIN)
         self.assertTrue(domain.twilio_provisioned)
         self.assertEqual(len(self.api.changes), 4)

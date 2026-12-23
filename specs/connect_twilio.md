@@ -1923,6 +1923,9 @@ remote dependencies to the administrator review. `action_apply` requires
 verified callbacks and the routing and BYOC switches. Publication writes
 one resource or one target and reads it back. Activation separately
 sets `twilio_byoc_route_id` on settings. Scope changes reset selection.
+A From domain contributes an outbound identity, preserving its inbound
+trunk. The reviewed return to the default is local only. It also works
+when the selected trunk has an unconfirmed remote update.
 The telephone customer gets the BYOC trunk via Dial/Number or the conference
 participant option. The initial employee invitation has no BYOC argument.
 `twilio_byoc_sid` is private on channel records. The call projects the

@@ -436,7 +436,7 @@ class TestConference(TwilioTestCommon):
         self.assertNotIn(supervisor.sid, self.api.members)
         self.assertFalse(self.room.supervisor_id)
 
-    def test_byoc_only_routes_the_external_customer_leg(self):
+    def _activate_carrier(self):
         from .byoc_http import CarrierHTTP
         from .test_byoc import activate
         carrier = CarrierHTTP(self.account)
@@ -445,6 +445,20 @@ class TestConference(TwilioTestCommon):
         self.settings.set_param('twilio_manage_byoc', True)
         with patch.object(self.client.http_client, 'request', side_effect=carrier):
             activate(self.env, sid)
+        return sid
+
+    def test_byoc_click_to_call_uses_dial_number_only(self):
+        sid = self._activate_carrier()
+        self.settings.set_param('twilio_conference_outbound', False)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        body = self.api.sent[0][2]
+        self.assertNotIn('Byoc', body)
+        self.assertIn('byoc="%s"' % sid, body['Twiml'])
+        self.assertIn('+12025550128</Number>', body['Twiml'])
+        self.assertEqual(self.env['connect.channel'].search_count([('twilio_byoc_sid', '=', sid)]), 1)
+
+    def test_byoc_only_routes_the_external_customer_leg(self):
+        sid = self._activate_carrier()
         self.settings.set_param('twilio_conference_outbound', True)
         self.settings.with_user(self.alice.user).originate_call('+12025550128')
         self.room = self.rooms.search([('account_sid', '=', self.account)], limit=1)

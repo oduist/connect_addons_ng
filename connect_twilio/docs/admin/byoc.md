@@ -51,7 +51,9 @@ Use a dedicated **Termination SIP domain** with the trunk SID. Check the
 carrier can supply TLS and SRTP before requiring secure SIP. Do not reuse
 an employee registration domain. Configure the carrier's termination traffic
 and permitted sources with Twilio before sending calls. A termination domain
-can also serve as the trunk's From domain.
+can also supply the outgoing SIP From header. Check the existing inbound
+trunk shown in the review. Setting the From domain leaves that assignment
+unchanged. Confirm your carrier accepts the identity before switching.
 
 [IP records](https://www.twilio.com/docs/voice/bring-your-own-carrier-byoc/api/iprecord-resource)
 and [source mappings](https://www.twilio.com/docs/voice/bring-your-own-carrier-byoc/api/sourceipmapping-resource)
@@ -63,7 +65,10 @@ mapping can change its destination domain.
 ## Recovery and retirement
 
 If the result is unconfirmed, check Twilio and reload the exact resource
-before making another change. Never guess the SID from a name. The local
+before making another change. For an active trunk you can still review
+**Return to default routing** with a change reference during a provider
+outage. This stops local BYOC use and preserves any unconfirmed result.
+It does not change Twilio or the inbound route. Never guess the SID from a name. The local
 Delete command leaves Twilio unchanged. **Delete in Twilio** is available
 for Connect-created resources only. Return to default routing, detach
 dependencies, remove mappings and targets, and verify customer traffic
