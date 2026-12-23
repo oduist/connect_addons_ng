@@ -1,13 +1,14 @@
 """Message and media behavior through the real Twilio client with a local transport."""
 
-import base64
 from datetime import timedelta, timezone
 from email.utils import format_datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
+from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 from twilio.request_validator import RequestValidator
@@ -119,7 +120,7 @@ class TestMessageMedia(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.account = key('AC')
         cls.service = key('MG')
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://messages.example.org/')
         cls.settings.invalidate_model(['api_url'])
         for field, value in {
             'account_sid': cls.account, 'auth_token': 'fixture', 'twilio_auto_sync': False,
@@ -186,6 +187,11 @@ class TestMessageMedia(TwilioTestCommon):
             self.registry_files._cron_download()
         alice = msg.with_user(self.alice)
         self.assertTrue(alice.twilio_files)
+        self.assertTrue(alice.has_access('read'))
+        msg.twilio_unmatched = True
+        self.assertFalse(alice.has_access('read'))
+        msg.twilio_unmatched = False
+        self.assertTrue(alice.has_access('read'))
         for op in ('read', 'write', 'create', 'unlink'):
             self.assertFalse(self.registry_files.with_user(self.alice).has_access(op))
         with self.assertRaises(AccessError):
@@ -207,7 +213,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(len(attachments), 2)
         self.assertFalse(attachments.with_user(self.alice).has_access('read'))
         with self.assertRaises(AccessError):
-            attachments.with_user(self.alice).read(['datas'])
+            attachments.with_user(self.alice).read(['raw'])
         msg.unlink()
         self.assertFalse(attachments.exists())
 
@@ -733,7 +739,7 @@ class TestMediaHTTP(HttpCase):
         msg = messages.search([('message_sid', '=', sid)])
         self.assertEqual(len(msg), 1)
         self.assertEqual(len(msg.twilio_media_ids), 2)
-        msg.twilio_media_ids.write({'content': base64.b64encode(PDF), 'size': len(PDF), 'state': 'ready'})
+        msg.twilio_media_ids.write({'content': binary_value(PDF), 'size': len(PDF), 'state': 'ready'})
         self.authenticate(user.login, 'local')
         for item in msg.twilio_media_ids:
             route = '/twilio/media/file/%s/%s' % (msg.id, item.id)
@@ -764,7 +770,7 @@ class TestMediaHTTP(HttpCase):
         key_value = secrets.token_urlsafe(32)
         row = self.env['connect.twilio.message.media'].create({
             'message_id': msg.id, 'upload': True, 'position': 1, 'state': 'ready', 'filename': 'invoice.pdf',
-            'content': base64.b64encode(PDF), 'size': len(PDF), 'mimetype': 'application/pdf',
+            'content': binary_value(PDF), 'size': len(PDF), 'mimetype': 'application/pdf',
             'expires_at': fields.Datetime.now() + timedelta(minutes=10),
             'fetch_digest': hashlib.sha256(key_value.encode()).hexdigest()})
         base = '/twilio/media/fetch/%d/' % row.id

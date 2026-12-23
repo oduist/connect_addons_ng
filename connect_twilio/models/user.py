@@ -14,6 +14,7 @@ from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
@@ -299,11 +300,19 @@ class User(models.Model):
                 rec.username and rec.username != vals['username'] for rec in self):
             raise ValidationError('Username cannot be changed!')
         password = vals.get('password')
-        if not password or password == '****':
-            return super().write(vals)
-        self.ensure_one()
-        result = super().write(dict(vals, password='****'))
-        self._save_sip_password(password)
+        if password and password != '****':
+            self.ensure_one()
+            result = super().write(dict(vals, password='****'))
+            self._save_sip_password(password)
+        else:
+            result = super().write(vals)
+        if 'user' in vals:
+            invalidate_read_access(self.env, 'connect.twilio.queue', 'connect.twilio.queue.entry')
+        return result
+
+    def unlink(self):
+        result = super().unlink()
+        invalidate_read_access(self.env, 'connect.twilio.queue', 'connect.twilio.queue.entry')
         return result
 
     @api.ondelete(at_uninstall=False)

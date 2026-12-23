@@ -6,6 +6,8 @@ from odoo import http
 from odoo.addons.connect.controllers.main import ConnectController
 from odoo.addons.connect_twilio.models import s3_utils
 
+from .compat import content_disposition
+
 logger = logging.getLogger(__name__)
 
 
@@ -38,7 +40,7 @@ class ConnectS3Controller(ConnectController):
         res = http.Response(
             data, content_type=obj.get('ContentType') or 'audio/mpeg'
         )
-        res.headers['Content-Disposition'] = http.content_disposition(
+        res.headers['Content-Disposition'] = content_disposition(
             key.split('/')[-1]
         )
         return res

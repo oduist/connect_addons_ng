@@ -6,6 +6,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
@@ -73,7 +74,7 @@ class TestLiveVoice(TwilioTestCommon):
         cls.settings.write(dict(account_sid=cls.account, auth_token=uuid4().hex,
                                 twilio_region='us1', twilio_verify_requests=True, twilio_signature_mode='token'))
         cls.settings.twilio_live_enabled = True
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.actor = new_test_user(cls.env, login='live-speaker', groups='base.group_user,connect.group_user')
         cls.other = new_test_user(cls.env, login='live-reader', groups='base.group_user,connect.group_user')

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import new_test_user
 
 from ..models.twilio_api import TwilioTransport
@@ -18,7 +19,7 @@ class AudioCommon(TwilioTestCommon):
             'twilio_require_redaction': False, 'twilio_delete_recordings': False,
             'twilio_delete_audio_results': False, 'transcript_calls': False,
         })
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.owner = new_test_user(cls.env, login='audio_owner', groups='base.group_user,connect.group_user')
         cls.other = new_test_user(cls.env, login='audio_other', groups='base.group_user,connect.group_user')
