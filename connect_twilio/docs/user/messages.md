@@ -19,6 +19,8 @@ Reply** or **Reply via RCS**. The action opens a draft for review.
 the exchange. With an automatic pool, the service chooses the sender again.
 Reopen an SMS draft if the company, region or sending service has changed.
 Reload the web client after a provider change to refresh the phone shortcuts.
+During a planned sender migration, pause sending. If a message fails while
+the route changes, ask your administrator to check its status before retrying.
 
 Select an online sender from the active account. After a change of account,
 older messages remain in the history. You can still open permitted local

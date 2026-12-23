@@ -28,7 +28,7 @@
                                     <field name="twilio_region" string="Region"/>
                                     <field name="twilio_edge" string="Edge"/>
                                     <div colspan="2" class="text-muted" invisible="twilio_region != 'ie1'">
-                                        SMS uses Dublin and requires an IE1 API Key SID and Secret.
+                                        SMS uses Dublin. Configure IE1 keys here or a dedicated pair under Routing.
                                         Keep the Auth Token or shared key for webhook verification.
                                     </div>
                                     <button colspan="2" name="action_twilio_preview" type="object"
@@ -134,12 +134,26 @@
                             <field name="twilio_estimate" nolabel="1" invisible="not twilio_estimate"/>
                         </page>
                         <page string="Routing" name="twilio_routing" groups="connect.group_admin">
+                            <div class="alert alert-info" role="status"
+                                 invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')">
+                                SMS region management uses the US1 account. Prepare the destination webhook first.
+                                Pause traffic and remove the sender from its pool before moving it.
+                                Voice, the Odoo region and sender pools stay unchanged.
+                            </div>
                             <group>
                                 <group string="Compare one route">
                                     <field name="twilio_route_kind"/>
                                     <field name="twilio_route_number" options="{'no_create':True}"
                                            domain="[('sid','!=',False), ('is_ignored','=',False)]"
-                                           invisible="twilio_route_kind not in ('voice','sms','number_region')"/>
+                                           invisible="twilio_route_kind not in ('voice','sms','number_region','sms_number_region')"/>
+                                    <field name="twilio_route_short_sid" placeholder="SC…"
+                                           invisible="twilio_route_kind != 'sms_short_region'"/>
+                                    <field name="twilio_route_short_country" options="{'no_create':True,'no_open':True}"
+                                           invisible="twilio_route_kind != 'sms_short_region'"/>
+                                    <field name="twilio_route_sms_target"
+                                           invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')"/>
+                                    <field name="twilio_route_sms_step"
+                                           invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')"/>
                                     <field name="twilio_route_sender" options="{'no_create':True}"
                                            domain="[('sid','!=',False), ('no_sync','=',False)]"
                                            invisible="twilio_route_kind not in ('sender','application')"/>
@@ -166,6 +180,18 @@
                                 </group>
                             </group>
                             <field name="twilio_route_preview" nolabel="1" invisible="not twilio_route_preview"/>
+                            <group string="Dedicated IE1 SMS credentials"
+                                   invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')">
+                                <group>
+                                    <field name="twilio_sms_ie_key" placeholder="SK…"/>
+                                    <field name="display_twilio_sms_ie_secret" password="1"/>
+                                </group>
+                                <div class="text-muted">
+                                    Optional for reading the current region. Required for checking both regions.
+                                    When configured, this pair is also used for SMS in IE1.
+                                    It does not replace the Voice or US1 keys.
+                                </div>
+                            </group>
                         </page>
                         <page string="Webhooks" name="twilio_webhooks" groups="connect.group_admin">
                             <group>

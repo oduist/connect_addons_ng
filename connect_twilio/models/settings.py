@@ -26,6 +26,7 @@ MAX_EXTEN_LEN = 4
 TWILIO_PROTECTED_FIELDS = [
     "display_auth_token",
     "display_twilio_api_secret",
+    "display_twilio_sms_ie_secret",
     "display_twilio_webhook_secret",
     "display_twilio_webhook_next_secret",
     "display_aws_secret_access_key",
@@ -78,6 +79,9 @@ class Settings(models.Model):
     twilio_api_key = fields.Char()
     twilio_api_secret = fields.Char(groups="base.group_erp_manager")
     display_twilio_api_secret = fields.Char(copy=False, groups='connect.group_admin')
+    twilio_sms_ie_key = fields.Char('IE1 SMS API Key SID', groups='connect.group_admin', copy=False)
+    twilio_sms_ie_secret = fields.Char(groups='base.group_erp_manager', copy=False)
+    display_twilio_sms_ie_secret = fields.Char('IE1 SMS API Key Secret', groups='connect.group_admin', copy=False)
     twilio_balance = fields.Char(readonly=True)
     twilio_region = fields.Selection([
         ('us1', 'US East (Virginia)'),
@@ -160,7 +164,7 @@ class Settings(models.Model):
         return self._twilio_client()
 
     @api.model
-    def _twilio_client(self, *, ie_sms=False):
+    def _twilio_client(self, *, ie_sms=False, migration=False):
         try:
             # connect.settings is admin-only; credentials are read with sudo()
             # below, so no caller-level model access check is needed here.
@@ -168,18 +172,25 @@ class Settings(models.Model):
             auth_token = self.sudo().get_param("auth_token")
             key = self.sudo().get_param("twilio_api_key")
             secret = self.sudo().get_param("twilio_api_secret")
+            selected = self.sudo().get_param('twilio_region')
+            if ie_sms:
+                regional = self.sudo().get_param('twilio_sms_ie_key')
+                if regional:
+                    key = regional
+                    secret = self.sudo().get_param('twilio_sms_ie_secret')
+                if (not valid_sid(key, 'SK') or not secret or
+                        (not migration and selected != 'ie1') or (migration and (selected != 'us1' or not regional))):
+                    raise ValidationError('Configure the IE1 API Key SID and Secret for regional SMS.')
             if not account_sid or not (auth_token or (key and secret)):
                 raise ValidationError("Configure the Account SID and an Auth Token or API key pair.")
             # Keep existing account credentials for installations with a
             # restricted Voice SDK key. Keys alone suffice for discovery.
             username, password = (account_sid, auth_token) if auth_token else (key, secret)
             if ie_sms:
-                if not valid_sid(key, 'SK') or not secret or self.get_param('twilio_region') != 'ie1':
-                    raise ValidationError('Configure the IE1 API Key SID and Secret for regional SMS.')
                 username, password = key, secret
             client = Client(username, password, account_sid=account_sid,
                             http_client=TwilioTransport(timeout=15))
-            twilio_region = self.sudo().get_param("twilio_region")
+            twilio_region = 'ie1' if ie_sms else selected
             if twilio_region:
                 client.region = twilio_region
             twilio_edge = 'dublin' if ie_sms else self.sudo().get_param("twilio_edge")
@@ -465,7 +476,10 @@ class Settings(models.Model):
                 and not (vals.get('display_aws_secret_access_key') or '').strip('*')):
             # An old masked secret must never be submitted with a new access key ID.
             vals['display_aws_secret_access_key'] = False
-        for prefix in ('twilio_webhook_', 'twilio_webhook_next_'):
+        if 'account_sid' in vals and any(rec.account_sid != vals['account_sid'] for rec in self):
+            vals['twilio_sms_ie_key'] = False
+            vals['display_twilio_sms_ie_secret'] = False
+        for prefix in ('twilio_webhook_', 'twilio_webhook_next_', 'twilio_sms_ie_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)
                     and (display not in vals or vals[display] == '****')):
@@ -487,6 +501,9 @@ class Settings(models.Model):
             # Only the matching credentials need elevated access.
             super(Settings, self.sudo().with_context(skip_protected_fields=True)).write(secrets)
         for rec in self.sudo():
+            if (bool(rec.twilio_sms_ie_key) != bool(rec.twilio_sms_ie_secret)
+                    or rec.twilio_sms_ie_key and not valid_sid(rec.twilio_sms_ie_key, 'SK')):
+                raise ValidationError('Enter the dedicated IE1 SMS API Key SID and Secret together, or clear both.')
             if rec.twilio_signature_mode in ('mixed', 'shared') and (
                     not rec.twilio_webhook_key or not rec.twilio_webhook_secret
                     or bool(rec.twilio_webhook_next_key) != bool(rec.twilio_webhook_next_secret)
@@ -515,7 +532,8 @@ class Settings(models.Model):
             vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)
         if secrets or set(vals).intersection({
-                'twilio_signature_mode', 'auth_token', 'twilio_webhook_key', 'twilio_webhook_secret',
+                'twilio_signature_mode', 'auth_token', 'twilio_sms_ie_key', 'twilio_sms_ie_secret',
+                'twilio_webhook_key', 'twilio_webhook_secret',
                 'twilio_webhook_next_key', 'twilio_webhook_next_secret'}):
             self._twilio_store_secrets(secrets)
         if release.version_info[0] >= 17:

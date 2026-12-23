@@ -26,6 +26,42 @@ SMS drafts check the selected route again when sent. A late status for the origi
 An incompatible inbound message goes to administrator review without a
 customer match, chatter post or WhatsApp permission.
 
+## Move an SMS sender
+
+[Twilio's regional control API](https://www.twilio.com/docs/global-infrastructure/inbound-processing-api)
+runs in US1. Plan a maintenance window and a rollback before you change
+where Twilio processes SMS. The Connect region also affects Voice. A move
+of the sender itself leaves the Voice region and Odoo settings unchanged.
+
+1. In US1, open **Twilio Settings → Routing** with the correct account
+   and Auth Token. Choose **Phone number · SMS processing region** or
+   **Short code · SMS processing region**. Select a synchronized number,
+   or enter the SC SID and country. Select the destination region and
+   **Move SMS traffic**. **Compare route** reads the existing region.
+2. To prepare a move, enter a dedicated IE1 SMS API key pair for the same
+   account. This pair takes precedence for SMS in IE1. It is cleared if
+   you change accounts. Save the settings and verify the webhook credentials
+   for the destination.
+3. Select **Prepare target webhook**. Compare, review and publish that
+   change first, using **Allow routing changes in Twilio** and **Apply
+   route in Twilio**. Connect verifies the sender in both regions. This
+   step changes only the destination SMS webhook. Do not publish if the
+   previous URL must stay in service.
+4. Pause sends. Resolve pending messages, check external schedules and
+   detach the sender from its original pool separately. Choose **Move SMS
+   traffic** and compare again. The review checks both pools, the destination
+   webhook and known pending sends. Confirm within 15 minutes. Disable
+   routing changes afterwards.
+5. Check the result in Twilio. A change can take up to five minutes.
+   Coordinate the application switch, credentials and new regional pool.
+   Test inbound and outbound traffic before resuming. In case of timeout,
+   compare the actual state before any further action. Reversing the move
+   requires checking the previous region's webhook and pool again.
+
+The [migration guide](https://www.twilio.com/docs/global-infrastructure/migrate-sms-us1-to-ie1)
+explains why services and sticky sender mappings do not follow a number.
+Connect never sends a second message through another region.
+
 ## Connect an existing service
 
 1. Open **Connect → Twilio → Configuration → Settings → Messaging Services**.

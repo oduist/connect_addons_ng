@@ -112,7 +112,8 @@ No import publishes URLs, creates credentials or deletes resources.
 
 Connect leaves an existing fallback unchanged when no fallback is set in
 Odoo. It refuses to replace a trunk or an application already controlling
-the selected number. SMS routing requires a capable number in US1.
+the selected number. SMS callbacks need an SMS-capable number in US1 or IE1. Changing where
+Twilio processes SMS is a [separate reviewed change](admin/messaging-services.md#move-an-sms-sender).
 TwiML applications and SIP domains have their own link and creation actions.
 
 ## Account balance

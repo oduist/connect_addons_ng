@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.23.0
+- **Version:** 19.0.2.24.0
 - **Depends:** `connect`
 - **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -1401,6 +1401,17 @@ For a service-selected sender, the reply omits a prefilled caller ID.
 The message action adapter supports Odoo 18 `onClick` and Odoo 19
 `onSelected` for SMS, WhatsApp and RCS. All three actions open a composer
 through `connect.message.action_twilio_chatter_reply`.
+
+`models/sms_region.py` extends the reviewed settings route workflow with
+`sms_number_region` and `sms_short_region`. V3 reads and writes run only
+from US1 with account credentials. A separate, optional admin-entered
+`twilio_sms_ie_key` and protected `twilio_sms_ie_secret` enable regional
+preflight and take precedence over the normal IE1 SMS pair. The pair is
+cleared on an account change. A review targets one PN or one SC with its
+country. It prepares the target webhook or changes `messagingRegion`.
+Publication requires a fresh comparison of ownership, target webhooks,
+both pools, the Voice region and local pending sends. A separate action
+is required for each change. The control response can precede cutover.
 
 ## Messaging Services (ADR-111)
 

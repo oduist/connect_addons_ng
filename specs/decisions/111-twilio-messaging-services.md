@@ -102,3 +102,26 @@ employee's provider. Include only capability flags in the web session.
 The Twilio-specific call shortcut checks the current provider and region
 again on the server before entering the common dispatcher. Existing
 permission checks still run for the destination and business sender.
+
+## Changing the SMS processing region
+
+The phone number's Voice region, the SMS processing region, the regional
+webhooks and the Odoo region are independent. Treat a move as a reviewed
+operation on one sender. Changing a setting or importing a catalog cannot
+move it. [Routes V3](https://www.twilio.com/docs/global-infrastructure/inbound-processing-api)
+is a US1 control plane even when the target is IE1. Its documented example
+responses can omit the owner. Use account authentication in US1 and
+verify the PN or SC and its address in both regional account inventories.
+The optional, protected IE1 SMS key pair lets the administrator preflight
+the other region without replacing the live US1 keys. It can also be used
+for SMS after switching to IE1. Never silently try a second region.
+
+Block publication if a live pool still owns the sender, a local send is
+in progress, or the target webhook is not ready. Apply only
+`messagingRegion`. Recheck the number or short code, country, account,
+Voice region and requested SMS region in the result. Do not remove a
+sender, join a pool, migrate a service, change Voice, publish a callback
+or change Odoo's active region as a side effect. During
+[SMS migration](https://www.twilio.com/docs/global-infrastructure/migrate-sms-us1-to-ie1)
+the control plane can report the target before routing takes effect.
+A timeout or conflicting result requires inspection, never a repeated POST.
