@@ -100,13 +100,13 @@ class ConnectWhatsappComposer(models.TransientModel):
                 except Exception:
                     parsed = None
             if parsed is None:
-                parsed = self._extract_template_variables(self.content_template_id.body)
+                parsed = self._extract_template_variables(self.content_template_id._preview_body())
             try:
                 import json
                 self.content_variables = json.dumps(parsed) if parsed is not None else False
             except Exception:
                 self.content_variables = str(parsed)
-            self.body = self._render_preview(self.content_template_id.body, self.content_variables)
+            self.body = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
         else:
             self.content_variables = False
             # The first onchange also runs for a plain contact request draft.
@@ -131,7 +131,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     @api.onchange('content_variables')
     def _onchange_content_variables(self):
         if self.content_template_id:
-            self.body = self._render_preview(self.content_template_id.body, self.content_variables)
+            self.body = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
 
     def action_send_whatsapp(self):
         self.ensure_one()
@@ -157,13 +157,13 @@ class ConnectWhatsappComposer(models.TransientModel):
                 if tmpl_vars_json:
                     json_text = tmpl_vars_json
                 else:
-                    auto_vals = self._extract_template_variables(self.content_template_id.body)
+                    auto_vals = self._extract_template_variables(self.content_template_id._preview_body())
                     if auto_vals is not None:
                         import json
                         json_text = json.dumps(auto_vals)
             if json_text:
                 kwargs['content_variables'] = json_text
-            body_to_send = self._render_preview(self.content_template_id.body, self.content_variables)
+            body_to_send = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,
             body=body_to_send,

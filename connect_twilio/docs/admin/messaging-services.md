@@ -127,3 +127,34 @@ CW SID. Removal requires detaching the domain from this service first.
 Other accounts and previously sent links can still depend on that
 certificate. Check the organization before proceeding. Managed certificates
 cannot be removed through this action.
+
+## RCS for this company
+
+Keep **RCS with SMS or MMS fallback** empty to disable it. You need a
+Twilio Messaging Service with an approved RCS agent and an appropriate
+fallback sender. Register and launch the agent with Twilio first. Use
+**Read Sender Pool** after adding it. Check the active company, Twilio
+account, region, webhook verification and inbound routes before enabling it.
+A mixed service requires a fixed or selected sender for ordinary SMS.
+
+1. Select the service on **Twilio Settings → Messaging Services**.
+   Optionally pin a fallback phone in this pool. It must support the
+   requested transport. Otherwise Twilio selects a fallback sender.
+2. If useful, enable **Allow RCS typing indicators** separately. This
+   permits an explicit action on a recent signed message. It has no
+   automatic effect on replies.
+3. In Content, select **Offer for RCS** on each allowed, published template.
+   Use an account-bound template with no WhatsApp sender. This path accepts
+   Twilio text, media, card and carousel. Provide text for SMS or media for
+   MMS. A rich template with no alternative is rejected. Content and sender
+   membership are rechecked before sending. Refresh the catalog after any
+   external change. A different Content SID requires a fresh opt-in.
+4. Verify one RCS device and one fallback device with the carrier before
+   rollout. Compare the sender and the status for the same Message SID.
+   Check inbound button replies in the original document.
+
+This flow is for immediate individual messages. Clear scheduling,
+shortening and Feedback before choosing RCS. Availability, transport,
+billing, button support and media limits depend on the destination and
+account. See [RCS and fallback](https://www.twilio.com/docs/rcs/send-an-rcs-message)
+and [Content by channel](https://www.twilio.com/docs/content/content-types-overview).
