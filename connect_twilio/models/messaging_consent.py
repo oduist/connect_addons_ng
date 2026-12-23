@@ -24,7 +24,7 @@ DUPLICATE = 'Review the existing consent for this recipient and sender or servic
 
 
 def scope_valid(value):
-    return valid_sid(value, 'MG') or ie_sender(value) or bool(
+    return valid_sid(value, 'MG') or is_phone(value) or ie_sender(value) or bool(
         isinstance(value, str) and re.fullmatch(r'rcs:[a-zA-Z0-9._-]{1,128}', value))
 
 
@@ -173,6 +173,10 @@ class MessagingConsent(models.Model):
                            'rejected', msg.message_sid)
 
     @api.model
+    def _independent_cursor(self):
+        return self.env.registry.cursor()
+
+    @api.model
     def _refused(self, account, payload):
         # Twilio rejected the POST without creating a Message. The caller
         # raises a validation error, so its transaction cannot own this fact.
@@ -180,7 +184,7 @@ class MessagingConsent(models.Model):
         if not is_phone(number):
             return
         selected = region(self.env)
-        with self.env.registry.cursor() as cr:
+        with self._independent_cursor() as cr:
             other = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]
             other._provider(account, selected, number, payload.get('messaging_service_sid'),
                             payload.get('from_'), 'rejected', False)
@@ -217,7 +221,7 @@ class MessagingConsent(models.Model):
         if not reason:
             # The composing transaction can predate a STOP committed by another
             # worker. Check a fresh snapshot in addition to its own local changes.
-            with self.env.registry.cursor() as cr:
+            with self._independent_cursor() as cr:
                 reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args, strict=False)
         if reason:
             raise DeliveryBlocked('Check recipient eligibility.' if staged else reason)
