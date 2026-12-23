@@ -2,11 +2,15 @@ import logging
 from datetime import timedelta
 from urllib.parse import urljoin
 
+from psycopg2.errors import DeadlockDetected, SerializationFailure
+
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
+
+from .twilio_api import valid_sid
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
@@ -142,7 +146,7 @@ class Queue(models.Model):
             entry.write({'result': data.get('QueueResult') or 'unknown',
                          'completed_at': fields.Datetime.now(),
                          'wait_seconds': max(entry.wait_seconds, int(data.get('QueueTime') or 0))})
-            entry._cancel_pending()
+            entry._schedule_reconciliation()
         app = self.disconnect_app
         if entry.result == 'queue-full':
             app = self.overflow_app or app
@@ -190,7 +194,7 @@ class QueueEntry(models.Model):
             return HANGUP
         if not self.exit_reason:
             self.write({'exit_reason': reason, 'exit_requested_at': fields.Datetime.now()})
-            self._cancel_pending()
+            self._schedule_reconciliation()
         response = VoiceResponse()
         response.leave()
         return response.to_xml()
@@ -216,7 +220,7 @@ class QueueEntry(models.Model):
         self.ensure_one()
         now = fields.Datetime.now()
         if self.last_attempt:
-            if (self.dispatch_error == 'unknown'
+            if (self.dispatch_error in ('unknown', 'SID conflict')
                     or now < self.last_attempt + timedelta(seconds=self.queue_id.ring_timeout)
                     or any(c.status not in CALL_END_STATUSES for c in self.channel_ids)):
                 return
@@ -244,11 +248,28 @@ class QueueEntry(models.Model):
         registry, uid, entry_id = self.env.registry, self.env.uid, self.id
 
         def run():
-            with registry.cursor() as cr:
-                env = api.Environment(cr, uid, {}, su=True)
-                entry = env['connect.twilio.queue.entry'].browse(entry_id).exists()
-                if entry:
-                    method(entry, *args)
+            # Only retry methods that stage local changes. Never replay a
+            # paid request when its result or the subsequent commit is lost.
+            local = method in (QueueEntry._dispatch, QueueEntry._confirm_leg,
+                               QueueEntry._reconcile_legs, QueueEntry._confirm_canceled)
+            remaining = 3 if local else 1
+            while remaining:
+                remaining -= 1
+                try:
+                    with registry.cursor() as cr:
+                        env = api.Environment(cr, uid, {}, su=True)
+                        entry = env['connect.twilio.queue.entry'].browse(entry_id).exists()
+                        if entry:
+                            method(entry, *args)
+                    return
+                except (SerializationFailure, DeadlockDetected) as exc:
+                    if remaining:
+                        continue
+                    error = type(exc).__name__
+                except Exception as exc:
+                    error = type(exc).__name__
+                _logger.warning('Queue visit %s, %s failed (%s)', entry_id, method.__name__, error)
+                return
         self.env.cr.postcommit.add(run)
 
     def _targets(self):
@@ -270,48 +291,97 @@ class QueueEntry(models.Model):
         ordered = sorted(targets, key=last_connected)
         return [ordered[self.attempts % len(ordered)]]
 
+    def _may_dial(self, leg):
+        return (not self.completed_at and not self.reserved_sid and self.position == 1
+                and not self.exit_reason and self.dispatch_error not in ('unknown', 'SID conflict')
+                and self.queue_id._queue_matches({'AccountSid': leg.twilio_account_sid})
+                and self.env['connect.settings'].get_param('twilio_verify_requests')
+                and leg.called_pbx_user in self.queue_id.agents
+                and leg.to in self.queue_id._agent_endpoints(leg.called_pbx_user))
+
     def _dispatch(self, leg_id):
         leg = self.env['connect.channel'].browse(leg_id).exists()
-        if not leg or leg.sid or leg.twilio_queue_entry_id != self:
+        if (not leg or leg.sid or leg.twilio_dispatched or leg.twilio_queue_entry_id != self
+                or leg.status in CALL_END_STATUSES):
             return
-        if (self.completed_at or self.reserved_sid or self.position != 1 or self.exit_reason
-                or self.dispatch_error == 'unknown' or not self.queue_id._queue_matches({})):
+        if not self._may_dial(leg):
+            leg.status = 'canceled'
+            return
+        # The write serializes competing claims. Release it before the
+        # network call so an early signed callback can bind the SID.
+        leg.twilio_dispatched = True
+        self._after_commit(QueueEntry._send_leg, leg.id)
+
+    def _send_leg(self, leg_id):
+        leg = self.env['connect.channel'].browse(leg_id).exists()
+        if (not leg or leg.sid or not leg.twilio_dispatched or leg.twilio_queue_entry_id != self
+                or leg.status in CALL_END_STATUSES):
+            return
+        if not self._may_dial(leg):
             leg.status = 'canceled'
             return
         queue = self.queue_id
-        client = self.env['connect.settings'].get_client()
-        # A separate post-commit transaction per endpoint keeps the SID
-        # visible as soon as possible. Serialize only this leg's writes.
-        self.env.cr.execute("SELECT id FROM connect_channel WHERE id = %s FOR UPDATE", (leg.id,))
+        sid, error = None, 'unknown'
         try:
+            client = self.env['connect.settings'].get_client()
             call = client.calls.create(
                 to=leg.to, from_=leg.caller, timeout=queue.ring_timeout,
                 url=queue._url('answer/%s' % leg.id),
                 status_callback=queue._url('leg_status/%s' % leg.id),
                 status_callback_event=['initiated', 'ringing', 'answered', 'completed'])
+            if call.account_sid == leg.twilio_account_sid and valid_sid(call.sid, 'CA'):
+                sid, error = call.sid, False
         except TwilioRestException as exc:
-            if exc.status and 400 <= exc.status < 500:
-                leg.status = 'failed'
-                self.dispatch_error = str(exc.code or exc.status)
-                return
-        except Exception:
-            _logger.warning('Unconfirmed dispatch for queue entry %s', self.id)
-        else:
-            leg.sid = call.sid
+            if exc.status and 400 <= exc.status < 500 and exc.status != 408:
+                error = str(exc.code or exc.status)
+        except Exception as exc:
+            _logger.warning('Unconfirmed dispatch for queue entry %s (%s)', self.id, type(exc).__name__)
+        self._after_commit(QueueEntry._confirm_leg, leg.id, sid, error)
+
+    def _bind_leg(self, leg, sid):
+        if not valid_sid(sid, 'CA') or leg.twilio_queue_entry_id != self:
+            return False
+        if leg.sid:
+            return leg.sid == sid
+        if sid == self.caller_sid or self.env['connect.channel'].search_count([('sid', '=', sid)], limit=1):
+            return False
+        leg.sid = sid
+        self._schedule_reconciliation()
+        return True
+
+    def _confirm_leg(self, leg_id, sid, error):
+        leg = self.env['connect.channel'].browse(leg_id).exists()
+        if not leg or leg.twilio_queue_entry_id != self:
             return
-        self.dispatch_error = 'unknown'
+        if leg.sid:
+            # A signed callback already resolved the request, even if the
+            # transport eventually timed out.
+            if sid and sid != leg.sid:
+                self.dispatch_error = 'SID conflict'
+                _logger.warning('Conflicting SID for queue leg %s', leg.id)
+            return
+        if sid:
+            if not self._bind_leg(leg, sid):
+                self.dispatch_error = 'SID conflict'
+            return
+        if error and error != 'unknown':
+            leg.status = 'failed'
+        self.dispatch_error = error
+        if error == 'unknown':
+            # A concurrent callback may be committing the SID right now.
+            self._schedule_reconciliation()
 
     def _leg_status(self, leg, data):
         """Feed one reserved leg to the shared ledger, in sequence."""
         status = data.get('CallStatus')
-        seq = int(data.get('SequenceNumber') or 0) + 1
-        if (leg.twilio_queue_entry_id != self or (leg.sid and leg.sid != data['CallSid'])
+        raw_seq = str(data.get('SequenceNumber', ''))
+        seq = int(raw_seq) + 1 if raw_seq.isdecimal() and len(raw_seq) < 9 else 0
+        if (status not in ('queued', 'initiated', 'ringing', 'in-progress') + CALL_END_STATUSES
                 or leg.status in CALL_END_STATUSES
-                or ('SequenceNumber' in data and seq <= leg.twilio_queue_sequence)):
+                or ('SequenceNumber' in data and seq <= leg.twilio_queue_sequence)
+                or not self._bind_leg(leg, data.get('CallSid'))):
             return
-        if not leg.sid:
-            leg.sid = data['CallSid']
-        if 'SequenceNumber' in data:
+        if seq:
             leg.twilio_queue_sequence = seq
         winner = self.connected_at and self.reserved_sid == leg.sid
         if status == 'completed' and not winner:
@@ -336,9 +406,7 @@ class QueueEntry(models.Model):
                 or self.exit_reason or not self.queue_id._queue_matches({})
                 or (self.reserved_sid and self.reserved_sid != sid)):
             return HANGUP
-        if not leg.sid:
-            leg.sid = sid
-        if not self.queue_id.sid:
+        if not self.queue_id.sid or not self._bind_leg(leg, sid):
             return HANGUP
         # A delayed answer can arrive before the first caller's exit
         # callback. Do not send it to the next caller in the FIFO.
@@ -381,23 +449,58 @@ class QueueEntry(models.Model):
                 leg.status = 'in-progress'
                 if leg.call:
                     self.env['connect.call'].process_call_event(leg)
-            self._cancel_pending()
+            self._schedule_reconciliation()
         app = self.queue_id.connect_app
         return app.render(data) if app else '<Response/>'
 
-    def _cancel_pending(self):
-        pending = [c.sid for c in self.channel_ids if c.sid and c.status not in CALL_END_STATUSES
-                   and (not self.connected_at or c.sid != self.reserved_sid)]
-        if pending:
-            self._after_commit(QueueEntry._cancel_legs, pending)
+    def _schedule_reconciliation(self):
+        # Both the exit and the first SID binding schedule a fresh read.
+        # Whichever commits last will see the other transaction's change.
+        self._after_commit(QueueEntry._reconcile_legs)
 
-    def _cancel_legs(self, sids):
+    def _reconcile_legs(self):
+        if not self.queue_id._queue_matches({}):
+            return
+        legs = self.channel_ids
+        if self.dispatch_error == 'unknown' and not any(
+                c.twilio_dispatched and not c.sid and c.status not in CALL_END_STATUSES for c in legs):
+            self.dispatch_error = False
+        if not (self.completed_at or self.exit_reason or self.connected_at):
+            return
+        pending = legs.filtered(lambda c: c.sid and c.status not in CALL_END_STATUSES
+                                and not c.twilio_queue_cancel_requested
+                                and (not self.connected_at or c.sid != self.reserved_sid))
+        if pending:
+            pending.write({'twilio_queue_cancel_requested': True})
+            self._after_commit(QueueEntry._cancel_legs, pending.ids)
+
+    def _cancel_legs(self, leg_ids):
         if not self.queue_id._queue_matches({}):
             return
         client = self.env['connect.settings'].get_client()
-        for sid in sids:
+        canceled = []
+        for leg in self.env['connect.channel'].browse(leg_ids).exists():
+            if (leg.twilio_queue_entry_id != self or not leg.twilio_queue_cancel_requested
+                    or leg.status in CALL_END_STATUSES or not valid_sid(leg.sid, 'CA')
+                    or leg.sid == self.caller_sid or (self.connected_at and leg.sid == self.reserved_sid)
+                    or not self.queue_id._queue_matches({'AccountSid': leg.twilio_account_sid})):
+                continue
             try:
-                client.calls(sid).update(status='canceled')
+                result = client.calls(leg.sid).update(status='canceled')
+                if (result.sid == leg.sid and result.account_sid == leg.twilio_account_sid
+                        and result.status == 'canceled'):
+                    canceled.append((leg.id, leg.sid))
             except Exception:
                 # A concurrent answer still has to pass _answer.
-                _logger.warning('Could not cancel queue leg %s', sid)
+                _logger.warning('Could not cancel queue leg %s', leg.id)
+        if canceled:
+            self._after_commit(QueueEntry._confirm_canceled, canceled)
+
+    def _confirm_canceled(self, canceled):
+        # Queued calls can be canceled without a final status callback.
+        for leg_id, sid in canceled:
+            leg = self.env['connect.channel'].browse(leg_id).exists()
+            if (leg and leg.twilio_queue_entry_id == self and leg.sid == sid
+                    and leg.status not in CALL_END_STATUSES
+                    and not (self.connected_at and sid == self.reserved_sid)):
+                leg.status = 'canceled'

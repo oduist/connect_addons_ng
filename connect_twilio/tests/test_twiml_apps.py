@@ -17,6 +17,8 @@ class TestTwilioApplications(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.settings.set_param('account_sid', 'AC' + uuid4().hex)
         cls.settings.set_param('twilio_auto_sync', True)
+        cls.settings.set_param('twilio_verify_requests', True)
+        cls.settings.set_param('auth_token', 'test_signature')
         cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('api_fallback_url', False)
@@ -180,14 +182,31 @@ class TestTwilioApplications(TwilioTestCommon):
         with self.assertRaises(UserError):
             local.action_twilio_delete_application()
         queue.wait_app = False
-        self.client.incoming_phone_numbers.list.return_value = [
-            SimpleNamespace(voice_application_sid=local.sid, sms_application_sid=None)]
+        numbers = self.startPatcher(patch('odoo.addons.connect_twilio.models.twiml.read_pages'))
+        numbers.return_value = [
+            SimpleNamespace(account_sid=self.app.account_sid, voice_application_sid=local.sid, sms_application_sid=None)]
         with self.assertRaises(UserError):
             local.action_twilio_delete_application()
         self.remote.delete.assert_not_called()
-        self.client.incoming_phone_numbers.list.return_value = []
+        numbers.return_value = []
         self.remote.delete.return_value = True
         local.action_twilio_delete_application()
         self.remote.delete.assert_called_once()
         self.assertFalse(local.sid)
         self.assertTrue(local.twilio_linked)
+
+    def test_handler_contract_and_verification(self):
+        self.settings.twilio_auto_sync = False
+        for model, method in [('res.users', 'search'), ('connect.twilio.domain', '_domain_account'),
+                              ('not.a.model', 'route_call')]:
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.apps.create({'name': 'Invalid handler', 'code_type': 'model_method',
+                                  'model': model, 'method': method})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.apps.create({'name': 'Invalid code', 'code_type': 'twipy', 'twipy': 'for :'})
+        draft = self.apps.create({'name': 'Valid handler', 'code_type': 'model_method',
+                                  'model': 'connect.twilio.domain', 'method': 'route_call'})
+        self.settings.twilio_verify_requests = False
+        with self.assertRaises(ValidationError):
+            draft.action_twilio_publish()
+        self.client.applications.create.assert_not_called()

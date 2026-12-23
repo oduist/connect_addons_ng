@@ -17,6 +17,7 @@
                     <group>
                         <field name="res_model" invisible="1"/>
                         <field name="res_id" invisible="1"/>
+                        <field name="twilio_service_label" invisible="not twilio_service_label"/>
                         <field name="whatsapp_sender_id" options="{'no_create': True}" required="1"/>
                         <field name="phone" placeholder="+12025550123 or US.ABC123" required="1"/>
                         <field name="content_template_id" options="{'no_create': True}"
@@ -28,6 +29,8 @@
                                readonly="content_template_id != False" required="not content_template_id and not twilio_upload_ids"/>
                         <field name="twilio_can_upload" invisible="1"/>
                         <field name="twilio_can_schedule" invisible="1"/>
+                        <field name="twilio_can_shorten" invisible="1"/>
+                        <field name="twilio_shorten_urls" invisible="not twilio_can_shorten or content_template_id"/>
                         <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or content_template_id"
                                options="{'number_of_files': 1}"/>
                         <field name="twilio_send_at" invisible="not twilio_can_schedule or not content_template_id"/>

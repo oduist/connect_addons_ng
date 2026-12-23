@@ -8,7 +8,7 @@ export const messageActionsRegistry = registry.category("mail.message/actions")
 messageActionsRegistry
     .add("sms-reply", {
         condition: (component) =>
-            component.message.message_type !== null && component.message.message_type !== "WhatsApp",
+            component.message.message_type !== null && !["WhatsApp", "RCS"].includes(component.message.message_type),
         icon: "fa fa-mail-reply",
         title: _t("SMS Reply"),
         onClick: async (component) => {
@@ -41,6 +41,17 @@ messageActionsRegistry
             )
         },
         sequence: 120,
+    })
+    .add("twilio-rcs-reply", {
+        condition: (component) => component.message.message_type === "RCS",
+        icon: "fa fa-commenting-o",
+        title: _t("Reply via RCS"),
+        onClick: async (component) => {
+            const orm = component.message.Model.env.services.orm
+            const action = await orm.call("connect.message", "action_twilio_chatter_reply", [component.message.id])
+            return component.action.doAction({...action, views: [[false, "form"]]})
+        },
+        sequence: 122,
     })
     .add("whatsapp-reply", {
         condition: (component) => component.message.message_type === "WhatsApp",

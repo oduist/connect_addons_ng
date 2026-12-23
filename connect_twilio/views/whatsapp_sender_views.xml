@@ -18,7 +18,7 @@
         <field name="name">connect.whatsapp_sender.tree</field>
         <field name="model">connect.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <list>
+            <list duplicate="0">
                 <field name="number"/>
                 <field name="status"/>
                 <field name="voice_application"/>
@@ -34,14 +34,18 @@
         <field name="name">connect.whatsapp_sender.form</field>
         <field name="model">connect.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <form>
+            <form duplicate="0">
                 <header>
-                    <button name="action_sync" type="object" string="Sync" class="btn btn-secondary"/>
+                    <button name="action_twilio_read_sender" string="Refresh Sender" type="object"
+                            groups="connect.group_admin" invisible="not sid or no_sync"/>
+                    <button name="action_sync" type="object" string="Review sender import" groups="connect.group_admin" class="btn btn-secondary"/>
                 </header>
                 <sheet>
                     <group>
                         <group>
-                            <field name="number"/>
+                            <field name="number" readonly="sid or status == 'REMOVED'" placeholder="+12025550144"/>
+                            <field name="sid" invisible="not sid"/>
+                            <field name="twilio_account_sid" invisible="not twilio_account_sid" groups="connect.group_admin"/>
                             <field name="number_id"/>
                             <field name="status"/>
                             <field name="voice_application"/>
@@ -53,9 +57,60 @@
                         </group>
                         <group>
                             <field name="profile_name"/>
+                            <field name="profile_about"/>
+                            <field name="profile_vertical"/>
                             <field name="profile_address"/>
                             <field name="profile_description"/>
                         </group>
+                    </group>
+                    <group groups="connect.group_admin">
+                        <field name="wa_pending_name" invisible="not wa_pending_name"/>
+                        <field name="wa_name_status" invisible="not wa_name_status"/>
+                        <field name="wa_owned_sid" invisible="1"/>
+                        <field name="wa_can_verify" invisible="not wa_can_verify or wa_remove" widget="twilio_sender_verification"
+                               nolabel="1" colspan="2"/>
+                        <field name="wa_remove" invisible="not sid or sid != wa_owned_sid or no_sync"/>
+                        <field name="wa_confirm_sid" invisible="not wa_remove" placeholder="XE…"/>
+                        <div class="alert alert-warning" role="alert" colspan="2" invisible="not wa_remove">
+                            Removal affects all applications using this sender. Check assignments and unprocessed
+                            messages in other systems before continuing.
+                        </div>
+                    </group>
+                    <group string="Registration and public profile" groups="connect.group_admin"
+                           invisible="no_sync or wa_remove or status == 'PENDING_VERIFICATION'">
+                        <group>
+                            <field name="wa_waba_id" readonly="sid" invisible="sid and not wa_waba_id"/>
+                            <field name="wa_verification_method" invisible="sid"/>
+                            <field name="wa_new_name" required="not sid and not no_sync"/>
+                            <field name="wa_new_about"/>
+                            <field name="wa_new_description"/>
+                            <field name="wa_new_vertical"/>
+                        </group>
+                        <group>
+                            <field name="wa_new_address"/>
+                            <field name="wa_new_logo_url" placeholder="https://…"/>
+                            <field name="wa_new_websites" placeholder="One public HTTPS address per line"/>
+                            <field name="wa_new_emails" placeholder="One email address per line"/>
+                        </group>
+                        <div colspan="2" class="text-muted" invisible="sid">
+                            Register the first number in Twilio. Enter its WABA ID here for an additional number.
+                            Registration can send a verification SMS or call to the new number.
+                        </div>
+                        <div colspan="2" class="text-muted" invisible="not sid">
+                            Only filled fields are submitted. New website and email lists replace the existing lists.
+                            A changed name may need Meta review. Manage routes in Twilio Settings.
+                        </div>
+                    </group>
+                    <group groups="connect.group_admin">
+                        <field name="wa_review_revision" invisible="1"/>
+                        <button name="action_twilio_review_sender" type="object" string="Review Sender Change"
+                                invisible="no_sync or (status == 'PENDING_VERIFICATION' and not wa_remove)"
+                                class="btn-secondary" colspan="2"/>
+                        <field name="wa_review_preview" invisible="not wa_review_preview" nolabel="1" colspan="2"/>
+                        <button name="action_twilio_apply_sender" string="Apply Sender Change" type="object"
+                                invisible="not wa_review_revision" class="btn-primary" colspan="2"
+                                context="{'twilio_review_revision': wa_review_revision}"
+                                confirm="Apply the reviewed WhatsApp sender change in Twilio?"/>
                     </group>
                 </sheet>
             </form>

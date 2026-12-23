@@ -47,3 +47,29 @@ The database and filestore need capacity for the private copies. The
 reverse proxy must protect and omit short-lived fetch URLs from logs.
 Unconfirmed sends need operator reconciliation. Legacy and non-Twilio
 media stored by other adapters keep their existing storage contract.
+
+## Synchronous sends and database retries
+
+A PostgreSQL serialization conflict after a synchronous CreateMessage can
+make the Odoo service retry the entire request. A two-transaction test
+produced two Twilio POSTs and one local receipt with the second SID.
+Moving all sends to post-commit would break the existing synchronous
+callers of send() that consume the SID or status immediately.
+
+Keep a sequence of small, normalized receipts in the cursor's transaction
+callbacks. Across a full rollback, rewind the sequence and reuse an
+acknowledgment only for the same operation, operator, company, account,
+region, target document and request digest in the same position. Run
+authorization and channel checks again. A mismatch or missing result
+stops the replay. A successful commit drops the sequence, including for
+long-lived cursors. No SDK clients, payloads, credentials or message
+bodies are kept there. The same guard protects direct click-to-call.
+Separate client requests, process crashes and arbitrary application-level
+retries are outside this boundary.
+
+Record uncertain message outcomes without a SID as unconfirmed and alert
+the sender. No automatic retry. An administrator may match immediate text
+and uploads against the provider by SID and receipt details. Do not infer
+a template, scheduled time or Feedback enrollment from a fetched body.
+The file activation and queue or conference dispatch paths retain their
+dedicated committed reservations.

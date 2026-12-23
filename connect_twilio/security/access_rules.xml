@@ -498,4 +498,24 @@
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">[(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else [('twilio_company_id', 'in', company_ids + [False]), ('twilio_unmatched', '=', False)]</field>
     </record>
+
+    <record id="access_twilio_messaging_service_admin" model="ir.model.access">
+        <field name="name">connect.twilio.messaging.service admin</field>
+        <field name="model_id" ref="model_connect_twilio_messaging_service"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_twilio_messaging_sender_admin" model="ir.model.access">
+        <field name="name">connect.twilio.messaging.sender admin</field>
+        <field name="model_id" ref="model_connect_twilio_messaging_sender"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>

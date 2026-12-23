@@ -50,7 +50,6 @@ class Channel(models.Model):
     twilio_left_at = fields.Datetime('Left', copy=False, groups=ADMIN)
     twilio_mute = fields.Boolean('Muted', copy=False, groups=ADMIN)
     twilio_hold = fields.Boolean('On hold', copy=False, groups=ADMIN)
-    twilio_dispatched = fields.Boolean(copy=False, groups=ADMIN)
     twilio_conf_sequence = fields.Integer(copy=False, groups=ADMIN)
 
 

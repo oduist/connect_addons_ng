@@ -13,24 +13,23 @@ Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 | **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, **Queue** or **TwiML**. |
 | **User / Call Flow / Queue / TwiML** | The target record for the chosen destination. |
 | **Ignore** | Skip this number during sync. |
-| **Voice / Message URLs** | Computed webhook URLs pushed to Twilio. |
+| **Voice / Message URLs** | Proposed webhook URLs. |
 
 ![New Twilio number form](images/number-form.png)
 
 *A Twilio number — set **Destination** to User, Call Flow, Queue or TwiML to route
 inbound calls.*
 
-When you set (or change) the destination and save, Connect pushes the matching
-voice and messaging webhook URLs to Twilio automatically, so the number starts
-routing through Odoo. An inbound call hits
-`/twilio/webhook/number`, which calls `route_call()` and returns the TwiML for
-the configured destination.
-
-Use **Sync** on the number list to import numbers from the Twilio account.
+Use **Twilio → Settings → Import** to preview numbers and DID caller IDs,
+then apply the local changes. Saving a destination updates the Odoo dial
+plan. If the number already points to `/twilio/webhook/number`, the next
+inbound call uses the new destination. Otherwise [compare and publish the
+route](configuration.md#publish-a-route). Publish SMS and region changes
+individually.
 
 ## Call queues
 
-1. Enable request verification, set the account Auth Token and check the public HTTPS URL.
+1. Configure webhook verification and check the public HTTPS URL.
 2. Open **Connect ▸ Twilio ▸ Call Queues**, create a queue and give it a unique name. Twilio uses this name to identify the queue. Reusing an existing name can route calls into that queue.
 3. Select agents with a SIP phone or browser phone enabled. **Ring all** calls every enabled endpoint. **Round robin** rotates agents. **Longest idle** starts with the agent who last connected longest ago. Both individual strategies ring all enabled endpoints of the selected agent.
 4. Choose a ring timeout from 5 to 60 seconds. Enable recording only where appropriate. Optional TwiML apps run while waiting, on the caller just before connection and on exit. The default wait response speaks a prompt and pauses.
@@ -42,7 +41,16 @@ Only administrators can inspect the associated technical channel links.
 A ringing agent is not yet a connected agent. The result
 arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
 check the Twilio call log before taking further action. Connect will not
-repeat an unconfirmed paid request for that queue visit.
+repeat an unconfirmed paid request for that queue visit. A matching status
+event can resolve the uncertainty. **SID conflict** stops new attempts if
+two different call IDs are reported for a single endpoint. Compare the
+visit and the Twilio call log before taking further action.
+
+When a caller leaves or one agent connects, Connect requests cancellation
+of each other ringing endpoint, including those identified only by a late
+response. A confirmed cancellation also updates the channel when Twilio
+sends no final event. A device may briefly ring until cancellation arrives
+or the ring timeout expires.
 
 ### Wait limits and caller exits
 
@@ -130,7 +138,7 @@ Manage the numbers your users present on outbound external calls under
 | **Friendly Name** | Label. |
 | **Number** | E.164, unique, **must start with `+`**. |
 | **Type** (`callerid_type`) | **CallerID** — an external number verified through Twilio validation; **DID Number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
-| **Default** | Exactly one caller ID may be the default; used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
+| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 
@@ -149,9 +157,12 @@ raises an error in other regions:
 3. Twilio posts the result to `/twilio/webhook/outgoing_callerid`, which updates
    the record status.
 
-Deleting a CallerID-type record removes it from Twilio; renaming updates its
-friendly name on Twilio. DID Number records cannot be deleted here — remove the
-number in the Twilio Console and press **Sync**.
+Removing a local row leaves Twilio unchanged. **Remove in Twilio** works
+only for an unused external caller ID with routing changes enabled. The
+number will need verification before reuse. Managed name changes check the
+remote account, number and SID first. To import a number that is already
+verified, select **Verified caller IDs** on **Import**. This workflow never
+releases a purchased phone number.
 
 ## Outbound call routing (summary)
 

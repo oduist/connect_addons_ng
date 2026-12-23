@@ -59,6 +59,18 @@ class TestVoiceControl(TwilioTestCommon):
             AccountSid=ACCOUNT, CallSid=ROOT, CallStatus=status, Direction='outbound-api',
             Caller='+12025550129', Called='client:operator', To='client:operator'), **changes))
 
+    def test_early_callback_keeps_progress_and_gains_origin_context(self):
+        self._event('ringing', SequenceNumber='1')
+        leg = self.channels.search([('sid', '=', ROOT)])
+        before = leg.call
+        self.assertTrue(before)
+        self.assertEqual(self._originate(), leg)
+        self.assertEqual(self.channels.search([('sid', '=', ROOT)]), leg)
+        self.assertEqual(leg.call, before)
+        self.assertEqual((leg.status, leg.twilio_sequence), ('ringing', 2))
+        self.assertEqual((leg.call.caller_user, leg.call.called), (self.owner, '+12025550128'))
+        self.assertEqual(leg.call.with_user(self.owner).twilio_control, 'cancel')
+
     def test_cancel_before_first_callback_and_replay(self):
         root = self._originate()
         call = root.call.with_user(self.owner)

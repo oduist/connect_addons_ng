@@ -54,3 +54,25 @@ paths check the original business identity and the customer's exact E.164
 grant before ringing. The TwiML noun contains the E.164 number. Only its
 caller ID carries the WhatsApp prefix. Require a deliberate send for every
 contact or permission request, including from the message card.
+
+## Historical cards
+
+Preserve the local ledger and permitted files after an account switch.
+An old receipt does not authorize actions in the new account. Include
+the account when looking up inbound routing and recovery targets. Hide
+unavailable remote and WhatsApp actions on the form and keep independent
+server-side checks for direct RPC calls.
+
+## One explicit retry per failed receipt
+
+Use the failed receipt as the unit of a manual retry. Serialize concurrent
+retry actions on that row and mark it retried in the transaction that
+creates the replacement receipt, including an unconfirmed replacement.
+The sender can review a new failure on its own card. A Boolean mark
+survives deletion of the replacement and reveals no other sender's
+receipt. Do not infer identity from text and destination alone, since a
+user can deliberately send two identical messages.
+
+Retain Feedback enrollment on a retry. Require a fresh choice of time for
+a failed scheduled send. Its previous time can have passed and immediate
+delivery might be inappropriate. Never reuse an upload URL.

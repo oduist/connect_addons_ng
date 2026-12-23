@@ -131,3 +131,13 @@ it, so a second half-built path alongside it was only ever going to mislead.
 Attended transfer is deliberately out of scope. It needs conference-based leg
 handling and panel states for "calling target / complete / cancel"; this ADR
 covers the blind transfer the existing picker already promises.
+
+## Transfer when several legs are live
+
+A ring group can yield several live children while Twilio is still
+disconnecting the losers. If the local ledger cannot identify a single
+peer, require a unique live child or a verified parent. Choosing the first
+item of a paged response could redirect a ringing employee. Bound the
+lookup, reject inconsistent account and parent identifiers, and fail
+closed on ambiguity. Preserve the single-peer path without another GET.
+A separate conference transfer remains available under ADR-108.

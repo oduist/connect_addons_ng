@@ -7,15 +7,53 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
                 <field name="twilio_can_send_sms" invisible="1"/>
+                <field name="twilio_rcs_expected" invisible="1"/>
+                <field name="twilio_rcs_account" invisible="1"/>
+                <field name="twilio_rcs_content" invisible="1"/>
+                <field name="twilio_rcs_backup" invisible="1"/>
                 <group invisible="not twilio_can_send_sms">
-                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
+                    <field name="twilio_auto_sender" invisible="1"/>
+                    <field name="twilio_use_rcs"
+                           invisible="not twilio_use_rcs and (not twilio_rcs_label or composition_mode == 'mass' or twilio_send_at or twilio_feedback or twilio_shorten_urls)"/>
+                    <field name="twilio_rcs_label" invisible="not twilio_use_rcs"/>
+                    <div class="text-muted" colspan="2" invisible="not twilio_use_rcs">
+                        Twilio can deliver by SMS or MMS when RCS is unavailable. Send one message.
+                    </div>
+                    <field name="twilio_rcs_template_id" invisible="not twilio_use_rcs or twilio_upload_ids"
+                           options="{'no_open': True, 'no_create': True}" placeholder="Write a message or select Content"
+                           domain="[('twilio_for_rcs', '=', True), ('sender_id', '=', False), ('sid', '!=', False), ('twilio_account_sid', '=', twilio_rcs_account), ('model_name', 'in', [False, res_model])]"/>
+                    <field name="twilio_rcs_variables" widget="twilio_rcs_variables"
+                           invisible="not twilio_use_rcs or not twilio_rcs_template_id or not twilio_rcs_variables"/>
+                    <field name="twilio_rcs_preview" invisible="not twilio_use_rcs or not twilio_rcs_template_id"/>
+                    <field name="twilio_rcs_alternatives" invisible="not twilio_use_rcs or not twilio_rcs_template_id"/>
+                    <field name="twilio_service_label" invisible="twilio_use_rcs or not twilio_service_label"/>
+                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID" invisible="twilio_use_rcs or twilio_auto_sender"/>
                     <field name="twilio_can_upload" invisible="1"/>
                     <field name="twilio_can_schedule" invisible="1"/>
-                    <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or twilio_send_at or twilio_feedback"
+                    <field name="twilio_can_shorten" invisible="1"/>
+                    <field name="twilio_shorten_urls" invisible="twilio_use_rcs or not twilio_can_shorten"/>
+                    <field name="twilio_upload_ids" widget="many2many_binary" string="MMS files"
+                           invisible="twilio_use_rcs or not twilio_can_upload or twilio_send_at or twilio_feedback"
                            options="{'number_of_files': 10}"/>
-                    <field name="twilio_send_at" invisible="not twilio_can_schedule or twilio_upload_ids or twilio_feedback"/>
-                    <field name="twilio_feedback" invisible="twilio_upload_ids or twilio_send_at"/>
+                    <field name="twilio_upload_ids" widget="many2many_binary" string="RCS image"
+                           invisible="not twilio_use_rcs or not twilio_can_upload or twilio_rcs_template_id"
+                           options="{'number_of_files': 1, 'accepted_file_extensions': '.jpg,.jpeg,.png,.gif'}"/>
+                    <field name="twilio_send_at" invisible="twilio_use_rcs or not twilio_can_schedule or twilio_upload_ids or twilio_feedback"/>
+                    <field name="twilio_feedback" invisible="twilio_use_rcs or twilio_upload_ids or twilio_send_at"/>
                 </group>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[1]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[2]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[3]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[3]" position="after">
+                <field name="body" invisible="not twilio_use_rcs or twilio_rcs_template_id"
+                       placeholder="Write the RCS message and SMS fallback text…"/>
             </xpath>
         </field>
     </record>
