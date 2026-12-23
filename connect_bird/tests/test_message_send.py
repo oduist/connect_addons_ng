@@ -190,7 +190,9 @@ class TestBirdMessageSend(BirdTestCommon):
 
     def test_composer_only_shows_the_active_sms_provider(self):
         wizard = self.env['sms.composer'].with_user(self.connect_user.user)
-        self.assertTrue(wizard.new({}).bird_can_send_sms)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'bird_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['bird_can_send_sms'])
         self.assertIn(self.sms_number.number, dict(wizard._list_all_numbers()))
         with patch.object(CoreSettings, '_get_message_provider', return_value='another-provider'):
             self.assertFalse(wizard.new({}).bird_can_send_sms)

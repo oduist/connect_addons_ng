@@ -113,7 +113,9 @@ class TestEightX8Messaging(EightX8TestCommon):
 
     def test_composer_shows_one_active_sender_selector(self):
         wizard = self.env['sms.composer'].with_user(self.sender.user)
-        self.assertTrue(wizard.new({}).eightx8_can_send_sms)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'eightx8_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['eightx8_can_send_sms'])
         with patch.object(type(self.env['connect.settings']), '_get_message_provider',
                           return_value='another-provider'):
             self.assertFalse(wizard.new({}).eightx8_can_send_sms)

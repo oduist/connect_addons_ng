@@ -132,7 +132,7 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
 ### connect.message (extension)
 
 - `send()` — Messages API SMS (`messages.send(Sms(...))`), chatter
-  post, `message_sid` = message_uuid. WhatsApp send deferred to v1.1.
+  post, `message_sid` = message_uuid. The shared label is Message ID. WhatsApp send deferred to v1.1.
 - `action_retry()` delegates unless Vonage is selected and a failed message
   exists. It runs `_check_retry_provider` on the batch before dispatch.
   The SMS composer validates other providers' options if a sender selector

@@ -1,5 +1,8 @@
 # Sending messages with Bird
 
+**Bird Message ID** and **Bird Number** appear on the message card when
+available. Messages from other providers keep their own sender details.
+
 Open a contact and choose **Actions → Send SMS Template (Bird)** or
 **Actions → Send WhatsApp (Bird)**. The selected action determines the
 channel and uses Bird even when you normally send with another provider.

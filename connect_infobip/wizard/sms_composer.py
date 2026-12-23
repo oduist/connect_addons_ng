@@ -11,6 +11,8 @@ class SendSMS(models.TransientModel):
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
     infobip_can_send_sms = fields.Boolean(compute='_compute_infobip_can_send_sms')
 
+    # Odoo 18 needs a form dependency on the initial onchange.
+    @api.depends('composition_mode', 'res_model')
     @api.depends_context('uid', 'company')
     def _compute_infobip_can_send_sms(self):
         try:

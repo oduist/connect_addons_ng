@@ -100,7 +100,9 @@ class TestInfobipMessageSend(InfobipTestCommon):
         self.assertTrue({source.phone_number, sender.number}.issubset(
             self.env['connect.message']._owned_message_addresses()))
         wizard = self.env['sms.composer']
-        self.assertTrue(wizard.new({}).infobip_can_send_sms)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'infobip_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['infobip_can_send_sms'])
         self.assertIn(source.phone_number, dict(wizard._list_all_numbers()))
         with patch.object(type(self.env['connect.settings']), '_get_message_provider',
                           return_value='another-provider'):

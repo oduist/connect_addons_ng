@@ -142,6 +142,9 @@ have posting access on the selected chatter target before sending.
 | `_compute_direction()` | Received Bird messages are incoming, all other Bird messages are outgoing. Other providers use the inherited compute. |
 | `action_retry()` | Retry failed Bird messages with the original template, channel and stored sender where available. Delegate other records to the inherited method. |
 
+The shared receipt form hides empty Bird Message ID and Bird Number
+fields, including on receipts from other providers.
+
 #### `connect.user` — models/user.py
 
 | Field | Type | Notes |
