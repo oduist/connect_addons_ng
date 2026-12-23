@@ -30,6 +30,41 @@ If the new receipt also fails, inspect it before trying again. Recompose
 scheduled messages and attachments explicitly. Check an unconfirmed
 send in Twilio before you send another copy.
 
+### Optional SMS redaction
+
+Check [Twilio Message Redaction](https://www.twilio.com/docs/messaging/guides/privacy-message-redaction)
+availability for the account before enabling **Offer SMS redaction** on a linked
+US1 Messaging Service. This exposes two independent requests under **Delivery
+options** for an immediate ordinary SMS. Keep webhook verification enabled.
+
+Omitting a choice preserves the provider policy for that field. Connect never
+sends `retain`. The phone option requires a live service read with Sticky
+Sender off. Connect does not reconfigure the service or change STOP handling.
+If using account-wide redaction, review inbound and fallback POST routes and
+recovery procedures. A masked address or cleared body may limit recovery.
+
+A redaction request is not an erasure certificate. The data remains in Odoo
+and Twilio can retain it for processing and compliance. The last four digits
+masked as `XXXX` can be used to check delivery of an already linked SMS with
+the same account, SID and service. A mask alone never authorizes matching,
+deletion or another remote modification. Review an unconfirmed submission
+at Twilio. The manual SID matching action is unavailable for these sends.
+
+### Odoo phone exclusions
+
+Connect checks active entries in Odoo's phone blacklist for SMS, MMS and
+RCS, including a scheduled request at submission time and an upload again
+after commit. The list applies across companies. Use one international
+destination with its country code and leading plus sign for API calls.
+An existing schedule needs separate cancellation at Twilio. A warning on
+the receipt helps the sender or administrator identify that case.
+
+[Twilio error 21610](https://www.twilio.com/docs/api/errors/21610) blocks
+retry of the rejected message even when Odoo has no entry. Keep Twilio's
+own opt-out handling enabled. The adapter does not add or remove a global
+Odoo entry from a provider error, synchronize consent, or apply the SMS
+list to WhatsApp identities.
+
 ## WhatsApp
 
 ### WhatsApp senders
@@ -237,12 +272,41 @@ Upgrade Connect Twilio with the installed CRM bridge. The former
 Do not uninstall the old package first. Verify an existing lead destination
 and its default values before resuming message delivery.
 
+## WhatsApp locations
+
+For a US1 company, open **Twilio Settings → WhatsApp**. Enable request
+verification, then opt into **WhatsApp location sharing** only if the
+company may receive, store and send precise coordinates. It is off by
+default. Other companies retain their own choice. Disabling it stops new
+location sharing and leaves previously saved locations in the ledger.
+
+The signed inbound [WhatsApp webhook](https://www.twilio.com/docs/whatsapp/message-features)
+is the source of the location. Require an online local WhatsApp sender
+and, when supplied, a Messaging Service linked to the active account and
+region. A duplicate cannot replace an existing point. Unverified,
+out-of-region or ambiguously matched messages retain a generic marker
+without a point. A REST recovery cannot restore missing location metadata.
+Opening a message never sends coordinates to a third-party map provider.
+
+Review access to the message and any linked document. The technical
+location data is restricted to administrators. It is excluded from
+chatter. A remote message deletion does not erase the local receipt.
+Manual reconciliation of an uncertain send using a name alone is disabled.
+
 ## Message tools and retention
 
-Open **Twilio Settings → Messages**. Search by UTC send date, sender or
-destination. The first 50 results show identifiers, times and statuses.
-The report omits message text. To recover a missed incoming SMS, MMS or
-WhatsApp message, enter its SID and select **Recover incoming**. The
+Open **Twilio Settings → Messages** as administrator. Search by sender,
+destination, or send date. Choose one UTC date or an inclusive range.
+Either end can be left open. **Search messages** shows at most 50 SIDs
+with the UTC send time, direction and status. Narrow the filters to find
+older messages. The preview omits message bodies and phone numbers and
+does not import messages. Filters and results are shared with other
+Connect administrators. Clear the filters after use.
+
+To recover a missed incoming SMS, MMS, WhatsApp or RCS message, select
+**Use SID** next to a received message or fill in **Incoming Message SID**
+manually. Then choose **Recover incoming** and confirm. Outgoing results
+are for review only. The
 destination must belong to this installation. Recovery applies normal
 routing and keeps the original timestamp. It cannot grant calling permission.
 A repeated recovery opens the existing receipt. Review messages marked
@@ -276,9 +340,11 @@ download** queues a new check. The technical media model is admin-only.
 
 **Send file attachments** is off by default. Configure a public HTTPS
 Connect URL, enable request verification, and protect access logs before
-enabling it. Exclude **/twilio/media/fetch/** paths from request tracing
-and logs, including proxy and Odoo access logs. The path authorizes
-read-only access to one outgoing file for 15 minutes. Keep it private.
+enabling it. A **/twilio/media/fetch/** link grants read-only access to
+one outgoing file for 15 minutes. The module masks its credential in
+Werkzeug access logs. Exclude the full path from reverse proxy, gateway,
+custom Odoo, and monitoring logs too. Check the rules with a test file
+and keep old logs private. Existing logs are unchanged.
 Allow GET and HEAD without a login on this path. Odoo users download
 through a separate session-authenticated path. Budget for local
 filestore retention. Supported formats include JPEG, PNG, PDF, MP3,

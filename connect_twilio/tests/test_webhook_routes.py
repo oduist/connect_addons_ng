@@ -212,6 +212,28 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual(ElementTree.fromstring(self._post(path, self.voice)).findtext('Say'), 'Selected destination')
         self.http.assert_not_called()
 
+    def test_whatsapp_location_webhook_requires_verification(self):
+        self.settings.set_param('twilio_region', 'us1')
+        self.settings.set_param('twilio_wa_locations', True)
+        self.env['connect.whatsapp_sender'].create({'number': self.target, 'status': 'ONLINE'})
+        body = dict(AccountSid=self.account, MessageSid='SM' + uuid4().hex,
+                    From='whatsapp:' + self.source, To='whatsapp:' + self.target, MessageStatus='received',
+                    Latitude='47.0255', Longitude='28.8308', Label='Delivery', Address='Desk 7', Body='')
+        messages = self.env['connect.message'].sudo()
+        domain = [('message_sid', '=', body['MessageSid'])]
+        self._post('message', body, signed=False, code=403)
+        self._post('message', dict(body, AccountSid='AC' + uuid4().hex), code=403)
+        self.assertFalse(messages.search(domain))
+        self._post('message', body)
+        self._post('message', dict(body, Latitude='0'))
+        messages.invalidate_model()
+        record = messages.search(domain)
+        self.assertEqual(len(record), 1)
+        self.assertEqual(record.twilio_coordinates, '47.0255, 28.8308')
+        self.assertEqual(record.twilio_place_name, 'Delivery')
+        self.assertEqual(record.twilio_place_label, 'Desk 7')
+        self.http.assert_not_called()
+
     def test_service_receipt_and_replays(self):
         sid = 'SM' + uuid4().hex
         service = 'MG' + uuid4().hex
