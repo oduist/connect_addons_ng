@@ -8,4 +8,5 @@ nav:
       - SIP Firewall: admin/firewall.md
       - fs_cli Reference: fs_cli.md
   - User Guide:
+      - Calling with FreeSWITCH: user/phone.md
       - Call Parking: user/parking.md

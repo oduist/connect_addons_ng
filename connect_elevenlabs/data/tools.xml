@@ -115,36 +115,6 @@ Here is the list of agents and their conditions for transfer:
             <field name="disable_interruptions" eval="True"/>
         </record>
 
-        <!-- Elevenlabs Agent Tool: transfer_to_exten -->
-        <record id="agent_tool_transfer_to_exten" model="connect.elevenlabs_agent_tool">
-            <field name="name">transfer_to_exten</field>
-            <field name="description">Transfer the conversation to company extension. 
-Call this tool when on requests like "I want to speak to a human", "Connect me with a representative", or similar.</field>
-            <field name="tool_type">webhook</field>
-            <field name="path">/connect_elevenlabs/transfer</field>
-            <field name="method">POST</field>
-            <field name="param_type">body</field>
-            <field name="body_params_description">Extract the target extension number from {{available_extensions}}</field>
-            <field name="response_timeout_secs">10</field>
-        </record>
-
-        <record id="transfer_to_exten_param_id" model="connect.agent_tool_params">
-            <field name="name">exten</field>
-            <field name="data_type">string</field>
-            <field name="description">The extension number to transfer the call to. Must be all digits.</field>
-            <field name="required">True</field>
-            <field name="tool" ref="agent_tool_transfer_to_exten"/>
-        </record>
-
-        <record id="transfer_to_exten_param_channel_sid" model="connect.agent_tool_params">
-            <field name="name">channel_sid</field>
-            <field name="data_type">string</field>
-            <field name="required">True</field>
-            <field name="value_type">dynamic_variable</field>
-            <field name="dynamic_variable">channel_sid</field>
-            <field name="tool" ref="agent_tool_transfer_to_exten"/>
-        </record>
-
         <!-- Elevenlabs Agent Tool: create_partner -->
         <record id="agent_tool_create_partner" model="connect.elevenlabs_agent_tool">
             <field name="name">create_partner</field>
@@ -178,7 +148,7 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="data_type">integer</field>
             <field name="required" eval="True"/>
             <field name="value_type">dynamic_variable</field>
-            <field name="dynamic_variable">call_id</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
             <field name="tool" ref="agent_tool_create_partner"/>
         </record>
 
@@ -192,7 +162,7 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="path">/connect_elevenlabs/get_available_slots</field>
             <field name="method">POST</field>
             <field name="param_type">body</field>
-            <field name="body_params_description">Extract the user ID, desired date, and timezone from the conversation. The caller may mention a specific date (convert to YYYY-MM-DD) or say "tomorrow"/"next week". Timezone may be mentioned as a city name or offset (e.g. EST, GMT+2).</field>
+            <field name="body_params_description">Extract the user ID, desired date, and timezone from the conversation. The caller may mention a specific date (convert to YYYY-MM-DD) or say "tomorrow"/"next week". Use an IANA time zone such as Europe/Paris or a whole-hour UTC offset such as 2.</field>
             <field name="response_timeout_secs">10</field>
         </record>
 
@@ -233,6 +203,15 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="param_type">body</field>
             <field name="body_params_description">Extract event details from the conversation: the user ID, event name/title, start and stop times (convert to YYYY-MM-DD HH:MM:SS format), and timezone. The caller may describe times naturally (e.g. "3pm tomorrow for one hour") — convert these to exact datetime values.</field>
             <field name="response_timeout_secs">10</field>
+        </record>
+
+        <record id="create_event_param_call_id" model="connect.agent_tool_params">
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
+            <field name="tool" ref="agent_tool_create_event"/>
         </record>
 
         <record id="create_event_param_user_id" model="connect.agent_tool_params">
@@ -300,16 +279,16 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="path">/connect_elevenlabs/get_meetings</field>
             <field name="method">POST</field>
             <field name="param_type">body</field>
-            <field name="body_params_description">Extract the partner/contact ID from the conversation context. The partner_id identifies the contact whose meetings should be retrieved.</field>
+            <field name="body_params_description">List appointments for the contact on this call.</field>
             <field name="response_timeout_secs">10</field>
         </record>
 
         <record id="get_meetings_param_partner_id" model="connect.agent_tool_params">
-            <field name="name">partner_id</field>
-            <field name="data_type">integer</field>
-            <field name="required">True</field>
-            <field name="value_type">description</field>
-            <field name="description">ID of the partner/contact to get meetings for</field>
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
             <field name="tool" ref="agent_tool_get_meetings"/>
         </record>
 
@@ -325,6 +304,15 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="response_timeout_secs">10</field>
         </record>
 
+        <record id="remove_meeting_param_call_id" model="connect.agent_tool_params">
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
+            <field name="tool" ref="agent_tool_remove_meeting"/>
+        </record>
+
         <record id="remove_meeting_param_event_id" model="connect.agent_tool_params">
             <field name="name">event_id</field>
             <field name="data_type">integer</field>
@@ -332,6 +320,60 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="value_type">description</field>
             <field name="description">ID of the calendar event to remove</field>
             <field name="tool" ref="agent_tool_remove_meeting"/>
+        </record>
+
+        <record id="agent_tool_create_partner_context_channel_sid" model="connect.agent_tool_params">
+            <field name="name">channel_sid</field>
+            <field name="required" eval="True"/>
+            <field name="data_type">string</field>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
+            <field name="tool" ref="agent_tool_create_partner"/>
+        </record>
+
+        <record id="agent_tool_create_event_context_channel_sid" model="connect.agent_tool_params">
+            <field name="name">channel_sid</field>
+            <field name="required" eval="True"/>
+            <field name="data_type">string</field>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
+            <field name="tool" ref="agent_tool_create_event"/>
+        </record>
+
+        <record id="agent_tool_get_meetings_context_channel_sid" model="connect.agent_tool_params">
+            <field name="name">channel_sid</field>
+            <field name="required" eval="True"/>
+            <field name="data_type">string</field>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
+            <field name="tool" ref="agent_tool_get_meetings"/>
+        </record>
+
+        <record id="agent_tool_remove_meeting_context_channel_sid" model="connect.agent_tool_params">
+            <field name="name">channel_sid</field>
+            <field name="required" eval="True"/>
+            <field name="data_type">string</field>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
+            <field name="tool" ref="agent_tool_remove_meeting"/>
+        </record>
+
+        <record id="agent_tool_get_available_slots_context_call_id" model="connect.agent_tool_params">
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="False"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
+            <field name="tool" ref="agent_tool_get_available_slots"/>
+        </record>
+
+        <record id="agent_tool_get_available_slots_context_channel_sid" model="connect.agent_tool_params">
+            <field name="name">channel_sid</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="False"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
+            <field name="tool" ref="agent_tool_get_available_slots"/>
         </record>
     </data>
 </odoo>

@@ -2,21 +2,22 @@
 
 {
     'name': 'Oduist Connect ElevenLabs Helpdesk',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
-    'price': 999,
+    'price': 0,
     'currency': 'EUR',
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'AI Helpdesk Ticket Management',
+    'summary': 'Create, find and update Helpdesk tickets during agent calls',
     'description': "AI Helpdesk Ticket Management via Elevenlabs Voice AI",
     "depends": ['connect_elevenlabs', 'connect_helpdesk'],
     'data': [
         'security/webhook.xml',
         'data/tools.xml',
+        'views/support.xml',
         'data/agent_templates.xml',
     ],
     'demo': [

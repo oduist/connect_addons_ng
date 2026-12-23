@@ -8,21 +8,157 @@
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="telnyx" string="Telnyx">
                     <group>
+                        <field name="telnyx_result"/>
+                        <field name="telnyx_wa_kind" invisible="not telnyx_wa_kind"/>
+                        <field name="telnyx_hours_state" invisible="not telnyx_hours_state"/>
+                        <field name="telnyx_hours_point" invisible="not telnyx_hours_state"/>
+                        <field name="telnyx_hours_at" invisible="not telnyx_hours_state"/>
+                        <field name="telnyx_manual" invisible="not telnyx_manual"/>
+                        <field name="telnyx_flow_version" invisible="not telnyx_flow_version"/>
+                        <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
+                        <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id or telnyx_consultation_ids"/>
+                        <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_state" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_agent" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_seconds" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
-                        <field name="telnyx_price"/>
-                        <field name="telnyx_price_unit"/>
-                        <field name="telnyx_is_price_fetched"/>
                     </group>
-                    <group string="AI Assistant" invisible="not telnyx_ai_assistant">
-                        <field name="telnyx_ai_assistant"/>
+                    <group string="Web phone quality" invisible="not telnyx_network_summary"
+                           groups="connect.group_user,connect.group_admin">
+                        <field name="telnyx_network_summary" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Call instructions" groups="connect.group_admin"
+                           invisible="not telnyx_result or telnyx_result == 'active' or telnyx_manual or not telnyx_call_sid">
+                        <group>
+                            <field name="telnyx_delivery_state" invisible="not telnyx_delivery_state"/>
+                            <field name="telnyx_delivery_code" invisible="not telnyx_delivery_code"/>
+                            <field name="telnyx_delivery_count" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_failures" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_seconds" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_checked" invisible="not telnyx_delivery_checked"/>
+                        </group>
+                        <group>
+                            <button name="action_check_telnyx_delivery" string="Check delivery" icon="fa-search"
+                                    type="object" class="btn-secondary"/>
+                            <div colspan="2" class="text-muted">
+                                Check whether Telnyx received the routing instructions for the original channel.
+                                A successful delivery does not confirm an employee answered.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result or telnyx_manual">
+                        <group>
+                            <field name="telnyx_charge_state"/>
+                            <field name="telnyx_charge_summary" invisible="not telnyx_charge_summary"/>
+                        </group>
+                        <group>
+                            <button name="action_refresh_voice_charges" string="Refresh voice charges"
+                                    icon="fa-refresh" type="object" class="btn-secondary text-nowrap" colspan="2"/>
+                            <div colspan="2" class="text-muted">
+                                Includes consultation attempts and web phone invitations. Excludes recording, storage and AI fees.
+                                Incomplete totals include only the amounts Telnyx reported.
+                                Billed seconds refer to the original line on each row.
+                            </div>
+                        </group>
+                        <field name="telnyx_charge_lines" nolabel="1" colspan="2" readonly="1">
+                            <list create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
+                                <field name="call"/>
+                                <field name="status"/>
+                                <field name="telnyx_progress" optional="hide"/>
+                                <field name="duration" string="Call (s)" width="60px"/>
+                                <field name="telnyx_fee_billed" string="Billed (s)" width="73px"/>
+                                <field name="telnyx_fee_transport" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_browser" width="102px" class="text-wrap" optional="show"/>
+                                <field name="telnyx_fee_control" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_conference" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_complete" string="Complete" width="79px"/>
+                                <field name="telnyx_fee_checked" optional="hide"/>
+                            </list>
+                        </field>
+                        <field name="telnyx_conference_breakdown" nolabel="1" colspan="2"
+                               invisible="not telnyx_conference_breakdown"/>
+                    </group>
+                    <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
+                        <field name="telnyx_consultation_ids" nolabel="1" colspan="2">
+                            <list create="0" delete="0" edit="0" default_order="id asc">
+                                <field name="create_date"/>
+                                <field name="called"/>
+                                <field name="telnyx_result"/>
+                                <field name="duration"/>
+                            </list>
+                        </field>
+                    </group>
+                    <group string="Service images" invisible="not telnyx_photo_status">
+                        <field name="telnyx_photo_status" widget="badge"/>
+                        <field name="telnyx_service_photos" widget="many2many_binary"
+                               invisible="telnyx_photo_status != 'saved'" readonly="1"/>
+                    </group>
+                    <field name="telnyx_diagrams_sid" invisible="not telnyx_diagrams_sid" groups="connect.group_admin"/>
+                    <group string="AI Gather" groups="connect.group_admin" invisible="not telnyx_gather_summary">
+                        <field name="telnyx_gather_summary" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="AI Assistant" invisible="not telnyx_ai_assistant and not telnyx_ai_conversation_id">
+                        <field name="telnyx_ai_assistant" invisible="not telnyx_ai_assistant"/>
+                        <field name="telnyx_attempt_at" invisible="not telnyx_attempt_at"/>
                         <field name="telnyx_ai_conversation_id"/>
                         <field name="telnyx_ai_last_sync_at"/>
+                        <field name="telnyx_keypad_state" groups="connect.group_admin"
+                               invisible="not telnyx_keypad_state"/>
+                        <field name="telnyx_keypad_employee_id" groups="connect.group_admin"
+                               invisible="not telnyx_keypad_employee_id"/>
                     </group>
-                    <group string="AI Transcript" invisible="not transcript">
+                    <group string="AI Transcript" invisible="not telnyx_ai_conversation_id or not transcript">
                         <field name="transcript" nolabel="1" colspan="2"/>
                     </group>
                 </page>
             </xpath>
         </field>
     </record>
+    <record id="view_report_telnyx_search" model="ir.ui.view">
+        <field name="name">connect.call.report.telnyx.search</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_call_report_search"/>
+        <field name="arch" type="xml">
+            <filter name="recorded" position="after">
+                <separator/>
+                <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
+                <filter name="telnyx_whatsapp" string="WhatsApp outbound" domain="[('telnyx_wa_kind','=','outbound')]"/>
+                <filter name="telnyx_whatsapp_inbound" string="WhatsApp inbound" domain="[('telnyx_wa_kind','=','inbound')]"/>
+                <filter name="telnyx_wa_shared" string="Shared WhatsApp line" domain="[('telnyx_wa_kind','=','shared')]"/>
+                <separator/>
+                <filter name="telnyx_closed" string="Closed by schedule"
+                        domain="[('telnyx_hours_state','in',['closed','holiday','special_closed','range'])]"/>
+                <separator/>
+                <filter name="telnyx_delivery_issue" string="Late or failed instructions"
+                        groups="connect.group_admin" domain="[('telnyx_delivery_state','in',['late','mixed','failed'])]"/>
+            </filter>
+            <filter name="country" position="after">
+                <filter name="telnyx_result" string="Telnyx outcome" context="{'group_by':'telnyx_result'}"/>
+                <filter name="telnyx_hours" string="Working hours decision" context="{'group_by':'telnyx_hours_state'}"/>
+                <filter name="telnyx_delivery" string="Instruction delivery" groups="connect.group_admin"
+                        context="{'group_by':'telnyx_delivery_state'}"/>
+                <filter name="queue" string="Telnyx queue" groups="connect.group_admin" context="{'group_by':'telnyx_queue_id'}"/>
+                <filter name="queue_state" string="Queue outcome" groups="connect.group_admin" context="{'group_by':'telnyx_queue_state'}"/>
+                <filter name="telnyx_route_reason" string="Telnyx fallback reason" context="{'group_by':'telnyx_route_reason'}"/>
+            </filter>
+        </field>
+    </record>
+    <record id="action_telnyx_report" model="ir.actions.act_window">
+        <field name="name">Telnyx Call Analysis</field>
+        <field name="res_model">connect.call</field>
+        <field name="view_mode">pivot,graph,calendar,list,form</field>
+        <field name="search_view_id" ref="connect.view_call_report_search"/>
+        <field name="domain">[('telnyx_result','!=',False), '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
+        <field name="context">{'pivot_row_groupby': ['direction','telnyx_result']}</field>
+    </record>
+    <menuitem id="menu_telnyx_report" name="Call Analysis" parent="menu_connect_telnyx"
+              action="action_telnyx_report" sequence="65"/>
+    <record id="action_telnyx_dashboard" model="ir.actions.client">
+        <field name="name">Telnyx Dashboard</field>
+        <field name="tag">connect.call_dashboard</field>
+        <field name="params" eval="{'scope': 'telnyx'}"/>
+    </record>
+    <menuitem id="menu_telnyx_dashboard" name="Call Dashboard" parent="menu_connect_telnyx"
+              action="action_telnyx_dashboard" sequence="64" groups="connect.group_user,connect.group_admin"/>
 </odoo>

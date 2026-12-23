@@ -12,8 +12,8 @@ exposes **only** the Twilio fields.
     Twilio settings live on the shared `connect.settings` record, which also
     holds the core **API URL**. Set it (in **Connect ▸ Configuration ▸
     Settings**) to your public HTTPS Odoo URL, e.g. `https://odoo.example.com`,
-    before syncing — the sync validates the API URL and every webhook URL Connect
-    pushes to Twilio is built from it.
+    before publishing a route. Use an HTTPS URL without user information,
+    a query or a fragment. Preserve the external host and query at the proxy.
 
 ## Credentials
 
@@ -46,35 +46,100 @@ Find these in the [Twilio Console](https://console.twilio.com/):
 Changing the **Region** automatically resets the **Edge** to a sensible default
 (`us1 → ashburn`, `ie1 → dublin`, `au1 → sydney`). You can then override it.
 
+For [SMS in Ireland](admin/messaging-services.md#regional-sms), enter a key
+pair created in IE1. SMS uses Dublin even if you choose a different Voice
+edge. AU1 has no messaging in Connect. Selecting a region here does not
+move inbound routes, old messages or existing credentials.
+
 ## Options
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| **Auto Sync** | On | Push changes to Twilio automatically when Connect records change. Shown only in developer mode. |
-| **Fetch Call Prices** | Off | After each call completes, fetch its cost from the Twilio API (populated by a scheduled job — see [Maintenance](maintenance.md#scheduled-jobs)). |
-| **Verify Twilio Requests** | On | Validate the `X-Twilio-Signature` header on every incoming webhook. Found under the **Development** tab (developer mode). Keep it **on** in production. |
+| **Auto-sync managed changes** | Off | Publish edits to managed TwiML apps, verified caller ID names and SIP passwords. Upgrades keep the existing choice. |
+| **Fetch Call Prices** | Off | Retrieve the connection cost of each verified Twilio leg after it ends. See [Maintenance](maintenance.md#scheduled-jobs) for retries and limits. |
+| **Verify Twilio Requests** | On | Check the account and signature on Webhooks. Keep enabled. |
 
 ## Syncing the Twilio account
 
-Click **SYNC TWILIO ACCOUNT** to import all Twilio resources into Connect. The
-sync requires the Account SID and Auth Token to be set and the API URL to be
-valid, then imports, in order:
+**Preview account** checks the first page of up to seven resources. A result of
+**50+** means more pages are available. An unavailable resource does not
+hide the other counts. Calls unavailable in this region are marked as
+skipped. A full import in IE1 or AU1 includes numbers with their DID caller
+IDs and skips verified external caller IDs, WhatsApp and Content. This check
+creates no records or webhooks.
 
-1. TwiML applications (`connect.twilio.twiml`)
-2. SIP domains (`connect.twilio.domain`)
-3. Phone numbers (`connect.twilio.number`)
-4. Outgoing caller IDs (`connect.twilio.outgoing_callerid`)
-5. WhatsApp senders (`connect.whatsapp_sender`)
-6. WhatsApp content templates (`connect.message_content_template`)
+Except for IE1 SMS, REST prefers the Auth Token, then the API key pair
+and Account SID. WhatsApp sender import and routing require the account
+Auth Token because sender responses omit the account SID. With a key
+pair alone choose another import scope. Configure [webhook verification](webhooks-security.md#signature-validation)
+separately. Browser phones still require an API key pair.
 
-If the credentials are wrong, the sync raises *"Error authenticating requests to
-the Twilio API! Check your Auth Key!"* (Twilio error `20003`).
+### Import into Odoo
 
-Each resource list also has its own **Sync** action, so you can refresh a single
-category (e.g. only numbers) without a full account sync.
+1. Open **Twilio → Settings → Import** and select numbers with their DID
+   caller IDs, external verified caller IDs, WhatsApp senders, templates
+   or all four. Click **Preview import**. The report appears below the
+   controls. **Review sender import** on a WhatsApp sender opens the same
+   tab with the sender scope selected.
+2. Review **Add** and **Update**. **Keep local** means an object was absent
+   from the remote list. Check conflicts and ignored records separately.
+   Connect keeps your routes, local labels, defaults and template text.
+3. Click **Import into Odoo** within 15 minutes using the same login. The
+   button appears only when there are changes. Connect repeats the reads
+   and applies the whole reviewed set in one database transaction.
+
+Each catalog supports up to 20 pages of 50 objects. A failed page,
+a changed result or an expired review stops the import. Preview again.
+The last review replaces the previous one on the settings record.
+If you preview a different set of changes in a second tab, the first tab
+can no longer apply its earlier review.
+No import publishes URLs, creates credentials or deletes resources.
+
+### Publish a route
+
+1. Save a private copy of the present route in the Twilio Console for
+   rollback. Compare shows just the old hostname to protect private URLs.
+2. In **Routing**, select one number, SIP domain or WhatsApp sender and
+   the change. Use **Compare route**. A region switch, voice callback,
+   SMS callback or WhatsApp voice application is a separate operation.
+3. Verify the proposed URL and active account. With verified callbacks
+   configured, enable **Allow routing changes in Twilio** and click
+   **Apply route in Twilio** within 15 minutes. A fresh comparison
+   checks that the reviewed values still match.
+4. Compare again after publication, especially after a timeout. Turn the
+   switch off. A change in the Twilio Console is required to restore the
+   previous route. Rolling back Odoo alone cannot restore it.
+
+Connect leaves an existing fallback unchanged when no fallback is set in
+Odoo. It refuses to replace a trunk or an application already controlling
+the selected number. SMS callbacks need an SMS-capable number in US1 or IE1. Changing where
+Twilio processes SMS is a [separate reviewed change](admin/messaging-services.md#move-an-sms-sender).
+TwiML applications and SIP domains have their own link and creation actions.
 
 ## Account balance
 
-Click **GET TWILIO BALANCE** to fetch and display the current account balance.
-Some account types/regions do not expose the balance endpoint; in that case
-Connect shows *"Balance API not available for this account"* instead of failing.
+As a Connect administrator, click **GET TWILIO BALANCE** to see the amount
+and currency returned for this account. Switching account or region clears
+the displayed amount. A missing balance resource shows *Balance API not
+available for this account*. Check credentials and retry later for other
+errors.
+
+The softphone checks the active company and the account bound to the
+channel before controlling a recording or transferring the call. After a
+failed recording lookup, verify the live recording in Twilio. The phone
+does not send a stop request when it cannot identify the recording safely.
+
+## Voice controls and answering machine detection
+
+Open **Twilio → Settings → Twilio API → Calls**. Automatic reconciliation
+and answering machine detection are off by default. Keep request verification
+enabled and configure the selected webhook credentials. REST
+access via an API key alone cannot verify incoming requests.
+
+**Answering machine detection** applies to the external customer number
+dialled from the browser, SIP or click-to-call. It skips the operator's
+device, internal calls, mobile fallback and WhatsApp. Choose **Identify who
+answered** for an early classification or **Detect the end of the greeting**
+to wait for a beep, silence or another end signal. Timeout is 3–60 seconds
+(default 30). Twilio may charge for detection. The result appears on the
+call without changing the route. See [Twilio Number](https://www.twilio.com/docs/voice/twiml/number).

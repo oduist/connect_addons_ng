@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Infobip',
-    'version': '19.0.1.2.2',
+    'version': '19.0.1.2.5',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Infobip integration for Oduist Connect',
@@ -36,7 +36,6 @@
             'connect_infobip/static/src/services/mail/*',
         ],
     },
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

@@ -23,11 +23,10 @@ VOICETEL_PROTECTED_FIELDS = [
     "display_voicetel_api_key",
 ]
 
-# VoiceML's public hostnames. The helper library builds every URL on the
-# Twilio hosts; the HTTP client below rewrites them to the configured host.
+# Default API host for the VoiceML SDK.
 DEFAULT_VOICETEL_API_HOST = 'voiceml.voicetel.com'
 # Tenant SIP domains live under this suffix: the registrar only
-# authenticates *.vml.voice.tel names (ADR-066 decision 9).
+# authenticates *.vml.voice.tel names (ADR-129 decision 9).
 DEFAULT_VOICETEL_SIP_SUFFIX = 'vml.voice.tel'
 DEFAULT_VOICETEL_STUN_SERVER = 'stun:stun.l.google.com:19302'
 # The SIP over WebSocket listener is tied to the SIP domain:
@@ -135,7 +134,7 @@ class Settings(models.Model):
 
     @api.model
     def get_voicetel_client(self):
-        """VoiceML SDK client for the configured account (ADR-066 as amended).
+        """VoiceML SDK client for the configured account (ADR-129 as amended).
 
         The ``voiceml`` package is VoiceTel's own SDK: the same
         Twilio-compatible REST surface with native ``base_url`` host config
@@ -250,7 +249,7 @@ class Settings(models.Model):
                     pbx_user.name))
         # The agent leg is the user's SIP address on the tenant domain: the
         # registrar rings every device registered with that credential, the
-        # browser phone included (ADR-066 decision 4).
+        # browser phone included (ADR-129 decision 4).
         to = self.compute_voicetel_sip_uri(user)
         exten = self.env["connect.voicetel.exten"].search(
             [("number", "=", number)], limit=1

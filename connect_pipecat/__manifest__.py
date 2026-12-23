@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Pipecat',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Pipecat AI voice agents for FreeSWITCH',
@@ -11,7 +11,6 @@
         'views/agent_views.xml',
         'views/settings.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

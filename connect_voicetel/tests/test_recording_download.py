@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Recordings are pulled into Odoo on the status callback (ADR-066 decision 7).
+"""Recordings are pulled into Odoo on the status callback (ADR-129 decision 7).
 
 VoiceML keeps the WAV locally only until it is uploaded to the tenant's own
 bucket or cleaned up, so the audio is stored on the record while the

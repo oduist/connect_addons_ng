@@ -17,7 +17,7 @@ Twilio-compatible voice and messaging platform (the `callBroadcast` service
 on FreeSWITCH behind an OpenSIPS registrar). The REST API
 (`/2010-04-01/Accounts/{AccountSid}/…`), the VoiceML call markup and the
 webhooks follow the Twilio contract, so the module is a copy of
-`connect_twilio` renamed into its own namespace (ADR-066): the shared ledger
+`connect_twilio` renamed into its own namespace (ADR-129): the shared ledger
 models are extended via `_inherit`, and the PBX configuration is owned as
 independent `connect.voicetel.*` models.
 
@@ -26,7 +26,7 @@ prefix (fields *and* methods: `on_voicetel_call_status`, `voicetel_render`,
 `get_voicetel_client`, `voicetel_receive`, …) so the module co-installs with
 `connect_twilio`, which owns the unprefixed names.
 
-Differences from the Twilio module, all decided in ADR-066:
+Differences from the Twilio module, all decided in ADR-129:
 
 - the REST client is VoiceTel's own `voiceml` SDK (`voiceml.Client` with
   `base_url`), webhooks validate with `voiceml.webhooks.RequestValidator`,

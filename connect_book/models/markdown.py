@@ -289,7 +289,7 @@ def _split_row(row):
         row = row[1:]
     if row.endswith("|"):
         row = row[:-1]
-    return [cell.strip() for cell in row.split("|")]
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
 
 
 def _consume_list(lines, i, n, depth=0):

@@ -6,7 +6,7 @@ from odoo.tests import TransactionCase, tagged
 class TestElevenlabsCall(TransactionCase):
 
     def test_inbound_post_call_uses_core_incoming_direction(self):
-        call = self.env['connect.call'].create_from_elevenlabs_inbound({
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound({
             'conversation_id': 'conv_incoming_direction',
             'metadata': {
                 'phone_call': {
@@ -23,6 +23,7 @@ class TestElevenlabsCall(TransactionCase):
         })
 
         self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.elevenlabs_call_sid, 'CAelevenlabsincoming')
 
     def _post_call_payload(self, conversation_id, dynamic_variables=None,
                            call_sid='CAelevenlabsincoming'):
@@ -68,7 +69,7 @@ class TestElevenlabsCall(TransactionCase):
         existing = self._ledger_call()
         before = self.env['connect.call'].search_count([])
 
-        call = self.env['connect.call'].create_from_elevenlabs_inbound(
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
             self._post_call_payload('conv_attach', dynamic_variables={
                 'sip_connect_call_ref': str(existing.id)}))
 
@@ -87,17 +88,28 @@ class TestElevenlabsCall(TransactionCase):
             'sid': 'CAsidattach', 'call': existing.id})
         before = self.env['connect.call'].search_count([])
 
-        call = self.env['connect.call'].create_from_elevenlabs_inbound(
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
             self._post_call_payload('conv_sid_attach', call_sid='CAsidattach'))
 
         self.assertEqual(call, existing)
         self.assertEqual(self.env['connect.call'].search_count([]), before)
 
+    def test_sip_did_is_not_the_contact(self):
+        self.env['res.partner'].create({'name': 'DID owner', 'phone': '+15559990000'})
+        caller = self.env['res.partner'].create({'name': 'Caller', 'phone': '+15551112222'})
+        existing = self.env['connect.call'].create({
+            'direction': 'incoming', 'caller': caller.phone, 'called': '+15559990000'})
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
+            self._post_call_payload('conv_did', {'sip_connect_call_ref': str(existing.id)}))
+        self.assertEqual(call.partner, caller)
+        self.assertEqual(call.recording.partner, caller)
+        self.assertFalse(call.elevenlabs_recording_widget)
+
     def test_native_sip_attach_still_creates_a_call(self):
         """No provider leg, no ledger record -- EL is the only source."""
         before = self.env['connect.call'].search_count([])
 
-        call = self.env['connect.call'].create_from_elevenlabs_inbound(
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
             self._post_call_payload('conv_native', call_sid='CAnoledgerleg'))
 
         self.assertEqual(self.env['connect.call'].search_count([]), before + 1)
@@ -107,7 +119,7 @@ class TestElevenlabsCall(TransactionCase):
     def test_transcript_lands_on_the_attached_call(self):
         existing = self._ledger_call()
 
-        call = self.env['connect.call'].create_from_elevenlabs_inbound(
+        call = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(
             self._post_call_payload('conv_transcript', dynamic_variables={
                 'sip_connect_call_ref': str(existing.id)}))
 
@@ -119,10 +131,10 @@ class TestElevenlabsCall(TransactionCase):
         existing = self._ledger_call()
         payload = self._post_call_payload('conv_redelivered', dynamic_variables={
             'sip_connect_call_ref': str(existing.id)})
-        self.env['connect.call'].create_from_elevenlabs_inbound(payload)
+        self.env['connect.call'].sudo().create_from_elevenlabs_inbound(payload)
         before = self.env['connect.call'].search_count([])
 
-        again = self.env['connect.call'].create_from_elevenlabs_inbound(payload)
+        again = self.env['connect.call'].sudo().create_from_elevenlabs_inbound(payload)
 
         self.assertEqual(again, existing)
         self.assertEqual(self.env['connect.call'].search_count([]), before)

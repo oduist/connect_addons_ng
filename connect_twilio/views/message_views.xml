@@ -1,13 +1,242 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_connect_message_list_twilio" model="ir.ui.view">
+        <field name="name">connect.message.list.twilio</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="twilio_delivery_channel" optional="hide"/>
+                <field name="twilio_service_name" optional="hide"/>
+                <field name="twilio_actual_sender" optional="hide"/>
+                <field name="twilio_sent_at" optional="hide"/>
+                <field name="twilio_num_segments" optional="hide"/>
+                <field name="twilio_reported_price" optional="hide" groups="connect.group_admin"/>
+            </xpath>
+        </field>
+    </record>
     <record id="view_connect_message_form_twilio" model="ir.ui.view">
         <field name="name">connect.message.form.twilio</field>
         <field name="model">connect.message</field>
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
-                <field name="account_sid"/>
-                <field name="messaging_service_sid"/>
+                <field name="account_sid" invisible="1"/>
+                <field name="twilio_message_region" invisible="not twilio_message_region"/>
+                <field name="twilio_stream_result" invisible="not twilio_stream_result" groups="connect.group_user"/>
+                <field name="twilio_opt_out_type" invisible="not twilio_opt_out_type"/>
+                <field name="twilio_sent_at" invisible="not twilio_sent_at"/>
+                <field name="twilio_num_segments" invisible="not twilio_num_segments"/>
+                <field name="twilio_validity_period" invisible="not twilio_validity_period"/>
+                <field name="twilio_smart_encoding" invisible="not twilio_smart_encoding"/>
+                <field name="twilio_as_mms" invisible="not twilio_as_mms"/>
+                <field name="twilio_discard_body" invisible="not twilio_discard_body"/>
+                <field name="twilio_obfuscate_phone" invisible="not twilio_obfuscate_phone"/>
+                <div class="text-muted" colspan="2" invisible="not (twilio_discard_body or twilio_obfuscate_phone)">
+                    Requested at Twilio. The original text and number remain in Odoo.
+                    <span invisible="status != 'unconfirmed'">Do not resend. Review the request at Twilio.</span>
+                </div>
+                <field name="twilio_attempt" invisible="twilio_attempt &lt; 2"/>
+                <field name="twilio_can_reply_rcs" invisible="1"/>
+                <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
+                <field name="twilio_button_text" invisible="not twilio_button_text"/>
+                <field name="twilio_button_type" invisible="not twilio_button_type"/>
+                <field name="twilio_button_payload" groups="connect.group_admin" invisible="not twilio_button_payload"/>
+                <field name="twilio_service_name" invisible="not twilio_service_name"/>
+                <field name="twilio_sender_policy" invisible="not twilio_sender_policy"/>
+                <field name="twilio_actual_sender" invisible="not twilio_sender_policy or not twilio_actual_sender"/>
+                <div colspan="2" class="text-muted" invisible="not twilio_sender_policy or twilio_actual_sender or status in ['failed', 'canceled', 'unconfirmed']">
+                    Waiting for Twilio to confirm the sender.
+                </div>
+                <field name="twilio_company_id" invisible="not account_sid" groups="base.group_multi_company"/>
+                <field name="num_media" invisible="1"/>
+                <field name="twilio_current_account" invisible="1"/>
+                <field name="twilio_can_access" invisible="1"/>
+                <field name="twilio_can_reply" invisible="1"/>
+                <field name="twilio_can_type" invisible="1"/>
+                <field name="twilio_own_send" invisible="1"/>
+                <field name="twilio_retried" invisible="1"/>
+                <field name="twilio_deleted" invisible="not twilio_deleted"/>
+                <field name="twilio_redacted" invisible="not twilio_redacted"/>
+                <field name="twilio_send_at" invisible="not twilio_send_at"/>
+                <field name="twilio_feedback" invisible="not twilio_feedback"/>
+                <field name="twilio_shorten_urls" invisible="not twilio_shorten_urls"/>
+                <field name="twilio_link_previewed" invisible="not twilio_link_previewed"/>
+                <field name="twilio_link_clicked" invisible="not twilio_link_clicked"/>
+                <field name="twilio_checked" invisible="not twilio_checked"/>
+                <field name="twilio_content_sid" invisible="not twilio_content_sid"/>
+                <field name="twilio_wa_hidden" invisible="1"/>
+                <field name="twilio_parent_external_user_id" invisible="not twilio_parent_external_user_id"/>
+                <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
+                <field name="twilio_call_permission" invisible="not twilio_can_access or not twilio_call_permission"/>
+            </xpath>
+            <xpath expr="//field[@name='message_type']" position="attributes">
+                <attribute name="invisible">twilio_sender_policy == 'rcs'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
+                <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
+            </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <div class="alert alert-warning mb-2" role="alert" invisible="not twilio_exclusion_notice">
+                    <field name="twilio_exclusion_notice" nolabel="1" class="text-wrap"/>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='error_code']" position="attributes">
+                <attribute name="invisible">account_sid and not error_code</attribute>
+            </xpath>
+            <xpath expr="//field[@name='message_sid']" position="attributes">
+                <attribute name="invisible">account_sid and not message_sid</attribute>
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_number']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed' or twilio_sender_policy)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='to_number']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+                <attribute name="invisible">account_sid and (message_type in ['WhatsApp', 'RCS'] or not twilio_can_access or status == 'unconfirmed' or twilio_exclusion_notice)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='to_number']" position="after">
+                <field name="from_number" readonly="1"
+                       invisible="not account_sid or twilio_sender_policy in ['pool', 'rcs'] or (not twilio_sender_policy and message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed')"/>
+                <field name="to_number" readonly="1"
+                       invisible="not account_sid or (message_type not in ['WhatsApp', 'RCS'] and twilio_can_access and status != 'unconfirmed' and not twilio_exclusion_notice)"/>
+            </xpath>
+            <xpath expr="//field[@name='partner']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='parent_message']" position="attributes">
+                <attribute name="invisible">account_sid and not parent_message</attribute>
+            </xpath>
+            <xpath expr="//field[@name='sender_user']" position="attributes">
+                <attribute name="invisible">account_sid and not sender_user</attribute>
+            </xpath>
+            <xpath expr="//field[@name='partner']" position="attributes">
+                <attribute name="invisible">account_sid and not partner</attribute>
+            </xpath>
+            <xpath expr="//field[@name='ref']" position="attributes">
+                <attribute name="invisible">account_sid and not ref</attribute>
+            </xpath>
+            <xpath expr="//field[@name='body']/.." position="attributes">
+                <attribute name="invisible">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_city']/.." position="attributes">
+                <attribute name="invisible">account_sid and not (from_city or from_state or from_zip or from_country)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_city']/.." position="before">
+                <group invisible="not account_sid">
+                    <field name="twilio_has_location" invisible="1"/>
+                    <group string="WhatsApp location" invisible="not twilio_has_location" colspan="2">
+                        <field name="twilio_place_name" invisible="not twilio_place_name"/>
+                        <field name="twilio_coordinates" widget="CopyClipboardChar" invisible="not twilio_coordinates"/>
+                        <field name="twilio_place_label" invisible="not twilio_place_label"/>
+                        <div class="text-muted" colspan="2" invisible="twilio_coordinates">
+                            Location details are unavailable or restricted.
+                        </div>
+                        <div class="text-muted" colspan="2" invisible="status not in ['failed', 'undelivered']">
+                            Open a new message and confirm the location again.
+                        </div>
+                    </group>
+                    <group string="Message" invisible="not body or twilio_rcs_alternatives or twilio_has_location" colspan="2">
+                        <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group string="RCS preview" invisible="not twilio_rcs_alternatives" colspan="2">
+                        <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group invisible="not twilio_rcs_alternatives" string="Fallback preview" colspan="2">
+                        <field name="twilio_rcs_alternatives" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group invisible="not twilio_files" string="Attachments" colspan="2">
+                        <field name="twilio_files" widget="html" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                </group>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
+                        invisible="not twilio_can_access or not message_sid"/>
+                <button name="action_twilio_cancel" type="object" string="Cancel scheduled message"
+                        confirm="Cancel this scheduled message in Twilio?"
+                        invisible="not twilio_can_access or not twilio_own_send or not twilio_send_at or status != 'scheduled' or twilio_deleted"/>
+                <button name="action_twilio_feedback" type="object" string="Confirm customer action"
+                        confirm="Confirm that the customer performed the tracked action? Delivery alone is insufficient."
+                        invisible="not twilio_can_access or not twilio_own_send or twilio_feedback != 'pending' or status not in ['sent', 'delivered', 'read'] or twilio_deleted"/>
+                <button name="action_twilio_rcs_reply" type="object" string="Reply via RCS"
+                        invisible="not twilio_can_reply_rcs"/>
+                <button name="action_twilio_typing" type="object" string="Show Typing"
+                        confirm="Show the RCS customer that you are typing?"
+                        invisible="message_type != 'RCS' or not twilio_can_type"/>
+                <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
+                        invisible="not twilio_can_reply"/>
+                <button name="action_twilio_typing" type="object" string="Mark Read and Show Typing"
+                        confirm="Mark this WhatsApp message as read and show the customer that you are typing?"
+                        invisible="message_type != 'WhatsApp' or not twilio_can_type"/>
+                <button name="action_twilio_request_contact" type="object" string="Request contact info"
+                        invisible="not twilio_can_reply or not twilio_wa_hidden"/>
+                <button name="action_twilio_request_permission" type="object" string="Request calling permission"
+                        invisible="not twilio_can_reply or not twilio_call_permission or twilio_call_permission == 'accepted'"/>
+                <button name="action_twilio_whatsapp_call" type="object" string="Call via WhatsApp"
+                        class="btn-primary" confirm="Call this customer via WhatsApp using the original business sender?"
+                        invisible="not twilio_can_reply or twilio_call_permission != 'accepted'"/>
+            </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <div class="alert alert-info" role="status" invisible="not account_sid or twilio_current_account">
+                    This message is unavailable in the current Twilio account or region. Local history and permitted files are still available.
+                </div>
+                <div class="alert alert-warning" role="status" invisible="not account_sid or status != 'unconfirmed'">
+                    Twilio has not confirmed this send. Check Twilio with your administrator before sending again.
+                </div>
+                <div class="alert alert-info" role="status" invisible="not account_sid or not twilio_retried">
+                    This message was retried. Check the new receipt for its delivery status.
+                </div>
+                <div class="alert alert-warning" role="status"
+                     invisible="not twilio_can_access or not twilio_send_at or status not in ['failed', 'undelivered']">
+                    This scheduled send failed. To send again, choose a new time in the composer.
+                </div>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
+                    <field name="account_sid"/>
+                    <field name="twilio_reported_price" invisible="not twilio_reported_price"/>
+                    <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
+                    <field name="twilio_can_match" invisible="1"/>
+                    <label for="twilio_candidate_sid" invisible="not twilio_can_match"/>
+                    <div class="d-flex flex-wrap gap-2 align-items-center" invisible="not twilio_can_match">
+                        <field name="twilio_candidate_sid" class="mb-0 flex-grow-1" placeholder="SM… or MM…"/>
+                        <button name="action_twilio_match_send" type="object" string="Match existing send"
+                                confirm="Link this receipt to the existing Twilio send without resending the message?"/>
+                    </div>
+                    <field name="twilio_unmatched" invisible="not twilio_unmatched"/>
+                    <field name="twilio_received_at" invisible="not twilio_received_at"/>
+                    <div class="d-flex flex-wrap gap-2" colspan="2" invisible="not twilio_can_access or not message_sid">
+                        <button name="action_twilio_list_media" type="object" string="Check media"/>
+                        <button name="action_twilio_redact" type="object" string="Clear text in Twilio"
+                                invisible="twilio_redacted or not twilio_can_remove"
+                                confirm="Permanently clear the text in Twilio? The Odoo copy and chatter will stay."/>
+                        <button name="action_twilio_delete" type="object" string="Delete in Twilio"
+                                invisible="not twilio_can_remove"
+                                confirm="Permanently delete the message in Twilio? Local copies will stay."/>
+                    </div>
+                    <field name="twilio_can_remove" invisible="1"/>
+                    <field name="twilio_media_ids" nolabel="1" colspan="2" readonly="1" invisible="not twilio_media_ids">
+                        <list create="0" delete="0" edit="0">
+                            <field name="filename"/>
+                            <field name="sid"/>
+                            <field name="mimetype"/>
+                            <field name="size"/>
+                            <field name="state"/>
+                            <field name="removed" column_invisible="1"/>
+                            <button name="action_retry_download" type="object" string="Retry download"
+                                    invisible="state not in ['error', 'blocked'] or not sid or removed or not parent.twilio_can_access"/>
+                            <button name="action_delete_remote" type="object" string="Delete in Twilio"
+                                    confirm="Permanently delete this file from Twilio? Existing local copies will stay."
+                                    invisible="not sid or removed or not parent.twilio_can_access or not parent.twilio_can_remove"/>
+                        </list>
+                    </field>
+                </group>
+            </xpath>
+            <xpath expr="//button[@name='action_retry']" position="attributes">
+                <attribute name="invisible">twilio_exclusion_notice or (account_sid and error_code == '21610') or (status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
             </xpath>
         </field>
     </record>

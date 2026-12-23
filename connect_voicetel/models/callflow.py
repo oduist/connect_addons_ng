@@ -59,7 +59,7 @@ class CallFlow(models.Model):
         """Languages offered for <Say>.
 
         Codes are BCP-47 and are passed verbatim to the VoiceML Say verb.
-        Duplicated by design (ADR-031/ADR-037/ADR-066) in the connect_twilio,
+        Duplicated by design (ADR-031/ADR-037/ADR-129) in the connect_twilio,
         connect_freeswitch and connect_telnyx callflows and in core
         connect.user -- keep all five lists in sync when editing.
         """

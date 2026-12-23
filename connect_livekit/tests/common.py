@@ -7,7 +7,7 @@ from odoo.tests import TransactionCase, new_test_user
 class LivekitTestCommon(TransactionCase):
     """Base case for connect_livekit tests.
 
-    livekit_api_call() is mocked by default so no LiveKit server is
+    _livekit_api_call() is mocked by default so no LiveKit server is
     needed; tests that assert on the outgoing request inspect the
     recorded (path, request) calls.
     """
@@ -36,8 +36,8 @@ class LivekitTestCommon(TransactionCase):
 
     @contextmanager
     def mock_api(self, return_value=None, side_effect=None):
-        """Patch connect.settings.livekit_api_call and yield the mock."""
-        mock = MagicMock(name='livekit_api_call')
+        """Patch connect.settings._livekit_api_call and yield the mock."""
+        mock = MagicMock(name='_livekit_api_call')
         if side_effect is not None:
             mock.side_effect = side_effect
         elif return_value is not None:
@@ -46,17 +46,10 @@ class LivekitTestCommon(TransactionCase):
             mock.return_value = MagicMock()
         with patch.object(
             type(self.env['connect.settings']),
-            'livekit_api_call', mock,
+            '_livekit_api_call', mock,
         ):
             yield mock
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license', return_value=result,
-        ):
-            yield
 
     def _create_agent(self, **kwargs):
         vals = {

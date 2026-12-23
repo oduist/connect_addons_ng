@@ -23,7 +23,7 @@ dedicated webhook user (`connect.user_connect_webhook`):
 VoiceML signs every callback and every voice URL fetch with the
 `X-Twilio-Signature` header: an HMAC-SHA1 of the URL as transmitted plus the
 sorted POST parameters, keyed with the account **API key**. The module
-validates it with the Twilio helper's `RequestValidator` while **Verify
+validates it with `voiceml.webhooks.RequestValidator` while **Verify
 VoiceTel Requests** is on (default). Requests that fail validation are
 answered with a spoken "Invalid VoiceTel request" and are not processed.
 

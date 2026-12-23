@@ -3,6 +3,7 @@ import phonenumbers
 import re
 from phonenumbers import phonenumberutil
 from odoo import models, fields, api, release
+from odoo.exceptions import AccessError
 from .settings import debug
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,46 @@ def format_number(self, number, country=None, format_type='e164'):
 
 class Partner(models.Model):
     _inherit = 'res.partner'
+
+    def _connect_document_types(self):
+        """Business bridges describe their exact relationship with this contact."""
+        self.ensure_one()
+        return {}
+
+    def _connect_contact_documents(self, key=None, *, create_only=False):
+        """Resolve installed document types in the operator's environment."""
+        self.ensure_one()
+        self.check_access('read')
+        documents = []
+        for code, spec in self._connect_document_types().items():
+            if key is not None and key != code:
+                continue
+            records = self.env[spec['model']].with_context(active_test=True)
+            link = spec.get('link', 'partner_id')
+            try:
+                if not records.has_access('read'):
+                    continue
+                extra = spec.get('domain', [])
+                required = {link, *(field for field, _, _ in extra)}
+                if 'company_id' in records._fields:
+                    required.add('company_id')
+                if not required.issubset(records.fields_get(allfields=list(required), attributes=['type'])):
+                    continue
+                domain = [(link, '=', self.id), *extra]
+                if 'company_id' in required:
+                    domain.append(('company_id', 'in', [False, *self.env.companies.ids]))
+                count = None if create_only else records.search_count(domain)
+                create = spec.get('create') if records.has_access('create') else False
+                if count or create:
+                    documents.append({
+                        'key': code, 'label': spec['label'], 'count': count, 'create': create or False,
+                        'model': records._name, 'domain': domain, 'sequence': spec['sequence'],
+                        'context': {f'default_{link}': self.id, **spec.get('context', {})} if create else {},
+                    })
+            except AccessError:
+                # An optional application must not block the rest of the phone.
+                continue
+        return sorted(documents, key=lambda row: (row['sequence'], row['key']))
 
     @api.model
     def create_record_from_message(self, message, default_values=None):
@@ -104,22 +145,16 @@ class Partner(models.Model):
 
     @api.model
     def get_partner_by_number(self, number):
-        found = self.sudo().search([('phone_mobile_search', '=', number)])
+        if not number:
+            return self.browse()
+        operation = self.env['connect.settings'].get_param('number_search_operation') or '='
+        found = self.sudo().search([('phone_mobile_search', operation, number)])
         if not found:
-            country = self.env['res.company'].sudo().browse(1).country_id.code
-            normalized = format_number(self, number, country)
+            normalized = format_number(self, number, self.env.company.country_id.code)
             if normalized and normalized != number:
-                found = self.sudo().search(
-                    [('phone_mobile_search', '=', normalized)])
-                if not found and 'phone_sanitized' in self._fields:
-                    found = self.sudo().search(
-                        [('phone_sanitized', '=', normalized)])
-                debug(self, '{} normalized to {} for partner lookup'.format(
-                    number, normalized
-                ))
-            elif normalized and 'phone_sanitized' in self._fields:
-                found = self.sudo().search(
-                    [('phone_sanitized', '=', normalized)])
+                found = self.sudo().search([('phone_mobile_search', operation, normalized)])
+            if not found and normalized and 'phone_sanitized' in self._fields:
+                found = self.sudo().search([('phone_sanitized', operation, normalized)])
         debug(self, '{} belongs to partners: {}'.format(
             number, found.mapped('id')
         ))

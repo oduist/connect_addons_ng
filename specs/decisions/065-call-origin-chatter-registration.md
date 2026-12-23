@@ -52,3 +52,19 @@ reached only the partner.
   partner-only behavior.
 - Removed methods: `register_partner_call_summary()` (core) and the six bridge
   `register_*_call_summary()` constrains.
+
+## Calls first reported at hangup
+
+A journal can send the first event after the call has already ended. Core
+therefore calls the cooperative `_match_call_records()` hook after resolving
+the origin and before registration on every event. Bridges match existing
+records here. Bridges that create records on hangup do so before delegating
+`register_call()`, so the single core post includes the new record.
+
+## Origin visibility
+
+Remember only a source readable by the operator. Restrict its raw IDs
+to administrative and webhook processing and project the reference
+under viewer access. An operator who loses document access can still
+see a permitted call without being shown the source record. A provider
+may pin a more specific validated source on a channel (ADR-075).

@@ -44,9 +44,14 @@ only once, at creation.
 | SMS Category | Content classification sent with outgoing SMS (default `transactional`) |
 | Agent Ring Timeout | How long Bird rings the agent phone on click-to-call |
 
-Click **SYNC BIRD ACCOUNT** — this imports your Bird **numbers** into
-*Connect → Bird → Numbers* and your approved **WhatsApp message
-templates**.
+As a Connect administrator, click **SYNC BIRD ACCOUNT** to import numbers
+and SMS and WhatsApp templates. If any collection fails, Odoo shows
+**Bird Sync Incomplete** and preserves that collection. Check the key's
+scopes and the Odoo log, then sync again. Successful collections still
+update.
+
+Clearing the masked access key or webhook signing key also removes its
+stored value from Odoo. Rotate or revoke the key in Bird separately.
 
 Mark a number as *Default* if you have several.
 
@@ -95,7 +100,9 @@ On each Connect user (Connect → Users):
 *Bird → Configuration → Message Configuration* maps a Bird number to a
 destination model for inbound messages from unknown senders (default:
 create a partner). `default_values` is a Python dict literal merged into
-the created record.
+the created record. A new partner's history includes the first message.
+Replies follow a prior conversation only when the Bird channel and both
+phone numbers match.
 
 ## Recordings
 
@@ -103,7 +110,9 @@ When *Record Calls* is enabled on the Connect user, click-to-call calls
 are recorded by Bird. A scheduled action ("Connect Bird: Fetch Call
 Recordings", every 2 minutes) downloads finished recordings into the
 Connect ledger — download links are short-lived, so the audio is stored
-as an Odoo attachment. Transcription then works exactly like for any
+as an Odoo attachment. If only some recordings are ready, Odoo retries
+the remaining downloads for up to ten rounds. The agent who answered an
+inbound call can access its recordings. Transcription then works exactly like for any
 other provider (OpenAI key in core Connect settings).
 
 ## Troubleshooting
@@ -114,9 +123,8 @@ other provider (OpenAI key in core Connect settings).
 - **403 from the Bird API** — the access key lacks the scope for that
   product (sms/whatsapp/voice/numbers/webhooks): recreate the key with
   the full scope list.
-- **WhatsApp message fails immediately** — the 24-hour customer-service
-  window is closed: start the conversation with an approved template
-  (Bird → Configuration → Message Templates, synced from Bird).
+- **WhatsApp message fails immediately** — check the sender's WhatsApp
+  capability and sync the approved template and language again.
 - **Click-to-call error about the agent phone** — set *Bird Agent Phone*
   on the Connect user.
 - Enable *Debug Mode* in core Connect settings to log every Bird API

@@ -109,6 +109,9 @@ class RecordingPoller:
             try:
                 await self._upload(rec_id, row)
                 sent += 1
+            except OverflowError as exc:
+                self.failed_count += 1
+                logger.warning("Skipping oversized recording %s: %s", rec_id, exc)
             except Exception as exc:
                 self.failed_count += 1
                 logger.warning("Recording %s upload failed: %s",
@@ -126,7 +129,7 @@ class RecordingPoller:
         if not audio:
             raise ValueError("empty download")
         if len(audio) > max_bytes:
-            raise ValueError("file exceeds {} MB".format(
+            raise OverflowError("file exceeds {} MB".format(
                 self.settings.recording_max_mb))
         meta = {}
         for source_key, target_key in META_FIELDS.items():

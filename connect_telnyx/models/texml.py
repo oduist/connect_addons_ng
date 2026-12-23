@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 import datetime
-import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 import logging
 import random
 import time
 from urllib.parse import urljoin
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import debug
 
 from .texml_response import pretty_xml
@@ -65,8 +65,10 @@ class TeXMLApp(models.Model):
                 return app
         return None
 
+    @api.private
     def create_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         try:
             application = client.texml_applications.create(
                 **self._texml_app_params())
@@ -88,8 +90,20 @@ class TeXMLApp(models.Model):
         debug(self, 'Created TeXML app {} in Telnyx.'.format(self.name))
         return application.data
 
+    def _check_executable_author(self, vals):
+        if self.env.su or self.env.user.has_group('base.group_system'):
+            return
+        if (vals.get('texpy') or vals.get('code_type') in ('texpy', 'model_method')
+                or vals.get('model') or vals.get('method')):
+            raise AccessError(
+                'Only Settings administrators can configure executable TeXML applications.')
+
     @api.model_create_multi
     def create(self, vals_list):
+        # Check the requesting user before the ORM runs constraints in sudo.
+        defaults = self.default_get(['code_type', 'texpy', 'model', 'method'])
+        for vals in vals_list:
+            self._check_executable_author({**defaults, **vals})
         if self.env.context.get('install_mode') == True:
             return super().create(vals_list)
         client = self.env['connect.settings'].get_telnyx_client()
@@ -99,6 +113,7 @@ class TeXMLApp(models.Model):
         return records
 
     def write(self, vals):
+        self._check_executable_author(vals)
         res = super().write(vals)
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
@@ -110,8 +125,10 @@ class TeXMLApp(models.Model):
                 rec.update_telnyx_app(client)
         return res
 
+    @api.private
     def update_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         if self.sid:
             try:
                 application = client.texml_applications.update(
@@ -132,6 +149,7 @@ class TeXMLApp(models.Model):
     def unlink(self):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self:
             if rec.sid:
@@ -146,9 +164,12 @@ class TeXMLApp(models.Model):
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._telnyx_require_admin()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self.search([]):
             rec.update_telnyx_app(client)
+        # SIP-only accounts need this app even when number sync has no rows.
+        self.env['connect.telnyx.number'].get_number_app()
 
     def _get_telnyx_urls(self):
         api_url = self.env['connect.settings'].get_param('api_url')
@@ -161,11 +182,13 @@ class TeXMLApp(models.Model):
             else:
                 rec.voice_fallback_url = ''
 
-    @api.constrains('texpy')
+    @api.constrains('texpy', 'code_type', 'model', 'method')
     def _check_syntax(self):
-        if self.code_type == 'texpy' and self.texpy:
-            self.render()
+        for rec in self:
+            if rec.code_type == 'texpy' and rec.texpy:
+                rec.render()
 
+    @api.private
     def render(self, request=None, params=None):
         # Copy into fresh dicts so shared defaults are never mutated
         # across requests.
@@ -188,7 +211,7 @@ class TeXMLApp(models.Model):
         if self.code_type == 'texml':
             res = self.render_texml(request=request, params=params)
         elif self.code_type == 'texpy':
-            res = self.render_python(request=request, params=params)
+            res = self._render_python(request=request, params=params)
         elif self.code_type == 'model_method':
             res = str(getattr(self.env[self.model], self.method)(request=request, params=params))
         res = self.env[
@@ -196,8 +219,9 @@ class TeXMLApp(models.Model):
         debug(self, 'TeXML render result: %s' % pretty_xml(res))
         return res
 
+    @api.private
     def render_texml(self, request=None, params=None):
-        environment = jinja2.Environment()
+        environment = SandboxedEnvironment()
         template = environment.from_string(self.texml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})
@@ -205,7 +229,7 @@ class TeXMLApp(models.Model):
         res = template.render(**ctx)
         return res
 
-    def render_python(self, request=None, params=None):
+    def _render_python(self, request=None, params=None):
         from . import texml_response
         request = dict(request or {})
         params = dict(params or {})

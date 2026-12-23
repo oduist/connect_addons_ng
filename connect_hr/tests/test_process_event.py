@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from .common import ConnectHrTestCommon
 
 
@@ -11,10 +13,13 @@ class TestProcessEvent(ConnectHrTestCommon):
         emp = self.Employee.create({'name': 'Bob', 'work_phone': '+380671234567'})
         self.env.flush_all()
         channel = self._create_channel('hr-pce1', caller='+380671234567', called='+380670000001')
-        with self.mock_license_check(True), self.mock_connect_reload_view():
+        channel.status = 'completed'
+        with self.mock_connect_reload_view(), \
+                patch.object(type(self.Call), 'register_call_post_message') as post:
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)
         self.assertEqual(channel.call.employee, emp)
+        self.assertIn(emp, [args[0] for args, _ in post.call_args_list])
 
     def test_get_ref_reflects_employee(self):
         emp = self.Employee.create({'name': 'Bob', 'work_phone': '+380671234567'})

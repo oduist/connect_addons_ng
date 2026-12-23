@@ -1,5 +1,7 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.settings import debug
@@ -14,6 +16,12 @@ class CrmCall(models.Model):
     source = fields.Many2one('utm.source', ondelete='set null', tracking=True)
     ref = fields.Reference(selection_add=[('crm.lead', 'Lead')])
 
+    @api.constrains('lead', 'routing_company_id')
+    def _check_lead_company(self):
+        for call in self:
+            call._check_routed_document(call.lead)
+
+    @api.depends('lead')
     def _get_ref(self):
         for rec in self:
             if rec.lead:
@@ -21,40 +29,36 @@ class CrmCall(models.Model):
             else:
                 super(CrmCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return call_id
-        call = self.browse(call_id)
+    def _match_call_records(self):
+        super()._match_call_records()
+        call = self
         try:
             if call.direction == 'incoming' and not call.source:
                 call.source = self.env['utm.source'].sudo().search(
                     [('phone', '=', call.called)], limit=1,
                 )
             if not call.lead:
-                if call.direction == 'incoming':
-                    lead = self.env['crm.lead'].get_lead_by_number(call.caller)
-                else:
-                    lead = self.env['crm.lead'].get_lead_by_number(call.called)
+                leads = call._routed_business_model('crm.lead')
+                lead = leads.get_lead_by_number(call.caller if call.direction == 'incoming' else call.called)
                 if lead:
                     debug(self, 'Call {} assign <{}> "{}"'.format(call.id, lead.id, lead.name))
                     call.lead = lead
+        except TransactionRollbackError:
+            raise
         except Exception:
-            logger.exception('CRM process_call_event error:')
-        return call_id
+            logger.exception('CRM call matching error:')
 
     def register_call(self, channel, params):
-        res = super().register_call(channel, params)
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return res
         try:
-            channel.call.sudo()._auto_create_lead()
+            with self.env.cr.savepoint():
+                channel.call.sudo()._auto_create_lead()
+        except TransactionRollbackError:
+            # Entering the savepoint flushes pending call updates. A
+            # conflict there requires a fresh transaction from Odoo.
+            raise
         except Exception:
             logger.exception('Auto create lead error (handled):')
-        return res
+        return super().register_call(channel, params)
 
     def _auto_create_lead(self):
         self.ensure_one()
@@ -127,14 +131,16 @@ class CrmCall(models.Model):
             if not self.partner:
                 data['phone'] = self.called
         if data:
+            leads = self._routed_business_model('crm.lead')
+            if self.sudo().routing_company_id:
+                data.update(company_id=leads.env.company.id, user_id=self._routed_assignee(data['user_id']))
             debug(self, 'Lead create data: {}'.format(data))
-            lead = self.env['crm.lead'].create(data)
+            lead = leads.create(data)
             debug(self, 'Set lead {} for call {}'.format(lead.id, self.id))
             self.lead = lead
             return True
 
     def create_lead_button(self):
-        self.env['oduist.license'].check_license('connect_crm', silent=False)
         self.ensure_one()
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
@@ -142,10 +148,13 @@ class CrmCall(models.Model):
             'default_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        leads = self._routed_business_model('crm.lead')
+        if self.sudo().routing_company_id:
+            context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
         if not self.lead:
-            lead = self.env['crm.lead'].get_lead_by_number(name_number)
+            lead = leads.get_lead_by_number(name_number)
             if lead:
-                self.sudo().lead = lead
+                self.lead = lead
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'crm.lead',
@@ -167,8 +176,6 @@ class CrmCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return targets
         record = self.lead
         if record:
             targets.append(record)

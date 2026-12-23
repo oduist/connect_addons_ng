@@ -45,10 +45,6 @@ The call list gains optional `Task` and `Project` columns (right of `Partner`).
 On the **task** and **project** forms, a **Calls** smart button (phone icon) opens
 all calls linked to that record.
 
-!!! warning "License required for the button"
-    The **Task** button raises *"Connect Project license is not activated!"* if the
-    license is inactive, because it is a direct user action. The silent automatic
-    matching, by contrast, simply skips linking when the license is missing.
 
 ## Recorded Calls
 
@@ -69,9 +65,3 @@ if there is no task) chatter automatically.
     `register_summary` lives on the shared `connect.settings` record and governs
     summary posting for **all** Connect bridges, not just Project. Configure it under
     the Connect core settings.
-
-## License gate
-
-Automatic matching, recording links, and summary posting check the Oduist Connect
-Project license (`check_license('connect_project')`) silently — if it is not active,
-calls are still recorded but nothing is linked and no summary is posted.

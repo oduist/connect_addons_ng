@@ -29,7 +29,7 @@ points at `/voicetel/webhook/voiceml/<id>`.
 | Type | Content |
 |------|---------|
 | **VoiceML** | Raw markup, rendered as a Jinja2 template with the request parameters (`From`, `To`, `CallSid`, …). |
-| **Python** | A script that builds the markup with the Twilio helper classes (`VoiceResponse`, `Dial`, `Gather`, …) and assigns it to `self.voiceml`. |
+| **Python** | A script that builds the markup with the module's VoiceML classes (`VoiceResponse`, `Dial`, `Gather`, …) and assigns it to `self.voiceml`. |
 | **model.method** | Calls `model.method(request, params)` on an Odoo model. The **SIP Domain Calls** app is one: it routes every call placed from a registered device. |
 
 VoiceML accepts the full Twilio voice verb set except `<Pay>`; `<Dial>`

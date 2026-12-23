@@ -68,6 +68,11 @@ class VonageTestCommon(TransactionCase):
         cls.settings.set_param('vonage_signature_secret', 'sigsecret123')
         cls.settings.set_param('vonage_verify_requests', False)
         cls.settings.set_param('vonage_auto_sync', False)
+        # The suite also runs with multiple providers installed.
+        current_user = cls.env.user.connect_user
+        if not current_user:
+            current_user = cls.env['connect.user'].create({'user': cls.env.uid})
+        current_user.write({'originate_provider': 'vonage', 'message_provider': 'vonage'})
         cls.partner = cls.env['res.partner'].with_context(
             no_clear_cache=True).create({
                 'name': 'Test Partner',
@@ -78,26 +83,19 @@ class VonageTestCommon(TransactionCase):
     @classmethod
     def _create_connect_user(cls, login, **kwargs):
         odoo_user = new_test_user(cls.env, login=login)
-        vals = {'user': odoo_user.id, 'username': login.replace('_', '')}
+        vals = {'user': odoo_user.id, 'vonage_username': login.replace('_', '')}
+        vals.update(originate_provider='vonage', message_provider='vonage')
         vals.update(kwargs)
         return cls.env['connect.user'].with_context(
             no_clear_cache=True, no_vonage_create=True).create(vals)
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license',
-            return_value=result,
-        ):
-            yield
 
     @contextmanager
     def mock_vonage_client(self):
         mock_client = MagicMock()
         with patch.object(
             type(self.env['connect.settings']),
-            'get_client',
+            'vonage_get_client',
             return_value=mock_client,
         ):
             yield mock_client

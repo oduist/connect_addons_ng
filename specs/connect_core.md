@@ -4,15 +4,12 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.3.0
+- **Version:** 19.0.4.6.4
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
-- **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
+- **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
-- **License:** Other proprietary
-- **post_init_hook:** `post_init_hook` — stamps the module's `create_date`
-  (trial start) and runs a non-raising `oduist.license.update_license_status()`
-- **Assets:** `web.assets_backend` bundles `static/src/components/license_banner/`,
-  `static/src/components/calls/` and `static/src/services/active_calls/` (see
+- **License:** Business Source License 1.1
+- **Assets:** `web.assets_backend` bundles `static/src/components/calls/` and `static/src/services/active_calls/` (see
   [Frontend](#frontend-connectstaticsrc))
 
 ## Overview
@@ -37,6 +34,11 @@ module can implement the abstract `connect.message.send()` contract.
 
 ## Models (connect/models/)
 
+`shared_defaults.install_column_defaults(model, names)` mirrors an
+explicit provider list of literal ORM defaults on the shared user and
+settings tables. It runs from provider initializers to support inserts
+with a partially loaded registry (ADR-031). It never rewrites data.
+
 ### 1. settings.py - `connect.settings` (singleton)
 
 Singleton settings model for the Connect module. Uses `get_param()`/`set_param()` pattern
@@ -56,7 +58,6 @@ for easy access from other models.
 | `openai_summary_model` | Selection | `gpt-5.4-mini` (default) or `gpt-4o` |
 | `summary_prompt` | Text | GPT prompt for call summaries |
 | `register_summary` | Boolean | Default: True - post summary to chatter |
-| `instance_uid` | Char | Computed UUID |
 | `api_url` | Char | Computed |
 | `api_fallback_url` | Char | |
 | `web_base_url` | Char | Computed |
@@ -109,6 +110,7 @@ Order: `id desc`
 | Field | Type | Notes |
 |-------|------|-------|
 | `name` | Char | Computed |
+| `started_at` | Datetime | Required, indexed UTC start of the first leg. The provider may supply it at ingestion. Defaults to the Odoo transaction time. |
 | `channels` | One2many | `connect.channel` |
 | `recording` | Many2one | `connect.recording`, computed |
 | `transcript` | Text | Stored durable call transcript |
@@ -167,11 +169,12 @@ Order: `id desc`
 | `_get_registration_records()` | Targets plus each target's contact (`_get_record_contact()`: first `partner_id`/`partner` many2one to `res.partner`), mail.thread only, deduplicated by (model, id) |
 | `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
-| `transfer_button()` | UI: open transfer wizard |
+| `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Re-initiate call (calls originate on settings) |
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
-| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
+| `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
+| `process_call_event(channel, error_data=None, *, started_at=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
@@ -216,7 +219,7 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri` (ADR-051). |
-| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. On **update** it protects two values the originator knows better than the webhook does — see below. |
+| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, both updates and parent links use the oldest row. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
@@ -227,6 +230,12 @@ Order: `id desc`
 | `_check_softphone_recording_active()` | Reject runtime controls for completed/busy/failed/no-answer/canceled channels. |
 | `_dispatch_softphone_recording(payload, action)` | Shared dispatcher behind the three RPCs: routes to the provider hook `_softphone_recording_<action>_<provider>` (from `payload['provider']`), else answers unsupported. |
 | `_softphone_recording_payload(supported=True)` / `_softphone_recording_unsupported()` | Build the normalized state/support payload returned to the softphone. |
+
+Set `resolve_pbx_users=False` on a normalized event when the adapter
+supplies explicit user IDs and bare numbers must not be interpreted as
+provider login names. `_answering_user()` prefers the account saved on
+the answering leg. Adapters that supply only a PBX user retain the
+linked-account fallback. An adapter may require historical attribution.
 
 **What `process_channel_event()` refuses to overwrite.** Click-to-call creates
 the outgoing leg itself and knows two things the provider's status callback for
@@ -288,7 +297,7 @@ Order: `create_date DESC`
 | Method | Description |
 |--------|-------------|
 | `_compute_name()` | Display name from numbers |
-| `_compute_direction()` | Abstract - determines direction by checking sender_user/status. Integration modules override to check provider-specific number ownership. |
+| `_compute_direction()` | Check sender and received status first, then consult `_owned_message_addresses()` once per batch. Adapters chain the address sets. Recompute on sender, status or source number changes. |
 | `_compute_direction_display()` | Arrow icon based on direction |
 | `_compute_status_display()` | Status badge icon |
 | `_compute_ref()` | Reference to linked business record |
@@ -297,7 +306,24 @@ Order: `create_date DESC`
 | `_reference_models()` | Dynamic selection of reference models |
 | `get_receive_message_values()` | Parse incoming webhook params into field values |
 | `send(recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs)` | Messaging dispatcher terminal (mirror of `originate_call()`). Provider modules override: each handles the message when `connect.settings._get_message_provider()` returns its key, otherwise falls through to `super()`. The core base raises a `UserError` when no provider can handle the message. |
-| `action_retry()` | Retry failed message - calls `self.env['connect.message'].send()` |
+| `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
+
+8x8 and Infobip contribute addresses to the shared direction calculation
+alongside Twilio and Telnyx. Infobip includes its WhatsApp senders. A
+provider switch changes the composer choices without reclassifying the
+history. Each adapter hides its own sender control when inactive, including
+`eightx8_can_send_sms`, `infobip_can_send_sms` and `bird_can_send_sms`.
+This leaves automatic pools free to omit the manual selector. The 8x8, Infobip and Vonage retry adapters delegate to `super()`
+unless selected and validate the batch before dispatch. The check relies
+on provider identifiers available on the original receipts.
+
+`composer_numbers` resolves the selected provider and reads its numbers
+through the caller's ORM permissions. The 8x8 composer adds the default
+alphanumeric sender only for 8x8 users with number access.
+`composer_recipient` formats the
+editable number in the source record's country and does not restore a
+cleared single recipient. `_check_composer_provider` validates the chosen
+sender again at submission. The form and delivery remain in each adapter.
 
 **Important:** The core `send()` only dispatches — the actual transport is
 implemented by messaging provider modules (`connect_twilio`, `connect_bird`).
@@ -307,6 +333,10 @@ single-installed-provider fallback (see `_get_message_provider()`).
 ---
 
 ### 5. recording.py - `connect.recording`
+
+`_has_transcription_media()` checks for an attachment or media URL.
+A provider that retrieves private audio through `_fetch_media_to()` can
+also report verified, unexpired remote media through this hook.
 
 Inherits: `mail.thread`, `mail.activity.mixin`
 Order: `id desc`
@@ -337,7 +367,7 @@ Order: `id desc`
 | `status` | Char | |
 | `recording_widget` | Html | Computed audio player |
 | `transcript` | Text | Provider-compatible copy synchronized to `call.transcript` |
-| `transcription_token` | Char | |
+| `transcription_token` | Char | Non-copyable. Administrator and webhook groups only |
 | `transcription_error` | Char | |
 | `transcription_price` | Char | Estimated Whisper cost in USD, stored with up to six decimal places |
 | `transcription_pending` | Boolean | Work-queue flag; set on create when `transcript_calls` is on, cleared after manual, callback, or cron processing |
@@ -353,12 +383,17 @@ Order: `id desc`
 | `get_attachment_media_url()` | `/web/content` URL for the stored `recording_attachment` (uses `recording_filename`) |
 | `_get_media_download_url()` | Provider URL to download the audio from now (default `media_url`). Called only by the proxy route and `_fetch_media_to`, never while rendering; providers with short-lived links override it (connect_telnyx) |
 | `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
-| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` |
+| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
 | `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
 | `_get_duration_human()` | Human-readable duration |
-| `_sync_analysis_to_call()` | Constrains: sync transcript and summary to the call ledger |
+| `_auto_transcribe()` | Apply provider limits after the global opt-in and before scheduling |
+| `_summary_only()` | Permit a missing summary without downloading or transcribing audio |
+| `_shareable_analysis()` | Recordings allowed to publish on their call. Providers may restrict this set |
+| `_sync_analysis_to_call()` | Synchronize only shareable results to the ledger on create, update and before deletion |
+| `_analysis_error()` | Store the failed step and exception class without raw prompts, credentials or URLs |
+| `_remove_processed_audio()` | Delete the row by default. Providers may preserve protected text while removing media |
 | `unlink()` | Preserve the latest recording analysis on its call before deletion |
 | `_delete_after_successful_transcription()` | Delete a successfully processed linked recording when automatic deletion is enabled |
 | `_format_transcription_price()` | Normalize estimated or callback-provided prices without losing sub-cent values |
@@ -447,7 +482,8 @@ links).
 | `_get_name()` | Compute name from linked res.users |
 | `_pbx_number_fields()` | Provider hook (`@api.model`): names of Char fields on connect.user holding a provider extension number. Returns `[]` in core; provider modules append their field (`twilio_exten_number`, `freeswitch_exten_number`, `asterisk_exten_number`). |
 | `get_pbx_number()` | First non-empty provider extension number of this user (iterates `_pbx_number_fields()`). Used e.g. by `connect.channel._get_channel_numbers()`. |
-| `get_user_by_exten_number()` | Lookup connect.user by extension number; searches across all `_pbx_number_fields()`, so it works with any combination of installed providers. |
+| `get_user_by_exten_number()` | Lookup connect.user by extension number across all `_pbx_number_fields()`. |
+| `_directory_hidden_numbers()` | Provider hook mapping number fields to sets of Connect user IDs. Both directory search and exact lookup exclude these numbers from matching and from the returned fields, preserving visible numbers from other providers. |
 | `search_directory(query, limit=10)` | Colleague directory for the softphones: matches `name` or any `_pbx_number_fields()` extension and returns a hand-built `{id, name, user_id, exten_number}` per hit. Gated on `connect.group_user`/`group_admin`, then runs `sudo()` — the `rule_connect_user_own` record rule otherwise resolves only the caller's own record, and widening it would expose the credentials provider modules hang off this model (`connect_twilio.password`/`username`/`sid`). The payload is an explicit dict, so a new field on `connect.user` can never leak through it. See ADR-063. |
 | `get_user_by_uri()` | No-op in core (returns empty recordset). Integration modules override to lookup connect.user by SIP URI or client identity. |
 | `manage_group()` | Add/remove security groups on linked res.users |
@@ -623,56 +659,6 @@ regeneration hooks.
 
 ---
 
-### 13. license.py - `oduist.license`
-
-Single-record license configuration and validation for Oduist modules
-(JWT tokens issued by the license server at `oduist_license_server`,
-validated RS256 against a public key stored in
-`ir.config_parameter` `oduist_license.public_key`). Uses the same
-`get_param()`/`set_param()` singleton pattern as `connect.settings`.
-
-**Fields:**
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `instance_uid` | Char | Auto-generated UUID on first create; readonly |
-| `license_token` | Text | JWT from oduist.com; Groups: `base.group_erp_manager`. Empty = 30-day trial |
-| `registration_number` | Char | From the license server |
-| `subscribe_email` | Char | |
-| `subscribe_to_security_alerts` / `subscribe_to_onboarding` / `subscribe_to_updates` | Boolean | Subscription preferences; changing them re-checks the license |
-| `name` | Char | Computed ("License Configuration") |
-| `oduist_modules` | Many2many | Computed: installed Oduist modules |
-| `all_modules_purchased` | Boolean | Computed |
-
-**Key methods:**
-
-| Method | Description |
-|--------|-------------|
-| `get_param()` / `set_param()` | Singleton parameter access (creates the record on demand) |
-| `open_license_form()` | UI action opening the singleton form |
-| `validate_token(token)` | RS256-decode the JWT and verify it matches `instance_uid` |
-| `is_trial_valid(module_name)` | 30-day trial from the module's install date (missing `create_date` counts as a full trial) |
-| `get_license_status(module_name)` | `demo` / purchased (`production`) / `trial_active` (+days left) / `trial_expired` |
-| `check_license(module_name, silent=True)` | Boolean gate used by runtime code (e.g. `process_call_event`); raises when not silent |
-| `update_license_status(raise_exc=True)` | Call the license server `/license/v1/check`, store token/registration number and per-module prices/versions |
-| `action_update_license_status()` | Button wrapper reporting the outcome as a notification |
-| `buy_all_licenses()` / `buy_licenses(module_list)` | `/license/v1/buy` — returns an `act_url` to the payment link |
-| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo) |
-
-### 14. ir_module_module.py - inherits `ir.module.module`
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `oduist_license_status` | Char | Computed from `oduist.license.get_license_status()` |
-| `oduist_module_purchased` | Boolean | Computed |
-| `oduist_module_price` | Char | Readonly; written by `update_license_status()` |
-| `oduist_module_show_price` | Char | Computed (empty when purchased/demo) |
-
-`buy_oduist_license()` starts the purchase flow for the single module via
-`oduist.license.buy_licenses()`.
-
----
-
 ## Controllers (connect/controllers/)
 
 ### main.py
@@ -682,15 +668,15 @@ validated RS256 against a public key stored in
 | `/connect/transcript/<id>` | POST | public, `csrf=False` | Receive transcript callback; guarded by the recording's `transcription_token` (request rejected with 404 unless the token matches) |
 | `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()` |
 | `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()` |
-| `/connect/<uid>/` | GET, POST | public, `csrf=False` | Health check endpoint |
 
 **Notes:**
 - `_serve_media()` fetches the provider's audio and streams it to the browser. It takes
   its credentials from `connect.settings.get_media_auth(media_url)`, which core answers
   with `None` and provider modules override (e.g. `connect_twilio` returns
-  `(account_sid, auth_token)` for Twilio hosts only). A failed fetch answers `502` and
-  logs the upstream status: the audio element itself shows nothing but a 0-second
-  recording, so the log is the only place the cause can appear (ADR-060).
+  `(account_sid, auth_token)` for Twilio hosts only). The proxy supports HTTP range responses,
+  enforces private, non-cacheable responses and uses a generic audio filename.
+  Failed downloads return `502` and log the upstream status or exception class
+  without provider credentials or URLs (ADR-060).
 
 ---
 
@@ -748,8 +734,6 @@ All models get access rules for the three groups (`security/access_rules.xml`):
 | `connect.schedule.slot` | Read | Full | - |
 | `resource.calendar` (+attendance, +leaves) | Read | Full | - |
 
-`security/license.xml` grants `oduist.license` full CRUD to
-`base.group_system` only — no Connect group can access the license model.
 
 Access rules for the PBX configuration models live in the provider modules
 next to the models themselves (ADR-031).
@@ -788,11 +772,6 @@ non-sudo (configuration writes remain manager-only). The `debug()` helper writes
 - `<function>` call running `connect.settings.set_defaults()` on install/upgrade
   (creates the settings singleton and installation defaults)
 
-### data/license.xml
-
-- `ir.config_parameter` `oduist_license_server` (noupdate) — license server
-  base URL, default `https://license.oduist.com`
-
 ### data/ir_cron.xml
 
 | Cron (XML ID) | Interval | Description |
@@ -820,7 +799,6 @@ All models get list (tree) and form views. Key view details:
 | `schedule_views.xml` | Working schedules, special days, slot calendar (Availability) |
 | `menu.xml` | Connect app root and shared menu skeleton |
 | `wizard/transfer_views.xml` | Transfer wizard form |
-| `license.xml` | License form + menu |
 
 ### Menu Structure
 
@@ -855,18 +833,23 @@ Connect (root, seq 10)
       +-- Working Schedules (admin, seq 40)
       +-- Special Working Days (admin, seq 41)
       +-- Working Times (admin, seq 42, resource.calendar)
-      +-- License (admin)
 ```
 
 ---
 
 ## Frontend (connect/static/src/)
 
+The desktop navbar uses the existing app link with
+`data-menu-xmlid="connect.menu_connect_root"` to show the local Oduist mark.
+The switcher and the link retain their default actions. The shared
+`ConnectBrand` component in `components/brand/` opens a native dialog.
+It looks up the optional Documentation entry in the user's visible menus.
+The logo uses the bundled icon and loads no third-party assets.
+
 Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
 
-- `components/license_banner/` — license banner systray item.
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount
@@ -911,5 +894,102 @@ Shared fixtures live in `common.py`.
 ```
 connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
-  python:  ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT']
+  python:  ['phonenumbers', 'jinja2', 'httpx', 'openai']
 ```
+
+### Recording retention and version metadata
+
+Manual transcription requires write access before any paid request. The
+answering PBX user's prompt takes precedence, then the calling user's prompt
+when there is no answering user, then the global prompt. On the call,
+`transcript_recording_id` and `summary_recording_id` retain the latest source
+IDs after audio deletion. Repeated synchronization skips unchanged text.
+
+
+### Call Analysis
+
+The Calls submenu opens a pivot, graph, read-only calendar or the existing
+list/form on `connect.call`. The action limits company-specific partners to
+the selected companies and retains shared and unmatched calls. Standard call
+record rules apply to all aggregations. The pivot counts call IDs, sums
+`duration` and averages the stored Float `average_seconds` (including zero
+seconds). `contact_country` follows the current partner country and
+`recording_ids` is the inverse of `connect.recording.call`. The calendar
+uses `started_at`. Providers extend the search view for their own outcomes.
+
+On upgrade `_init_started_at` fills missing values from each original
+`create_date` before the required constraint is applied. Odoo 18 and 19
+call it from `_init_column`. Odoo 20 uses the field's `init_storage` hook.
+Audit timestamps remain intact.
+The history, widget order, graph, date filters, day grouping and dashboard
+share this start time. Widget results retain `create_date` as well.
+The server controls the timestamp for ordinary users, including context
+defaults. Repeat events and subsequent legs never move it.
+
+When several devices ring together, a connected child leg takes priority
+over a declined or timed-out sibling in the live call status. A ringing
+child remains visible during an active parent call. A completed child
+takes priority over failed legs once the conversation has ended.
+
+### Company rules for calls and media
+
+The stored `company_id` on connect.call derives from routing_company_id,
+the contact or calling/answering user. The corresponding channel and
+recording fields follow the parent call or available contact and employee.
+Global rules restrict the records and private contacts to selected companies
+in addition to group rules. Unassigned records keep their ownership rules.
+Recording and transcription prices require Connect admin or webhook rights.
+`_routed_business_model` limits optional bridge searches to the explicit
+routing company and the `connect_scoped_call` context. It preserves the
+caller's access rights. `_routed_assignee` checks active internal employee
+membership. `_check_routed_document` rejects shared or foreign documents
+and documents with customers owned by another company.
+See ADR-073.
+
+### Conversation dashboard
+
+`connect.call.call_dashboard(scope, start, end, filters, days, company_report=False)` returns
+current and adjacent previous periods, local-day aggregates, counts,
+leader rankings and list domains. It validates filters, limits ranges to
+366 local dates and applies normal record rules to personal views.
+`connect.group_reporting` (Supervisor, implies User and is implied by Admin)
+may request the aggregate-only company view. Validate selected companies
+and employee access as the viewer before aggregation. Scope elevated ORM
+groups to calls assigned to a selected company and a shared or permitted
+contact. Suppress contact and recording filters, drilldowns, record IDs
+and media or cost information. Only the underlying roles confer row
+access. The stored
+`is_call_attempt` and `handled_call` booleans let adapters refine counting.
+The `connect.call_dashboard` client action and registry support optional
+provider panels. See ADR-073.
+
+Call origin visibility follows the source record (ADR-065).
+`_remember_originate_origin` ignores an inaccessible record and
+`origin_ref` recomputes for the current user. Raw origin fields are
+restricted to Connect Admin and Webhook.
+
+## Contact documents (ADR-076)
+
+`res.partner._connect_document_types()` is a private registration hook.
+`_connect_contact_documents(key=None, *, create_only=False)` resolves the selected contact
+with its ordinary read rules. It filters a bridge's model, link and optional
+criteria fields by read access, applies the selected
+companies and returns native action parameters with record-rule-aware
+counts. Creation-only lookups skip counting and omit read-only actions.
+Applications may disable creation. Without access no count is
+returned. Neither the registry nor the domain accepts user-supplied models.
+
+## Deferred call registration (ADR-073)
+
+`process_call_event` still stores channel outcomes and duration if the
+root channel's `_ready_for_registration()` returns false. Skip document
+matching and registration for the entire call, including child callbacks.
+The default is true. An adapter opting out must confirm the missing
+context before running those hooks once.
+
+### Integration replacement (ADR-103)
+
+The standalone upgrade_bridges helper adopts XML identifiers, view keys,
+constraint and relation owners before a replacement loads its data.
+Compatibility end scripts check ownership and installed dependents before
+retiring the old application. No provider is imported by the core.

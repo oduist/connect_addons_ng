@@ -10,6 +10,10 @@ Open **Connect ▸ Configuration ▸ Settings** (Connect Administrator only) and
 switch to the **CRM** tab. These options are stored on the shared
 `connect.settings` singleton.
 
+When two phones hang up together, Odoo can retry a conflicting call update
+before posting to the lead. Check the completed call and its linked lead
+before manually creating a follow-up.
+
 ### Incoming calls
 
 | Field | Default | Description |
@@ -86,7 +90,7 @@ credited to it.
 ## Matching existing leads to live calls
 
 While a call is still active (`process_call_event()`), `connect_crm` tries to
-attach an existing **open** lead so it is visible in the active-calls widget:
+attach an existing **open** lead to the call record:
 
 - Incoming calls match on the **caller** number; outgoing calls match on the
   **called** number.
@@ -117,3 +121,17 @@ When core transcription/summarization is enabled (the **Register Summary**
 setting) and a call has both a summary and a linked lead, the summary is posted
 to that lead's chatter automatically. This is driven by a constraint on the
 call's `summary` field, so it fires as soon as the summary is written.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
+
+## Company-specific routes
+
+A call assigned to a routing company searches for an open lead within
+that company. A newer shared lead for the same number does not take
+priority. New leads and opportunities use the routing company even for
+an unknown caller. A configured salesperson outside that company is
+omitted. For a manual link, choose a lead in the company of the call.
+Calls without a routing company keep the existing lookup and defaults.

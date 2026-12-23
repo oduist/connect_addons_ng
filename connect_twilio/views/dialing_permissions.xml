@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="twilio_dialing_permissions_form" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.dialing.permissions</field>
+        <field name="model">connect.settings</field>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <field name="twilio_dp_review_revision" invisible="1"/>
+                    <field name="twilio_dp_pending" invisible="1"/>
+                    <button name="action_twilio_dialing_review" type="object" string="Check permissions"
+                            class="btn-primary" invisible="twilio_dp_pending or twilio_region != 'us1'"/>
+                    <button name="action_twilio_dialing_apply" type="object" string="Apply reviewed changes"
+                            invisible="not twilio_dp_enabled or not twilio_dp_review_revision or twilio_dp_pending"
+                            context="{'twilio_review_revision': twilio_dp_review_revision}"
+                            confirm="Change Voice dialing permissions in Twilio for the whole account? This may block calls or expose the account to high charges."/>
+                    <button name="action_twilio_dialing_verify" type="object" string="Recheck submitted settings"
+                            class="btn-primary" invisible="not twilio_dp_pending"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1>Voice dialing permissions</h1></div>
+                    <div class="alert alert-warning" role="alert" invisible="twilio_region == 'us1'">
+                        Voice permission management in Connect requires a US1 account.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not twilio_dp_pending">
+                        Twilio has not confirmed the change. Recheck before another request or account change.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="account_sid" readonly="1"/>
+                            <field name="twilio_region" readonly="1"/>
+                        </group>
+                        <group invisible="twilio_region != 'us1'">
+                            <field name="twilio_dp_action" readonly="twilio_dp_pending"/>
+                            <field name="twilio_dp_enabled"/>
+                        </group>
+                    </group>
+                    <group invisible="twilio_region != 'us1' or twilio_dp_pending or twilio_dp_action != 'list'">
+                        <group string="Destination">
+                            <field name="twilio_dp_iso" placeholder="GB"/>
+                            <field name="twilio_dp_continent"/>
+                            <field name="twilio_dp_dial_code" placeholder="+44"/>
+                        </group>
+                        <group string="Filter by current policy">
+                            <field name="twilio_dp_match_low"/>
+                            <field name="twilio_dp_match_special"/>
+                            <field name="twilio_dp_match_fraud"/>
+                        </group>
+                        <div class="text-muted" colspan="2">
+                            Leave all filters blank to list every destination. Searching cannot change a country.
+                        </div>
+                    </group>
+                    <group invisible="twilio_region != 'us1' or twilio_dp_pending or twilio_dp_action == 'list'">
+                        <group string="Country policy" invisible="twilio_dp_action != 'countries'">
+                            <field name="twilio_dp_countries" placeholder="GB, IE"/>
+                            <field name="twilio_dp_low"/>
+                            <field name="twilio_dp_special"/>
+                            <field name="twilio_dp_fraud"/>
+                            <div class="text-muted" colspan="2">
+                                Use one ISO country code to include special service prefixes.
+                                Keep current values for a read-only check.
+                            </div>
+                        </group>
+                        <group string="Subaccount policy" invisible="twilio_dp_action != 'inherit'">
+                            <field name="twilio_dp_inherit"/>
+                            <div class="text-muted" colspan="2">
+                                Inheritance changes affect every destination on this subaccount.
+                                Check the parent policy before switching.
+                            </div>
+                        </group>
+                        <group string="Approval">
+                            <field name="twilio_dp_reference" placeholder="Change request or approval reference"/>
+                            <field name="twilio_dp_authorized"/>
+                            <div class="text-muted" colspan="2">
+                                A change applies to every application using this account. Special service and toll fraud
+                                ranges can incur high costs. Your review expires in 15 minutes.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Current review" invisible="not twilio_dp_review_preview">
+                        <field name="twilio_dp_review_preview" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="Last change" invisible="not twilio_dp_result">
+                        <field name="twilio_dp_result" colspan="2" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="twilio_dialing_permissions_action" model="ir.actions.server">
+        <field name="name">Voice dialing permissions</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_twilio.twilio_dialing_permissions_form", "Voice dialing permissions")</field>
+    </record>
+    <menuitem id="menu_twilio_dialing_permissions" name="Voice dialing permissions" parent="menu_connect_twilio"
+              groups="connect.group_admin" sequence="51" action="twilio_dialing_permissions_action"/>
+</odoo>

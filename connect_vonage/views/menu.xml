@@ -4,4 +4,6 @@
               name="Vonage"
               parent="connect.menu_connect_root"
               sequence="60"/>
+    <menuitem id="menu_vonage_messages" parent="menu_connect_vonage"
+              action="connect.action_connect_message" sequence="70"/>
 </odoo>

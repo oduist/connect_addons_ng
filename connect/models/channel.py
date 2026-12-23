@@ -18,6 +18,8 @@ class Channel(models.Model):
 
     sid = fields.Char('SID', readonly=True, index=True)
     call = fields.Many2one('connect.call', ondelete='cascade')
+    company_id = fields.Many2one('res.company', compute='_compute_channel_company',
+                                 store=True, index=True, compute_sudo=True)
     parent_channel = fields.Many2one('connect.channel', ondelete='cascade', tracking=True)
     parent_sid = fields.Char('Parent SID', tracking=True, readonly=True)
     partner = fields.Many2one('res.partner', ondelete='set null', tracking=True)
@@ -82,6 +84,12 @@ class Channel(models.Model):
             rec.caller_number = _get_number(rec.caller)
             rec.called_number = _get_number(rec.called)
 
+    @api.depends('call.company_id', 'partner.company_id', 'caller_user', 'called_user')
+    def _compute_channel_company(self):
+        for leg in self:
+            leg.company_id = (leg.call.company_id or leg.partner.company_id
+                              or leg.caller_user.company_id or leg.called_user.company_id)
+
     @api.model
     def process_channel_event(self, params):
         """Process a channel event from any provider.
@@ -145,7 +153,7 @@ class Channel(models.Model):
             if not channel.parent_channel:
                 parent_sid = channel.parent_sid or params.get('parent_sid')
                 if parent_sid:
-                    parent_channel = self.search([('sid', '=', parent_sid)])
+                    parent_channel = self.search([('sid', '=', parent_sid)], limit=1, order='id asc')
                     if parent_channel:
                         data['parent_channel'] = parent_channel.id
             channel.write(data)
@@ -166,7 +174,7 @@ class Channel(models.Model):
             parent_sid = params.get('parent_sid')
             if parent_sid:
                 data['parent_sid'] = parent_sid
-                parent_channel = self.search([('sid', '=', parent_sid)])
+                parent_channel = self.search([('sid', '=', parent_sid)], limit=1, order='id asc')
                 if parent_channel:
                     data['parent_channel'] = parent_channel.id
 
@@ -177,7 +185,7 @@ class Channel(models.Model):
             if params.get('caller_pbx_user_id'):
                 caller_pbx_user = self.env['connect.user'].browse(
                     params['caller_pbx_user_id'])
-            elif params.get('caller'):
+            elif params.get('caller') and params.get('resolve_pbx_users', True):
                 caller_pbx_user = self.env['connect.user'].get_user_by_uri(
                     params['caller'])
 
@@ -190,7 +198,7 @@ class Channel(models.Model):
             if params.get('called_pbx_user_id'):
                 called_pbx_user = self.env['connect.user'].browse(
                     params['called_pbx_user_id'])
-            elif params.get('called'):
+            elif params.get('called') and params.get('resolve_pbx_users', True):
                 called_pbx_user = self.env['connect.user'].get_user_by_uri(
                     params['called'])
 
@@ -212,6 +220,16 @@ class Channel(models.Model):
             debug(self, 'Channel %s created.' % channel.id)
 
         return channel
+
+    def _answering_user(self):
+        """Prefer the captured account. Some providers only supply a PBX user."""
+        self.ensure_one()
+        return self.called_user or self.called_pbx_user.user
+
+    def _ready_for_registration(self):
+        """A provider can defer business actions until a root's parties are known."""
+        self.ensure_one()
+        return True
 
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         """Determine which number is external and find the partner."""

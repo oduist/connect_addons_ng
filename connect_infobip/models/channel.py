@@ -123,37 +123,50 @@ class Channel(models.Model):
         return params
 
     @api.model
-    def on_infobip_event(self, event):
+    def _on_infobip_event(self, event):
         """Feed an Infobip status event into the shared ledger.
 
-        Returns the channel, or an empty recordset when the event carries
-        no callId. Guards: never downgrade a terminal status, drop stale
-        events by timestamp (ISO-8601 strings compare correctly).
+        Return an empty recordset for ignored events so the dispatcher
+        cannot run the corresponding call-control action again.
         """
         params = self._map_infobip_params(event)
-        if params is None:
-            sid = event.get('callId') or self._infobip_event_call(event).get('id')
-            return self.sudo().search([('sid', '=', sid)], limit=1) if sid else self.browse()
-        if not params.get('sid'):
+        if not params or not params.get('sid'):
             debug(self, 'Infobip event without callId dropped.', level='warning')
             return self.browse()
         channel = self.sudo().search([('sid', '=', params['sid'])], limit=1)
         ts = event.get('timestamp') or ''
+        etype = (event.get('type') or event.get('event') or '').upper()
+        call = self._infobip_event_call(event)
+        custom = call.get('customData') or {}
         if channel:
-            if (channel.status in CALL_END_STATUSES
-                    and params['status'] not in CALL_END_STATUSES):
-                debug(self, 'Dropping non-terminal event for ended channel {}.'.format(
-                    channel.id))
-                return channel
+            if channel.status in CALL_END_STATUSES:
+                return self.browse()
+            if etype == 'CALL_RECEIVED' and (
+                    channel.infobip_route_number or channel.infobip_route_user
+                    or channel.infobip_dialog_id or channel.infobip_hangup_after_say):
+                return self.browse()
             if (ts and channel.infobip_last_event_ts
                     and ts < channel.infobip_last_event_ts):
                 debug(self, 'Dropping stale event for channel {}.'.format(
                     channel.id))
-                return channel
+                return self.browse()
+            for name in ('caller', 'called', 'to'):
+                params[name] = params.get(name) or channel[name]
+            if channel.technical_direction:
+                params['technical_direction'] = channel.technical_direction
             if 'duration' not in params:
                 params['duration'] = channel.duration
+        # A webhook may be the first evidence of an outbound agent leg.
+        # Keep the actual destination even when the endpoint is a PSTN phone.
+        dest = channel.infobip_originate_dest
+        if params['technical_direction'] == 'outbound-api':
+            dest = dest or custom.get('originate_dest')
+            if dest:
+                params['called'] = dest
         channel = self.process_channel_event(params)
         vals = {'infobip_leg': True}
+        if dest:
+            vals['infobip_originate_dest'] = dest
         if ts:
             vals['infobip_last_event_ts'] = ts
         channel.write(vals)
@@ -161,7 +174,7 @@ class Channel(models.Model):
 
     # --- REST leg actions -------------------------------------------------
 
-    def infobip_answer_say_hangup(self, text, language='en'):
+    def _infobip_answer_say_hangup(self, text, language='en'):
         """Answer (when needed), say the text, hang up. The chain is driven
         by CALL_ESTABLISHED -> say and SAY_FINISHED -> hangup events."""
         self.ensure_one()
@@ -174,7 +187,7 @@ class Channel(models.Model):
             self._infobip_flush_pending_say()
         else:
             try:
-                self.env['connect.settings'].infobip_api_request(
+                self.env['connect.settings']._infobip_api_request(
                     'POST', '/calls/1/calls/{}/answer'.format(self.sid))
             except Exception as e:
                 logger.warning('Answer failed for %s: %s', self.sid, e)
@@ -187,7 +200,7 @@ class Channel(models.Model):
         language = self.infobip_pending_say_language or 'en'
         self.infobip_pending_say = False
         try:
-            self.env['connect.settings'].infobip_api_request(
+            self.env['connect.settings']._infobip_api_request(
                 'POST', '/calls/1/calls/{}/say'.format(self.sid),
                 {'text': text, 'language': language})
         except Exception as e:
@@ -198,7 +211,7 @@ class Channel(models.Model):
     def _infobip_hangup(self):
         self.ensure_one()
         try:
-            self.env['connect.settings'].infobip_api_request(
+            self.env['connect.settings']._infobip_api_request(
                 'POST', '/calls/1/calls/{}/hangup'.format(self.sid))
         except Exception as e:
             logger.warning('Hangup failed for %s: %s', self.sid, e)
@@ -237,7 +250,7 @@ class Channel(models.Model):
         }
         if record:
             payload['recording'] = {'recordingType': 'AUDIO'}
-        resp = Settings.infobip_api_request('POST', '/calls/1/dialogs', payload)
+        resp = Settings._infobip_api_request('POST', '/calls/1/dialogs', payload)
         dialog_id = resp.get('id')
         self.infobip_dialog_id = dialog_id
         child_sid = (resp.get('childCallId')
@@ -367,7 +380,7 @@ class Channel(models.Model):
                 language = user.infobip_say_language()
             except Exception:
                 logger.exception('Voicemail prompt render error:')
-        self.infobip_answer_say_hangup(text, language=language)
+        self._infobip_answer_say_hangup(text, language=language)
 
     def _infobip_bridge_external(self, number):
         """Forward the inbound leg to the number's external destination."""
@@ -391,7 +404,7 @@ class Channel(models.Model):
         except Exception as e:
             logger.warning(
                 'External bridge failed for %s: %s', self.sid, e)
-            self.infobip_answer_say_hangup(
+            self._infobip_answer_say_hangup(
                 'The call cannot be completed. Goodbye!')
 
     # --- Click-to-call / web phone continuation ----------------------------
@@ -428,7 +441,7 @@ class Channel(models.Model):
         except Exception as e:
             logger.warning(
                 'Click-to-call bridge failed for %s: %s', self.sid, e)
-            self.infobip_answer_say_hangup(
+            self._infobip_answer_say_hangup(
                 'The call cannot be completed. Goodbye!')
 
     def _infobip_default_callerid(self):
@@ -457,7 +470,7 @@ class Channel(models.Model):
         for channel in stale:
             data = {}
             try:
-                data = Settings.infobip_api_request(
+                data = Settings._infobip_api_request(
                     'GET', '/calls/1/calls/{}'.format(channel.sid))
                 state = (data.get('state') or '').upper()
                 if state == 'FINISHED':

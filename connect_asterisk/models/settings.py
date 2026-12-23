@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 import uuid
-from urllib.parse import urljoin, urlsplit
+from datetime import timedelta
+from urllib.parse import urlsplit
 
 import requests
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
-from odoo.addons.connect.models.license import ODUIST_MODULES
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS, debug, strip_number
 
-ODUIST_MODULES.append('connect_asterisk')
 
 # Mask the agent token the same way the core module masks openai_api_key.
 if "display_asterisk_agent_token" not in PROTECTED_FIELDS:
@@ -185,16 +185,20 @@ class Settings(models.Model):
         status_fields = {
             "asterisk_agent_status", "asterisk_agent_version",
             "asterisk_last_heartbeat", "asterisk_core_status",
+            "asterisk_pbx_status", "asterisk_pbx_applied", "asterisk_pbx_preview",
+            "asterisk_pbx_diagnostics", "asterisk_pbx_warning",
+            "asterisk_pbx_capabilities", "asterisk_announcement_session",
+            "asterisk_storage", "asterisk_health_seen", "asterisk_tls_ready", "asterisk_queue_metrics",
         }
         if not self.env.context.get("skip_protected_fields"):
             if any((k.startswith("asterisk_") and k not in status_fields) or
                    k == "display_asterisk_agent_token" for k in vals):
-                self.asterisk_agent_sync()
+                self._asterisk_agent_sync()
         return res
 
     @api.model
-    def asterisk_agent_request(self, path, payload=None, method="POST",
-                               timeout=6, raise_exc=True):
+    def _asterisk_agent_request(self, path, payload=None, method="POST",
+                                timeout=6, raise_exc=True):
         """Send an authenticated HTTP request to the sidecar agent.
 
         Returns the parsed JSON response (or raw text when not JSON).
@@ -213,7 +217,7 @@ class Settings(models.Model):
         try:
             response = requests.request(
                 method,
-                urljoin(agent_url, path),
+                agent_url.rstrip("/") + "/" + path.lstrip("/"),
                 headers={"Authorization": "Bearer {}".format(token or "")},
                 json=payload,
                 timeout=timeout,
@@ -233,7 +237,7 @@ class Settings(models.Model):
             return False
 
     @api.model
-    def asterisk_ami_action(self, action, timeout=5, raise_exc=True):
+    def _asterisk_ami_action(self, action, timeout=5, raise_exc=True):
         """Execute an AMI action on Asterisk through the agent.
 
         Args:
@@ -241,12 +245,12 @@ class Settings(models.Model):
         Returns the AMI response dict (or list of events) from the agent.
         """
         debug(self, "AMI action: {}".format(json.dumps(action)))
-        return self.asterisk_agent_request(
+        return self._asterisk_agent_request(
             "/ami_action", {"action": action},
             timeout=timeout, raise_exc=raise_exc)
 
     @api.model
-    def asterisk_agent_sync(self, scope="config"):
+    def _asterisk_agent_sync(self, scope="config"):
         """Schedule a sync notification to the agent after the commit.
 
         Multiple writes inside one transaction collapse into a single
@@ -282,7 +286,9 @@ class Settings(models.Model):
     def asterisk_ping_agent(self):
         """Settings form button: check agent liveness."""
         self.ensure_one()
-        result = self.asterisk_agent_request("/api/status", method="GET")
+        if not self.env.su and not self.env.user.has_group("connect.group_admin"):
+            raise AccessError("Only Connect administrators can check agent status.")
+        result = self._asterisk_agent_request("/api/status", method="GET")
         version = result.get("version") if isinstance(result, dict) else ""
         ami_ok = result.get("ami_connected") if isinstance(result, dict) else False
         self.write({
@@ -299,7 +305,9 @@ class Settings(models.Model):
     def check_asterisk_status(self):
         """Settings form button: fetch Asterisk core status via the agent."""
         self.ensure_one()
-        result = self.asterisk_ami_action({"Action": "CoreStatus"})
+        if not self.env.su and not self.env.user.has_group("connect.group_admin"):
+            raise AccessError("Only Connect administrators can check Asterisk status.")
+        result = self._asterisk_ami_action({"Action": "CoreStatus"})
         status = "UNKNOWN"
         if isinstance(result, dict):
             response = result.get("response")
@@ -324,8 +332,11 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'asterisk':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
-        number = strip_number(number)
+        if not self.sudo().get_param("asterisk_enabled"):
+            raise ValidationError("Asterisk is disabled.")
+        managed = self.sudo().get_param("asterisk_managed")
+        # A leading plus and zeros are significant parts of a managed dial string.
+        number = re.sub(r"[\s()\-]", "", str(number or "")) if managed else strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")
         user = user or self.env.user
@@ -349,9 +360,18 @@ class Settings(models.Model):
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
         Call = self.env["connect.call"]
+        if managed and not re.fullmatch(r"[+]?[0-9]{1,20}", number):
+            raise ValidationError("Invalid phone number.")
+        if managed:
+            plan = endpoints._applied_phone_plan()
+            endpoints = endpoints._owned_phones(plan)[:1]
+            if not endpoints:
+                raise ValidationError("Wait for the PBX to confirm this phone's owner before calling.")
         for endpoint in endpoints:
             channel_id = str(uuid.uuid4())
             other_channel_id = str(uuid.uuid4())
+            # The first AMI event identifies the actual destination plan.
+            # A publication may switch numbers after this transaction.
             channel = Channel.process_channel_event({
                 "sid": channel_id,
                 "caller": connect_user.asterisk_exten_number or endpoint.asterisk_sip_user,
@@ -359,6 +379,7 @@ class Settings(models.Model):
                 "technical_direction": "outbound-api",
                 "status": "queued",
                 "caller_pbx_user_id": connect_user.id,
+                "resolve_pbx_users": not managed,
             })
             channel.asterisk_channel = endpoint.asterisk_channel
             Call.process_call_event(channel)
@@ -378,38 +399,96 @@ class Settings(models.Model):
                 "OtherChannelId": other_channel_id,
                 "Variable": variables,
             }
-            result = self.asterisk_ami_action(action, raise_exc=False)
-            if result is False or (
-                    isinstance(result, dict)
-                    and isinstance(result.get("response"), dict)
-                    and result["response"].get("Response") == "Error"):
-                message = "Agent unreachable"
-                if isinstance(result, dict):
-                    message = result.get("response", {}).get(
-                        "Message", message)
-                channel = Channel.sudo().process_channel_event({
-                    "sid": channel_id,
-                    "caller": connect_user.asterisk_exten_number or
-                              endpoint.asterisk_sip_user,
-                    "called": number,
-                    "technical_direction": "outbound-api",
-                    "status": "failed",
-                })
-                Call.process_call_event(channel, error_data={
-                    "error_code": "originate-error",
-                    "error_message": message,
-                })
-                self.connect_notify(
-                    "Call to {} failed: {}".format(number, message),
-                    notify_uid=user.id, warning=True)
+            if managed:
+                action.update(Context="from-internal", Variable=[], CallerID=number)
+                self._queue_asterisk_originate(action, channel.id, user.id)
+            else:
+                result = self._asterisk_ami_action(action, raise_exc=False)
+                message = self._asterisk_originate_error(result)
+                if message:
+                    self._fail_asterisk_originate(message, channel.id, user.id)
         return True
 
     @api.model
-    def asterisk_get_agent_config(self):
+    def _queue_asterisk_originate(self, action, channel_id, notify_uid):
+        # Newchannel may arrive before the AMI HTTP request returns. Make the
+        # queued leg visible first, and never dial on a rolled-back request.
+        registry, uid = self.env.registry, self.env.uid
+
+        def _dispatch():
+            try:
+                with registry.cursor() as cr:
+                    settings = api.Environment(cr, uid, {})['connect.settings']
+                    result = settings._asterisk_ami_action(action, raise_exc=False)
+                    message = settings._asterisk_originate_error(result)
+                # Read a fresh snapshot after the network round trip. A timeout
+                # can race a successful answer that already advanced this leg.
+                if message:
+                    with registry.cursor() as cr:
+                        settings = api.Environment(cr, uid, {})['connect.settings']
+                        if result is False:
+                            # The agent may already have handed this request to
+                            # Asterisk. Never redial or seal the leg on a timeout.
+                            channel = settings.env['connect.channel'].sudo().browse(channel_id).exists()
+                            if channel and channel.status == 'queued':
+                                settings.connect_notify(
+                                    'Awaiting PBX confirmation. Check the call history before dialing again.',
+                                    notify_uid=notify_uid, warning=True)
+                        else:
+                            settings._fail_asterisk_originate(message, channel_id, notify_uid)
+                        cr.commit()
+            except Exception:
+                # A post-commit exception must not cause the request to be retried.
+                logger.exception('Could not dispatch PBX call for channel %s', channel_id)
+
+        self.env.cr.postcommit.add(_dispatch)
+
+    @api.model
+    def _asterisk_originate_error(self, result):
+        response = result.get('response') if isinstance(result, dict) else None
+        if result is not False and not (isinstance(response, dict) and response.get('Response') == 'Error'):
+            return None
+        return (response or {}).get('Message') or 'Agent unreachable'
+
+    def _expire_asterisk_originates(self, report):
+        """Close abandoned requests only after the PBX has delivered its backlog."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        if (report.get('pending') != 0
+                or not re.search(r'^0 active channels\b', str(report.get('calls') or ''), re.M)
+                or self.asterisk_agent_status != 'UP — AMI connected'
+                or not self.asterisk_last_heartbeat
+                or self.asterisk_last_heartbeat < now - timedelta(minutes=3)):
+            return
+        grace = max(300, (self.asterisk_originate_timeout or 60) + 60)
+        queued = self.env['connect.channel'].sudo().search([
+            ('status', '=', 'queued'), ('technical_direction', '=', 'outbound-api'),
+            ('asterisk_channel', '!=', False), ('create_date', '<=', now - timedelta(seconds=grace)),
+        ], limit=50)
+        for channel in queued:
+            self._fail_asterisk_originate(
+                'No call confirmation from the PBX', channel.id, channel.caller_user.id)
+
+    @api.model
+    def _fail_asterisk_originate(self, message, channel_id, notify_uid):
+        channel = self.env['connect.channel'].sudo().browse(channel_id).exists()
+        if not channel or channel.status != 'queued':
+            return
+        channel.write({'status': 'failed'})
+        self.env['connect.call'].process_call_event(channel, error_data={
+            'error_code': 'originate-error', 'error_message': message,
+        })
+        if notify_uid:
+            self.connect_notify(
+                'Call to {} failed: {}'.format(channel.called, message),
+                notify_uid=notify_uid, warning=True)
+
+    @api.model
+    def _asterisk_get_agent_config(self):
         """Config payload served to the agent on /asterisk/api/config."""
         get_param = self.sudo().get_param
         events = get_param("asterisk_events") or DEFAULT_ASTERISK_EVENTS
-        return {
+        result = {
             "ami": {
                 "host": get_param("asterisk_ami_host"),
                 "port": int(get_param("asterisk_ami_port") or 5038),
@@ -418,8 +497,13 @@ class Settings(models.Model):
             },
             "events": [e.strip() for e in events.split(",") if e.strip()],
             "recordings_enabled": bool(
-                get_param("asterisk_recordings_enabled")),
+                get_param("asterisk_enabled")
+                and get_param("asterisk_recordings_enabled")),
         }
+
+        if get_param("asterisk_managed") and get_param("asterisk_enabled"):
+            result["pbx_revision"] = get_param("asterisk_pbx_revision_id").id or 0
+        return result
 
     @api.model
     def asterisk_get_phone_settings(self):
@@ -431,10 +515,17 @@ class Settings(models.Model):
         """
         get_param = self.sudo().get_param
         websocket = get_param("asterisk_websocket_url") or ""
+        codes = self._active_pbx_features() if get_param("asterisk_managed") else {}
         proxy = get_param("asterisk_sip_proxy")
         if not proxy and websocket:
             proxy = urlsplit(websocket).hostname or ""
+        try:
+            originate = self._get_originate_provider() == "asterisk"
+        except UserError:
+            # Several providers are installed and none is selected.
+            originate = False
         return {
+            "originate": originate,
             "phone_enabled": bool(get_param("asterisk_enabled"))
                              and bool(get_param("asterisk_phone_enabled")),
             "user_agent": {
@@ -444,9 +535,9 @@ class Settings(models.Model):
                 "phone_stun_server": get_param("asterisk_stun_server"),
                 "phone_realm": get_param("asterisk_sip_realm"),
             },
-            "attended_transfer_sequence": get_param(
+            "attended_transfer_sequence": codes.get("attended") or get_param(
                 "asterisk_attended_transfer_sequence") or "*7",
-            "disconnect_call_sequence": get_param(
+            "disconnect_call_sequence": codes.get("abort") or get_param(
                 "asterisk_disconnect_call_sequence") or "**",
             "transfer_contact_search": get_param(
                 "asterisk_transfer_contact_search") or "all",

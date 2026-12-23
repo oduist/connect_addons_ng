@@ -11,10 +11,8 @@ from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools.misc import file_open
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
-ODUIST_MODULES.append('connect_3cx')
 
 # Mask the webhook API key the same way the core module masks openai_api_key.
 if "display_threecx_api_key" not in PROTECTED_FIELDS:
@@ -161,7 +159,7 @@ class Settings(models.Model):
         return res
 
     @api.model
-    def threecx_agent_request(self, path, payload=None, method="POST",
+    def _threecx_agent_request(self, path, payload=None, method="POST",
                               timeout=10, raise_exc=True):
         """Send an authenticated HTTP request to the sidecar agent.
 
@@ -237,7 +235,7 @@ class Settings(models.Model):
     def threecx_ping_agent(self):
         """Settings form button: check agent liveness."""
         self.ensure_one()
-        result = self.threecx_agent_request("/api/status", method="GET")
+        result = self._threecx_agent_request("/api/status", method="GET")
         version = result.get("version") if isinstance(result, dict) else ""
         ws_ok = result.get("ws_connected") \
             if isinstance(result, dict) else False
@@ -253,7 +251,7 @@ class Settings(models.Model):
             notify_uid=self.env.user.id)
 
     @api.model
-    def threecx_get_agent_config(self):
+    def _threecx_get_agent_config(self):
         """Config payload served to the agent on /3cx/api/config."""
         get_param = self.sudo().get_param
         return {
@@ -276,7 +274,7 @@ class Settings(models.Model):
             notify_uid=self.env.user.id)
 
     @api.model
-    def threecx_get_crm_template(self):
+    def _threecx_get_crm_template(self):
         """Render the 3CX server-side CRM template XML for this instance.
 
         The template ships as a module resource with $odoo_url / $api_key
@@ -331,7 +329,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != '3cx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         if not isinstance(number, str) or not number.strip():
             raise ValidationError("No number to dial!")
         # Keep a leading + (URL-encoded below); drop formatting chars.
@@ -374,7 +371,7 @@ class Settings(models.Model):
                 "3CX extension is not set on the Connect user!")
         timeout = int(
             self.sudo().get_param("threecx_originate_timeout") or 30)
-        result = self.threecx_agent_request("/originate", {
+        result = self._threecx_agent_request("/originate", {
             "dn": connect_user.threecx_exten,
             "destination": number,
             "timeout": timeout,

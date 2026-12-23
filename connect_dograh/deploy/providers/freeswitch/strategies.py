@@ -14,8 +14,19 @@ from pipecat.serializers.call_strategies import HangupStrategy
 class OdooHangupStrategy(HangupStrategy):
     """Hang up the FreeSWITCH channel through Odoo (uuid_kill)."""
 
+    def __init__(self):
+        self._hung_up = False
+
+    async def connected(self, context: Dict[str, Any]) -> bool:
+        return await self._post("connected", context)
+
     async def execute_hangup(self, context: Dict[str, Any]) -> bool:
         """POST /dograh/api/hangup on the configured Odoo instance."""
+        if not self._hung_up:
+            self._hung_up = await self._post("hangup", context)
+        return self._hung_up
+
+    async def _post(self, action: str, context: Dict[str, Any]) -> bool:
         try:
             import aiohttp
 
@@ -25,12 +36,12 @@ class OdooHangupStrategy(HangupStrategy):
 
             if not call_uuid or not odoo_url or not service_token:
                 logger.warning(
-                    "Cannot hang up FreeSWITCH call: missing "
+                    "Cannot control FreeSWITCH call: missing "
                     "call_uuid, odoo_url or service_token"
                 )
                 return False
 
-            endpoint = f"{odoo_url}/dograh/api/hangup"
+            endpoint = f"{odoo_url}/dograh/api/{action}"
             headers = {"Authorization": f"Bearer {service_token}"}
 
             async with aiohttp.ClientSession() as session:
@@ -41,20 +52,20 @@ class OdooHangupStrategy(HangupStrategy):
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as response:
                     if response.status in (200, 204):
-                        logger.info(f"Hung up FreeSWITCH call {call_uuid} via Odoo")
+                        logger.info(f"FreeSWITCH {action} acknowledged for {call_uuid}")
                         return True
                     elif response.status == 404:
-                        # Channel already gone (caller hung up first).
-                        logger.debug(f"FreeSWITCH call {call_uuid} already terminated")
+                        # Hangup is idempotent. Older Odoo versions do not arm
+                        # a media timer and have no connected endpoint.
                         return True
                     else:
                         error_text = await response.text()
                         logger.error(
-                            f"Failed to hang up FreeSWITCH call {call_uuid}: "
+                            f"FreeSWITCH {action} failed for {call_uuid}: "
                             f"HTTP {response.status} - {error_text}"
                         )
                         return False
 
         except Exception as e:
-            logger.exception(f"Failed to hang up FreeSWITCH call: {e}")
+            logger.exception(f"FreeSWITCH {action} failed: {e}")
             return False

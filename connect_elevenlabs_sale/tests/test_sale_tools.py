@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 
+from odoo import release
 from odoo.tests import HttpCase, tagged
 
 
@@ -10,6 +11,7 @@ class TestElevenlabsSaleTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.token = 'test-elevenlabs-token'
         cls.env['connect.settings'].sudo().set_param(
             'elevenlabs_agent_token', cls.token)
@@ -17,21 +19,27 @@ class TestElevenlabsSaleTools(HttpCase):
             'name': 'Sale Caller',
             'phone': '+15550101010',
         })
+        cls.agent = cls.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Customer tools', 'agent_uid': 'agent_sale_tools'})
+        cls.call = cls.env['connect.call'].sudo().create({
+            'partner': cls.partner.id, 'elevenlabs_agent': cls.agent.id})
+        cls.channel = cls.env['connect.channel'].sudo().create({'call': cls.call.id, 'sid': 'CAsaletools'})
         cls.manager = cls.env['res.users'].with_context(
             no_reset_password=True).create({
                 'name': 'Sales Manager',
                 'login': 'elevenlabs_sale_manager',
                 'email': 'elevenlabs-sale-manager@example.com',
-                'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
+                ('group_ids' if release.version_info[0] >= 19 else 'groups_id'): [(6, 0, [cls.env.ref('base.group_user').id])],
             })
-        cls.connect_user = cls.env['connect.user'].create({
-            'user': cls.manager.id,
-        })
-        cls.exten = cls.env['connect.twilio.exten'].create({
-            'number': '901',
-            'model': 'connect.user',
-            'res_id': cls.connect_user.id,
-        })
+        cls.exten = False
+        if 'connect.twilio.exten' in cls.env:
+            cls.connect_user = cls.env['connect.user'].create({
+                'user': cls.manager.id, 'client_enabled': False,
+            })
+            cls.exten = cls.env['connect.twilio.exten'].create({
+                'number': '901', 'is_published': True,
+                'model': 'connect.user', 'res_id': cls.connect_user.id,
+            })
         cls.template = cls.env['product.template'].create({
             'name': 'Agent Product',
             'list_price': 42.0,
@@ -40,6 +48,8 @@ class TestElevenlabsSaleTools(HttpCase):
         cls.product = cls.template.product_variant_id
 
     def _post_json(self, path, payload):
+        if isinstance(payload, dict):
+            payload = {'call_id': self.call.id, 'channel_sid': self.channel.sid, **payload}
         return self.opener.post(
             self.base_url() + path,
             data=json.dumps(payload),
@@ -57,6 +67,32 @@ class TestElevenlabsSaleTools(HttpCase):
             if product['product_template_id'] == self.template.id)
         self.assertEqual(item['product_id'], self.product.id)
         self.assertEqual(item['product_name'], self.template.name)
+        self.assertEqual(item['product_price'], self.product.lst_price)
+        self.assertEqual(item['items_in_stock'], self.product.free_qty if 'free_qty' in self.product else None)
+
+    def test_category_filters_include_subcategories_and_reject_invalid_ids(self):
+        path = '/connect_elevenlabs_sale/get_products'
+        categories = self.env['product.public.category']
+        parent = categories.create({'name': 'Phone catalog'})
+        child = categories.create({'name': 'Handsets', 'parent_id': parent.id})
+        other = categories.create({'name': 'Cases'})
+        self.template.public_categ_ids = [(6, 0, child.ids)]
+        for category_id in (0, str(parent.id), child.id, other.id):
+            items = self._post_json(path, {'category_id': category_id}).json()
+            self.assertEqual(self.product.id in [item['product_id'] for item in items], category_id != other.id)
+        for invalid in ('', None, False, -1, 2 ** 32, 'not a number'):
+            self.assertEqual(self._post_json(path, {'category_id': invalid}).status_code, 400)
+
+    def test_company_comes_from_active_leg(self):
+        company = self.env['res.company'].create({'name': 'Phone sales company'})
+        self.agent.company_id = company
+        self.call.routing_company_id = company
+        order = self.env['sale.order'].sudo().with_company(company).create({'partner_id': self.partner.id})
+        other = self.env['sale.order'].create({'partner_id': self.partner.id, 'name': 'OTHER_PHONE_COMPANY'})
+        orders = self._post_json('/connect_elevenlabs_sale/get_orders', {'company_id': other.company_id.id}).json()
+        self.assertEqual(orders['orders'], [order.name])
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_order',
+                                               {'order_name': other.name}).json())
 
     def test_create_order_uses_product_variant(self):
         response = self._post_json('/connect_elevenlabs_sale/create_order', {
@@ -70,14 +106,13 @@ class TestElevenlabsSaleTools(HttpCase):
         self.assertEqual(order.order_line.product_id, self.product)
         self.assertEqual(order.order_line.product_uom_qty, 2)
 
-    def test_get_order_returns_twilio_extension(self):
+    def test_get_order_returns_available_extension(self):
         order = self.env['sale.order'].create({
             'partner_id': self.partner.id,
             'user_id': self.manager.id,
             'order_line': [(0, 0, {
                 'product_id': self.product.id,
                 'name': self.product.get_product_multiline_description_sale(),
-                'product_uom': self.product.uom_id.id,
                 'product_uom_qty': 1,
                 'price_unit': self.product.lst_price,
             })],
@@ -88,15 +123,14 @@ class TestElevenlabsSaleTools(HttpCase):
         })
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['orders'][0]['manager_extension'], '901')
+        self.assertEqual(response.json()['orders'][0]['manager_extension'], '901' if self.exten else 'No extension')
 
-    def test_get_orders_does_not_require_call_id(self):
+    def test_get_orders_for_confirmed_caller(self):
         order = self.env['sale.order'].create({
             'partner_id': self.partner.id,
             'order_line': [(0, 0, {
                 'product_id': self.product.id,
                 'name': self.product.get_product_multiline_description_sale(),
-                'product_uom': self.product.uom_id.id,
                 'product_uom_qty': 1,
                 'price_unit': self.product.lst_price,
             })],
@@ -108,3 +142,31 @@ class TestElevenlabsSaleTools(HttpCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(order.name, response.json()['orders'])
+
+    def test_create_order_rejects_zero_and_unpublished_products(self):
+        data = {'partner_id': self.partner.id, 'product_id': self.product.id, 'product_quantity': 0}
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/create_order', data).json())
+        self.template.is_published = False
+        data['product_quantity'] = 1
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/create_order', data).json())
+
+    def test_bad_tool_inputs_cannot_create_orders(self):
+        path = '/connect_elevenlabs_sale/create_order'
+        for invalid in ({'partner_id': 2147483647}, {'partner_id': True},
+                        {'product_id': 'bad'}, {'product_id': 2 ** 32}, {'product_quantity': True}):
+            payload = dict({'partner_id': self.partner.id, 'product_id': self.product.id}, **invalid)
+            self.assertIn('error', self._post_json(path, payload).json())
+        self.assertEqual(self._post_json(path, []).status_code, 400)
+        self.assertFalse(self.env['sale.order'].search([('partner_id', '=', self.partner.id)]))
+
+    def test_customer_context_required(self):
+        stranger = self.env['res.partner'].create({'name': 'Other customer'})
+        order = self.env['sale.order'].create({'partner_id': stranger.id})
+        for payload in [
+                {'partner_id': stranger.id, 'order_name': order.name},
+                {'partner_id': self.partner.id, 'channel_sid': 'different'},
+                {'partner_id': self.partner.id, 'call_id': False}]:
+            self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_orders', payload).json())
+            self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_order', payload).json())
+        self.call.elevenlabs_conversation_id = 'closed'
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_orders', {}).json())

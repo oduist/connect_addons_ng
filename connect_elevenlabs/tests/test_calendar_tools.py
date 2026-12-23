@@ -7,6 +7,7 @@ both the access path and the timezone arithmetic are worth pinning.
 """
 import json
 
+from odoo import Command
 from odoo.tests import HttpCase, tagged, new_test_user
 
 AGENT_TOKEN = 'calendar_tool_test_token'
@@ -18,13 +19,21 @@ class TestCalendarTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.env['connect.settings'].sudo().set_param(
             'elevenlabs_agent_token', AGENT_TOKEN)
         cls.organizer = new_test_user(
             cls.env, login='el_calendar_owner', groups='base.group_user')
+        cls.caller = cls.env['res.partner'].create({'name': 'Calendar caller'})
+        cls.agent = cls.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Customer tools', 'agent_uid': 'agent_calendar_tools'})
+        cls.call = cls.env['connect.call'].sudo().create({
+            'partner': cls.caller.id, 'elevenlabs_agent': cls.agent.id})
+        cls.channel = cls.env['connect.channel'].sudo().create({'call': cls.call.id, 'sid': 'CAcalendartools'})
 
     def _post(self, path, payload, token=AGENT_TOKEN):
         headers = {'Content-Type': 'application/json'}
+        payload = {'channel_sid': self.channel.sid, 'call_id': str(self.call.id), **payload}
         if token:
             headers['x-elevenlabs-agent-token'] = token
         return self.url_open(
@@ -58,6 +67,39 @@ class TestCalendarTools(HttpCase):
         # agent booked for -- not to the public user the request ran as.
         self.assertEqual(str(event.start), '2026-08-25 12:00:00')
         self.assertEqual(event.create_uid, self.organizer)
+        self.assertIn(self.caller, event.partner_ids)
+
+    def test_calendar_tools_are_scoped_to_the_call_partner(self):
+        appointment = {
+            'user_id': self.organizer.id, 'name': 'Only my appointment',
+            'start': '2026-08-31 13:00:00', 'stop': '2026-08-31 14:00:00',
+            'timezone': 'UTC',
+        }
+        self.assertEqual(self._post('create_event', appointment).json()['status'], 201)
+        conflict = dict(appointment, start='2026-08-31 13:30:00', stop='2026-08-31 14:30:00')
+        self.assertEqual(self._post('create_event', conflict).json()['status'], 409)
+        events = self._post('get_meetings', {}).json()['meetings']
+        self.assertEqual(len(events), 1)
+        event_id = events[0]['id']
+        stranger = self.env['res.partner'].create({'name': 'Another caller'})
+        other = self.env['connect.call'].create({'partner': stranger.id})
+        foreign = {'call_id': other.id, 'partner_id': self.caller.id, 'event_id': event_id}
+        self.assertEqual(self._post('get_meetings', foreign).json()['status'], 400)
+        self.assertEqual(self._post('remove_meeting', foreign).json()['status'], 400)
+        self.assertEqual(self._post('get_meetings', {'call_id': ''}).json()['status'], 400)
+        self.assertEqual(self._post('remove_meeting', {'event_id': event_id}).json()['status'], 200)
+
+    def test_busy_intervals_are_clipped_and_merged(self):
+        for start, stop in [('01 22:00', '02 10:00'), ('02 09:00', '02 09:30'),
+                            ('02 16:00', '02 19:00'), ('02 20:00', '02 21:00')]:
+            self.env['calendar.event'].with_user(self.organizer).sudo().create({
+                'name': 'Busy', 'user_id': self.organizer.id,
+                'start': '2026-09-' + start + ':00', 'stop': '2026-09-' + stop + ':00',
+            })
+        slots = self._post('get_available_slots', {
+            'user_id': self.organizer.id, 'start': '2026-09-02', 'timezone': 'UTC',
+        }).json()
+        self.assertEqual(slots, [{'start': '2026-09-02 10:00:00', 'stop': '2026-09-02 16:00:00'}])
 
     def test_create_event_is_idempotent(self):
         payload = {
@@ -75,6 +117,42 @@ class TestCalendarTools(HttpCase):
         self.assertEqual(again.json()['detail'], 'Event already exist!')
         self.assertEqual(self.env['calendar.event'].sudo().search_count(
             [('name', '=', 'Repeat booking')]), 1)
+
+    def test_invitations_and_group_bookings_remain_under_organizer_control(self):
+        appointment = {
+            'user_id': self.organizer.id, 'name': 'Customer booking',
+            'start': '2026-08-31 13:00:00', 'stop': '2026-08-31 14:00:00', 'timezone': 'UTC',
+        }
+        self.assertEqual(self._post('create_event', appointment).json()['status'], 201)
+        event_id = self._post('get_meetings', {}).json()['meetings'][0]['id']
+        booking = self.env['calendar.event'].sudo().browse(event_id)
+        self.assertEqual(booking.elevenlabs_booking_partner_id, self.caller)
+        self.assertEqual(booking.elevenlabs_booking_company_id, self.agent.company_id)
+        invitation = booking.copy({'name': 'Private invitation', 'partner_ids': [Command.set(self.caller.ids)]})
+        self.assertFalse(invitation.elevenlabs_booking_partner_id)
+        booking.partner_ids = [Command.link(self.env.company.partner_id.id)]
+        self.assertEqual(self._post('get_meetings', {}).json()['meetings'], [])
+        for event in (invitation, booking):
+            self.assertEqual(self._post('remove_meeting', {'event_id': event.id}).json()['status'], 404)
+            self.assertTrue(event.exists())
+        booking.partner_ids = [Command.unlink(self.env.company.partner_id.id)]
+        booking.elevenlabs_booking_company_id = self.env['res.company'].create({'name': 'Booking company'})
+        self.assertEqual(self._post('remove_meeting', {'event_id': event_id}).json()['status'], 404)
+
+    def test_rejects_bad_dates_and_expired_call(self):
+        data = {'user_id': self.organizer.id, 'start': '2026-03-29 03:15:00',
+                'stop': '2026-03-29 05:15:00', 'timezone': 'Europe/Chisinau'}
+        for values in ({}, {'timezone': 'nowhere'}, {'timezone': 40}, {'start': []}, {'stop': None}):
+            self.assertEqual(self._post('create_event', dict(data, **values)).json()['status'], 400)
+        self.assertEqual(self._post('get_available_slots', {'user_id': self.organizer.id,
+                                                            'start': 'tomorrow'}).json()['status'], 400)
+        self.assertEqual(self._post('remove_meeting', {'event_id': [234]}).json()['status'], 400)
+        self.assertEqual(self.url_open('/connect_elevenlabs/create_event', data='[]',
+                                      headers={'x-elevenlabs-agent-token': AGENT_TOKEN}).status_code, 400)
+        self.call.status = 'completed'
+        self.assertEqual(self._post('get_meetings', {}).json()['status'], 400)
+        self.assertFalse(self.env['connect.call'].sudo()._elevenlabs_tool_call({
+            'call_id': self.call.id, 'channel_sid': self.channel.sid}))
 
     def test_free_slots_are_labelled_in_the_caller_timezone(self):
         """East of UTC the day window used to come back as the day before."""

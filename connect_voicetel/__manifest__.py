@@ -6,8 +6,7 @@
     'summary': 'VoiceTel VoiceML (Twilio-compatible) integration for Oduist Connect',
     'depends': ['connect'],
     'external_dependencies': {
-        # The Twilio helper library is the documented client for VoiceML's
-        # Twilio-compatible API; it is pointed at the VoiceML host (ADR-066).
+        # VoiceTel's SDK handles REST requests and webhook validation (ADR-129).
         'python': ['voiceml'],
     },
     'data': [

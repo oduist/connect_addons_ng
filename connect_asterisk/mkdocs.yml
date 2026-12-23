@@ -2,3 +2,15 @@
 site_name: Asterisk
 nav:
   - Asterisk Integration: admin/asterisk-setup.md
+  - Oduist PBX: admin/oduist-pbx.md
+  - First Call with Telnyx: admin/telnyx-first-call.md
+  - SIP Profiles: admin/sip-profiles.md
+  - Desk Phone Provisioning: admin/provisioning.md
+  - Voice Announcements: admin/announcements.md
+  - SIP Firewall: admin/sip-firewall.md
+  - PBX Diagnostics: admin/diagnostics.md
+  - Live Calls and Supervision: admin/supervision.md
+  - Recording Storage: admin/storage.md
+  - Scheduled Backups: admin/backups.md
+  - Calling with Asterisk: user/phone.md
+  - Using Oduist PBX: user/pbx.md

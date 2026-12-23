@@ -6,12 +6,11 @@ from odoo.tests import TransactionCase, tagged
 class TestInitiationPayload(TransactionCase):
     """`build_initiation_payload` is what the conversation-initiation webhook
     returns to ElevenLabs. It must always yield a valid envelope and resolve
-    dynamic variables through the retargeted models (connect.user.twilio_exten,
-    connect.twilio.exten.is_published, res.partner) — no ElevenLabs API call.
+    dynamic variables without a provider or an ElevenLabs API call.
     """
 
     def _payload(self, **kw):
-        return self.env["connect.elevenlabs_agent"].build_initiation_payload(**kw)
+        return self.env["connect.elevenlabs_agent"].sudo().build_initiation_payload(**kw)
 
     def test_envelope_and_variables(self):
         payload = self._payload(caller="+15551234567", called="+15559999999")
@@ -35,10 +34,17 @@ class TestInitiationPayload(TransactionCase):
         self.assertEqual(dyn["existing_partner"], "Yes")
         self.assertEqual(dyn["partner_name"], "Jane Caller")
 
-    def test_published_extension_listed(self):
-        # is_published is the field the add-on re-adds to connect.twilio.exten.
-        self.env["connect.twilio.exten"].create({
-            "number": "7001", "is_published": True,
-        })
-        dyn = self._payload(caller="+15551234567", called="+15559999999")["dynamic_variables"]
-        self.assertIn("7001", dyn["available_extensions"])
+    def test_zero_retention_and_completed_native_call_have_no_personal_context(self):
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Private agent', 'agent_uid': 'agent_private_initiation', 'zero_retention': True})
+        args = dict(caller='+15551110999', called='+15559999999', call_sid='CAprivate', agent_uid=agent.agent_uid)
+        calls = self.env['connect.call'].sudo()
+        self.assertEqual(self._payload(**args)['dynamic_variables'], {})
+        self.assertFalse(calls.search([('elevenlabs_call_sid', '=', args['call_sid'])]))
+        agent.zero_retention = False
+        dynamic = self._payload(**args)['dynamic_variables']
+        call = calls.browse(int(dynamic['call_id']))
+        self.assertEqual(self._payload(**args)['dynamic_variables']['call_id'], str(call.id))
+        call.status = 'completed'
+        self.assertEqual(self._payload(**args)['dynamic_variables'], {})
+        self.assertFalse(calls._elevenlabs_tool_call(dynamic))

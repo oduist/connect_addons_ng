@@ -31,7 +31,7 @@ Infobip differs from Twilio/Telnyx in ways that break the established
 ## Decisions
 
 1. **Plain-`requests` HTTP client, no SDK.** A single
-   `connect.settings.infobip_api_request(method, path, payload, params)`
+   `connect.settings._infobip_api_request(method, path, payload, params)`
    helper (plus a `_raw` variant returning bytes for recording
    downloads) sends `Authorization: App {api_key}` against the
    configured `infobip_base_url`. Errors surface the
@@ -53,7 +53,7 @@ Infobip differs from Twilio/Telnyx in ways that break the established
    `infobip_verify_requests` (default on) is the escape hatch.
 
 4. **Voice = event dispatcher + platform-side timers.** All voice
-   webhooks funnel into `connect.call.on_infobip_voice_event(event,
+   webhooks funnel into `connect.call._on_infobip_voice_event(event,
    kind)`. A call leg maps to `connect.channel` keyed by
    `sid = callId`; `parent_sid` does not exist at Infobip and is
    synthesized by us, duplicated into the legs' `customData` together
@@ -99,7 +99,7 @@ Infobip differs from Twilio/Telnyx in ways that break the established
    are configured on the Infobip side to the same webhook URLs (shown
    in the settings form).
 
-9. **`infobip_setup_webhooks()` is best-effort.** It auto-creates the
+9. **`_infobip_setup_webhooks()` is best-effort.** It auto-creates the
    "Odoo Connect" Calls configuration when possible and always surfaces
    the exact webhook URLs with manual portal instructions; account
    variants (classic vs CPaaS-X) make subscription auto-provisioning
@@ -121,11 +121,14 @@ Infobip differs from Twilio/Telnyx in ways that break the established
     copy must be applied to connect_twilio, connect_freeswitch,
     connect_telnyx AND connect_infobip in the same commit.
 
-12. **Messaging co-installation limitation restated.**
-    `connect.message.send()`, `_compute_direction()` and the
-    `sms.composer` inherit follow the ADR-032 pattern: with several
-    messaging providers installed the last-loaded module wins. A core
-    dispatcher hook remains deferred.
+12. **Messaging co-installation (updated for ADR-031).**
+    The first version replaced the direction computation and assumed
+    that Infobip owned the composer. The shared ledger now resolves a
+    user's provider for sends and retries. Infobip contributes its
+    numbers and WhatsApp senders to `_owned_message_addresses()` so
+    a change in module order cannot turn another provider's outgoing
+    receipt into an incoming message. An identified receipt from a
+    different provider can veto a retry before any delivery attempt.
 
 13. **Access matrix mirrors Twilio/Telnyx.** connect.group_user: read
     on exten/number/outgoing_callerid/user_callflow/whatsapp_sender/
@@ -139,6 +142,19 @@ Infobip differs from Twilio/Telnyx in ways that break the established
     price on the call resource; CDR/Analyze availability is
     account-dependent), parallel ring within a step, conferences and
     transfers.
+
+## Refinement — provider credentials and the browser SDK
+
+The authenticated HTTP client and the webhook URL builder are private
+server methods. Both use elevated settings access so ordinary agents can
+send messages without reading the credentials. The account sync action
+checks Connect Admin rights, and the computed URLs share the token's
+admin-only field restriction. Keep the provider API path relative to the
+configured account host.
+
+The vendored browser bundle publishes its exports under
+`window.InfobipRTC`. Preserve this export wrapper on SDK updates because
+its `Audio` export would otherwise replace the browser's audio constructor.
 
 ## Consequences
 

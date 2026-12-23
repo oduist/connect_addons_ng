@@ -19,7 +19,7 @@ class ConnectVoiceTelController(Controller):
 
     VoiceML signs every callback and every VoiceML fetch with
     X-Twilio-Signature keyed with the account api_key, over the URL as
-    transmitted plus the POST form (ADR-066 decision 8).
+    transmitted plus the POST form (ADR-129 decision 8).
     """
 
     @staticmethod

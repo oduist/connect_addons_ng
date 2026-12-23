@@ -4,11 +4,10 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.2
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
-- **License:** Other proprietary
-- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -30,7 +29,6 @@ Responsibilities:
 
 ### 1. settings.py — `_inherit = 'connect.settings'`
 
-Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 
 **Additional Fields:**
 
@@ -52,6 +50,11 @@ Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 
 Links calls to CRM leads and UTM sources.
 
+Matching and lead creation propagate transaction rollback errors to
+Odoo's request retry loop. Two hangup events may flush the same call
+as the CRM savepoint opens. Continuing in that transaction masks the
+conflict and can leave one line unfinished.
+
 **Additional Fields:**
 
 | Field | Type | Notes |
@@ -64,22 +67,22 @@ Links calls to CRM leads and UTM sources.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
+| `_match_call_records()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
 | `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner` |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
 | `create_lead_button()` | UI action: create/link a lead from the call form |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
 | `get_widget_fields()` | Override: adds `'lead'` to widget field list |
-| `_get_registration_targets()` | Adds the linked lead to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked lead to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
 The old module hooked `on_call_status()` which fired on every status change. The new
 core calls `register_call()` once when all channels have ended. Auto-create therefore
 runs at call completion, not during ringing. This is correct for answered/missed/unknown
 scenarios (all require the call to be finished). Phone→lead *matching* (attaching an
-existing lead to an active call) happens earlier in `process_call_event()` so the lead
-appears in the active-calls widget while the call is still ringing.
+existing lead to an active call) happens earlier in `_match_call_records()` so the lead
+appears on the call record while the call is still ringing.
 
 ---
 
@@ -92,7 +95,7 @@ Extends CRM leads with call tracking and phone-based matching.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `lead`) | All calls linked to this lead |
-| `connect_calls_count` | Integer | Computed, stored; count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `mobile` | Char | Re-added plain field (Odoo 19 dropped `mobile` from `crm.lead`) |
 | `phone_normalized` | Char | Computed, stored, indexed; normalized `phone` |
 | `mobile_normalized` | Char | Computed, stored, indexed; normalized `mobile` |
@@ -103,11 +106,10 @@ Extends CRM leads with call tracking and phone-based matching.
 |--------|-------------|
 | `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
-| `_get_connect_calls_count()` | Compute: count related calls |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (strips, +prefix, e164 formats) |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
-| `write()` / `unlink()` | Override: clear registry cache after changes (Odoo 17+: `env.registry.clear_cache()`) |
 
 ---
 
@@ -125,15 +127,15 @@ Associates UTM sources with phone numbers for call attribution.
 
 ---
 
-### 5. Message configuration extension — moved to `connect_crm_twilio` (ADR-031)
+### 5. Message configuration extension — moved to `connect_twilio_crm` (ADR-031)
 
 The message-routing model became Twilio-owned
 (`connect.twilio.message_configuration`), so its CRM extension lives in the
-**auto-installed bridge module `connect_crm_twilio`**
+**auto-installed bridge module `connect_twilio_crm`**
 (`depends: ['connect_crm', 'connect_twilio']`, `auto_install: True`), keeping
 `connect_crm` itself provider-agnostic.
 
-**Changes (in connect_crm_twilio/models/message_configuration.py):**
+**Changes (in connect_twilio_crm/models/message_configuration.py):**
 - `_inherit = 'connect.twilio.message_configuration'`
 - `destination` field: `selection_add = [('crm.lead', 'CRM Lead')]`
 
@@ -198,14 +200,13 @@ behaviour) remains a possible future addition:
 
 | Core concept | How connect_crm uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match phone to lead/source at call start |
+| `connect.call._match_call_records()` | Override — match phone to lead/source at call start |
 | `connect.call.register_call()` | Override — run auto-create lead logic at call end |
 | `connect.call.get_widget_fields()` | Override — exposes `lead` in active calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post summary to lead |
 | `connect.settings.get_param()` | Read CRM auto-create config values |
-| `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_crm_twilio` bridge (auto-installed with connect_twilio) |
+| `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_twilio_crm` bridge (auto-installed with connect_twilio) |
 | `connect.group_webhook` | Security group for webhook-triggered lead creation |
-| `ODUIST_MODULES` / `check_license('connect_crm')` | License tracking registration |
 
 ## Prerequisites in Core `connect`
 
@@ -217,3 +218,24 @@ The active-calls popup widget has since been ported to core
 (`connect/static/src/services/active_calls/`), so that former prerequisite is
 resolved. The remaining item is tracked as a TODO and does not block
 `connect_crm`.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `crm` for `crm.lead.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies field permissions, record rules
+and active companies before counting or opening.
+
+### Calls with a routing company
+
+Use `_routed_business_model` for call lookup and auto-creation. A scoped
+lookup requires an exact company match and a shared or local customer.
+Assign the routing company explicitly even for an unassigned new lead.
+`_routed_assignee` excludes an ineligible default salesperson. Manual
+creation passes the company in the form context. A company constraint
+checks the link itself. Existing unscoped phone lookups are unchanged.

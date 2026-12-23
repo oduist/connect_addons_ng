@@ -137,7 +137,7 @@ class User(models.Model):
     voicetel_sid = fields.Char('VoiceTel Credential SID', readonly=True)
     # Kept readable by its owner: the browser phone registers with the SIP
     # digest password, so unlike the Twilio module it is never masked
-    # (ADR-066 decision 5). The core record rules keep a connect.user private
+    # (ADR-129 decision 5). The core record rules keep a connect.user private
     # to its owner; res.users.get_voicetel_sip_user_config() is the only RPC
     # that hands it to the browser, and only for the calling user.
     voicetel_password = fields.Char(

@@ -1,0 +1,86 @@
+<odoo>
+    <record id="pbx_capture_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.capture.list</field>
+        <field name="model">connect.asterisk.capture</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false" edit="false">
+                <header>
+                    <button name="action_request" type="object" display="always" string="Capture SIP for 30 seconds"
+                            class="btn-primary" groups="connect.group_admin"
+                            confirm="Collect signaling metadata on the managed PBX for 30 seconds? All SIP dialogs are included. Network addresses and the sanitized PCAP expire in 24 hours."/>
+                </header>
+                <field name="create_date" string="Requested"/>
+                <field name="requester_id"/>
+                <field name="started_at"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'"
+                       decoration-warning="state in ['pending','active']" decoration-danger="state == 'failed'"/>
+                <field name="packet_count" invisible="state != 'done'"/>
+                <field name="truncated" invisible="not truncated"/>
+                <field name="deadline" invisible="state not in ['pending','active','done']"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_capture_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.capture.form</field>
+        <field name="model">connect.asterisk.capture</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false" edit="false">
+                <header>
+                    <button name="action_refresh" string="Refresh" icon="fa-refresh" type="object"/>
+                    <button name="action_discard" type="object" string="Stop and discard"
+                            invisible="state not in ['active','pending']" confirm="Discard this capture?"/>
+                    <button name="action_discard" type="object" string="Delete capture"
+                            invisible="state != 'done'" confirm="Delete this PCAP and its linked SIP messages now?"/>
+                </header>
+                <sheet>
+                    <h1>SIP Capture <field name="state" widget="badge" decoration-success="state == 'done'"
+                                  decoration-warning="state in ['pending','active']" decoration-danger="state == 'failed'"/></h1>
+                    <div class="alert alert-info" role="alert" invisible="state not in ['pending','active']">
+                        Asterisk records up to 30 seconds of signaling after the next agent poll. Refresh to see the result.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'failed'">
+                        No usable result was received. Check the managed agent version and its connection before trying again.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="requester_id"/>
+                            <field name="create_date" string="Requested"/>
+                            <field name="started_at" invisible="not started_at"/>
+                            <field name="deadline" invisible="state not in ['pending','active','done']"/>
+                        </group>
+                        <group invisible="state != 'done'">
+                            <field name="packet_count"/>
+                            <field name="skipped"/>
+                            <field name="truncated"/>
+                            <field name="filename" invisible="1"/>
+                            <field name="pcap" filename="filename" string="Sanitized PCAP"/>
+                        </group>
+                    </group>
+                    <div class="text-muted" invisible="state != 'done'">
+                        IPv4 signaling only. Addresses, method, status, sequence and a dialog fingerprint are included.
+                        No audio, original SIP addresses, headers or message bodies.
+                    </div>
+                    <separator string="Matched call messages" invisible="state != 'done'"/>
+                    <field name="trace_ids" invisible="state != 'done'" nolabel="1">
+                        <list create="false" delete="false" edit="false">
+                            <field name="local_time"/>
+                            <field name="call_id"/>
+                            <field name="channel_name"/>
+                            <field name="detail"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_capture" model="ir.actions.act_window">
+        <field name="name">SIP Captures</field>
+        <field name="res_model">connect.asterisk.capture</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p>Request a short SIP capture, then open the result to download the sanitized PCAP.</p>
+        </field>
+    </record>
+    <menuitem id="menu_pbx_capture" name="SIP Captures" parent="menu_pbx_diagnostics"
+              action="action_pbx_capture" groups="connect.group_admin" sequence="30"/>
+</odoo>

@@ -119,7 +119,7 @@ Optionally:
 
 ```yaml
 firewall:
-  image: oduist/freeswitch-firewall:2.1.1
+  image: oduist/freeswitch-firewall:2.1.7
   network_mode: host
   cap_add: [NET_ADMIN]
   environment:
@@ -162,6 +162,19 @@ A ready preset for `oduflow` lives at
 4. Connect → FreeSWITCH → Firewall → **Agent Status**: should show the agent
    as *online* within one heartbeat interval (default 60 s).
 
+### Applying changes
+
+With service version 1.2.2 or newer, saving the settings refreshes port
+lists and timeouts without a restart. Supply up to 15 comma-separated
+port numbers per protocol. Clear a list to stop filtering that protocol.
+Timeouts apply when entries are added or renewed. Existing entries keep
+their remaining lifetime.
+
+Turning **Firewall Enabled** off detaches the service's rules and stops
+processing registration events. The dashboard and heartbeat stay online.
+Turning it back on refreshes both lists, including changes made while
+disabled. Check **Agent Status** and the dashboard after saving.
+
 ## Daily operations
 
 * **Active auto-bans** — they live only in the kernel. View them on
@@ -171,8 +184,8 @@ A ready preset for `oduflow` lives at
 * **From Odoo** — open `Connect → FreeSWITCH → Firewall → Events`. Every row
   with **Event Type = Automatic Ban** gets a small unlock-icon
   button. Clicking it calls back into the service to remove the IP
-  from `connect_fw_banned` and writes a `manual_unban_applied`
-  audit record. The button hides itself as soon as the IP is no
+  from `connect_fw_banned`. The service writes one `manual_unban_applied`
+  audit record only after it confirms removal. The button hides itself as soon as the IP is no
   longer banned.
 * **Permanent block** — `Connect → FreeSWITCH → Firewall → Blacklist`, add an
   IP or CIDR. Useful for blocking entire VPS-provider subnets.
@@ -181,7 +194,7 @@ A ready preset for `oduflow` lives at
 
 | Setting | Default | Effect |
 |---|---|---|
-| Firewall Enabled | False | Master switch. When off, the service still runs but reports `firewall_enabled=False`. |
+| Firewall Enabled | False | Turns filtering and registration processing on or off. The service stays online. |
 | Firewall Service URL | See deployment | Odoo posts `/firewall/sync` here. In production set this to `https://<freeswitch-host>`; Traefik routes the `/firewall` prefix to the loopback-only service on `127.0.0.1:8081`. |
 | Firewall Service Token | *generated* | Shared Bearer secret. ≥24 chars, `[A-Za-z0-9_-]` only. The service uses the same value for both directions; restart the container after changing it. |
 | Heartbeat Interval | 60 s | How often the service pings Odoo. |

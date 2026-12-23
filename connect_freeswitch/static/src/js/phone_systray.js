@@ -8,7 +8,6 @@ import { _t } from "@web/core/l10n/translation";
 export class PhoneDialpad extends Component {
     static template = "connect_freeswitch.PhoneDialpad";
     static props = {
-        close: Function,
         vertoClient: { type: Object, optional: true },
         state: String,
         callState: String,
@@ -29,6 +28,12 @@ export class PhoneDialpad extends Component {
             recordingPath: "",
         });
 
+        this.keys = [
+            ["1", ""], ["2", "ABC"], ["3", "DEF"],
+            ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+            ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"],
+            ["*", ""], ["0", "+"], ["#", ""],
+        ];
         this.numberInput = useRef("numberInput");
         this.durationInterval = null;
         this.lastRecordingCallId = null;
@@ -53,12 +58,11 @@ export class PhoneDialpad extends Component {
         }
     }
 
-    get isConnected() {
-        return this.props.state === "registered" || this.props.state === "reconnecting";
-    }
-
-    get isCallActive() {
-        return ["calling", "ringing", "active"].includes(this.props.callState);
+    get canCall() {
+        return Boolean(this.state.number)
+            && this.props.state === "registered"
+            && this.props.callState === "idle"
+            && this.props.vertoClient?.state === "registered";
     }
 
     get isIncoming() {
@@ -70,11 +74,13 @@ export class PhoneDialpad extends Component {
             this.props.vertoClient?.sendDTMF(digit);
         } else if (this.props.callState === "idle") {
             this.state.number += digit;
+            this.numberInput.el?.focus();
         }
     }
 
     onBackspace() {
         this.state.number = this.state.number.slice(0, -1);
+        this.numberInput.el?.focus();
     }
 
     onClear() {
@@ -82,11 +88,10 @@ export class PhoneDialpad extends Component {
     }
 
     async onCall() {
-        if (!this.state.number || !this.props.vertoClient) return;
+        if (!this.canCall) return;
 
         try {
             await this.props.vertoClient.call(this.state.number);
-            this._startDurationTimer();
         } catch (error) {
             console.error("Call failed:", error);
         }
@@ -97,7 +102,6 @@ export class PhoneDialpad extends Component {
 
         try {
             await this.props.vertoClient.answer();
-            this._startDurationTimer();
         } catch (error) {
             console.error("Answer failed:", error);
         }
@@ -107,8 +111,6 @@ export class PhoneDialpad extends Component {
         if (!this.props.vertoClient) return;
 
         await this.props.vertoClient.hangup();
-        this._stopDurationTimer();
-        this.state.callDuration = 0;
     }
 
     onToggleMute() {
@@ -142,7 +144,10 @@ export class PhoneDialpad extends Component {
 
     _syncRecordingForProps(props) {
         const callId = this.getRecordingCallId(props.vertoClient);
+        this.state.muted = props.vertoClient?.isMuted() || false;
         if (props.callState !== "active") {
+            this._stopDurationTimer();
+            this.state.callDuration = 0;
             this.lastRecordingCallId = null;
             this.state.recordingState = "off";
             this.state.recordingBusy = false;
@@ -152,6 +157,7 @@ export class PhoneDialpad extends Component {
         }
         if (callId && callId !== this.lastRecordingCallId) {
             this.lastRecordingCallId = callId;
+            this._startDurationTimer(props.vertoClient.currentCall?.answeredAt);
             this.syncRecordingState(props.vertoClient);
         }
     }
@@ -169,8 +175,9 @@ export class PhoneDialpad extends Component {
                 "get_softphone_recording_state",
                 [this._recordingPayload(vertoClient)]
             );
-            this._applyRecordingResult(result);
+            if (callId === this.lastRecordingCallId) this._applyRecordingResult(result);
         } catch (error) {
+            if (callId !== this.lastRecordingCallId) return;
             console.warn("Recording state sync failed:", error);
             this.state.recordingState = "error";
             this.state.recordingError = error.message || String(error);
@@ -210,6 +217,7 @@ export class PhoneDialpad extends Component {
 
     async onToggleRecording() {
         if (this.isRecordingButtonDisabled()) return;
+        const callId = this.getRecordingCallId();
         const action = this.isRecordingOn() ? "stop_softphone_recording" : "start_softphone_recording";
         this.state.recordingBusy = true;
         this.state.recordingState = this.isRecordingOn() ? "stopping" : "starting";
@@ -219,9 +227,10 @@ export class PhoneDialpad extends Component {
                 action,
                 [this._recordingPayload()]
             );
-            this._applyRecordingResult(result);
+            if (callId === this.lastRecordingCallId) this._applyRecordingResult(result);
         } catch (error) {
-            this.state.recordingState = "error";
+            if (callId !== this.lastRecordingCallId) return;
+            this.state.recordingState = action === "stop_softphone_recording" ? "on" : "off";
             this.state.recordingError = error.message || String(error);
             this.state.recordingBusy = false;
             this.notification.add(this.state.recordingError, {
@@ -232,12 +241,13 @@ export class PhoneDialpad extends Component {
         }
     }
 
-    _startDurationTimer() {
-        this.state.callDuration = 0;
+    _startDurationTimer(answeredAt = Date.now()) {
         this._stopDurationTimer();
-        this.durationInterval = setInterval(() => {
-            this.state.callDuration++;
-        }, 1000);
+        const update = () => {
+            this.state.callDuration = Math.floor((Date.now() - answeredAt) / 1000);
+        };
+        update();
+        this.durationInterval = setInterval(update, 1000);
     }
 
     _stopDurationTimer() {
@@ -253,17 +263,6 @@ export class PhoneDialpad extends Component {
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
 
-    getStateText() {
-        switch (this.props.state) {
-            case "disconnected": return _t("Disconnected");
-            case "connecting": return _t("Connecting...");
-            case "reconnecting": return _t("Reconnecting...");
-            case "registered": return _t("Ready");
-            case "error": return _t("Error");
-            default: return this.props.state;
-        }
-    }
-
     getCallStateText() {
         switch (this.props.callState) {
             case "idle": return "";
@@ -276,7 +275,8 @@ export class PhoneDialpad extends Component {
     }
 
     get displayCallerName() {
-        return this.props.callerName || _t("Unknown");
+        return this.props.callerName || this.props.callerNumber
+            || this.props.vertoClient?.currentCall?.destination || _t("Unknown");
     }
 }
 
@@ -286,13 +286,12 @@ export class PhoneSystray extends Component {
     static props = {
         bus: Object,
         displayMode: String,
+        getPhoneState: Function,
     };
 
     setup() {
-        this.state = useState({
-            vertoState: "disconnected",
-            callState: "idle",
-        });
+        const { vertoState, callState } = this.props.getPhoneState();
+        this.state = useState({ vertoState, callState });
 
         this._onStateChanged = ({ detail }) => {
             this.state.vertoState = detail.vertoState;
@@ -304,6 +303,10 @@ export class PhoneSystray extends Component {
         onMounted(() => {
             this.props.bus.addEventListener("phoneStateChanged", this._onStateChanged);
             this.props.bus.addEventListener("phoneCallStateChanged", this._onCallStateChanged);
+
+            const { vertoState, callState } = this.props.getPhoneState();
+            this.state.vertoState = vertoState;
+            this.state.callState = callState;
         });
 
         onWillUnmount(() => {

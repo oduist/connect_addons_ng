@@ -8,9 +8,26 @@ nav:
   - Account Configuration: configuration.md
   - Users, SIP & Web Phone: users-and-sip.md
   - Numbers & Call Routing: numbers-and-routing.md
+  - Number Orders: admin/number-orders.md
   - Call Flows & TwiML Apps: call-flows-twiml.md
-  - Messaging (SMS & WhatsApp): messaging.md
+  - Conference Routing: admin/conferences.md
+  - Recordings: admin/recordings.md
+  - Live Voice: admin/live-voice.md
+  - Voice Insights: admin/voice-insights.md
+  - Voice Dialing Permissions: admin/dialing-permissions.md
+  - Account Rates: admin/pricing.md
+  - Usage Reports: admin/usage-reports.md
+  - Event Streams: admin/event-streams.md
+  - Bulk Export: admin/bulk-export.md
+  - BYOC Carrier Routing: admin/byoc.md
+  - Messaging (SMS, MMS, WhatsApp and RCS): messaging.md
+  - Messaging Services: admin/messaging-services.md
+  - Messaging Consent: admin/messaging-consent.md
+  - US Messaging Registrations: admin/us-registrations.md
+  - Content Templates: admin/content.md
   - Webhooks & Security: webhooks-security.md
   - S3 Recording Storage: s3-recording-storage.md
   - S3 Storage Setup: s3-recording-storage-setup.md
   - Maintenance: maintenance.md
+  - Managing a Twilio Call: user/voice-controls.md
+  - Sending and Checking Messages: user/messages.md

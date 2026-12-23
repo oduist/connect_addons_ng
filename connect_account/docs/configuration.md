@@ -58,9 +58,3 @@ invoice's chatter automatically.
     `register_summary` lives on the shared `connect.settings` record and governs
     summary posting for **all** Connect bridges, not just Accounting. Configure it
     under the Connect core settings.
-
-## License gate
-
-Automatic invoice matching and summary posting check the Oduist Connect Account
-license (`check_license('connect_account')`) silently — if it is not active, calls
-are still recorded but no invoice is linked and no summary is posted.

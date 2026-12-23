@@ -36,7 +36,7 @@ services:
       - FS_DOMAIN=fs.example.com
       - FS_ESL_PASSWORD=<shared ESL password>
   firewall:
-    image: oduist/freeswitch-firewall:2.1.1
+    image: oduist/freeswitch-firewall:2.1.7
     network_mode: host
     cap_add: [NET_ADMIN]
     environment:
@@ -406,6 +406,26 @@ loads the integration modules and binds internal services securely. Key files:
 | `dialplan/default.xml` | Fallback dialplan (echo test, hold music test). |
 | `directory/default.xml` | User directory (delegates to Odoo via XML cURL). |
 
+## Routing and recording
+
+An inbound number can target a queue or call flow directly, including
+outside working hours. Assign an extension only if users also need to dial it.
+**Originate Ring** selects the handsets and browser phone that ring for
+click-to-call. Incoming extension calls still reach all enabled contacts.
+
+Queue membership refreshes automatically after you save a member's
+extension number or SIP login, archive or remove a member, or change
+the FreeSWITCH domain. You do not need to resave each queue.
+
+Outgoing routes use the current transfer destination. Odoo validates regular
+expressions on save and skips routes attached to archived gateways.
+
+**Record Calls** starts recording when a queue or IVR answers, including
+hold music and prompts. For queue timeout voicemail, choose **Voicemail**
+and select the recipient. The caller hears that user's greeting and a beep.
+Odoo attaches the message to the call using the regular voicemail upload.
+The queue uses its own timeout setting independently of direct user voicemail.
+
 ## XML Templates
 
 Navigate to **Connect > FreeSWITCH > Configuration > XML Templates** to view and customize the FreeSWITCH XML configuration templates.
@@ -444,6 +464,14 @@ Each template form shows:
 - **Default Template** tab — The factory default for reference
 
 Templates use standard [Jinja2 syntax](https://jinja.palletsprojects.com/): `{{ variable }}` for values, `{% if %}` for conditionals, `{% for %}` for loops.
+
+When you upgrade, Odoo updates the default for every template and replaces
+only unedited copies. Compare customized templates with the new default to
+bring in changes to recording, queue voicemail, or parking. XML values are
+escaped automatically. Enter normal text in names and prompts.
+
+Odoo omits XML request parameters and response bodies from debug output.
+Those values may include SIP credentials, recording URLs, or agent secrets.
 
 ### Reset to Default
 
@@ -592,6 +620,7 @@ not normalized and require the stored number to match the delivered digits.
 - Verify WSS port 48082 is accessible
 - Check that `wss.pem` certificate is valid
 - Verify the WebSocket URL in the FreeSWITCH settings matches the server
+- Enable Odoo developer mode for a browser console trace of Verto RPC methods and message types. The trace omits credentials and frame contents.
 
 ### FreeSWITCH can't reach Odoo
 

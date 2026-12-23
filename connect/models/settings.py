@@ -12,9 +12,6 @@ import openai
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError, UserError
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
-ODUIST_MODULES.append('connect')
-
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +109,6 @@ class Settings(models.Model):
     register_summary = fields.Boolean(
         default=True, help="Register summary at partner of reference chat."
     )
-    instance_uid = fields.Char("Instance UID", compute="_get_instance_data")
     api_url = fields.Char("API URL", compute="_get_instance_data")
     api_fallback_url = fields.Char("API Fallback URL")
     web_base_url = fields.Char(compute="_get_instance_data", string="Odoo URL")
@@ -120,9 +116,6 @@ class Settings(models.Model):
 
     def _get_instance_data(self):
         for rec in self:
-            rec.instance_uid = (
-                self.env["ir.config_parameter"].sudo().get_param("connect.instance_uid")
-            )
             rec.api_url = (
                 self.env["ir.config_parameter"].sudo().get_param("connect.api_url")
             )
@@ -187,16 +180,6 @@ class Settings(models.Model):
                 self.env["ir.config_parameter"].sudo().get_param("web.base.url")
             )
             self.env["ir.config_parameter"].set_param("connect.api_url", web_base_url)
-        installation_date = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("connect.installation_date")
-        )
-        if not installation_date:
-            installation_date = fields.Datetime.now()
-            self.env["ir.config_parameter"].set_param(
-                "connect.installation_date", installation_date
-            )
 
     @api.model
     def _get_name(self):
@@ -254,8 +237,8 @@ class Settings(models.Model):
         try:
             if not (number and res_model and res_id) or res_model not in self.env:
                 return
-            record = self.env[res_model].sudo().browse(int(res_id)).exists()
-            if not record or not hasattr(record, 'message_post'):
+            record = self.env[res_model].browse(int(res_id)).exists()
+            if not record or not hasattr(record, 'message_post') or not record.has_access('read'):
                 return
             if isinstance(user, int):
                 user = self.env['res.users'].browse(user)
@@ -373,7 +356,7 @@ class Settings(models.Model):
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
             return super(Settings, self).write(vals)
-        if not self.openai_api_key and vals.get("display_openai_api_key"):
+        if vals.get("display_openai_api_key") and not self.sudo().openai_api_key:
             vals.update({"transcript_calls": True})
         res = super(Settings, self).write(vals)
         changed_fields = {}
@@ -391,6 +374,7 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
+        return res
 
     @api.model
     def get_openai_client(self):

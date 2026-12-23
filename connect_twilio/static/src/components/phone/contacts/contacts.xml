@@ -88,7 +88,7 @@
             <!-- Dialling something that matches nobody is still a valid thing to do -->
             <t t-if="isForward">
                 <div class="o_csp_sectionhead">Or dial a number</div>
-                <div class="o_csp_row" t-on-click="_contactCall">
+                <div class="o_csp_row" t-on-click="() => this._onClickContact(state.searchQuery)">
                     <span class="o_csp_av"><t t-call="connect_twilio.icon_keypad"/></span>
                     <div class="o_csp_rowmain">
                         <div class="o_csp_n">Forward to what you typed</div>
@@ -99,7 +99,7 @@
 
             <div t-if="!state.users.length and !state.partners.length and !isForward" class="o_csp_empty">
                 <t t-if="searchQuery">
-                    Nobody matches “<t t-out="searchQuery"/>”. Press the green button to dial it anyway.
+                    Nobody matches “<t t-out="searchQuery"/>”.
                 </t>
                 <t t-else="">Type a name, a number or an extension.</t>
             </div>

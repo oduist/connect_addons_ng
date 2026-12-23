@@ -41,16 +41,20 @@ From `__manifest__.py`:
 - The core `connect` module installed and configured with at least one telephony
   provider.
 - Core partner matching working, so calls carry a `partner` for the lookup to use.
-- A valid Oduist Connect Sale license. The automatic matching checks the license
-  silently; the **Sale Order** button raises an error if the license is not active.
 
 ## Guide contents
 
 1. [Configuration & Usage](configuration.md) — how order matching works, the create
-   button, summary posting, and the license gate.
+   button, summary posting.
 2. [Security](security.md) — access groups and the webhook grant.
 
 !!! note "Menus"
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each sale
     order. Configuration lives on the shared Connect settings.
+
+## Sales in the phone
+
+A compatible Connect phone shows Sales under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New quotation**. The optional Connect Subscriptions extension moves recurring orders to their own counter.

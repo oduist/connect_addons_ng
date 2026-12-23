@@ -1,0 +1,136 @@
+<odoo>
+
+    <!-- List View for Elevenlabs Knowledge -->
+    <record id="view_elevenlabs_knowledge_tree" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_knowledge.list</field>
+        <field name="model">connect.elevenlabs_knowledge</field>
+        <field name="arch" type="xml">
+            <list string="Knowledge Base">
+                <field name="name"/>
+                <field name="document_type" readonly="knowledge_id"/>
+                <field name="state" decoration-success="state == 'active'" decoration-danger="state == 'error'" decoration-warning="state == 'creating'"/>
+                <field name="agent_count" string="Agents"/>
+                <field name="document_size" optional="show"/>
+                <field name="updated_at" optional="show"/>
+                <field name="knowledge_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Action to open Elevenlabs Knowledge views -->
+    <record id="knowledge_action" model="ir.actions.act_window">
+        <field name="name">Knowledge</field>
+        <field name="res_model">connect.elevenlabs_knowledge</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="elevenlabs_knowledge_menu"
+              sequence="1400"
+              parent="connect_elevenlabs.menu_connect_elevenlabs"
+              name="Knowledge"
+              action="connect_elevenlabs.knowledge_action"/>
+
+    <!-- Form View for Elevenlabs Knowledge -->
+    <record id="view_elevenlabs_knowledge_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_knowledge.form</field>
+        <field name="model">connect.elevenlabs_knowledge</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,creating,active,error"/>
+                    <button name="action_upload" type="object" string="Upload" class="btn-primary"
+                            invisible="knowledge_id or state == 'unknown'" groups="connect.group_admin"
+                            confirm="Upload this source to ElevenLabs?"/>
+                    <button name="action_update" type="object" string="Publish properties"
+                            invisible="not knowledge_id" groups="connect.group_admin" confirm="Update name and sync options?"/>
+                    <button name="action_refresh_url" type="object" string="Refresh source"
+                            invisible="not knowledge_id or document_type != 'url'" groups="connect.group_admin"
+                            confirm="Fetch this URL in ElevenLabs again?"/>
+                    <button name="action_move" type="object" string="Apply folder"
+                            invisible="not knowledge_id" groups="connect.group_admin" confirm="Move this item in ElevenLabs?"/>
+                    <button name="action_dependencies" type="object" string="Check dependencies"
+                            invisible="not knowledge_id" groups="connect.group_admin"/>
+                    <button name="action_delete_remote" type="object" string="Delete in ElevenLabs"
+                            invisible="not knowledge_id" groups="connect.group_admin"
+                            confirm="Permanently remove this managed source from ElevenLabs?"/>
+                    <button name="action_view_agents" type="object" string="View Agents" 
+                            invisible="agent_count == 0" class="btn-secondary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Document name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group name="document_info">
+                            <field name="document_type" readonly="knowledge_id"/>
+                            <field name="knowledge_id" string="Document ID" readonly="1" invisible="not knowledge_id"/>
+                            <field name="document_size" readonly="1" invisible="document_size == 0"/>
+                        </group>
+                        <group name="timestamps">
+                            <field name="created_at" readonly="1"/>
+                            <field name="updated_at" readonly="1"/>
+                            <field name="parent_id" domain="[('document_type','=','folder')]" options="{'no_create':True}"/>
+                            <field name="remote_name" invisible="not remote_name or remote_name == name"/>
+                            <field name="auto_sync" invisible="document_type not in ['folder','url']" groups="connect.group_admin"/>
+                            <field name="sync_days" invisible="not auto_sync" groups="connect.group_admin"/>
+                        </group>
+                    </group>
+                    <group name="content" string="Content">
+                        <field name="url" invisible="document_type != 'url'" required="document_type == 'url' and not knowledge_id" readonly="knowledge_id"/>
+                        <field name="file_name" invisible="1"/>
+                        <field name="file" filename="file_name"
+                               invisible="document_type != 'file'" required="document_type == 'file' and not knowledge_id" readonly="knowledge_id"/>
+                        <field name="text" string="Text Content"
+                               invisible="document_type != 'text'" required="document_type == 'text' and not knowledge_id" readonly="knowledge_id"/>
+                        <field name="description" placeholder="Document description..."/>
+                    </group>
+                    <group name="error_info" string="Error Information" 
+                           invisible="not error_message">
+                        <field name="error_message" readonly="1" nolabel="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Retrieval index" groups="connect.group_admin" invisible="not knowledge_id">
+                            <group>
+                                <field name="rag_model"/>
+                                <button name="action_index" type="object" string="Build or check index"
+                                        confirm="Start indexing if needed? Usage may be billed."/>
+                                <button name="action_indexes" type="object" string="List indexes"/>
+                                <field name="rag_info"/>
+                            </group>
+                        </page>
+                        <page string="Website crawl" groups="connect.group_admin" invisible="document_type != 'url'">
+                            <group>
+                                <field name="crawl_depth"/>
+                                <field name="crawl_pages"/>
+                                <button name="action_crawl" type="object" string="Start crawl" invisible="crawl_id"
+                                        confirm="Crawl the site within these limits? Usage may be billed."/>
+                                <field name="crawl_id" invisible="not crawl_id"/>
+                                <button name="action_crawl_status" type="object" string="Check progress" invisible="not crawl_id"/>
+                                <button name="action_cancel_crawl" type="object" string="Cancel crawl"
+                                        invisible="not crawl_id" confirm="Stop the website crawl?"/>
+                                <field name="crawl_info"/>
+                            </group>
+                        </page>
+                        <page name="agents" string="Used by Agents">
+                            <group>
+                                <field name="agent_count" readonly="1"/>
+                                <field name="dependencies" string="Remote dependencies" groups="connect.group_admin"/>
+                            </group>
+                            <field name="agent_ids" nolabel="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="language"/>
+                                    <field name="llm"/>
+                                    <field name="voice"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+</odoo>

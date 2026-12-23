@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The VoiceML SDK client configuration (ADR-066 as amended)."""
+"""The VoiceML SDK client configuration (ADR-129 as amended)."""
 from voiceml import Client
 
 from odoo.tests import tagged

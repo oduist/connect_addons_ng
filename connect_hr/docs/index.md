@@ -40,16 +40,19 @@ From `__manifest__.py`:
   provider.
 - Employees with their **Work Phone** and/or **Work Mobile** populated — matching
   is done against these two fields only.
-- A valid Oduist Connect HR license. Every hook checks the license before acting;
-  without it, calls are still recorded but no employee is linked.
 
 ## Guide contents
 
-1. [Configuration & Usage](configuration.md) — how number matching works, summary
-   posting, and the license gate.
+1. [Configuration & Usage](configuration.md) — how number matching works and how summaries are posted.
 2. [Security](security.md) — access groups and the webhook grant.
 
 !!! note "Menus"
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each employee
     form. Configuration lives on the shared Connect settings.
+
+## Employees in the phone
+
+A compatible Connect phone shows Employees under **Number details** for
+the exact employee work contact. The count includes readable records
+in selected companies and shared records. This shortcut opens existing employee records only.

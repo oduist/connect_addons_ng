@@ -2,7 +2,7 @@
 """Minimal VoiceML builder.
 
 VoiceML is Twilio-compatible XML, but this module must not depend on the
-``twilio`` python package (ADR-066 as amended: the REST client is the
+``twilio`` python package (ADR-129 as amended: the REST client is the
 ``voiceml`` SDK), so it ships its own tiny builder covering only the verbs
 the module renders. The API mirrors ``twilio.twiml.voice_response`` closely
 enough that render code ported from connect_twilio reads the same.

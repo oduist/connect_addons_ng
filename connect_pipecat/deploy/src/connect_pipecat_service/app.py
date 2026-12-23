@@ -22,7 +22,7 @@ def _basic_auth_valid(websocket: WebSocket, expected: str) -> bool:
         username, password = decoded.split(':', 1)
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return False
-    return username == 'pipecat' and secrets.compare_digest(password, expected)
+    return username == 'pipecat' and secrets.compare_digest(password.encode(), expected.encode())
 
 
 def build_app(settings: ServiceSettings) -> FastAPI:

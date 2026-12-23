@@ -1,143 +1,144 @@
 # -*- coding: utf-8 -*
 
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import http
+from odoo import Command, http
+from .main import ConnectElevenlabsController
 
 logger = logging.getLogger(__name__)
 
 
 class CalendarController(http.Controller):
 
-    def check_tool_token(self):
-        token = http.request.httprequest.headers.get('x-elevenlabs-agent-token')
-        if not token:
-            logger.warning('Tool token check failed: no x-elevenlabs-agent-token header in request')
+    @staticmethod
+    def _booking_call(data):
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+        if data.get('partner_id') and str(data['partner_id']) != str(call.partner.id):
+            return call.browse()
+        return call
+
+    @staticmethod
+    def _organizer(data, company):
+        uid = ConnectElevenlabsController._tool_id(data.get('user_id'))
+        organizer = http.request.env['res.users'].sudo().browse(uid).exists()
+        if not organizer or not organizer.active or organizer.share or company not in organizer.company_ids:
             return False
-        expected_token = http.request.env['connect.settings'].sudo().get_param('elevenlabs_agent_token')
-        if not expected_token:
-            logger.warning('Tool token check failed: elevenlabs_agent_token is not configured in settings')
-            return False
-        if token != expected_token:
-            logger.warning('Tool token check failed: token mismatch (received %s...)', token[:8])
-            return False
-        logger.info('Tool token check passed')
-        return True
+        return organizer
+
+    @staticmethod
+    def _timezone(data):
+        value = data.get('timezone')
+        if isinstance(value, bool):
+            raise ValueError('Invalid time zone')
+        if value is None or value == '':
+            user = http.request.env['res.users'].sudo().browse(data['user_id'])
+            return ZoneInfo(user.partner_id.tz or 'UTC')
+        try:
+            return ZoneInfo(str(value))
+        except (KeyError, ValueError):
+            return timezone(timedelta(hours=int(str(value))))
+
+    @staticmethod
+    def _utc(local, tz):
+        # A local timestamp at a DST gap or fold has no unique UTC instant.
+        value = local.replace(tzinfo=tz)
+        if value.utcoffset() != value.replace(fold=1).utcoffset():
+            raise ValueError('Ambiguous local time')
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
 
     @http.route('/connect_elevenlabs/get_available_slots', methods=['POST'], type='http', auth='public',
                 csrf=False)
     def get_available_slots(self):
         logger.info('Incoming request: /connect_elevenlabs/get_available_slots')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        user_id = kwargs.get('user_id')
-        if kwargs.get('timezone'):
-            tz_val = kwargs['timezone']
-            try:
-                user_timezone = ZoneInfo(tz_val)
-            except (KeyError, ValueError):
-                user_timezone = timezone(timedelta(hours=int(tz_val)))
-        else:
-            user = http.request.env['res.users'].sudo().browse(user_id)
-            tz = user.partner_id.tz
-            if not tz:
-                tz = 'UTC'
-            user_timezone = ZoneInfo(tz)
-        if kwargs.get('start'):
-            local_midnight = datetime.strptime(kwargs.get('start'), '%Y-%m-%d')
-        else:
-            current_date = datetime.now(user_timezone).date() + timedelta(days=1)
-            local_midnight = datetime.combine(current_date, datetime.min.time())
-        # The day the caller means, in their own timezone. The search window
-        # below is in UTC, and east of UTC that lands on the previous date --
-        # labelling the free slots with it offered the caller the wrong day.
-        day = local_midnight.date()
-        date = local_midnight.replace(tzinfo=user_timezone) \
-            .astimezone(ZoneInfo("UTC")) \
-            .replace(tzinfo=None)
+        kwargs = ConnectElevenlabsController._tool_payload()
+        call = self._booking_call(kwargs)
+        if not call and (kwargs.get('call_id') or kwargs.get('channel_sid')):
+            return http.request.make_json_response({'status': 400, 'detail': 'Invalid call context.'})
+        company = call.elevenlabs_agent.company_id if call else http.request.env.company
+        organizer = self._organizer(kwargs, company)
+        if not organizer:
+            return http.request.make_json_response({'status': 400, 'detail': 'Unavailable organizer.'})
+        kwargs['user_id'] = organizer.id
+        try:
+            tz = self._timezone(kwargs)
+            day = (datetime.strptime(kwargs['start'], '%Y-%m-%d').date() if kwargs.get('start')
+                   else datetime.now(tz).date() + timedelta(days=1))
+            midnight = datetime.combine(day, datetime.min.time())
+            start = self._utc(midnight + timedelta(hours=8), tz)
+            stop = self._utc(midnight + timedelta(hours=18), tz)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return http.request.make_json_response({'status': 400, 'detail': 'Invalid date or time zone.'})
+        events = http.request.env['calendar.event'].sudo().search([
+            ('user_id', '=', organizer.id), ('start', '<', stop), ('stop', '>', start)
+        ], order='start asc')
 
-        end_date = date + timedelta(days=1)
-
-        events = http.request.env['calendar.event'].sudo().search(
-            [('user_id', '=', user_id), ('start', '>', date), ('start', '<', end_date)], order='start asc').read(
-            ['name', 'start', 'stop'])
-
-        day_start = "{} 08:00:00".format(day)
-        day_end = "{} 18:00:00".format(day)
+        def local(value):
+            return value.replace(tzinfo=timezone.utc).astimezone(tz).strftime('%Y-%m-%d %H:%M:%S')
 
         free_intervals = []
-        current_start = day_start
-
-        for interval in events:
-            free_intervals.append({
-                "start": current_start,
-                "stop": interval["start"].astimezone(user_timezone).replace(tzinfo=None)
-            })
-            current_start = interval["stop"].astimezone(user_timezone).replace(tzinfo=None)
-        free_intervals.append({
-            "start": current_start,
-            "stop": day_end
-        })
+        cursor = start
+        for event in events:
+            if event.start > cursor:
+                free_intervals.append({'start': local(cursor), 'stop': local(event.start)})
+            cursor = max(cursor, event.stop)
+            if cursor >= stop:
+                break
+        if cursor < stop:
+            free_intervals.append({'start': local(cursor), 'stop': local(stop)})
         return http.request.make_json_response(free_intervals)
 
     @http.route('/connect_elevenlabs/create_event', methods=['POST'], type='http', auth='public',
                 csrf=False)
     def create_event(self):
         logger.info('Incoming request: /connect_elevenlabs/create_event')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        user_id = kwargs.get('user_id')
-        if kwargs.get('timezone'):
-            tz_val = kwargs['timezone']
-            try:
-                user_timezone = ZoneInfo(tz_val)
-            except (KeyError, ValueError):
-                user_timezone = timezone(timedelta(hours=int(tz_val)))
-        else:
-            user = http.request.env['res.users'].sudo().browse(user_id)
-            tz = user.partner_id.tz
-            if not tz:
-                tz = 'UTC'
-            user_timezone = ZoneInfo(tz)
-
-        start_date = datetime.strptime(kwargs.get('start'), "%Y-%m-%d %H:%M:%S") \
-            .replace(tzinfo=user_timezone) \
-            .astimezone(ZoneInfo("UTC")) \
-            .replace(tzinfo=None)
-        stop_date = datetime.strptime(kwargs.get('stop'), "%Y-%m-%d %H:%M:%S") \
-            .replace(tzinfo=user_timezone) \
-            .astimezone(ZoneInfo("UTC")) \
-            .replace(tzinfo=None)
-        event = http.request.env['calendar.event'].sudo().search(
-            [('user_id', '=', user_id), ('start', '=', start_date), ('stop', '=', stop_date)])
-        if event:
+        kwargs = ConnectElevenlabsController._tool_payload()
+        call = self._booking_call(kwargs)
+        partner = call.partner
+        if not partner:
+            return http.request.make_json_response(
+                {'status': 400, 'detail': 'A call with a known contact is required.'})
+        company = call.elevenlabs_agent.company_id
+        organizer = self._organizer(kwargs, company)
+        if not organizer:
+            return http.request.make_json_response({'status': 400, 'detail': 'Unavailable organizer.'})
+        kwargs['user_id'] = organizer.id
+        try:
+            tz = self._timezone(kwargs)
+            start_date = self._utc(datetime.strptime(kwargs['start'], '%Y-%m-%d %H:%M:%S'), tz)
+            stop_date = self._utc(datetime.strptime(kwargs['stop'], '%Y-%m-%d %H:%M:%S'), tz)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return http.request.make_json_response({'status': 400, 'detail': 'Invalid date or time zone.'})
+        if stop_date <= start_date:
+            return http.request.make_json_response({'status': 400, 'detail': 'Invalid meeting interval.'})
+        events = http.request.env['calendar.event'].sudo().search([
+            ('user_id', '=', organizer.id), ('start', '<', stop_date), ('stop', '>', start_date)])
+        if any(event.start == start_date and event.stop == stop_date
+               and event.elevenlabs_booking_partner_id == partner
+               and event.elevenlabs_booking_company_id == company
+               and partner in event.partner_ids for event in events):
             return http.request.make_json_response({'status': 200, 'detail': 'Event already exist!'})
-        # with_user() after sudo() drops the sudo flag, so the event was
-        # created as the target user *without* elevated rights. The deferred
-        # write of the computed partner_ids is then checked at the end of the
-        # request -- in the public env this route runs under -- and answers
-        # 403 "Public user doesn't have 'read' access to res.partner", which
-        # reaches the agent as a failed tool call. Take the user first, then
-        # sudo, so the event still belongs to the target user.
-        http.request.env['calendar.event'].with_user(user_id).sudo().create({
-            'name': kwargs.get('name', 'Unknowns'),
+        if events:
+            return http.request.make_json_response({'status': 409, 'detail': 'Time slot is busy.'})
+        # Apply sudo last so the public route can flush the attendee relation.
+        http.request.env['calendar.event'].with_user(organizer).sudo().with_company(company).create({
+            'name': kwargs.get('name') or 'Customer appointment',
+            'elevenlabs_booking_partner_id': partner.id,
+            'elevenlabs_booking_company_id': company.id,
             'start': start_date,
             'stop': stop_date,
-            'user_id': user_id
+            'user_id': organizer.id,
+            'partner_ids': [Command.set((organizer.partner_id | partner).ids)],
         })
         return http.request.make_json_response({'status': 201, 'detail': 'Event successfully created'})
 
     @http.route('/connect_elevenlabs/get_current_date', methods=['POST'], type='http', auth='public', csrf=False)
     def get_current_date(self):
         logger.info('Incoming request: /connect_elevenlabs/get_current_date')
-        if not self.check_tool_token():
+        if not ConnectElevenlabsController.check_tool_token():
             raise Unauthorized()
         return http.request.make_json_response({'current_date': str(datetime.now())})
 
@@ -145,35 +146,26 @@ class CalendarController(http.Controller):
                 csrf=False)
     def get_meetings(self):
         logger.info('Incoming request: /connect_elevenlabs/get_meetings')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        partner_id = kwargs.get('partner_id')
-        if not partner_id:
-            return http.request.make_json_response({'status': 400, 'detail': 'partner_id is required'})
-        events = http.request.env['calendar.event'].sudo().search(
-            [('attendee_ids.partner_id', '=', partner_id)],
-            order='start desc'
-        ).read(['id', 'name', 'start', 'stop', 'user_id', 'location', 'description'])
+        kwargs = ConnectElevenlabsController._tool_payload()
+        call = self._booking_call(kwargs)
+        if not call.partner:
+            return http.request.make_json_response({'status': 400, 'detail': 'Known caller required'})
+        events = http.request.env['calendar.event'].sudo()._elevenlabs_bookings(call).read(
+            ['id', 'name', 'start', 'stop', 'user_id'])
         return http.request.make_json_response({'status': 200, 'meetings': events})
 
     @http.route('/connect_elevenlabs/remove_meeting', methods=['POST'], type='http', auth='public',
                 csrf=False)
     def remove_meeting(self):
         logger.info('Incoming request: /connect_elevenlabs/remove_meeting')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        event_id = kwargs.get('event_id')
-        if not event_id:
-            return http.request.make_json_response({'status': 400, 'detail': 'event_id is required'})
-        try:
-            event = http.request.env['calendar.event'].sudo().browse(event_id)
-            if not event.exists():
-                return http.request.make_json_response({'status': 404, 'detail': 'Event not found'})
-            event.unlink()
-            return http.request.make_json_response({'status': 200, 'detail': 'Event successfully removed'})
-        except Exception as e:
-            logger.error(f'Error removing event {event_id}: {str(e)}')
+        kwargs = ConnectElevenlabsController._tool_payload()
+        call = self._booking_call(kwargs)
+        event_id = ConnectElevenlabsController._tool_id(kwargs.get('event_id'))
+        if not call.partner or not event_id:
             return http.request.make_json_response(
-                {'status': 500, 'detail': f'Error removing event: {str(e)}'})
+                {'status': 400, 'detail': 'Known caller and event ID required'})
+        event = http.request.env['calendar.event'].sudo()._elevenlabs_bookings(call, event_id)
+        if not event:
+            return http.request.make_json_response({'status': 404, 'detail': 'Event not found'})
+        event.with_company(call.elevenlabs_agent.company_id).unlink()
+        return http.request.make_json_response({'status': 200, 'detail': 'Event successfully removed'})

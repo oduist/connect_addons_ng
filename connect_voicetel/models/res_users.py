@@ -17,7 +17,7 @@ class ResUsers(models.Model):
 
         Only the calling user's own configuration is ever returned: the SIP
         password is readable by its owner alone through this narrow channel
-        (ADR-066 decision 5). The browser registers over WSS to the user's
+        (ADR-129 decision 5). The browser registers over WSS to the user's
         tenant SIP domain with the same credential a desk phone would use.
         """
         if user_id != self.env.user.id:

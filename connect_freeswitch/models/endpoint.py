@@ -44,10 +44,21 @@ class ConnectEndpoint(models.Model):
         string='Auto-Answer Header',
         help='SIP header sent to auto-answer the phone during click-to-call originate.')
 
+    def write(self, vals):
+        result = super().write(vals)
+        if any(field in vals for field in ('auth_user', 'exten', 'active')):
+            self.env['connect.fs_fifo']._refresh_consumers(self)
+        return result
+
+    def unlink(self):
+        self.env['connect.fs_fifo']._refresh_consumers(self)
+        return super().unlink()
+
     def create_extension(self):
         self.ensure_one()
         return self.env['connect.freeswitch.exten'].create_extension(self, self._name)
 
+    @api.private
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan to bridge to this standalone endpoint."""
         self.ensure_one()

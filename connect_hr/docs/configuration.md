@@ -53,11 +53,3 @@ employee's chatter automatically.
     `register_summary` lives on the shared `connect.settings` record and governs
     summary posting for **all** Connect bridges, not just HR. Configure it under the
     Connect core settings.
-
-## License gate
-
-Every automatic action — number matching and summary posting — first checks the
-Oduist Connect HR license (`check_license('connect_hr')`). If the license is not
-active, calls are still recorded normally but no employee is linked and no summary
-is posted. The check is silent, so a missing license never raises an error during
-call ingestion.

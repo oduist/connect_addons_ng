@@ -62,6 +62,21 @@ class WebhookTokenHttpCase(HttpCase):
         # Unknown section -> the controller answers with the not-found XML.
         self.assertIn('not found', resp.text)
 
+    def test_xml_debug_excludes_channel_variables_and_rendered_dialplan(self):
+        module = 'odoo.addons.connect_freeswitch.controllers.freeswitch_xml'
+        with patch(module + '.debug') as debug, patch(
+            module + '.FreeSwitchXMLController._route_internal',
+            return_value='<extension name="private-agent-url"/>',
+        ):
+            resp = self.url_open(
+                '/freeswitch/xml', data={
+                    'section': 'dialplan', 'Hunt-Destination-Number': '900',
+                    'variable_agent_token': 'private-channel-variable',
+                }, headers=self._basic(self._token()))
+        self.assertIn('private-agent-url', resp.text)
+        self.assertNotIn('private-agent-url', str(debug.call_args_list))
+        self.assertNotIn('private-channel-variable', str(debug.call_args_list))
+
     def test_xml_accepts_bearer_auth(self):
         resp = self.url_open(
             '/freeswitch/xml', data={'section': 'unknown'},
@@ -192,9 +207,6 @@ class RecordingUrlCase(TransactionCase):
             })
 
         with patch.object(
-                type(self.env['oduist.license']),
-                'check_license',
-                return_value=True), patch.object(
                     type(self.env['connect.settings']),
                     'connect_reload_view'):
             self.env['connect.call']._process_cdr_locked({

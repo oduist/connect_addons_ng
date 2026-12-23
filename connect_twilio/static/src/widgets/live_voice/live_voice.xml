@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_twilio.LiveVoice">
+        <t t-set="info" t-value="state.info"/>
+        <div t-if="info.label or state.busy or state.unavailable" class="border rounded p-3 mb-3 o_twilio_live">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <strong t-if="info.label" t-esc="info.label"/>
+                <span t-if="info.state" t-att-class="info.stop ? 'badge text-bg-info' : 'text-muted'" t-esc="info.state"/>
+                <span t-if="state.busy" class="text-muted">Checking Twilio…</span>
+                <span t-if="state.unavailable" class="text-muted">Live status unavailable. Check before restarting.</span>
+                <button t-if="state.unavailable" type="button" class="btn btn-link" t-on-click="refresh">Refresh</button>
+                <button t-if="info.start" type="button" class="btn btn-primary ms-auto" t-on-click="start">
+                    <t t-if="info.kind === 'caption'">Start live captions</t>
+                    <t t-elif="info.kind === 'stream'">Start media stream</t>
+                    <t t-else="">Start SIPREC</t>
+                </button>
+                <button t-if="info.stop" type="button" class="btn btn-secondary ms-auto" t-on-click="stop">
+                    Stop live processing
+                </button>
+            </div>
+            <div t-if="info.lines" role="log" aria-live="polite" class="mt-2 text-break">
+                <p t-foreach="info.lines" t-as="line" t-key="line.seq" class="mb-1">
+                    <strong class="me-2" t-esc="line.track"/>
+                    <span t-att-class="line.final ? '' : 'text-muted fst-italic'" t-esc="line.text"/>
+                </p>
+                <small class="text-muted">Interim text can change. Confirm numbers with the caller. Captions clear after the call.</small>
+            </div>
+        </div>
+    </t>
+</templates>

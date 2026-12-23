@@ -3,7 +3,7 @@
 
 The credential is created in the domain's credential list when the SIP
 phone is enabled; the password stays readable by its owner because the
-browser registers with it (ADR-066 decisions 4 and 5).
+browser registers with it (ADR-129 decisions 4 and 5).
 """
 from unittest.mock import patch
 
