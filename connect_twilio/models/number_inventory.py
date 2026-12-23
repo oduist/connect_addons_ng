@@ -184,8 +184,9 @@ class Inventory:
             raise ValidationError('Use an unexpired, Twilio-approved regulatory bundle.')
         rule = request('phone number regulation', api.regulations(checked(row.regulation_sid, 'RN')).fetch)
         if (rule.sid != row.regulation_sid or rule.iso_country != self.iso
-                or canonical(rule.number_type) != canonical(self.kind)):
-            raise ValidationError('The registration bundle does not match the selected market and type.')
+                or canonical(rule.number_type) != canonical(self.kind)
+                or self.order.end_user_type and rule.end_user_type != self.order.end_user_type):
+            raise ValidationError('The registration bundle does not match this market, number type or end user.')
         return (sid, rule.sid, row.valid_until, rule.end_user_type)
 
 

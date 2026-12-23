@@ -49,3 +49,14 @@ conference is needed for this interaction.
 [Call Message Events](https://www.twilio.com/docs/voice/sdks/call-message-events) ·
 [JSON webhooks](https://www.twilio.com/docs/usage/webhooks/webhooks-security) ·
 [Archived calls](https://www.twilio.com/docs/usage/bulkexport)
+
+## Account diagnostics
+
+A per-call lookup must remain scoped to that call. Use a separate,
+administrator-only view on the existing settings record to query a
+UTC day or a single NO SID for the selected account. Default to
+[Monitor Alerts](https://www.twilio.com/docs/usage/monitor-alert).
+Legacy account Notifications require a separate explicit selection.
+Filter before display and retain only timestamps, levels, numeric
+codes, validated resource identifiers and recognized Connect routes.
+Never persist provider messages, raw webhooks, headers or URLs.

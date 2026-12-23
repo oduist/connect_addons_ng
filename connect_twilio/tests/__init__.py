@@ -71,3 +71,11 @@ from . import test_sip_lists
 from . import test_byoc
 
 from . import test_number_order
+from . import test_number_registration
+from . import test_port_in
+
+from . import test_usage_report
+
+from . import test_event_stream
+
+from . import test_bulk_export
