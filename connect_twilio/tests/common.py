@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
+from contextlib import nullcontext
+from unittest.mock import patch
 from uuid import uuid4
 
 from odoo.tests import TransactionCase, new_test_user
@@ -22,6 +24,12 @@ class TwilioTestCommon(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Separate real connections cannot see uncommitted fixtures and
+        # would commit a rejected recipient past TransactionCase rollback.
+        isolated = patch.object(type(cls.env['connect.twilio.messaging.consent']),
+                                '_independent_cursor', side_effect=lambda: nullcontext(cls.env.cr))
+        isolated.start()
+        cls.addClassCleanup(isolated.stop)
         # Isolate tests that turn verification off from an installed
         # database's stricter shared-key policy. Rolled back by TransactionCase.
         settings = cls.env['connect.settings'].sudo()
@@ -32,7 +40,8 @@ class TwilioTestCommon(TransactionCase):
         settings.search([], limit=1).write({'twilio_sms_service_id': False, 'twilio_wa_service_id': False,
                                             'twilio_sms_sender_id': False, 'twilio_sms_policy': 'pool',
                                             'twilio_rcs_service_id': False, 'twilio_rcs_fallback_id': False,
-                                            'twilio_rcs_typing': False})
+                                            'twilio_rcs_typing': False, 'twilio_require_consent': False, 'twilio_manage_consent': False,
+                                            'twilio_quiet_rule': 'off'})
 
     @classmethod
     def _create_connect_user(cls, login, **kwargs):

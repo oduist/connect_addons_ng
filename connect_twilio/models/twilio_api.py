@@ -107,11 +107,40 @@ class TwilioTransport(TwilioHttpClient):
         if type(status_code) is int and 100 <= status_code < 600:
             self.logger.debug('Twilio REST status %s', status_code)
 
+    @staticmethod
+    def _port_write(method, parsed):
+        if parsed.netloc != 'numbers.twilio.com' or parsed.query:
+            return False
+        if method == 'POST':
+            return parsed.path == '/v1/Porting/PortIn'
+        return method == 'DELETE' and bool(re.fullmatch(
+            r'/v1/Porting/PortIn/KW[0-9a-fA-F]{32}(?:/PhoneNumber/PU[0-9a-fA-F]{32})?', parsed.path))
+
+    @staticmethod
+    def _bulk_export(method, parsed):
+        if parsed.netloc != 'bulkexports.twilio.com' or parsed.query:
+            return False
+        root = r'/v1/Exports/(?:Messages|Calls|Conferences|Participants)'
+        job = r'/v1/Exports/Jobs/JS[0-9a-fA-F]{32}'
+        if method == 'DELETE':
+            return bool(re.fullmatch(job, parsed.path))
+        if method == 'POST':
+            return bool(re.fullmatch(root + r'/(?:Configuration|Jobs)', parsed.path))
+        return method == 'GET' and bool(re.fullmatch(
+            job + '|' + root + r'(?:/(?:Configuration|Jobs|Days(?:/\d{4}-\d\d-\d\d)?))?', parsed.path))
+
     def request(self, method, url, **kwargs):
         try:
             parsed = urlsplit(url)
             valid = (parsed.scheme == 'https' and not parsed.fragment
-                     and re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc))
+                     and (parsed.netloc in ('pricing.twilio.com', 'lookups.twilio.com', 'numbers.twilio.com')
+                          and method == 'GET'
+                          or (parsed.netloc == 'events.twilio.com' and parsed.path.startswith('/v1/')
+                              and method in ('GET', 'POST', 'DELETE'))
+                          or self._bulk_export(method, parsed)
+                          or self._port_write(method, parsed)
+                          or re.fullmatch(r'(?:api|accounts|routes|messaging|content|voice|monitor|trunking|'
+                                          r'conversations|insights)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc)))
         except ValueError:
             valid = False
         if not valid:
@@ -219,7 +248,7 @@ def paid_request(env, operation, scope, payload, submit):
     return result
 
 
-def read_pages(resource, label, *, deadline=None, **filters):
+def read_pages(resource, label, *, deadline=None, page_size=50, max_items=1000, check_page=None, **filters):
     """Rebuild each page with the original SDK resource and filters, never a remote URL."""
     deadline = deadline or time.monotonic() + 30
     version = resource._version
@@ -231,11 +260,13 @@ def read_pages(resource, label, *, deadline=None, **filters):
     for _index in range(20):
         if time.monotonic() >= deadline:
             raise UserError('Catalog read timed out. Select a smaller scope and preview again.')
-        page = request(label, resource.page, page_size=50, **filters, **page_args)
+        page = request(label, resource.page, page_size=page_size, **filters, **page_args)
         try:
+            if check_page:
+                check_page(page, _index)
             items.extend(page)
             following = page.next_page_url
-            if len(items) > 1000:
+            if len(items) > max_items:
                 break
             if not following:
                 return items
@@ -259,4 +290,4 @@ def read_pages(resource, label, *, deadline=None, **filters):
                 page_args['page_token'] = token
         except (TypeError, AttributeError, KeyError, ValueError):
             raise UserError('Invalid %s page. No changes were applied.' % label) from None
-    raise UserError('The %s catalog exceeds the limit of 20 pages or 1,000 records.' % label)
+    raise UserError('The %s catalog exceeds the limit of 20 pages or %s records.' % (label, format(max_items, ',')))

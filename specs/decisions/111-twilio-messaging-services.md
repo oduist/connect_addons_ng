@@ -185,6 +185,24 @@ Country-filtered destination-sender refreshes only mark missing members
 inside the requested country. Publication, delivery and dependency
 checks continue to read their full collections independently of UI filters.
 
+## Provider changes while composing or retrying
+
+The shared Odoo wizard resolves its private send method by module order.
+An adapter can consume the draft without calling the next method. Check
+the original Twilio route and the presence of Twilio-specific options on
+the public submit action, before a different adapter can interpret the
+body as plain text. Reuse that test in the cooperative provider hook.
+This includes the native immediate bulk shortcut, which goes through
+the public action on both supported series. A fresh draft with no Twilio
+state must still reach the selected provider.
+
+On a failed Twilio receipt, explain a provider mismatch to its owner in
+the existing delivery warning and block retry. Retain the shared
+ADR-031 preflight in every sending adapter because another module can
+own the first method in the retry chain. The warning cannot replace a
+server-side check. A phone exclusion takes precedence over a provider
+mismatch and an existing schedule can still be cancelled.
+
 ## Per-message privacy on immediate SMS
 
 Allow an administrator to expose two separate, optional requests on a

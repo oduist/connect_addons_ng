@@ -9,6 +9,7 @@ from odoo.exceptions import UserError, ValidationError
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
+from .messaging_consent import CONSENT
 from .sms_options import ENCODINGS, usage
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
@@ -58,19 +59,32 @@ class MessageDelivery(models.Model):
 
     @api.depends_context('uid', 'company')
     @api.depends('account_sid', 'message_type', 'to_number', 'status', 'error_code',
-                 'twilio_own_send', 'twilio_can_access')
+                 'twilio_own_send', 'twilio_can_access', 'twilio_message_region', 'messaging_service_sid',
+                 'from_number', 'twilio_sender_policy')
     def _compute_twilio_exclusion_notice(self):
+        selected = None
         for msg in self:
             notice = False
             if (isinstance(msg.id, int) and msg.account_sid and msg.twilio_own_send
                     and msg.status in (*ERRORS, 'scheduled') and msg.twilio_can_access):
                 if msg.error_code == '21610':
                     notice = UNSUBSCRIBED
-                elif (msg.message_type in ('sms', 'mms', 'RCS') and is_phone(msg.to_number)
-                      and excluded_number(self.env, msg.to_number)):
-                    notice = EXCLUDED
-                    if msg.status == 'scheduled':
+                elif msg.message_type in ('sms', 'mms', 'RCS') and is_phone(msg.to_number):
+                    notice = EXCLUDED if excluded_number(self.env, msg.to_number) else (
+                        self.env[CONSENT].sudo().with_context({})._reason(
+                            msg.account_sid, msg.twilio_message_region or 'us1', msg.to_number,
+                            msg.messaging_service_sid,
+                            False if msg.twilio_sender_policy in ('pool', 'rcs') else msg.from_number))
+                    if notice and msg.status == 'scheduled':
                         notice += ' This message is still scheduled at Twilio. Cancel it before the send time.'
+                if not notice and msg.status in ERRORS:
+                    if selected is None:
+                        try:
+                            selected = self.env['connect.settings']._get_message_provider()
+                        except UserError:
+                            selected = False
+                    if selected != 'twilio':
+                        notice = 'Select Twilio as your messaging provider before retrying.'
             msg.twilio_exclusion_notice = notice
 
     @api.model
@@ -203,6 +217,7 @@ class MessageDelivery(models.Model):
         if composer_id:
             if not whatsapp:
                 check_phone_recipient(self.env, recipient)
+                self.env[CONSENT].sudo().with_context({})._require(account, payload)
             media = self.env['connect.twilio.message.media']
             files = media._uploads(composer_id, whatsapp, body)
             if rcs and (len(files) != 1 or files.mimetype not in ('image/jpeg', 'image/png', 'image/gif')):
@@ -226,10 +241,14 @@ class MessageDelivery(models.Model):
                     selected_service._check_text_mms(company, service, sender)
                 if policy == 'pool':
                     settings._check_sms_channels(company, service)
+                self.env[CONSENT].sudo().with_context({})._require(account, payload)
+                settings._check_quiet_hours(payload, values['message_type'])
                 return self._twilio_submit(client, payload, account, route, media_fallback)
 
             result = paid_request(self.env, 'CreateMessage', (company.id, res_model, res_id), payload, submit)
             message = ledger.create(dict(values, **result))
+            if message.error_code == '21610':
+                ledger.env[CONSENT]._rejected(message)
             if message.status == 'unconfirmed':
                 settings.connect_notify(message.error_message, title='Twilio', notify_uid=self.env.uid,
                                         warning=True, sticky=True)
@@ -251,6 +270,7 @@ class MessageDelivery(models.Model):
                     if payload.get('media_url'):
                         return {'status': 'failed', 'has_error': True, 'error_code': code,
                                 'error_message': UNSUBSCRIBED}
+                    self.env[CONSENT].sudo().with_context({})._refused(account, payload)
                     raise ValidationError(UNSUBSCRIBED) from None
                 if payload.get('media_url'):
                     return {'status': 'failed', 'has_error': True, 'error_code': code if code.isdecimal() else False,
@@ -402,6 +422,8 @@ class MessageDelivery(models.Model):
         settings = self.env['connect.settings'].sudo()
         try:
             route = self._twilio_prepare_files(settings, payload)
+            self.env[CONSENT].sudo().with_context({})._require(self.account_sid, payload, staged=True)
+            settings._check_quiet_hours(payload, self.message_type)
             client = settings.get_client()
         except UserError as exc:
             # No create request has started. Invalidate the tokens and leave
@@ -421,6 +443,8 @@ class MessageDelivery(models.Model):
             self.write({'has_error': True, 'error_message': 'Send unconfirmed. Check Twilio before resending.'})
         else:
             self.write(values)
+            if self.error_code == '21610':
+                self.env[CONSENT].sudo().with_context({})._rejected(self)
             if self.status == 'failed':
                 self.twilio_media_ids.write({'fetch_digest': False})
             if self.status != 'unconfirmed':

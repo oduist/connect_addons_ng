@@ -17,7 +17,7 @@ from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
-    MAX_EXTEN_LEN, TWILIO_EDGES, strip_number)
+    MAX_EXTEN_LEN, TWILIO_EDGES)
 from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
@@ -343,6 +343,7 @@ class User(models.Model):
             dial_client_kwargs.update(
                 {
                     'record': 'record-from-answer',
+                    'recordingStatusCallbackEvent': 'completed absent',
                     'recordingStatusCallback': record_status_url,
                 }
             )
@@ -409,6 +410,7 @@ class User(models.Model):
         if self.record_calls or params.get('record_calls'):
             dial_sip_kwargs.update(
                 {
+                    'recordingStatusCallbackEvent': 'completed absent',
                     'recordingStatusCallback': record_status_url,
                     'record': 'record-from-answer-dual',
                 }
@@ -460,7 +462,7 @@ class User(models.Model):
             'action': params.get('dial_action_url') or self._get_dial_action_url(),
         }
         if self.record_calls:
-            attrs.update(record='record-from-answer-dual', recording_status_callback=urljoin(
+            attrs.update(record='record-from-answer-dual', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
                 api_url, 'twilio/webhook/recordingstatus#e=%s' % edge))
         response.dial(**attrs).number(
             self.twilio_mobile_number, status_callback_event='initiated ringing answered completed',
@@ -509,7 +511,7 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
-            recordingStatusCallback=voicemail_record_status_url,
+            recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url,
         )
 
     def render(self, request=None, params=None):

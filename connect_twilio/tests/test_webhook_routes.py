@@ -10,6 +10,8 @@ from twilio.rest import Client
 from odoo.tests import HttpCase, tagged
 
 from .common import fixture_number, response
+from .test_event_stream import delivery
+from ..models.stream_payload import EVENT, MESSAGE, STREAM
 
 
 @tagged('post_install', '-at_install')
@@ -45,7 +47,7 @@ class TestWebhookRoutes(HttpCase):
         url = self.base_url() + '/twilio/webhook/' + path
         headers = {}
         payload = form
-        if path in ('voice_message', 'link_event'):
+        if path.startswith('streams/') or path in ('voice_message', 'link_event', 'batch_transcription'):
             headers['Content-Type'] = 'application/json'
             payload = json.dumps(form)
             url += '?bodySHA256=' + self.validator.compute_hash(payload)
@@ -57,9 +59,83 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual(result.status_code, code, path)
         return result.text
 
+    def test_signed_usage_threshold_retries_old_and_mismatched_firings(self):
+        sid = 'UT' + uuid4().hex
+        report = self.env['connect.twilio.usage.report'].create(dict(trigger_name='Spend', trigger_value='10'))
+        report._save({'trigger_sid': sid})
+        data = dict(AccountSid=self.account, UsageTriggerSid=sid, UsageCategory='totalprice',
+                    DateFired='Sun, 01 Feb 2026 10:11:12 +0000', TriggerBy='price', Recurring='monthly',
+                    CurrentValue='10.98', TriggerValue='10.000', IdempotencyToken='fixture-1')
+        self.assertEqual(self._post('usage', data), 'OK')
+        self._post('usage', dict(data, CurrentValue='11.12'))
+        self._post('usage', dict(data, DateFired='2026-01-01T10:11:12Z', CurrentValue='12', IdempotencyToken='older'))
+        report.invalidate_recordset()
+        self.assertEqual(report.trigger_observed, '10.98')
+        self.assertNotEqual(report.trigger_last_token, 'fixture-1')
+        for change in (dict(TriggerValue='4'), dict(UsageCategory='sms'), dict(TriggerBy='count'),
+                       dict(UsageTriggerSid='UT' + uuid4().hex), dict(CurrentValue='NaN'), dict(DateFired='bad'),
+                       dict(IdempotencyToken='')):
+            self._post('usage', dict(data, **change), code=403)
+        self._post('usage', dict(data, DateFired='2026-03-01T10:11:12Z', CurrentValue='12', IdempotencyToken='next'))
+        report.invalidate_recordset()
+        self.assertEqual(report.trigger_observed, '12')
+        self.settings.set_param('twilio_verify_requests', False)
+        self._post('usage', data, code=403)
+        self.http.assert_not_called()
+
+    def test_consent_requires_an_authentic_event(self):
+        service = 'MG' + uuid4().hex
+        data = dict(From=self.source, To=self.target, SmsStatus='received', Body='custom',
+                    MessageSid='SM' + uuid4().hex, AccountSid=self.account, MessagingServiceSid=service,
+                    OptOutType='STOP')
+        records = self.env['connect.twilio.messaging.consent']
+        domain = [('account_sid', '=', self.account), ('recipient', '=', self.source)]
+        self._post('message', data, signed=False, code=403)
+        self.assertFalse(records.search(domain))
+        for _ in range(2):
+            self.assertNotIn('<Message', self._post('message', data))
+        self.assertEqual(set(records.search(domain).mapped('sender')), {self.target, service})
+        data.update(OptOutType='START', MessageSid='SM' + uuid4().hex)
+        self._post('message', data, signed=False, code=403)
+        self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-out'})
+        self._post('message', data)
+        self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-in'})
+
+    def _stream(self):
+        stream = self.env[STREAM].create({'enabled': True})
+        stream._save(dict(sink_sid='DG' + uuid4().hex, subscription_sid='DF' + uuid4().hex,
+                          subscribed={MESSAGE + 'delivered': 8}))
+        return stream, 'streams/%d' % stream.id
+
+    def test_signed_stream_batch_ignores_duplicate_and_rejects_mixed_accounts(self):
+        stream, path = self._stream()
+        sid = 'SM' + uuid4().hex
+        msg = self.env['connect.message'].create(dict(
+            message_sid=sid, account_sid=self.account, from_number=self.source, to_number=self.target,
+            sender_user=self.env.user.id, status='delivered', message_type='sms'))
+        data = delivery(self.account, sid, MESSAGE + 'delivered', body='Not in the journal', to=self.target)
+        other = delivery('AC' + uuid4().hex, sid, MESSAGE + 'delivered')
+        journal = self.env[EVENT]
+        domain = [('stream_id', '=', stream.id)]
+        self._post(path, [data, other], code=403)
+        self.assertFalse(journal.search(domain))
+        self._post(path, [data, data])
+        self._post(path, data)
+        event = journal.search(domain)
+        self.assertEqual(event.message_id, msg)
+        self.assertEqual(event.outcome, 'match')
+        self.assertNotIn('Not in the journal', str(event.read()))
+        self.assertNotIn(self.target, str(event.read([key for key, field in event._fields.items() if field.store], load=None)))
+        self._post(path, [dict(data, id='invalid')], code=400)
+        self.settings.set_param('twilio_verify_requests', False)
+        self._post(path, data, code=403)
+        self.http.assert_not_called()
+
     def _routes(self):
+        _stream, path = self._stream()
+        yield path, delivery(self.account, 'SM' + uuid4().hex, MESSAGE + 'delivered')
         for path in (
-                'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/1/manager',
+                'domain', 'callstatus', 'usage', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
                 'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
                 'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',
@@ -67,16 +143,21 @@ class TestWebhookRoutes(HttpCase):
                 'queue/1/render_wait_app', 'queue/1/on_action', 'queue/1/answer/1', 'queue/1/leg_status/1',
                 'queue/1/bridge/1', 'queue/1/digit/1', 'queue/1/redirect/1'):
             data = {'account_sid': self.account} if path == 'link_event' else self.voice
+            if path == 'batch_transcription':
+                data = {'accountId': self.account}
             yield path, data
 
     def test_require_signature_and_account_on_every_route(self):
         # No record lookup, TwiML rendering or network access before authentication.
         for path, data in self._routes():
-            account_key = 'account_sid' if path == 'link_event' else 'AccountSid'
+            account_key = {'link_event': 'account_sid', 'batch_transcription': 'accountId'}.get(path, 'AccountSid')
             with self.subTest(path=path, check='unsigned'):
                 self._post(path, data, signed=False, code=403)
             with self.subTest(path=path, check='foreign_account'):
-                self._post(path, {**data, account_key: 'AC' + uuid4().hex}, code=403)
+                foreign = 'AC' + uuid4().hex
+                payload = (dict(data, data=dict(data['data'], accountSid=foreign)) if path.startswith('streams/')
+                           else {**data, account_key: foreign})
+                self._post(path, payload, code=403)
         self.http.assert_not_called()
 
     def test_reject_incorrect_signature_on_every_route(self):
@@ -172,6 +253,40 @@ class TestWebhookRoutes(HttpCase):
         saved = self.env['connect.recording'].search([('sid', '=', sid)])
         self.assertEqual((saved.call, saved.channel, saved.media_url, saved.duration), (leg.call, leg, source, 16))
         self.assertEqual(self.http.call_count, 2)
+
+    def test_signed_missing_recording_keeps_only_metadata(self):
+        leg = self._root()
+        data = dict(self.voice, RecordingSid='RE' + uuid4().hex, RecordingStatus='failed', ErrorCode='16115',
+                    RecordingUrl='https://invalid.example/private')
+        self._post('recordingstatus', data, signed=False, code=403)
+        self.assertFalse(leg.call.recording_ids)
+        self._post('recordingstatus', data)
+        self._post('recordingstatus', data)
+        leg.call.invalidate_recordset()
+        rec = leg.call.recording_ids
+        self.assertEqual((rec.status, rec.twilio_audio_error), ('failed', '16115'))
+        self.assertFalse(rec.media_url or rec.recording_widget or rec.transcription_pending)
+        self.http.assert_not_called()
+
+    def test_batch_json_is_signed_correlated_and_idempotent(self):
+        leg = self._root()
+        sid, job = 'RE' + uuid4().hex, 'voice_transcription_' + uuid4().hex[:26]
+        config = 'voice_transcriptionconfiguration_' + uuid4().hex[:26]
+        selected = dict(accountId=self.account, id=job, sourceId=sid, transcriptionConfigurationId=config,
+                        status='completed', sentences=[{'sentenceIndex': 1, 'text': 'Support call'}])
+        self._post('batch_transcription', selected, code=503)
+        rec = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'twilio_account_sid': self.account, 'twilio_audio_region': 'us1', 'channel': leg.id, 'call': leg.call.id,
+            'call_sid': leg.sid, 'sid': sid, 'media_url': 'https://api.twilio.com/audio',
+            'twilio_audio_state': 'available', 'twilio_batch_job': job, 'twilio_batch_config': config,
+            'twilio_batch_state': 'pending'})
+        self._post('batch_transcription', dict(selected, sourceId='RE' + uuid4().hex), code=400)
+        self._post('batch_transcription', dict(selected, sentences=[]), code=400)
+        self._post('batch_transcription', selected)
+        self._post('batch_transcription', selected)
+        rec.invalidate_recordset()
+        self.assertEqual((rec.twilio_batch_state, rec.transcript), ('text', 'Support call'))
+        self.http.assert_not_called()
 
     def test_queue_leg_answer_and_bridge(self):
         caller = self._root()

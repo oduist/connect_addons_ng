@@ -18,7 +18,11 @@ Reply** or **Reply via RCS**. The action opens a draft for review.
 **SMS Reply** addresses the customer on either side of
 the exchange. With an automatic pool, the service chooses the sender again.
 Reopen an SMS draft if the company, region or sending service has changed.
-Reload the web client after a provider change to refresh the phone shortcuts.
+If the messaging provider changed, reopen the composer and check the
+sender, delivery options and files before sending. Reload the web client to
+refresh the phone shortcuts. To retry a failed Twilio message, select
+Twilio as your provider first. A provider change does not cancel an
+existing schedule. Check the original receipt to cancel it.
 During a planned sender migration, pause sending. If a message fails while
 the route changes, ask your administrator to check its status before retrying.
 
@@ -149,7 +153,9 @@ business sender.
 On the message, **Messaging Service** identifies the route in use at
 send time. **Confirmed sender** shows the actual address once available.
 You can also show both columns in the message list. An accepted or
-scheduled message can still be waiting for this address.
+scheduled message can still be waiting for this address. It stays
+outgoing even if its author is removed from Odoo. This does not give
+another operator permission to resend it.
 Use **Refresh from Twilio** if the delivery update did not arrive.
 Do not resend to find out which sender was used. When settings change,
 review the new route before creating a new message.
@@ -247,3 +253,34 @@ Use **Reply via RCS** on an incoming message or on its document thread.
 The button a customer pressed appears on the message. It does not update
 orders or grant calling permission. **Show Typing**, if enabled, shows
 that you are preparing an answer. Opening a conversation does not trigger it.
+
+## When the recipient opts out
+
+For SMS, MMS and RCS, check **Delivery restriction** on your own failed
+or scheduled message. A STOP or an unconfirmed change to consent can
+block a new send, a retry or a file waiting to be sent. Ask an
+administrator to review consent. A new draft does not lift a restriction.
+
+If a message still shows **Scheduled**, cancel it before its send time
+and check that its status changes to **Canceled**. Twilio can keep it in
+the schedule after an opt-out. A rejected message with code 21610 stays
+closed even after consent is restored.
+
+Twilio handles automatic keyword replies. A verified STOP, START or HELP
+may be visible on a received message. Do not send a second confirmation.
+
+If US quiet hours apply, choose an eligible delivery time. If the check
+cannot be completed or a carrier has deactivated the number, contact the
+administrator before sending. Quiet hours and consent are separate checks.
+
+For a US carrier registration or verification rejection, ask a Connect
+administrator to check the brand, campaign or Toll-Free number. An approved
+application still requires the recipient's permission.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The message and its linked document must both be accessible. Refresh the message before considering a retry.
+The administrator can investigate the technical event.

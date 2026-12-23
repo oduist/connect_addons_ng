@@ -116,6 +116,16 @@
                                 </list>
                             </field>
                         </page>
+                        <page string="Voice Insights" invisible="not twilio_iv_available and not twilio_iv_room">
+                            <field name="twilio_iv_available" invisible="1"/>
+                            <button name="action_twilio_conference_quality" type="object" string="Refresh conference and match participants"
+                                    class="btn-primary my-3" invisible="not twilio_iv_available"/>
+                            <group>
+                                <field name="twilio_iv_checked"/>
+                                <field name="twilio_iv_room"/>
+                                <field name="twilio_iv_count"/>
+                            </group>
+                        </page>
                         <page string="Recording" invisible="not record">
                             <field name="can_remove_recording" invisible="1"/>
                             <group>

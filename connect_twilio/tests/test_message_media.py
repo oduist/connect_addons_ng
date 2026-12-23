@@ -400,6 +400,19 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'unconfirmed')
         return msg.sudo(), staged.call_args.args[-1]
 
+    def test_verified_opt_out_between_staging_and_delivery(self):
+        wizard, _ = self._wizard(customer=EXCLUDED_PHONE)
+        msg, payload = self._stage(wizard, customer=EXCLUDED_PHONE)
+        self.messages._receive_twilio(dict(AccountSid=msg.account_sid, MessageSid=key('SM'), From=EXCLUDED_PHONE,
+                                           To=BUSINESS, SmsStatus='received', Body='STOP'), verified=True)
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual(msg.status, 'failed')
+        self.assertNotIn('opted out', msg.error_message)
+        self.assertIn('opted out', msg.with_user(self.alice).twilio_exclusion_notice)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
     def test_new_phone_exclusion_between_staging_and_delivery(self):
         wizard, _ = self._wizard(customer=EXCLUDED_PHONE)
         msg, payload = self._stage(wizard, customer=EXCLUDED_PHONE)

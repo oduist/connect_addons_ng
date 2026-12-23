@@ -86,6 +86,14 @@ def evidence():
     return proofs
 
 
+def successful(key, code):
+    # These GETs return JSON redirect_to with HTTP 307 as their only
+    # success response. The SDK parses it with redirects disabled.
+    redirect = {('messaging_v1', 'FetchDeactivation'), ('bulkexports_v1', 'FetchDay'),
+                ('api_v2010', 'FetchRecordingAddOnResultPayloadData')}
+    return str(code) == '307' if key in redirect else str(code).startswith('2')
+
+
 def trace(log):
     proofs = defaultdict(Proof)
     results, versions = [], []
@@ -101,7 +109,7 @@ def trace(log):
                 spec, operation, source, test, fields, query, status = json.loads(line.split(' ', 1)[1])
                 proof = proofs[spec, operation]
                 proof.statuses.add(str(status))
-                if not 200 <= status < 300:
+                if not successful((spec, operation), status):
                     continue
                 proof.sources.add(source)
                 proof.tests.add(test)
@@ -136,7 +144,7 @@ def check(index, proofs):
                 if (not re.fullmatch(prefix + r'\w+\.py', path) or symbol not in symbols(path)
                         or references is proof.tests and not symbol.split('.')[-1].startswith('test_')):
                     raise ValueError(f'{key}: missing symbol {reference}')
-        if (not any(code.startswith('2') for code in proof.statuses)
+        if (not any(successful(key, code) for code in proof.statuses)
                 or not all(re.fullmatch('[2-5][0-9]{2}', code) for code in proof.statuses)):
             raise ValueError(f'{key}: expected a successful SDK response')
         if not all(re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]{0,80}[<>]?', name) for name in proof.fields | proof.query):
@@ -192,14 +200,14 @@ def schemas(directory, index, proofs):
                  if item.get('in') == 'query'}
         response = set()
         for code, result in op['responses'].items():
-            if code.startswith('2'):
+            if successful(key, code):
                 for item in result.get('content', {}).values():
                     response.update(properties(root, item.get('schema', {})))
         statuses = set(op['responses'])
         declared[key] = Contract(body, query, response, statuses)
         proof = proofs.get(key, Proof())
         unexpected = ((proof.fields - body) | (proof.query - query)
-                      | ({code for code in proof.statuses if code.startswith('2')} - statuses))
+                      | ({code for code in proof.statuses if successful(key, code)} - statuses))
         if unexpected:
             raise ValueError(f'{key}: fields or success codes absent from OpenAPI: {sorted(unexpected)}')
     print(f'OpenAPI: {len(roots)} files, {len(declared)} verified operations.')
@@ -267,7 +275,7 @@ def export(path, header, index, proofs, declared, notes, details):
         writer.writerow([*header[:8], header[8], 'Тест SDK', 'Проверено полей тела', 'Всего полей тела',
                          'Переданные поля', 'Остальные поля', 'Методы connect_twilio', 'Тесты Odoo',
                          'SDK', 'HTTP в тестах', 'HTTP в схеме', 'Параметры запроса', 'Остальные параметры',
-                         'Поля ответа 2xx', 'Статус продукта', 'Источник статуса', 'Регион', 'Условия',
+                         'Поля успешного ответа', 'Статус продукта', 'Источник статуса', 'Регион', 'Условия',
                          'Сверка справочника', 'Справочник Twilio', *header[9:], 'Почему остались параметры'])
         for key, row in index.items():
             proof = proofs.get(key, Proof())
@@ -279,7 +287,9 @@ def export(path, header, index, proofs, declared, notes, details):
             url = 'https://www.twilio.com/docs/' + note['reference'] if note else ''
             if row[3] == 'comms_v1':
                 url = row[12]
-            status = 'Есть ответ 2xx' if tested else 'Нет подтверждения'
+            status = 'Нет подтверждения'
+            if tested:
+                status = 'Есть ответ 307' if successful(key, 307) else 'Есть ответ 2xx'
             writer.writerow([*row[:9], status, len(proof.fields) if body and tested else '', len(body) or '',
                              ' '.join(sorted(proof.fields)), ' '.join(sorted(body - proof.fields)),
                              ' | '.join(sorted(proof.sources)), ' | '.join(sorted(proof.tests)), SDK if tested else '',

@@ -202,7 +202,7 @@ class MessageApi(models.Model):
         if row.messaging_service_sid and not self.messaging_service_sid:
             self.messaging_service_sid = row.messaging_service_sid
         if self.direction == 'outgoing' and (row.status in ORDER or row.status in TERMINAL):
-            self._apply_twilio_status(row.status, row.error_code, row.error_message)
+            self._apply_twilio_status(row.status, row.error_code, row.error_message, verified=True)
 
     def action_twilio_match_send(self):
         require_admin(self)

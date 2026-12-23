@@ -36,6 +36,9 @@ from . import test_whatsapp_location
 from . import test_catalog
 from . import test_paid_request
 from . import test_messaging_service
+from . import test_messaging_consent
+from . import test_messaging_protection
+from . import test_registration
 from . import test_service_delivery
 from . import test_sms_options
 from . import test_link_domain
@@ -46,3 +49,33 @@ from . import test_regions
 from . import test_sms_region
 from . import test_webhook_routes
 from . import test_log_privacy
+
+from . import test_audio_lifecycle
+
+from . import test_recording_results
+
+from . import test_voice_configuration
+from . import test_batch_transcription
+
+from . import test_voice_insights
+from . import test_insights_reports
+
+from . import test_dialing_permissions
+
+from . import test_sip_access
+
+from . import test_pricing
+
+from . import test_sip_lists
+
+from . import test_byoc
+
+from . import test_number_order
+from . import test_number_registration
+from . import test_port_in
+
+from . import test_usage_report
+
+from . import test_event_stream
+
+from . import test_bulk_export
