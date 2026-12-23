@@ -16,6 +16,8 @@ from pathlib import Path
 import re
 import sys
 
+import twilio_webhooks
+
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / 'specs/plans/2026-12-22-twilio-api.csv'
 EVIDENCE = BASELINE.with_name('2026-12-22-twilio-evidence.csv')
@@ -289,6 +291,7 @@ def main():
             changed = sorted(key for key, proof in proofs.items() if proof != saved.get(key))
             if changed:
                 raise ValueError(f'Trace differs from evidence, review before updating: {changed}')
+    twilio_webhooks.verify(symbols, args.trace_log, args.update)
     if args.update:
         save(proofs)
     if args.export:

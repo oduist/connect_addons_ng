@@ -15,6 +15,8 @@ import re
 import sys
 from urllib.parse import urlsplit
 
+import twilio_webhooks
+
 
 BASELINE = Path(__file__).resolve().parents[1] / 'specs/plans/2026-12-22-twilio-api.csv'
 
@@ -87,7 +89,15 @@ def main():
         host = (urlsplit(request.url).hostname or '').rstrip('.')
         if host == 'twilio.com' or host.endswith(('.twilio.com', '.twiliocdn.com')):
             raise AssertionError('The Twilio audit needs mocked HTTP responses.')
-        return send(session, request, **kwargs)
+        result = send(session, request, **kwargs)
+        if host in ('127.0.0.1', 'localhost', '::1') and request.method == 'POST':
+            template = twilio_webhooks.identify(urlsplit(request.url).path)
+            if template:
+                _, test = locations(sys._getframe().f_back)
+                if test:
+                    signed = bool(request.headers.get('X-Twilio-Signature'))
+                    print('TWILIO_HOOK', json.dumps([template, test, signed, result.status_code]), flush=True)
+        return result
 
     def trace(client, method, uri, *args, **kwargs):
         result = original(client, method, uri, *args, **kwargs)
