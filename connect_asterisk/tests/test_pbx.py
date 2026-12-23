@@ -3,6 +3,7 @@ import json
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.addons.connect.compat import binary_value
 
 from .common import AsteriskTestCommon
 
@@ -173,8 +174,6 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertEqual(carrier.call, self.Channel._asterisk_get('phone').call)
 
     def test_owner_access(self):
-        import base64
-
         employee = new_test_user(self.env, login='pbx-owner', groups='connect.group_user')
         owner = self.env['connect.user'].create({'user': employee.id})
         self.ext.user_id = owner
@@ -190,10 +189,16 @@ class TestOduistPBX(AsteriskTestCommon):
             forwarding.write({'extension_id': public.id})
         messages = self.env['connect.asterisk.voicemail'].create([
             {'owner_id': user.id, 'filename': f'{user.id}-demo.wav',
-             'audio': base64.b64encode(b'audio')}
+             'audio': binary_value(b'audio')}
             for user in [employee, self.odoo_user]])
         self.assertEqual(messages.with_user(employee).search(
             [('id', 'in', messages.ids)]).ids, messages[:1].ids)
+        self.assertTrue(messages[0].with_user(employee).has_access('read'))
+        self.assertTrue(public.with_user(employee).has_access('read'))
+        messages[0].owner_id = self.odoo_user
+        public.listed = False
+        self.assertFalse(messages[0].with_user(employee).has_access('read'))
+        self.assertFalse(public.with_user(employee).has_access('read'))
 
     def test_health_job_repairs_concurrent_uploads_after_final_event(self):
         self.settings.asterisk_managed = True
@@ -214,7 +219,7 @@ class TestOduistPBX(AsteriskTestCommon):
         ])
         mail = self.env['connect.asterisk.voicemail'].create({
             'owner_id': self.odoo_user.id, 'filename': f'{self.odoo_user.id}-{sid}.wav',
-            'audio': b'YXVkaW8='})
+            'audio': binary_value(b'audio')})
         self.Channel._asterisk_reconcile_media(limit=1)
         self.assertEqual(mail.call_id, channel.call)
         self.assertTrue(records[0].asterisk_link_pending)

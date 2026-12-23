@@ -26,6 +26,23 @@ class TestQueue(AsteriskTestCommon):
         self.s.action_pbx_apply()
         self.version = self.s.asterisk_pbx_revision_id.id
 
+    def test_reassigned_records_revoke_cached_read_access(self):
+        agent = self.agent.create(dict(queue='701', member='101', owner_id=self.user.id))
+        callback = self.tasks.create(dict(queue='701', number='+12025550144', owner_id=self.user.id))
+        pref = self.env['connect.asterisk.forwarding'].create({'extension_id': self.employee.id})
+        replacement = self.env['connect.user'].create({'user': self.other.id})
+        records = [agent, callback, pref, self.endpoint]
+        for record in records:
+            self.assertTrue(record.with_user(self.user).has_access('read'))
+        agent.active = False
+        callback.owner_id = self.other
+        self.employee.user_id = replacement
+        self.endpoint.connect_user_id = replacement
+        for record in records:
+            self.assertFalse(record.with_user(self.user).has_access('read'), record._name)
+        for record in [callback, pref, self.endpoint]:
+            self.assertTrue(record.with_user(self.other).has_access('read'), record._name)
+
     def test_validate_queue(self):
         spec = self.s._pbx_snapshot()[0]
         self.assertEqual(spec['destinations'][1]['callback'], '101')

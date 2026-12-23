@@ -2,6 +2,7 @@ import logging
 from markupsafe import escape
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
+from ..compat import invalidate_read_access
 from .settings import debug
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,8 @@ class Call(models.Model):
     started_at = fields.Datetime(
         string='Call started', required=True, index=True, readonly=True, copy=False,
         default=lambda self: self.env.cr.now(),
-        help='Start of the original conversation. Delayed events can arrive after this time.')
+        help='Start of the original conversation. Delayed events can arrive after this time.',
+        **({'init_storage': '_init_started_at'} if release.version_info[0] >= 20 else {}))
     routing_company_id = fields.Many2one(
         'res.company', ondelete='restrict', readonly=True, copy=False,
         groups='connect.group_admin,connect.group_webhook')
@@ -87,16 +89,19 @@ class Call(models.Model):
     error_code = fields.Char(readonly=True)
     error_message = fields.Text(readonly=True)
 
-    def _init_column(self, column_name):
-        if column_name == 'started_at':
-            # Keep each historical call in its original reporting period on upgrade.
-            self.env.cr.execute("""
-                UPDATE connect_call
-                   SET started_at = COALESCE(create_date, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
-                 WHERE started_at IS NULL
-            """)
-            return
-        return super()._init_column(column_name)
+    def _init_started_at(self):
+        # Keep each historical call in its original reporting period on upgrade.
+        self.env.cr.execute("""
+            UPDATE connect_call
+               SET started_at = COALESCE(create_date, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+             WHERE started_at IS NULL
+        """)
+
+    if release.version_info[0] < 20:
+        def _init_column(self, column_name):
+            if column_name == 'started_at':
+                return self._init_started_at()
+            return super()._init_column(column_name)
 
     @api.depends('status', 'direction', 'started_at')
     @api.depends_context('tz', 'uid')
@@ -324,7 +329,11 @@ class Call(models.Model):
     def write(self, vals):
         if 'started_at' in vals and not self.env.su:
             raise AccessError('Only the call event handler can set the start time.')
-        return super().write(vals)
+        result = super().write(vals)
+        if {'routing_company_id', 'partner', 'caller_user', 'answered_user'} & vals.keys():
+            # Linked channels and recordings inherit the call's company.
+            invalidate_read_access(self.env, 'connect.call', 'connect.channel', 'connect.recording')
+        return result
 
     @api.model
     def process_call_event(self, channel, error_data=None, *, started_at=None):

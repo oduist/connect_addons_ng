@@ -1,5 +1,4 @@
 """Managed Oduist PBX. Only a published snapshot is visible to the agent."""
-import base64
 from datetime import datetime
 import hashlib
 import io
@@ -10,6 +9,7 @@ import wave
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect.compat import binary_base64, binary_content, invalidate_read_access
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -40,7 +40,7 @@ class Sound(models.Model):
     def _check_audio(self):
         for rec in self:
             try:
-                data = base64.b64decode(rec.with_context(bin_size=False).audio, validate=True)
+                data = binary_content(rec.with_context(bin_size=False).audio, validate=True)
                 if not 44 < len(data) <= 10 * 1024 * 1024:
                     raise ValueError()
                 # Compressed media is fully decoded only in the PBX staging worker.
@@ -196,6 +196,10 @@ class Extension(models.Model):
                 or ('kind' in vals and d.kind != vals['kind'])))
         mirrored = changed._mirrored_users() if changed else None
         result = super().write(vals)
+        if 'listed' in vals:
+            invalidate_read_access(self.env, self._name)
+        if changed:
+            invalidate_read_access(self.env, 'connect.asterisk.forwarding')
         if mirrored:
             mirrored.write({'asterisk_exten_number': False})
         changed._reset_personal_settings()
@@ -421,6 +425,12 @@ class Voicemail(models.Model):
     else:
         _sql_constraints = [('unique_file', 'UNIQUE(filename)', 'Message already stored.')]
 
+    def write(self, vals):
+        result = super().write(vals)
+        if 'owner_id' in vals:
+            invalidate_read_access(self.env, self._name)
+        return result
+
 
 class Forwarding(models.Model):
     _name = 'connect.asterisk.forwarding'
@@ -458,7 +468,10 @@ class Forwarding(models.Model):
                 dest = vals[key]
                 if dest and not self.env[EXT].search_count([('id', '=', dest)]):
                     raise AccessError('Select a listed extension.')
-        return super().write(vals)
+        result = super().write(vals)
+        if 'extension_id' in vals:
+            invalidate_read_access(self.env, self._name)
+        return result
 
 
 class Revision(models.Model):
@@ -652,7 +665,7 @@ class Settings(models.Model):
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
                     routes=[r._export() for r in routes],
-                    media={str(a.id): a.with_context(bin_size=False).audio.decode() for a in audio}
+                    media={str(a.id): binary_base64(a.with_context(bin_size=False).audio) for a in audio}
                     if include_media else {})
         calendars = {str(i): r.schedule_id.id for i, r in enumerate(routes)
                      if r.direction == 'in' and r.schedule_id}

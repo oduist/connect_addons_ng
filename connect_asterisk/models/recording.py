@@ -3,6 +3,7 @@ import logging
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,13 @@ class Recording(models.Model):
     asterisk_audio_removed = fields.Boolean(readonly=True, copy=False, groups='connect.group_admin')
     asterisk_archive_ids = fields.One2many('connect.asterisk.archive', 'recording_id', readonly=True,
                                           groups='connect.group_admin')
+
+    def write(self, vals):
+        result = super().write(vals)
+        if {'source', 'call', 'partner', 'caller_user', 'called_user',
+                'asterisk_scope', 'asterisk_link_pending'} & vals.keys():
+            invalidate_read_access(self.env, self._name)
+        return result
 
     def _archive_entry(self):
         self.ensure_one()

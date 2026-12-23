@@ -730,6 +730,14 @@ No AMI system write permission is needed. With no exceptions keep the
 existing root recording behavior. Recordings reach Odoo in both modes
 over the same authenticated upload path.
 
+On Odoo 20 the per-record read cache must be cleared in the same
+transaction when a recording becomes pending or private, a visible
+extension is hidden, an assignment expires or ownership changes. This
+also covers indirect ownership through an extension or a Connect user.
+The participant check is a global restriction on top of the ledger's
+company and user permissions. Binary fields use raw bytes in Odoo 20.
+The agent still receives the same base64 media strings in each revision.
+
 ### Managed recording archive
 
 Managed inbound trunk roots set `asterisk_identity_pending` until the
