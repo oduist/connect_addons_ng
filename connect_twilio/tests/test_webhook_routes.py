@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from .common import fixture_number, response
@@ -30,7 +31,7 @@ class TestWebhookRoutes(HttpCase):
                 ('account_sid', cls.account), ('auth_token', cls.token),
                 ('twilio_verify_requests', True), ('twilio_sdk_messages', True)):
             cls.settings.set_param(key, value)
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.source, cls.target = fixture_number(91), fixture_number(92)
 

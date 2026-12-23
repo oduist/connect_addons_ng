@@ -79,7 +79,7 @@ class TestTwilioSmsComposer(TwilioTestCommon):
 
     def test_options_alone_protect_the_draft_without_a_route_digest(self):
         composer = self.env['sms.composer']
-        item = self.env['ir.attachment'].create({'name': 'draft.txt', 'datas': b'eA=='})
+        item = self.env['ir.attachment'].create({'name': 'draft.txt', 'raw': b'x'})
         options = {
             'twilio_upload_ids': [(6, 0, [item.id])], 'twilio_feedback': True,
             'twilio_shorten_urls': True, 'twilio_send_at': '2031-02-01 14:30:00',

@@ -1,12 +1,12 @@
 /** @odoo-module **/
 
-import { Component, xml } from "@odoo/owl"
+import { Component, useProps, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { standardFieldProps } from "@web/views/fields/standard_field_props"
 import { historyRows, selectHistoryRow } from "./history_rows"
 
 class HistoryPreview extends Component {
-    static props = { ...standardFieldProps }
+    props = useProps({ ...standardFieldProps })
     static template = xml`
         <div class="mt-3 mb-2">
             <t t-set="page" t-value="this.preview"/>
@@ -16,27 +16,27 @@ class HistoryPreview extends Component {
                     <table class="table table-sm table-hover align-middle text-nowrap">
                         <thead class="sticky-top bg-view">
                             <tr>
-                                <th t-if="calls">Call SID</th><th t-else="">Message SID</th>
-                                <th t-if="calls">Started (UTC)</th><th t-else="">Sent (UTC)</th>
+                                <th t-if="this.calls">Call SID</th><th t-else="">Message SID</th>
+                                <th t-if="this.calls">Started (UTC)</th><th t-else="">Sent (UTC)</th>
                                 <th>Direction</th>
                                 <th>Status</th>
-                                <th t-if="calls">Parent Call SID</th>
+                                <th t-if="this.calls">Parent Call SID</th>
                                 <th class="text-end">Recovery</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr t-foreach="page.rows" t-as="row" t-key="row.sid"
-                                t-att-class="selected === row.sid ? 'table-active' : ''">
-                                <td class="font-monospace user-select-all" t-esc="row.sid"/>
-                                <td t-esc="row.time"/>
-                                <td t-esc="row.direction"/>
-                                <td><span class="badge rounded-pill text-bg-secondary" t-esc="row.status"/></td>
-                                <td t-if="calls" class="font-monospace user-select-all" t-esc="row.parent"/>
+                                t-att-class="this.selected === row.sid ? 'table-active' : ''">
+                                <td class="font-monospace user-select-all" t-out="row.sid"/>
+                                <td t-out="row.time"/>
+                                <td t-out="row.direction"/>
+                                <td><span class="badge rounded-pill text-bg-secondary" t-out="row.status"/></td>
+                                <td t-if="this.calls" class="font-monospace user-select-all" t-out="row.parent"/>
                                 <td class="text-end">
                                     <button type="button" class="btn btn-link btn-sm"
-                                        t-if="row.selectable" t-att-disabled="selected === row.sid"
+                                        t-if="row.selectable" t-att-disabled="this.selected === row.sid"
                                         t-on-click.stop="() => this.select(row)">
-                                        <t t-if="selected === row.sid">Selected</t>
+                                        <t t-if="this.selected === row.sid">Selected</t>
                                         <t t-else="">Use SID</t>
                                     </button>
                                     <span t-else="" class="text-muted">View only</span>

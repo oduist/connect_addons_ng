@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import {Component, useEffect, useState} from "@odoo/owl"
+import {Component, useProps, useLayoutEffect, proxy} from "@odoo/owl"
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
 import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
@@ -9,14 +9,14 @@ import {_t} from "@web/core/l10n/translation"
 
 export class TwilioLiveVoice extends Component {
     static template = "connect_twilio.LiveVoice"
-    static props = {...standardFieldProps}
+    props = useProps({ ...standardFieldProps })
 
     setup() {
         this.orm = useService("orm")
         this.dialog = useService("dialog")
-        this.state = useState({info: {}, busy: false, unavailable: false})
+        this.state = proxy({info: {}, busy: false, unavailable: false})
         this.epoch = 0
-        useEffect(() => {
+        useLayoutEffect(() => {
             this.state.info = {}
             this.state.busy = false
             const update = () => this.refresh()

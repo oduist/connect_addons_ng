@@ -3,6 +3,7 @@ import logging
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -48,7 +49,7 @@ class TestLogPrivacy(TwilioTestCommon):
     def test_debug_records_keep_the_action_without_its_data(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('debug_mode', True)
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
         settings.invalidate_model(['api_url'])
         marker = uuid4().hex
         number = fixture_number(75)

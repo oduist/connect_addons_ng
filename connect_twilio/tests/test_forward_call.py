@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
 from twilio.rest import Client
@@ -28,7 +29,7 @@ class TestTwilioForwardCall(TransactionCase):
             cls.env, login='tw_fwd_other',
             groups='base.group_user,connect.group_user')
         cls.Settings = cls.env['connect.settings']
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://odoo.example.com/')
+        set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
         cls.Settings.invalidate_model(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 

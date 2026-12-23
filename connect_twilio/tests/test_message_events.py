@@ -2,6 +2,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
@@ -14,7 +15,7 @@ class TestMessageEvents(TwilioTestCommon):
     def setUp(self):
         super().setUp()
         self.settings = self.env['connect.settings'].sudo()
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        set_system_param(self.env, 'connect.api_url', 'https://messages.example.org/')
         self.settings.invalidate_model(['api_url'])
         self.settings.set_param('account_sid', 'ACtest')
         self.messages = self.env['connect.message']

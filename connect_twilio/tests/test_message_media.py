@@ -6,6 +6,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -119,7 +120,7 @@ class TestMessageMedia(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.account = key('AC')
         cls.service = key('MG')
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://messages.example.org/')
         cls.settings.invalidate_model(['api_url'])
         for field, value in {
             'account_sid': cls.account, 'auth_token': 'fixture', 'twilio_auto_sync': False,

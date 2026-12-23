@@ -5,6 +5,7 @@ from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
@@ -142,7 +143,7 @@ class TestCatalog(TwilioTestCommon):
                             'twilio_region': 'us1', 'twilio_edge': 'ashburn', 'twilio_catalog_scope': 'all',
                             'twilio_verify_requests': True, 'twilio_allow_routing': False,
                             'twilio_signature_mode': 'token'})
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://site.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://site.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.numbers = cls.env['connect.twilio.number']
         cls.callers = cls.env['connect.twilio.outgoing_callerid']

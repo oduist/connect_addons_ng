@@ -1,29 +1,29 @@
 /** @odoo-module **/
 
-import { Component, useRef, useState, xml } from "@odoo/owl"
+import { Component, useProps, signal, proxy, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps } from "@web/views/fields/standard_field_props"
 
 class SenderVerification extends Component {
-    static props = { ...standardFieldProps }
+    props = useProps({ ...standardFieldProps })
     static template = xml`
         <div class="d-flex align-items-center gap-2">
-            <input t-ref="code" class="form-control" type="password" inputmode="numeric"
+            <input t-ref="this.code" class="form-control" type="password" inputmode="numeric"
                    autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"
-                   aria-label="Sender verification code" t-on-input="validate" t-att-disabled="state.busy"/>
-            <button type="button" class="btn btn-primary text-nowrap" t-on-click="verify"
-                    t-att-disabled="state.busy || !state.valid">Verify Sender</button>
+                   aria-label="Sender verification code" t-on-input="this.validate" t-att-disabled="this.state.busy"/>
+            <button type="button" class="btn btn-primary text-nowrap" t-on-click="this.verify"
+                    t-att-disabled="this.state.busy || !this.state.valid">Verify Sender</button>
         </div>`
 
     setup() {
         this.orm = useService("orm")
-        this.code = useRef("code")
-        this.state = useState({ valid: false, busy: false })
+        this.code = signal.ref()
+        this.state = proxy({ valid: false, busy: false })
     }
 
     validate() {
-        this.state.valid = /^[0-9]{6}$/.test(this.code.el.value)
+        this.state.valid = /^[0-9]{6}$/.test(this.code().value)
     }
 
     async verify() {
@@ -31,8 +31,8 @@ class SenderVerification extends Component {
             return
         }
         // Never put this value on the Odoo form record, URL, or browser storage.
-        const value = this.code.el.value
-        this.code.el.value = ""
+        const value = this.code().value
+        this.code().value = ""
         this.state.valid = false
         this.state.busy = true
         try {

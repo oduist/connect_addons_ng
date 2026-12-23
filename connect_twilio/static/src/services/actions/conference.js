@@ -1,24 +1,24 @@
 /** @odoo-module **/
 
-import { Component, useState, xml } from "@odoo/owl"
+import { Component, useProps, proxy, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps } from "@web/views/fields/standard_field_props"
 
 class Consult extends Component {
-    static props = { ...standardFieldProps }
+    props = useProps({ ...standardFieldProps })
     static template = xml`
         <div class="d-flex align-items-center gap-2">
             <input class="form-control" type="text" inputmode="numeric" maxlength="15"
                    placeholder="Twilio user extension" aria-label="Colleague extension"
-                   t-model="state.extension" t-att-disabled="state.busy"/>
-            <button type="button" class="btn btn-primary text-nowrap" t-on-click="consult"
-                    t-att-disabled="!canDial">Hold and Consult</button>
+                   t-model="this.state.extension" t-att-disabled="this.state.busy"/>
+            <button type="button" class="btn btn-primary text-nowrap" t-on-click="this.consult"
+                    t-att-disabled="!this.canDial">Hold and Consult</button>
         </div>`
 
     setup() {
         this.orm = useService("orm")
-        this.state = useState({ extension: "", busy: false })
+        this.state = proxy({ extension: "", busy: false })
     }
 
     get canDial() {

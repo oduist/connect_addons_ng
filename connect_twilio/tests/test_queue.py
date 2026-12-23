@@ -154,6 +154,10 @@ class TestQueue(TwilioTestCommon):
         self.assertEqual(row['caller_number'], self.data['From'])
         self.queue.agents = self.bob
         self.assertFalse(mine.with_user(alice).has_access('read'))
+        self.assertFalse(self.queue.with_user(alice).has_access('read'))
+        self.queue.agents = self.alice
+        self.assertTrue(mine.with_user(alice).has_access('read'))
+        self.assertTrue(self.queue.with_user(alice).has_access('read'))
 
     def test_sip_leg_status_before_rest_response_and_late_completion(self):
         agent = self._create_connect_user('queue_sip', username='sipq', domain=self.domain.id, sip_enabled=True)
