@@ -126,7 +126,7 @@ call under the normal access rules. **Text source** identifies Twilio text.
 A subsequent summary can use that text without recognizing the audio again.
 
 Batch recognition can show **Pending**, **Running**, **Waiting for transcript**,
-**Failed** or **Transcript available**. A completed provider job can still be
+**Failed** or **Transcript available**. A completed Twilio job can still be
 waiting for its text. For an uncertain job ask the administrator to reconcile
 the existing attempt. The recording can show each speaker's channel as [1] or [2].
 Channel numbers depend on the recording settings.

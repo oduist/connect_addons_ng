@@ -17,7 +17,8 @@ class TestVoiceRouting(TwilioTestCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
-        cls.settings.set_param('api_url', 'https://pbx.example.com/')
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://pbx.example.com/')
+        cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('account_sid', 'AC' + 'a' * 32)
         cls.settings.set_param('auth_token', 'voice_test_token')
         cls.settings.set_param('twilio_verify_requests', True)

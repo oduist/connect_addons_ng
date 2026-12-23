@@ -152,6 +152,10 @@ class Resource:
             row = fixed_request(self.client, method, url, body=body or None,
                                 version=current['version'] if current else None,
                                 expected={'create': 201, 'delete': 204}.get(op, 200))
+        elif op == 'create' and self.kind in ('Recording', 'Transcription'):
+            # SDK 9.14.1 dereferences an unset id_or_unique_name AFTER a
+            # successful POST. Parse the 201 via the same client, never retry it.
+            row = fixed_request(self.client, 'POST', VOICE_URL + self.kind, body=body, expected=201)
         elif op == 'delete':
             row = request('Voice configuration removal', self.resource.delete)
         else:

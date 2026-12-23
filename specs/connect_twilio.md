@@ -1818,5 +1818,8 @@ signed JSON and account, region, job, configuration, call and recording before
 using sentences. A missing recording initially returns 503. Replays cannot
 overwrite a final result. Unavailable audio receives no text. A verified
 Conversation Orchestrator copy can be recovered with `action_twilio_recover_text`.
+The two named Voice recording and transcription creates use the SDK client directly.
+SDK 9.14.1 attempts to read an unset id_or_unique_name on a 201 response.
+No second create is attempted to recover that response.
 Paginated v3 and communication queries use the SDK client with only the documented
 lower-camel-case page keys. See [setup and limits](../connect_twilio/docs/admin/recordings.md).
