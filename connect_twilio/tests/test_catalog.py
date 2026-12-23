@@ -474,6 +474,23 @@ class TestCatalog(TwilioTestCommon):
         self.assertEqual(self.api.changes[1][2], {
             'SmsUrl': 'https://site.example.org/twilio/webhook/message#e=ashburn', 'SmsMethod': 'POST'})
 
+    def test_number_sms_fallback_does_not_change_voice(self):
+        number = self._select_number()
+        self.settings.write({'twilio_route_kind': 'sms', 'twilio_allow_routing': True, 'api_fallback_url': False,
+                             'twilio_message_fallback_url': False})
+        self.api.number['sms_fallback_url'] = 'https://third.example.org/hidden'
+        with self.assertRaisesRegex(ValidationError, 'third.example.org') as caught:
+            self.settings.action_twilio_compare_route()
+        self.assertNotIn('hidden', str(caught.exception))
+        self.settings.twilio_message_fallback_url = 'https://backup.example.org/odoo'
+        self.settings.action_twilio_compare_route()
+        self._apply_route()
+        self.assertEqual(self.api.changes[-1][2]['SmsFallbackUrl'],
+                         'https://backup.example.org/odoo/twilio/webhook/message#e=ashburn')
+        self.assertEqual(self.api.changes[-1][2]['SmsFallbackMethod'], 'POST')
+        self.assertEqual(number.message_fallback_url, self.api.changes[-1][2]['SmsFallbackUrl'])
+        self.assertFalse(number.voice_fallback_url)
+
     def test_number_with_an_existing_route_or_owner(self):
         number = self._select_number(is_ignored=True)
         with self.assertRaises(ValidationError):

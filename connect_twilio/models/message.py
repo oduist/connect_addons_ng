@@ -7,12 +7,13 @@ from twilio.twiml.messaging_response import MessagingResponse
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .message_event import ERRORS, ORDER, TERMINAL
+from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .message_media import MAX_FILES
 from .service_delivery import ie_sender
 from .sms_options import segments, sms_options
 from .twilio_api import region, require_us1
 from .whatsapp import address, is_bsuid, is_phone
+from .whatsapp_location import inbound_location
 
 _logger = logging.getLogger(__name__)
 
@@ -125,6 +126,7 @@ class ConnectMessage(models.Model):
             values.update(twilio_unmatched=True, twilio_verified_arrival=False, twilio_message_region=False)
             if whatsapp:
                 values['message_type'] = 'WhatsApp'
+                inbound_location(messages.env, values, params, False)
             messages.create(values)
             return response
         if (rcs and route or whatsapp) and verified and not recovered_at:
@@ -166,6 +168,10 @@ class ConnectMessage(models.Model):
         matched = addresses and messages._twilio_conversation(values, domain, original_sid, opaque, previous)
         if not matched:
             values.update(twilio_unmatched=True, parent_message=False, partner=False)
+        if whatsapp:
+            known = (registration and not registration.no_sync and registration.status == 'ONLINE'
+                     and (not service_sid or route))
+            inbound_location(messages.env, values, params, verified and not recovered_at and known)
         message = messages.create(values)
         if count:
             self.env['connect.twilio.message.media'].sudo()._receive(message, params, verified or bool(recovered_at))
@@ -241,6 +247,8 @@ class ConnectMessage(models.Model):
                 or (status in ORDER and ORDER[status] <= ORDER.get(current, 0))):
             return
         failed = status in ERRORS
+        if failed and str(code) == '21610':
+            detail = UNSUBSCRIBED
         self.write({'status': status, 'has_error': failed,
                     'error_code': code if failed else False, 'error_message': detail if failed else False})
         if self.message_type == 'WhatsApp' and (failed or status == 'read'):
@@ -248,7 +256,12 @@ class ConnectMessage(models.Model):
         self.env['connect.settings'].connect_reload_view('connect.message')
 
     def send(self, recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs):
-        if self.env['connect.settings']._get_message_provider() != 'twilio':
+        provider = self.env['connect.settings']._get_message_provider()
+        if 'twilio_location' in kwargs and (provider != 'twilio' or kwargs.get('whatsapp') is not True):
+            raise ValidationError('Location sharing requires Twilio WhatsApp.')
+        if provider != 'twilio':
+            if kwargs.get('twilio_discard_body') or kwargs.get('twilio_obfuscate_phone'):
+                raise ValidationError('Reopen the SMS composer to check the provider and privacy choices.')
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
         options = sms_options(self, recipient, kwargs)
@@ -271,7 +284,8 @@ class ConnectMessage(models.Model):
                                         content_sid=kwargs.get('content_sid'),
                                         content_variables=kwargs.get('content_variables'),
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
-                                        shorten=kwargs.get('twilio_shorten_urls', False))
+                                        shorten=kwargs.get('twilio_shorten_urls', False),
+                                        location=kwargs.get('twilio_location'))
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
@@ -409,6 +423,10 @@ class ConnectMessage(models.Model):
             raise ValidationError('Refresh the original message in IE1 before retrying.')
         if self.twilio_deleted or (self.account_sid and not self._twilio_can_read_files()):
             raise ValidationError('Check the message and its linked document before retrying.')
+        if self.error_code == '21610':
+            raise ValidationError(UNSUBSCRIBED)
+        if self.twilio_has_location:
+            raise ValidationError('Open a new WhatsApp message and confirm the location again.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')
         if self.account_sid:
@@ -434,6 +452,7 @@ class ConnectMessage(models.Model):
             twilio_shorten_urls=bool(self.twilio_shorten_urls), twilio_rcs=self.message_type == 'RCS',
             twilio_validity_period=self.twilio_validity_period, twilio_smart_encoding=self.twilio_smart_encoding,
             twilio_as_mms=self.twilio_as_mms, _twilio_previous_sms=self,
+            twilio_discard_body=self.twilio_discard_body, twilio_obfuscate_phone=self.twilio_obfuscate_phone,
             twilio_rcs_expected=self.sudo().twilio_rcs_route, twilio_rcs_content=self.sudo().twilio_rcs_content)
         if self.account_sid:
             self.sudo().twilio_retried = True

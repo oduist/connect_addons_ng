@@ -30,6 +30,11 @@ def account_sid(env):
     return sid
 
 
+def message_fallback(env):
+    settings = env['connect.settings']
+    return settings.get_param('twilio_message_fallback_url') or settings.get_param('api_fallback_url')
+
+
 def callback_url(env, path, *, edge=True, base=None):
     """Only build callbacks on the administrator's public Odoo origin."""
     settings = env['connect.settings'].sudo()

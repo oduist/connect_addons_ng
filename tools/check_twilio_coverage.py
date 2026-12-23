@@ -17,6 +17,7 @@ import re
 import sys
 
 import twilio_webhooks
+import twilio_twiml
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / 'specs/plans/2026-12-22-twilio-api.csv'
@@ -25,6 +26,7 @@ BASELINE_HASH = '13151c077a5b57304beb66bc0e34401ab3acd4652ab41a5c9d638dd577a3291
 # Sorted filenames and SHA-256 digests of the 30 referenced Twilio JSON files.
 SCHEMA_HASH = '790cef796516f44e39bf3c98fc0f15589df779e93923bd32b487a46f39431507'
 RESOURCES = BASELINE.with_name('2026-12-22-twilio-resources.csv')
+FIELDS = BASELINE.with_name('2026-12-22-twilio-fields.csv')
 SDK = '9.14.1'
 COLUMNS = ['spec', 'operation_id', 'sources', 'tests', 'body_fields', 'query_fields', 'http_statuses', 'sdk']
 
@@ -204,6 +206,47 @@ def schemas(directory, index, proofs):
     return declared
 
 
+def field_notes(index, proofs, declared):
+    """Explain the remaining names without inflating the successful request count."""
+    core = {key for key, row in index.items() if row[0] == 'Основные' and key in proofs}
+    notes = defaultdict(list)
+    annotated = set()
+    with FIELDS.open(encoding='utf-8', newline='') as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != ['spec', 'operations', 'location', 'fields', 'reason', 'note']:
+            raise ValueError('Unexpected field review format')
+        for record in reader:
+            if None in record or None in record.values():
+                raise ValueError(f'Invalid number of columns in field review at line {reader.line_num}')
+            part = record['location']
+            body = part == 'body'
+            reason, note = record['reason'], record['note']
+            names, operations = record['fields'].split(), record['operations'].split()
+            if (part not in ('body', 'query') or not reason.strip() or not note.strip()
+                    or not names or not operations or any(c in reason + note for c in '\r\n')):
+                raise ValueError(f'Incomplete field review: {record}')
+            for operation in operations:
+                key = record['spec'], operation
+                if key not in core:
+                    raise ValueError(f'Field review outside verified core: {key}')
+                used = proofs[key].fields if body else proofs[key].query
+                for name in names:
+                    tag = key, part, name
+                    if tag in annotated or name in used or not re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]*[<>]?', name):
+                        raise ValueError(f'Duplicate, invalid or already verified field: {tag}')
+                    annotated.add(tag)
+                notes[key].append(f'{reason} · {" ".join(names)} — {note}')
+    if declared:
+        expected = {(key, part, name) for key in core
+                    for part, missing in (('body', declared[key].body - proofs[key].fields),
+                                          ('query', declared[key].query - proofs[key].query))
+                    for name in missing}
+        if annotated != expected:
+            raise ValueError(f'Review the remaining request fields: {sorted(annotated ^ expected)}')
+    print(f'Field review: {len(annotated)} remaining body and query names in {len(notes)} operations.')
+    return {key: '\n'.join(lines) for key, lines in notes.items()}
+
+
 def save(proofs):
     with EVIDENCE.open('w', encoding='utf-8', newline='') as stream:
         writer = csv.writer(stream, lineterminator='\n')
@@ -213,8 +256,9 @@ def save(proofs):
             writer.writerow([*key, *(' '.join(sorted(values)) for values in parts), SDK])
 
 
-def export(path, header, index, proofs, declared, notes):
-    if path.resolve() in (BASELINE, EVIDENCE, RESOURCES):
+def export(path, header, index, proofs, declared, notes, details):
+    protected = (BASELINE, EVIDENCE, RESOURCES, FIELDS, twilio_webhooks.EVIDENCE, twilio_twiml.EVIDENCE)
+    if path.exists() and any(path.samefile(source) for source in protected):
         raise ValueError('Choose an export path outside the baseline and evidence files')
     header[8] = 'В коде a0b5c0e9'
     header[11] = 'Комментарий исходного аудита'
@@ -224,7 +268,7 @@ def export(path, header, index, proofs, declared, notes):
                          'Переданные поля', 'Остальные поля', 'Методы connect_twilio', 'Тесты Odoo',
                          'SDK', 'HTTP в тестах', 'HTTP в схеме', 'Параметры запроса', 'Остальные параметры',
                          'Поля ответа 2xx', 'Статус продукта', 'Источник статуса', 'Регион', 'Условия',
-                         'Сверка справочника', 'Справочник Twilio', *header[9:]])
+                         'Сверка справочника', 'Справочник Twilio', *header[9:], 'Почему остались параметры'])
         for key, row in index.items():
             proof = proofs.get(key, Proof())
             tested = key in proofs
@@ -243,7 +287,7 @@ def export(path, header, index, proofs, declared, notes):
                              ' '.join(sorted(proof.query)), ' '.join(sorted(contract.query - proof.query)),
                              ' '.join(sorted(contract.response)), note.get('release', row[11] if row[3] == 'comms_v1' else ''),
                              'https://www.twilio.com/' + release if release else '', note.get('region', ''),
-                             note.get('account', ''), note.get('match', ''), url, *row[9:]])
+                             note.get('account', ''), note.get('match', ''), url, *row[9:], details.get(key, '')])
 
 
 def report(index, proofs, declared):
@@ -291,11 +335,13 @@ def main():
             changed = sorted(key for key, proof in proofs.items() if proof != saved.get(key))
             if changed:
                 raise ValueError(f'Trace differs from evidence, review before updating: {changed}')
+    details = field_notes(index, proofs, declared)
     twilio_webhooks.verify(symbols, args.trace_log, args.update)
+    twilio_twiml.verify(symbols, args.trace_log, args.update)
     if args.update:
         save(proofs)
     if args.export:
-        export(args.export, header, index, proofs, declared, notes)
+        export(args.export, header, index, proofs, declared, notes, details)
     report(index, proofs, declared)
 
 
