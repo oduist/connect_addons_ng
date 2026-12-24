@@ -3,7 +3,7 @@
     'version': '18.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Bird.com (MessageBird) integration for Oduist Connect',
+    'summary': 'Send SMS and WhatsApp templates, track replies and call through Bird',
     'depends': ['connect'],
     'data': [
         'security/access_rules.xml',
@@ -20,7 +20,7 @@
         'wizard/whatsapp_composer_views.xml',
         'data/ir_cron.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

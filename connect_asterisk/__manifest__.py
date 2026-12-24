@@ -3,7 +3,7 @@
     'version': '18.0.2.2.1',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Asterisk integration for Oduist Connect',
+    'summary': 'Connect Asterisk, FreePBX or Issabel to contacts, calls and recordings',
     'depends': ['connect', 'web'],
     'data': [
         'security/access_rules.xml',
@@ -43,7 +43,7 @@
         ],
     },
     'post_init_hook': 'post_init_hook',
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

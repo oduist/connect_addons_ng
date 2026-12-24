@@ -2,7 +2,7 @@
     'name': 'Oduist Connect Hindsight',
     'version': '18.0.1.0.5',
     'category': 'Phone',
-    'summary': 'Customer memory powered by Hindsight',
+    'summary': 'Build customer summaries from earlier correspondence and backfill history',
     'description': """
 Connect Hindsight — base module
 ===============================
@@ -28,7 +28,7 @@ their own data.
     'author': 'Oduist',
     'website': 'https://oduist.com',
     'license': 'Other proprietary',
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'depends': [
         'connect',
     ],

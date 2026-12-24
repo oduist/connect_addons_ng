@@ -2,7 +2,7 @@
     'name': 'Oduist Connect HR',
     'version': '18.0.1.0.4',
     'category': 'Phone',
-    'summary': 'HR integration for Oduist Connect',
+    'summary': 'Identify staff calls by work phone or mobile number',
     'author': 'Oduist',
     'depends': ['connect', 'hr'],
     'data': [
@@ -10,7 +10,7 @@
         'views/hr_employee_views.xml',
         'views/call_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

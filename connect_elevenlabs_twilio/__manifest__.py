@@ -4,7 +4,7 @@
     'author': 'Oduist',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Route Twilio calls to ElevenLabs and use speech synthesis in call flows',
+    'summary': 'Route Twilio calls to ElevenLabs agents and transfer callers to staff',
     'depends': ['connect_elevenlabs', 'connect_twilio'],
     'data': [
         'data/tools.xml',
@@ -16,6 +16,6 @@
         'views/settings.xml',
     ],
     'auto_install': True,
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
 }
