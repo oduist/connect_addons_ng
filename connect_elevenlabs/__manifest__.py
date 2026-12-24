@@ -11,7 +11,7 @@
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Manage ElevenLabs voice agents, chat, campaigns and speech in Odoo',
+    'summary': 'Configure voice agents, publish tools and review ElevenLabs conversations',
     'description': "",
     'depends': ['connect', 'calendar'],
     'external_dependencies': {
@@ -52,7 +52,7 @@
     'installable': True,
     'application': False,
     'auto_install': False,
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'assets': {
         'web.assets_backend': [
             'connect_elevenlabs/static/src/session/audio.js',

@@ -3,7 +3,7 @@
     'version': '20.0.2.2.4',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'FreeSWITCH integration for Oduist Connect',
+    'summary': 'Manage a self-hosted PBX, call queues, SIP routes and browser phones',
     'depends': ['connect', 'web'],
     'data': [
         'security/access_rules.xml',
@@ -44,7 +44,7 @@
         ],
     },
     'post_init_hook': 'post_init_hook',
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

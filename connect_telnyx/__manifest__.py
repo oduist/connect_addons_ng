@@ -3,7 +3,7 @@
     'version': '20.0.1.6.19',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Telnyx integration for Oduist Connect',
+    'summary': 'Web phone, AI receptionists, call queues, SMS, WhatsApp and RCS',
     'depends': ['connect'],
     'external_dependencies': {
         'python': ['telnyx', 'nacl'],
@@ -74,7 +74,7 @@
             'connect_telnyx/static/src/account_change/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

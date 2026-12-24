@@ -2,7 +2,7 @@
     'name': 'Oduist Connect Project',
     'version': '20.0.1.0.4',
     'category': 'Phone',
-    'summary': 'Project integration for Oduist Connect',
+    'summary': 'Match customer calls to open tasks and projects',
     'author': 'Oduist',
     'depends': ['connect', 'project'],
     'data': [
@@ -11,7 +11,7 @@
         'views/task_views.xml',
         'views/call_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

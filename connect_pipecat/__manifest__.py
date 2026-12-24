@@ -3,7 +3,7 @@
     'version': '20.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Pipecat AI voice agents for FreeSWITCH',
+    'summary': 'Combine speech, language and voice models for a FreeSWITCH agent',
     'depends': ['connect', 'connect_freeswitch'],
     'data': [
         'security/access_rules.xml',
@@ -11,7 +11,7 @@
         'views/agent_views.xml',
         'views/settings.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',
