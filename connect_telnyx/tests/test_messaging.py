@@ -1094,7 +1094,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         values = {'from_number': self.wa.number, 'to_number': phone, 'status': 'sent',
                   'sender_user': self.env.uid, 'res_model': 'res.partner'}
         messages.create([dict(values, res_id=chat.id, message_type='WhatsApp'),
-                         dict(values, res_id=sms.id, message_type='sms')])
+                         dict(values, res_id=sms.id, message_type='sms', telnyx_sent=True)])
         body = {'id': 'wa-body-id', 'foreign_id': 'meta-id', 'type': 'text',
                 'from': phone, 'text': {'body': 'Chat reply'}}
         payload = MessagingInboundMessagePayload(type='WHATSAPP', to=self.wa.number, body=body).to_dict()

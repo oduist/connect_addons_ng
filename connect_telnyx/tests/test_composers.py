@@ -485,7 +485,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
 
         with patch.object(type(cron), '_commit_progress', create=True), \
                 patch.object(type(provider), 'get_values', choices):
-            with self.assertRaisesRegex(UserError, 'Several messaging providers'):
+            with self.assertRaisesRegex(UserError, 'Several messaging modules'):
                 self.env['connect.settings'].with_user(cron.user_id)._get_message_provider()
             mailing.with_user(cron.user_id)._process_mass_mailing_queue()
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()

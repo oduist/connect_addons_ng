@@ -3075,7 +3075,7 @@ errors both prevent confirmation of messaging responses.
 ### Routing and reconciliation
 
 - Preserve the caller's source card after device selection and number normalisation.
-  Internal calls cannot select unrelated contacts. Limit directory results after filtering.
+  Internal calls cannot select unrelated contacts. Include unambiguous extension patterns in directory results.
 - Keep the parent recording scope across retries and accept confirmed recording downloads only.
   Replaying an exit must preserve the fallback without duplicating missed attempts.
   Never offer a queue call back to its originator or route archived local numbers externally.
