@@ -37,7 +37,10 @@ Major features:
 - mod_fifo-backed call queues with static dialplan consumers (ADR-013), reachable as a callflow/IVR fallback without a dedicated extension via the `fs_fifo_<id>` handle (ADR-048) and auto-refreshed in FreeSWITCH on change (ADR-049);
 - call parking with BLF subscriptions (ADR-012);
 - gateway / outgoing route management;
-- piper TTS module embedded in the image;
+- Piper TTS module embedded in the image. The image applies
+  `deploy/patches/mod_piper_tts-language-cache.patch` to cache each prompt
+  as `v2-<md5(language|text)>.wav`. The prefix prevents reuse of legacy
+  text-only files even if an old prompt contained the language and separator.
 - vendored `mod_audio_fork` for bidirectional 16 kHz L16 WebSocket media
   used by `connect_pipecat` (ADR-035);
 - SIP brute-force firewall integration (see below, ADR-014).

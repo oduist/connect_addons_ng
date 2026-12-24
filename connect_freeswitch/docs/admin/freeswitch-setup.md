@@ -362,10 +362,14 @@ TTS settings are in `autoload_configs/piper_tts.conf.xml`:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `cache-path` | `/tmp/piper-tts-cache` | Directory for cached synthesized audio |
-| `cache-enable` | `true` | Cache synthesized audio (MD5-based dedup) |
+| `cache-enable` | `true` | Reuse audio for the same language and prompt text |
 | `piper-bin` | `/opt/piper/piper` | Path to the Piper binary |
 | `piper-opts` | (empty) | Extra CLI options for Piper |
 | `voice-name-as-language` | `true` | Use voice name field as language code |
+
+The stock `2.1.2` image caches by text alone. To switch voices without editing
+the prompt, deploy a FreeSWITCH image built with the language cache patch.
+It ignores old text-only files, so you can leave the cache in place.
 
 ## TLS/SSL Certificates
 
