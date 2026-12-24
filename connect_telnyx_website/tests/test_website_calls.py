@@ -122,7 +122,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
             'sid': 'v3:website-operator', 'call': call.id, 'parent_channel': parent.id,
             'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'inbound'})
         with patch.object(type(target), '_telnyx_registration_status', return_value={'registered': True}), \
-                patch.object(type(self.settings), '_telnyx_api_request') as send:
+                patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': parent.sid}) as send:
             child._replace_leg(parent, child._telnyx_transfer_dial(target))
         dial = ET.fromstring(send.call_args.kwargs['payload']['Texml']).find('Dial')
         self.assertEqual(dial.get('callerId'), call.called)
