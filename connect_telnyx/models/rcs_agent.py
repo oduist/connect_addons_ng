@@ -158,7 +158,8 @@ class TelnyxRcsAgent(models.Model):
         profile_id = (self._check_fallback(recipient, sms_fallback_from) if sms_fallback_from
                       else self._checked_route(recipient))
         self.env['connect.message']._telnyx_message_document(res_model, res_id, require_write=True)
-        client = self.env['connect.settings'].get_telnyx_client()
+        # A lost response can follow acceptance. Do not replay a billable POST.
+        client = self.env['connect.settings'].get_telnyx_client().with_options(max_retries=0)
         kwargs = {
             'agent_id': self.agent_id,
             'to': recipient,

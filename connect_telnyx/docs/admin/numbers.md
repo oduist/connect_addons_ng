@@ -186,7 +186,8 @@ request can include ready, pending and failed numbers. Use **Set up** on
 individual successful lines. **Apply to pending order** links documents
 to the pending numbers. If an identifier or the number count is inconsistent,
 review the request in the portal before proceeding. A status check never
-repeats the purchase.
+repeats the purchase. Once a partial order has finished all checks, a
+manual refresh will leave it closed.
 
 **Numbers → Pause incoming calls** rejects new calls in Odoo while
 preserving the routing configuration. **Resume incoming calls** restores
@@ -197,13 +198,17 @@ calls paused** even if the carrier reports a no-answer status.
 Release is permanent. First pause the number and remove dependencies,
 including inbound routes, schedule, caller ID assignments, emergency
 settings, messaging and any carrier lock. Check the carrier portal for
-external uses. Enable paid operations only for an authorized installation.
+external uses. A scheduled call or message that references the caller ID
+blocks release even after completion. This check covers all companies.
+Enable paid operations only for an authorized installation.
 **Review release** creates a separate request. Check the exact number and
 charges, enter the displayed confirmation and confirm **Release number**.
 Cancel before submission to retain the number. If a carrier response is
 lost, use **Check carrier status**. Odoo checks inventory without repeating
 the deletion. Two complete absence checks at least a minute apart are
 required to resolve an uncertain release. Keep the archived row for history.
+Confirmed release also frees the number for a future purchase when account
+sync imported it before you selected **Set up**.
 
 ### Companies and transfers
 

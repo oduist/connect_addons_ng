@@ -119,6 +119,10 @@ first. The caller goes directly to your colleague and your web phone
 disconnects. If the colleague does not answer, your web phone rings once
 more while the caller remains connected.
 
+In **Forward**, press Enter to use the exact extension or number you typed.
+To use a longer number that contains those digits, select it from the list.
+After the call ends, **Contacts** returns to calling mode.
+
 If the phone reports that it could not confirm the transfer, check whether
 the call is still connected before retrying. For external transfers, your administrator must enable access.
 You can then search accessible contacts with an international phone number

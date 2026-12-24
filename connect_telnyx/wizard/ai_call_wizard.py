@@ -59,6 +59,9 @@ class TelnyxAICallWizard(models.TransientModel):
             self.partner, match_count=1 if self.partner else 0)
         dynamic_variables['odoo_partner_id'] = (
             str(self.partner.id) if self.partner else '')
+        channels = self.env['connect.channel'].with_context({}, allowed_company_ids=[self.env.company.id]).sudo()
+        calls = channels.env['connect.call']
+        partner = self.partner or calls._telnyx_scoped_partner(number, self.env.company)
         response = self.env['connect.settings']._telnyx_api_request(
             'POST', 'texml/ai_calls/{}'.format(self._texml_connection_id()),
             payload={
@@ -74,14 +77,18 @@ class TelnyxAICallWizard(models.TransientModel):
                 or any(data.get(k, number) != number for k in ('to', 'To'))
                 or any(data.get(k, self.caller_id.number) != self.caller_id.number for k in ('from', 'From'))):
             raise ValidationError('Call start was not confirmed. Check Telnyx before trying again.')
-        self.env['connect.channel'].with_context({}, allowed_company_ids=[self.env.company.id]).sudo().create({
+        # A messaging assistant must already own the voice call when its
+        # variables webhook arrives, even before the first progress event.
+        common = dict(status='initiated', caller=self.caller_id.number, called=number, partner=partner.id)
+        call = calls.with_context(tracking_disable=True).create(dict(
+            common, direction='outgoing', routing_company_id=self.env.company.id,
+            telnyx_logged=True, telnyx_call_sid=call_sid, telnyx_ai_assistant=self.assistant.id))
+        channels.create({
+            **common,
+            'call': call.id,
             'telnyx_origin_company_id': self.env.company.id,
             'sid': call_sid,
             'technical_direction': 'outbound-api',
-            'status': 'initiated',
-            'caller': self.caller_id.number,
-            'called': number,
-            'partner': self.partner.id,
         })
         self.env['connect.settings'].connect_notify(
             'Telnyx AI call started.', title='AI Assistant'

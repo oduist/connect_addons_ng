@@ -88,6 +88,30 @@ class MessagingCase(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxMessagingProfile(MessagingCase):
 
+    def test_outbound_voice_is_bound_before_messaging_assistant_initializes(self):
+        self.enable()
+        customer = self.env['res.partner'].create({
+            'name': 'Voice customer', 'phone': '+12025550144', 'company_id': self.env.company.id})
+        line = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550145', 'friendly_name': 'Outbound voice'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': line.id, 'to_number': customer.phone})
+        sid = 'v3:outbound-voice'
+        self.provider['texml/ai_calls/' + self.number_app.sid] = {'call_sid': sid}
+        wizard.action_call()
+        calls = self.env['connect.call']
+        call = calls._telnyx_call_for_sid(sid)
+        self.assertTrue(self.assistant._messaging_call_allowed(call))
+        self.assertEqual(call.partner, customer)
+        self.assertEqual(call.telnyx_call_sid, sid)
+        self.assertEqual(calls._telnyx_link_ai_conversation({
+            'assistant_id': self.assistant.sid, 'call_control_id': sid,
+            'conversation_id': 'voice-chat'}), call)
+        self.assertEqual(calls._on_telnyx_call_status({
+            'CallSid': sid, 'CallStatus': 'in-progress', 'Direction': 'outbound-api'}), call.id)
+        self.assertEqual(self.assistant._voice_tool_call(sid), call)
+        self.assertEqual(call.telnyx_ai_conversation_id, 'voice-chat')
+
     def test_only_connected_dedicated_mms_profile_can_recover_its_own_blocks(self):
         with self.assertRaises(UserError):
             self.profile.action_import_optouts()

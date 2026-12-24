@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from markupsafe import Markup
 from psycopg2.errors import UniqueViolation
 from psycopg2.extensions import TransactionRollbackError
+from telnyx import TelnyxError
 
 from odoo import models, api, fields, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -539,7 +540,7 @@ class ConnectMessage(models.Model):
                         self.env[
                             'connect.settings'
                         ].connect_reload_view(target_msg.res_model)
-            elif event_type in ['message.sent', 'message.finalized']:
+            elif event_type in ['message.sent', 'message.finalized', 'message.read']:
                 # Update message status
                 logger.info("Received Telnyx delivery status")
                 status = text_target(payload).get('status')
@@ -550,6 +551,8 @@ class ConnectMessage(models.Model):
                     .sudo()
                     .search([('message_sid', '=', payload['id'])], limit=2)
                 )
+                if event_type == 'message.read' and status != 'read':
+                    return ''
                 if status not in FAILED_STATUSES and (payload.get('errors') or text_target(payload).get('errors')):
                     return ''
                 if len(message) != 1 or message.telnyx_received_id:
@@ -717,7 +720,8 @@ class ConnectMessage(models.Model):
         self._check_sms_route(recipient, sender)
         private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
-            client = self.env['connect.settings'].get_telnyx_client()
+            # A lost response can follow acceptance. Do not replay a billable POST.
+            client = self.env['connect.settings'].get_telnyx_client().with_options(max_retries=0)
             response = client.messages.send(
                 to=recipient,
                 from_=sender,
@@ -725,7 +729,7 @@ class ConnectMessage(models.Model):
             )
             message = response.data
             logger.info('Telnyx message submitted.')
-        except Exception as e:
+        except TelnyxError as e:
             # Surface the provider error: "invalid from address",
             # "number not in the messaging profile" and friends are
             # actionable, "unexpected error" is not.
@@ -772,21 +776,30 @@ class ConnectMessage(models.Model):
                 if original and current != original:
                     raise ValidationError('Select the original messaging profile before retrying.')
                 self._telnyx_message_document(rec.res_model, rec.res_id)
+        submitted = 0
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
             try:
-                self.env['connect.message'].send(
-                    recipient=rec.to_number,
-                    body=rec.body or '',
-                    res_id=rec.res_id or None,
-                    res_model=rec.res_model or None,
-                    outgoing_callerid=rec.from_number or None,
-                )
-            except ValidationError:
-                raise
-            except Exception as e:
-                logger.exception(
-                    'Retry send failed for message %s: %s', rec.id, e
-                )
+                with self.env.cr.savepoint():
+                    self.env['connect.message'].send(
+                        recipient=rec.to_number,
+                        body=rec.body or '',
+                        res_id=rec.res_id or None,
+                        res_model=rec.res_model or None,
+                        outgoing_callerid=rec.from_number or None,
+                    )
+            except UserError:
+                if not submitted:
+                    raise
+                # Raising out of the RPC would discard earlier paid receipts (ADR-032).
+                return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                    'title': 'SMS retries stopped', 'type': 'warning', 'sticky': True,
+                    'message': (
+                        f'Successfully submitted {submitted} SMS. Submission for original message #{rec.id} '
+                        'is uncertain. Check the Telnyx message log before retrying. '
+                        'No remaining messages were sent.'
+                    ),
+                }}
+            submitted += 1
         return True

@@ -217,7 +217,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         data = {'id': 'sdk-msg', 'from': {'phone_number': self.callerid.number},
                 'to': [{'phone_number': phone, 'status': 'queued'}], 'type': 'SMS'}
         with patch.object(Settings, 'get_telnyx_client') as api:
-            response = api.return_value.messages.send.return_value
+            response = api.return_value.with_options.return_value.messages.send.return_value
             for change in ({'from': {'phone_number': phone}}, {'messaging_profile_id': 'other'},
                            {'to': [{'phone_number': self.callerid.number}]},
                            {'to': [{'phone_number': phone, 'status': 'sending_failed'}]},
@@ -237,6 +237,23 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         messages._telnyx_receive(event)
         self.assertEqual((row.status, row.error_code, row.has_error), ('failed', '40010', True))
 
+    def test_sdk_does_not_repeat_sms_after_lost_response(self):
+        import httpx
+        from telnyx import Telnyx
+
+        requests = []
+
+        def lost_response(request):
+            requests.append(request)
+            raise httpx.ReadTimeout('Lost response', request=request)
+
+        with httpx.Client(transport=httpx.MockTransport(lost_response)) as http:
+            client = Telnyx(api_key='test-key', http_client=http)
+            with patch.object(Settings, 'get_telnyx_client', return_value=client):
+                with self.assertRaises(ValidationError):
+                    self.env['connect.message'].send('+12025550137', 'Test', outgoing_callerid=self.callerid.number)
+        self.assertEqual([request.method for request in requests], ['POST'])
+
     def test_sdk_delivery_unconfirmed_keeps_the_receipt_for_later_delivery(self):
         from telnyx.types.outbound_message_payload import OutboundMessagePayload
 
@@ -244,7 +261,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         target = {'phone_number': phone, 'status': 'delivery_unconfirmed'}
         messages = self.env['connect.message']
         with patch.object(Settings, 'get_telnyx_client') as api:
-            api.return_value.messages.send.return_value.data = OutboundMessagePayload(
+            api.return_value.with_options.return_value.messages.send.return_value.data = OutboundMessagePayload(
                 id='sdk-unconfirmed', to=[target], type='SMS')
             messages.send(phone, 'Test', outgoing_callerid=self.callerid.number)
         row = messages.sudo().search([('message_sid', '=', 'sdk-unconfirmed')]).ensure_one()
@@ -266,6 +283,60 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                 with self.assertRaises(ValidationError):
                     batch.with_user(self.sender.user).action_retry()
             send.assert_not_called()
+
+    def _failed_sms_batch(self):
+        return self.env['connect.message'].sudo().create([{
+            'message_type': 'sms', 'status': 'failed', 'from_number': self.callerid.number,
+            'to_number': phone, 'body': 'Private text',
+        } for phone in ('+12025550126', '+12025550127', '+12025550128')]).with_user(self.sender.user)
+
+    def test_retry_stops_on_later_user_error_and_keeps_first_receipt(self):
+        batch = self._failed_sms_batch()
+        first, second, third = batch
+
+        def submit(recipient, sender, body):
+            if recipient == first.to_number:
+                return Mock(id='retry-first', media=[])
+            # A local write from the failed attempt must roll back independently.
+            second.sudo().write({'error_message': 'Partial update'})
+            raise UserError(f'Carrier error for {recipient}: {body}')
+
+        with patch.object(type(batch), 'telnyx_client_send', side_effect=submit) as send:
+            action = batch.action_retry()
+        self.assertEqual([call.args[0] for call in send.call_args_list], [first.to_number, second.to_number])
+        receipt = batch.sudo().search([('message_sid', '=', 'retry-first')]).ensure_one()
+        self.assertEqual((receipt.to_number, receipt.status), (first.to_number, 'sent'))
+        self.assertFalse(second.error_message)
+        self.assertEqual((action['type'], action['tag']), ('ir.actions.client', 'display_notification'))
+        params = action['params']
+        self.assertEqual((params['type'], params['sticky']), ('warning', True))
+        for expected in ('submitted 1 SMS', f'#{second.id}', 'Telnyx', 'No remaining messages were sent'):
+            self.assertIn(expected, params['message'])
+        for private in (first.to_number, second.to_number, third.to_number, first.from_number, first.body):
+            self.assertNotIn(private, str(action))
+
+    def test_retry_first_error_propagates_and_full_success_returns_true(self):
+        batch = self._failed_sms_batch()
+        with patch.object(type(batch), 'telnyx_client_send', side_effect=ValidationError('Rejected')):
+            with self.assertRaisesRegex(ValidationError, 'Rejected'):
+                batch[0].action_retry()
+        responses = [Mock(id=f'retry-ok-{row.id}', media=[]) for row in batch]
+        with patch.object(type(batch), 'telnyx_client_send', side_effect=responses):
+            self.assertIs(batch.action_retry(), True)
+        receipts = batch.sudo().search([('message_sid', 'in', [item.id for item in responses])], order='id')
+        self.assertEqual(receipts.mapped('to_number'), batch.mapped('to_number'))
+
+    def test_retry_does_not_hide_unexpected_or_database_errors(self):
+        from psycopg2 import OperationalError
+
+        batch = self._failed_sms_batch()
+        for error in (RuntimeError('Unexpected'), OperationalError('Database error')):
+            with patch.object(Settings, 'get_telnyx_client') as api:
+                send = api.return_value.with_options.return_value.messages.send
+                send.side_effect = [Mock(data=Mock(id='retry-before-error', media=[])), error]
+                with self.assertRaises(type(error)):
+                    batch.action_retry()
+                self.assertEqual(send.call_count, 2)
 
     def test_future_start_does_not_override_stop(self):
         from .common import receive_subscription
@@ -303,7 +374,9 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertEqual(captured['sender'], self.callerid.number)
 
     def test_send_surfaces_the_provider_error(self):
-        error = Exception(
+        from telnyx import TelnyxError
+
+        error = TelnyxError(
             "Error code: 400 - {'errors': [{'code': '40305', 'title': "
             "\"Invalid 'from' address\"}]}")
 
@@ -314,6 +387,9 @@ class TestTelnyxMessaging(TelnyxTestCommon):
 
         class Client:
             messages = Messages()
+
+            def with_options(self, **kwargs):
+                return self
 
         with patch.object(Settings, 'get_telnyx_client', autospec=True,
                           return_value=Client()):
@@ -737,8 +813,8 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             vals = {'from_number': sender[key], 'to_number': customer, 'message_type': channel,
                     'status': 'sent', 'sender_user': self.env.uid, 'res_model': 'res.partner',
                     'res_id': self.env.user.partner_id.id}
-            receipt, failed = messages.create([dict(vals, message_sid=channel + suffix)
-                                               for suffix in ('-ok', '-failed')])
+            receipt, failed, opened = messages.create([
+                dict(vals, message_sid=channel + suffix) for suffix in ('-ok', '-failed', '-opened')])
 
             def deliver(row, status, event='message.finalized', **changes):
                 payload = {'id': row.message_sid, 'type': channel.upper(), 'from': {origin: sender[key]},
@@ -755,7 +831,14 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
                 self.assertEqual(receipt.status, 'sent')
             deliver(receipt, 'delivered', type=channel.lower())
             self.assertEqual(receipt.status, 'delivered')
+            deliver(opened, 'delivered')
+            deliver(opened, 'read', 'message.read', type=other)
+            self.assertEqual(opened.status, 'delivered')
+            deliver(opened, 'read', 'message.read', type=channel)
+            self.assertEqual(opened.status, 'read')
             deliver(receipt, 'read', type=channel)
+            deliver(failed, 'delivery_failed', 'message.read')
+            self.assertEqual(failed.status, 'sent')
             deliver(receipt, 'sent', 'message.sent')
             deliver(receipt, 'delivery_failed')
             self.assertEqual(receipt.status, 'read')
@@ -779,7 +862,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             'message_type': 'WhatsApp', 'from_number': customer, 'status': 'received',
             'to_number': self.wa.number, 'message_sid': 'manual-inbound'})
         with patch.object(Settings, 'get_telnyx_client') as api:
-            client = api.return_value.messages
+            client = api.return_value.with_options.return_value.messages
             for channel, model, method, send in (
                     ('WhatsApp', WhatsApp, client.whatsapp, self.wa.send_whatsapp),
                     ('RCS', RCS, client.rcs.send, self.rcs.send_rcs)):
@@ -787,7 +870,9 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
                 method.return_value.data = model(**data, to=[{'phone_number': '+12025550148'}])
                 self.assertFalse(send(customer, 'Test', raise_on_error=False))
                 method.return_value.data = model(**data, to=[{'phone_number': customer, 'status': 'queued'}])
+                api.return_value.with_options.reset_mock()
                 row = send(customer, 'Test')
+                api.return_value.with_options.assert_called_once_with(max_retries=0)
                 self.assertEqual((row.status, row.telnyx_sms_profile_sid), ('queued', 'chat-profile'))
 
     def test_manual_whatsapp_uses_the_operator_and_plain_text(self):
@@ -798,12 +883,12 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             'message_type': 'WhatsApp', 'from_number': customer.phone, 'status': 'received',
             'to_number': self.wa.number, 'message_sid': 'agent-inbound'})
         client = Mock()
-        client.messages.whatsapp.return_value.data = Mock(id='agent-outbound', errors=[])
+        client.with_options.return_value.messages.whatsapp.return_value.data = Mock(id='agent-outbound', errors=[])
         sender = self.wa.with_user(operator).with_context(default_telnyx_received_id='ignored')
         with patch.object(Settings, 'get_telnyx_client', return_value=client):
             receipt = sender.send_whatsapp(
                 customer.phone, 'Size <b>large</b>', res_model='res.partner', res_id=customer.id)
-        client.messages.whatsapp.assert_called_once()
+        client.with_options.return_value.messages.whatsapp.assert_called_once()
         self.assertEqual(receipt.sender_user, operator)
         self.assertFalse(receipt.telnyx_received_id)
         post = customer.message_ids.filtered(lambda m: m.message_type == 'WhatsApp')

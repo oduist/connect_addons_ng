@@ -195,6 +195,19 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(self.posts[0][1]['customer_reference'], second.reference)
         self.assertEqual(self.posts[0][1]['phone_numbers'], [{'phone_number': n} for n in self.phones])
 
+    def test_rechecking_a_settled_partial_order_cannot_reopen_it(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        self.payment_result = {'data': self.result(order, ['success', 'failure'])}
+        order._send_claimed()
+        with patch.object(type(order), '_lookup', side_effect=UserError('timeout')) as lookup:
+            order.action_reconcile()
+        lookup.assert_not_called()
+        self.assertEqual(order.state, 'partial')
+        self.assertFalse(order.next_check)
+        self.assertEqual(len(self.posts), 1)
+
     def test_failure_before_payment_releases_claim(self):
         order = self.cart()
         self.confirm(order)

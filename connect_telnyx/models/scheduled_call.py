@@ -216,6 +216,8 @@ class ScheduledCall(models.Model):
                     or self.search_count([('id', '!=', self.id), ('call_ids', 'in', [call.id])], limit=1)):
                 raise ValidationError('The attempt conflicts with an existing call.')
             updates = {}
+            if call.started_at != attempted_at:
+                updates['started_at'] = attempted_at
             if not call.telnyx_attempt_at:
                 updates['telnyx_attempt_at'] = attempted_at
             if conversation and not call.telnyx_ai_conversation_id:
@@ -237,7 +239,7 @@ class ScheduledCall(models.Model):
             common, direction='outgoing', routing_company_id=self.company_id.id, telnyx_logged=True,
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
             telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at,
-            telnyx_attempt_at=attempted_at))
+            telnyx_attempt_at=attempted_at, started_at=attempted_at))
         self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))

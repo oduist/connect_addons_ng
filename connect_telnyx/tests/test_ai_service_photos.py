@@ -102,9 +102,11 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.offer()
         self.signed._receive_telnyx_photos(self.payload)
         self.call.status = 'completed'
+        cron_company = self.env['res.company'].create({'name': 'Photo scheduler company'})
+        cron = self.call.sudo().with_company(cron_company)
         with patch('requests.get', side_effect=[self.response(), self.response()]) as get:
-            self.call._process_telnyx_photos()
-            self.call._process_telnyx_photos()
+            cron._process_telnyx_photos()
+            cron._process_telnyx_photos()
             self.assertEqual(get.call_count, 2)
             self.assertFalse(get.call_args.kwargs['allow_redirects'])
             self.assertNotIn('headers', get.call_args.kwargs)
@@ -113,6 +115,7 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(len(self.call.telnyx_service_photos), 2)
         for photo in self.call.telnyx_service_photos:
             self.assertFalse(photo.public)
+            self.assertEqual(photo.company_id, self.call.company_id)
             self.assertEqual((photo.res_model, photo.res_id), ('connect.call', self.call.id))
             self.assertEqual(photo.mimetype, 'image/jpeg')
         other = self._create_connect_user('no_private_photos').user
@@ -244,6 +247,7 @@ class TestTelnyxServicePhotos(MessagingCase):
             self.assertEqual({c.args[0].id for c in copy.call_args_list}, set(self.call.telnyx_service_photos.ids))
             for call in copy.call_args_list:
                 self.assertEqual(call.args[1], {'res_model': 'helpdesk.ticket', 'res_id': ticket.id,
+                                                'company_id': ticket.company_id.id,
                                                 'public': False, 'access_token': False})
             ticket.message_post.assert_called_once()
 

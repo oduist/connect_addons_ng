@@ -494,7 +494,7 @@ generic event dict → core `process_channel_event()`, retaining
 ### message.py - `_inherit = 'connect.message'`
 
 `_telnyx_receive()` parses Telnyx v2 JSON envelopes (`message.received`,
-`message.sent`, `message.finalized`); `send()` implements the core
+`message.sent`, `message.finalized`, `message.read`); `send()` implements the core
 abstract contract via `client.messages.send()`;
 `_owned_message_addresses()` contributes `connect.telnyx.number` and
 `connect.telnyx.whatsapp_sender` to the direction fallback. The selected
@@ -505,6 +505,13 @@ Receipts with an identified messaging profile cannot be retried through
 the other provider.
 Retry checks the entire batch, including media type, before the first
 send. Ordinary non-failed messages require no transport selection.
+Disable automatic SDK retries on SMS, WhatsApp and RCS sends. Accept
+`message.read` only with a read status for a matching chat receipt.
+Apply one savepoint per retried SMS. A business error before any successful
+submission raises normally. On a later business error, stop the batch and
+return a sticky warning with the submitted count and uncertain original ID.
+Earlier receipts remain in the caller's transaction. Propagate unexpected
+errors and leave the final commit to Odoo (ADR-032 §9).
 
 The webhook reads routing configuration with elevated privileges without
 granting the webhook group model access. It ignores previously saved inbound
@@ -613,8 +620,10 @@ Methods: `_create_telnyx_credential()` / `_ensure_telnyx_credentials()`
 / `_clear_telnyx_credentials()` /
 `action_regenerate_telnyx_sip_credential()` (Telnyx issues the SIP
 username and password and accepts neither on create nor on update, so a
-rotation deletes the credential and creates a new one — the username
-changes too; `connect.group_admin` only); `telnyx_render()` +
+rotation creates and validates a new login before revoking the old one.
+Disable SDK retries for credential creation. Check for absence after a lost
+DELETE response and attempt to revoke the unused replacement on failure.
+Only `connect.group_admin` can rotate credentials. `telnyx_render()` +
 `telnyx_render_sip/client/voicemail` (user_callflow chain, TeXML
 `<Dial><Sip>`; user greeting/voicemail `<Say>` carries
 `connect.user.language`/`voice`, with `en-US` / System Voice fallbacks —
@@ -986,9 +995,10 @@ normalizes the number to `+E164`, and starts an outbound AI call via
 app (`get_number_app()` — no SIP domain required), passing the
 assistant SID and the partner-derived dynamic variables
 (`_partner_values()` + `odoo_partner_id`). The returned call SID is
-recorded as an `outbound-api` `connect.channel` and a desktop
-notification confirms the start. The first status uses the company's
-snapshot on that leg even without a PBX employee. Keep the selected
+recorded as an `outbound-api` `connect.channel` linked to an initiated
+outgoing call. Bind the assistant, root SID and company on confirmation
+so the variables callback can match the call before the first status
+update, including for messaging assistants. Keep the selected
 contact or resolve a unique match for the called number in that company.
 Later events preserve the original choice.
 
@@ -1168,6 +1178,9 @@ to match the SDK's call control ID to the operator leg and replace the
 parent TeXML via the account Calls API. Enforce current ownership, active
 incoming bridge and a same-scope Telnyx employee extension. The picker
 uses `connect.user.telnyx_transfer_directory` without exposing credentials.
+Enter on a numeric Forward query uses the typed destination even if a
+longer number is the only substring match. On return to Contacts discard
+pending transfer results and restore ordinary call actions.
 Store `telnyx_forward_to` and `telnyx_forward_status` on the source
 channel. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
 parent SID and processes at most one return Dial after explicit failure.
@@ -1477,7 +1490,7 @@ deduplicated POSTs at `/telnyx/webhook/number_order`
 match `number_order.complete` by payload ID (direct order or known child)
 and `advanced_order.status_update` by order_id. Both schedule a read,
 including on requests paused at 72 checks. A terminal partial order with
-no next check stays closed. `advanced_order.new_comment`
+no next check stays closed even on manual reconciliation. `advanced_order.new_comment`
 matches advanced_order_id and adds a marker even on completed requests
 without changing fulfillment. Raw webhook payloads stay out of history.
 Administrators can resume bounded reads through `action_resume_checks`.
@@ -1550,6 +1563,10 @@ an order with mode release and a separate unique claim keyed by the carrier
 ID. Active calls, caller IDs, messaging, routing, emergency settings and a
 deletion lock prevent release. A single DELETE is followed by read-only
 reconciliation after uncertainty. A released DID is immutable and archived.
+Check scheduled caller ID references across all companies before deletion,
+including completed events. On confirmed release, link a matching successful
+purchase line from the same account to the archived number and clear its
+reservation even when sync imported it before manual setup.
 Sync skips pending releases and never restores a released route to a new
 carrier ID for the same digits. See ADR-072.
 
@@ -2210,7 +2227,9 @@ of a completed or failed event fills delayed fields without reopening the
 event, creating duplicates or replacing a linked conversation. New outbound
 calls retain the original schedule and link the successful conversation.
 `connect.call.telnyx_attempt_at` records the actual attempt timestamp for
-the call name, Telnyx tab and admin list. Audit creation dates are unchanged.
+the call name, Telnyx tab and admin list. Use the same timestamp for
+`connect.call.started_at` on import and refresh of matched attempts. This
+corrects older records on refresh. Audit creation dates are unchanged.
 An SMS, an unconfirmed dispatch or an attempt without a stable identifier
 does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).
 
@@ -2329,7 +2348,9 @@ an eight-digit request bound to the call for ten minutes. The signed message
 handler requires a unique active match by sender, receiver, code, company,
 assistant and profile. It consumes the request once. A one-minute job stores
 up to ten validated, metadata-free images (5 MiB total) as private call
-attachments. The pending links expire after ten minutes. The optional
+attachments owned by the profile company. Ticket copies use the ticket
+company regardless of the worker's active company. The pending links
+expire after ten minutes. The optional
 Helpdesk tool can copy confirmed files to its own matched ticket for the same
 partner and company. Outbound MMS uses a fixed administrator-selected URL
 list and one idempotency key per call. Media receipts in `connect.message`
@@ -2365,7 +2386,9 @@ all RPCs to the local assignment model. The administrator's employee picker
 checks active internal users in the profile company against effective Connect
 group membership, including inherited access. A private bus event for the affected
 employee carries the assignment ID and a removal flag only. Revocation clears
-the open thread and draft and discards late RPC results. Returning to a
+the revoked thread and its draft and discards late RPC results. Recheck
+the list without discarding a draft in a different assigned conversation.
+Returning to a
 background tab also checks the assignment list using local record rules. Transcripts and drafts stay in current component
 memory. A change of address, channel or ownership invalidates the draft.
 The existing administrator profile implements `list_assistant_chats`,

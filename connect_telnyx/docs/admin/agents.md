@@ -26,7 +26,9 @@ owned caller ID. Choose an active, synced assistant. If it has a messaging
 profile, switch to that profile's company. Enter an international number.
 An optional contact must be active, shared or in this company, and have
 that number on its phone or mobile field. Odoo keeps the selected contact
-and company on the call. A confirmed call closes the wizard. If the
+and company on the call. When Telnyx confirms the request, Odoo links the
+call to the assistant and closes the wizard. This also applies to assistants
+that handle messages. The call can appear before anyone answers. If the
 request times out, check Telnyx before trying again to avoid a second call.
 
 When a tool needs a contact and no phone number is supplied,

@@ -7,6 +7,9 @@ is no additional public route. Archived Connect employees or companies
 cannot supply slots, accept bookings or dispatch pending reminders.
 Recheck the working calendar’s company on staff moves and before
 scheduling or dispatching a reminder. A shared calendar remains valid.
+For a new start, check the booking company's active flag and resolve the
+active Connect employee by the original organizer, independently of the
+assistant's current assignment. Keep cancellation available.
 
 Extend `_local_voice_writes` to serialize create, move and cancel on the
 matched call before any mutation (ADR-035). Searches do not take a write
@@ -93,3 +96,17 @@ The Check SMS filter intersects the selected appointment state filters.
 The calendar bridge extends the ordinary SMS profile's strict redaction
 preflight. Block the switch for scheduled, review or delivery-unconfirmed reminders on that
 profile. Refuse masked webhooks at setup and again before dispatch.
+
+### Account changes
+
+Extend `connect.settings._telnyx_account_preview` only for plans with
+`switching=True`. Both preview and confirmation check all companies for
+bookings in any state before the wizard retires media links. A booking
+requires its original assistant, including after cancellation or completion.
+A same-account key rotation without a reset keeps the bindings.
+
+Repeat the guard in `_telnyx_reset_bindings`. With no history, disable
+booking and clear `booking_sms_sender` on all assistants with a sender,
+including archived assistants, with remote sync suppressed. The parent
+reset deletes numbers before assistants. Keep this local cleanup inside
+the wizard's savepoint so a failed switch restores the sender.

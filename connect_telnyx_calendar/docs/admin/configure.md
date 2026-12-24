@@ -21,7 +21,10 @@ need access to the lead and its non-private source recording.
 
 Keep the working hours shared or assigned to the appointment company.
 Changing the schedule to another company’s working hours blocks staff
-moves and pending SMS reminders for existing appointments.
+moves and pending SMS reminders for existing appointments. Archiving the
+original Connect employee or booking company also blocks moves, even
+when the organizer still has an active Odoo account. An authorized user
+can still cancel a future appointment.
 
 The assistant offers up to five starts per search, at 15-minute steps in
 the schedule's time zone, up to 60 days ahead. Working hours, public
@@ -105,3 +108,16 @@ cancel future reminders. Resolve pending reminders and those marked
 carrier-level webhook masking. Archived employees and companies cannot
 receive bookings or send pending reminders. Masking only the Odoo message
 history is compatible with appointment reminders.
+
+## Change the Telnyx account
+
+**Change Account** cannot reset the Telnyx setup while any company in
+this database has appointments. Completed and canceled visits also need
+their original assistant. Archiving the assistant keeps this history.
+You can still replace credentials for the same account when the wizard
+does not require a reset.
+
+Without appointments, a confirmed reset clears reminder sender links
+on active and archived assistants before removing the old local numbers.
+This step makes no changes to the old Telnyx account. Configure reminders
+again on the new assistant after the switch.

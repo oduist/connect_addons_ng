@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
@@ -421,6 +422,53 @@ class TestTelnyxBooking(TransactionCase):
                             'from': {'phone_number': self.call.caller}, 'to': [{'phone_number': '+12025550183'}],
                             'messaging_profile_id': 'ordinary-booking'}})
 
+    def test_account_switch_rechecks_booking_history_before_reset(self):
+        sender = self._sms_enabled()
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.with_context(skip_protected_fields=True).write({
+            'telnyx_account_sid': 'original', 'telnyx_outbound_voice_profile_id': False})
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calendar.example.test/')
+        admin = new_test_user(self.env, login='tnx_calendar_switch', groups='base.group_user,connect.group_admin')
+        change = settings.with_user(admin).telnyx_change_account
+        keys = ('replacement-key', base64.b64encode(bytes(range(32))).decode())
+        with patch.object(type(settings), '_candidate_identity', return_value='replacement') as identity, \
+                patch.object(type(settings), '_telnyx_inventory', return_value={}), \
+                patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
+                patch.object(type(settings), '_telnyx_reset_bindings') as reset:
+            preview = change(*keys)
+            self.assertTrue(preview['switching'])
+            row = self._book()
+            with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+                change(*keys, preview, confirmed=True)
+            self.assertTrue(row.event_id.active)
+            row.action_cancel()
+            with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+                change(*keys)
+            identity.return_value = 'original'
+            self.assertFalse(change(*keys)['switching'])
+            reset.assert_not_called()
+        with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+            settings._telnyx_reset_bindings()
+        self.assertEqual(row.state, 'canceled')
+        self.assertEqual(row.assistant_id, self.assistant)
+        self.assertEqual(self.assistant.booking_sms_sender, sender)
+        self.assertEqual(settings.telnyx_account_sid, 'original')
+
+    def test_account_reset_detaches_unused_calendar_sender_locally(self):
+        sender = self._sms_enabled()
+        self.assistant.with_context(skip_telnyx_ai_sync=True).active = False
+        self.staff.active = False
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.set_param('telnyx_auto_sync', True)
+        with patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
+                patch.object(type(settings), 'get_telnyx_client', side_effect=AssertionError), \
+                patch.object(type(self.assistant), '_update_remote', side_effect=AssertionError):
+            settings._telnyx_reset_bindings()
+        self.assertFalse(sender.exists())
+        self.assertFalse(self.assistant.exists())
+        self.assertTrue(self.staff.exists())
+        self.assertTrue(self.schedule.exists())
+
     def test_admin_can_create_booking_without_technical_features(self):
         self._sms_enabled()
         admin = new_test_user(self.env, login='tnx_calendar_admin',
@@ -447,6 +495,22 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.event_id.start, self.start)
         self.assertEqual(self.Booking.sudo()._claim_sms(row.sms_due), (row.id, False))
         self.assertEqual(row.sms_state, 'blocked')
+
+    def test_archived_employee_cannot_take_new_time_but_visit_can_be_canceled(self):
+        row = self._sms_booking()
+        due = row.sms_due
+        staff = row.with_user(self.owner)
+        staff.proposed_at = self.start + timedelta(minutes=45)
+        self.staff.active = False
+        self.assertTrue(self.owner.active)
+        with self.assertRaises(ValidationError):
+            staff.action_move()
+        self.assertEqual(row.start_at, self.start)
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertEqual(row.sms_due, due)
+        staff.action_cancel()
+        self.assertFalse(row.event_id.active)
+        self.assertEqual(row.sms_state, 'canceled')
 
     def test_archived_employee_blocks_slots_and_pending_reminder(self):
         row = self._sms_booking()

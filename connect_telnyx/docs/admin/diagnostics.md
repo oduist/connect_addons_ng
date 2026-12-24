@@ -27,9 +27,10 @@ or changed in place**, which is why both fields are read-only in Odoo.
   straight into a hardphone. They are visible to the Connect User and
   Connect Admin groups.
 - **Rotating them:** press **Regenerate SIP credential** (Connect Admin
-  only). Odoo deletes the credential in Telnyx and asks for a new one, so
-  the **username changes as well** and the hardphone must be configured
-  again with both new values.
+  only). Odoo requests and checks the replacement before revoking the old
+  login. Configure the hardphone with both the new username and password.
+  If the request times out, check the credentials in Mission Control before
+  trying again. A new login may already exist there.
 - The web phone is unaffected: it authenticates with a short-lived token
   fetched per session, not with these credentials.
 

@@ -328,3 +328,47 @@ test('closing number details while the same line rings restores the answer butto
     close()
     assert.equal(p.state.isDisplay, true)
 })
+
+test('Forward Enter never substitutes a partial directory match for an extension', async () => {
+    const Contacts = component('phone/contacts/contacts', 'Contacts')
+    const forwarded = []
+    const c = Object.assign(Object.create(Contacts.prototype), {
+        state: {}, isForward: true,
+        orm: {call: async (_, method) => method === 'telnyx_transfer_directory' ? [] :
+            [{name: 'Alice', phone_sanitized: '+12025550123'}]},
+        bus: {trigger: (event, number) => forwarded.push([event, number])},
+    })
+    for (const value of ['501', 'Alice']) {
+        await c._onSearchContact({type: 'input', target: {value}})
+        c._onSearchContact({key: 'Enter', target: {value}})
+    }
+    assert.deepEqual(forwarded, [['busPhoneMakeForward', '501'], ['busPhoneMakeForward', '+12025550123']])
+})
+
+test('returning to Contacts after Forward invalidates pending transfer results and restores calling', async () => {
+    const Contacts = component('phone/contacts/contacts', 'Contacts', {setFocus() {}})
+    const p = phone()
+    const c = Object.assign(Object.create(Contacts.prototype), {
+        state: {}, contactInput: {}, orm: {call: async (_, method) =>
+            method === 'telnyx_transfer_directory' ? [{user_id: 7, exten_number: '501'}] : []},
+    })
+    p.tabs = {contacts: 'contacts', phone: 'phone', calls: 'calls'}
+    p.phoneInput = {el: {}}
+    p.bus.trigger = (event, detail) => {
+        if (event === 'busContactSetState') c._busContactSetState(detail)
+    }
+    p._onClickContacts()
+    c.searchQuery = 'Alice'
+    p.startCall()
+    await p.endCall()
+    assert.equal(c.searchQuery, 'Alice')
+    p.startCall()
+    p._onClickForward()
+    const loading = c._contactSearchQuery({searchQuery: 'Ali'})
+    await p.endCall()
+    await loading
+    assert.equal(p.state.isContacts, true)
+    assert.equal(c.isForward, false)
+    assert.equal(c.isContact, true)
+    assert.equal(c.state.users.length, 0)
+})
