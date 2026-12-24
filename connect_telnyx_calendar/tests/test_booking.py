@@ -453,6 +453,13 @@ class TestTelnyxBooking(TransactionCase):
     def test_reminder_cron_checks_access_and_binding_before_claiming_and_sends_once(self):
         api = self._mock_sms()
         row = self._sms_booking()
+        # Both worker cursors must see the uncommitted fixture and roll back with it.
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
         with patch.object(fields.Datetime, 'now', return_value=row.sms_due), patch.object(
                 type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready') as binding:
             self.Booking.with_user(self.owner)._cron_booking_sms()

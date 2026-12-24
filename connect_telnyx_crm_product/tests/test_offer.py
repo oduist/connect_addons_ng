@@ -248,6 +248,28 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(self.lead.stage_id, stage)
         self.assertFalse(self.env['connect.message'].search([('message_sid', '=', 'suggestion-test')]))
 
+    def test_send_action_defers_delivery_until_the_receipt_exists(self):
+        wizard = self.composer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        self.env.cr.postcommit.clear()
+        self.assertEqual(wizard.action_send_rcs()['type'], 'ir.actions.act_window_close')
+        receipt = self.lead.telnyx_offers.ensure_one()
+        self.assertEqual(receipt.status, 'unconfirmed')
+        self.assertFalse(self.requests)
+        # Run the callback on the test transaction without committing customer data.
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+        self.env.cr.postcommit.run()
+        receipt.invalidate_recordset()
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(receipt.status, 'queued')
+        self.assertEqual(receipt.message_sid, 'rcs-order-1')
+
     def test_review_expires_both_before_queueing_and_before_submission(self):
         wizard = self.composer()
         wizard.action_check_device()
