@@ -90,7 +90,9 @@ include Telnyx voices, supported third-party providers, and cloned voices
 available to the account. Select a language and provider first; **System
 Voice** then searches only that matching subset and displays readable voice
 names with gender and the underlying Telnyx ID. The speaker button next to the
-field plays a sample of the selected voice. Click **REFRESH VOICES** after
+field plays a sample of the selected voice, including Telnyx Ultra. If
+playback fails, check the warning and the site's audio permissions.
+Click **REFRESH VOICES** after
 adding a voice in Voice Design Lab. The normal **SYNC TELNYX ACCOUNT** action
 refreshes the same catalog. If the catalog cannot be fetched, the current
 selection and the basic TeXML voices remain available.
