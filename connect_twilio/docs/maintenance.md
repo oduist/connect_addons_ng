@@ -2,9 +2,20 @@
 
 ## Scheduled jobs
 
-| Cron | Model / Code | Interval | Purpose |
-|------|--------------|----------|---------|
-| **Fetch Call Prices from Twilio** | `connect.call` → `fetch_call_prices_batch()` | every 5 minutes | Checks individual Twilio legs after they end. |
+These are the default intervals on a new installation. Check your own
+Scheduled Actions for changes made during upgrades or by an administrator.
+
+| Scheduled action | Interval | What to check |
+| --- | --- | --- |
+| Fetch Call Prices from Twilio | 5 minutes | Charges for completed call legs when price fetching is enabled. |
+| Twilio message receipt reconciliation | 1 minute | Pending delivery and link events waiting for a matching message. |
+| Download Twilio message attachments | 1 minute | File status on incoming [messages](messaging.md#message-tools-and-retention). |
+| Reconcile unfinished Twilio calls | 5 minutes | Unfinished calls when [automatic reconciliation](configuration.md#voice-controls-and-answering-machine-detection) is enabled. |
+| Expire Twilio Voice Insights exports | 1 hour | Retention of [quality report downloads](admin/voice-insights.md#export-reports). |
+| Compare and expire Twilio stream events | 5 minutes | Missing records, status differences and ageing entries in [Stream events](admin/event-streams.md). |
+| Connect Twilio live caption cleanup | 1 minute | Ended sessions and expired [live captions](admin/live-voice.md). |
+
+### Check call charges
 
 Enable **Fetch Call Prices** in [settings](configuration.md#options).
 The job reads up to 20 due legs per run and stops starting requests
@@ -18,6 +29,10 @@ Open a call's **Twilio** tab to see each SID, local status, charge status,
 signed amount, currency and check times. **Recheck missing charges**
 queues another attempt for unresolved legs. It does not repeat the call.
 A late leg can move a confirmed total back to pending.
+
+![Call card showing the confirmed connectivity cost and charges for individual call legs](images/call-charges.png)
+
+*The administrator can compare each leg with the total. Use the call identifiers to investigate unexpected charges.*
 
 - A queue agent may have connected before another agent won. The local
   outcome can be canceled and the remote connection can still have a cost.
@@ -34,31 +49,26 @@ Actions** (developer mode).
 
 ## Recordings & transcription
 
-- Twilio recording webhooks (`/twilio/webhook/recordingstatus`) create
-  `connect.recording` entries; runtime start/stop from the web phone uses the
-  shared softphone recording RPCs and Twilio's Recording API.
-- **Transcription and summarization are not in this module.** OpenAI
-  transcription (Whisper + GPT summary) lives in core `connect` because it is
-  provider-agnostic. Configure it in the core settings, not here.
+A recording status callback links the Twilio recording to the call.
+Use [Recordings](admin/recordings.md) to check tracks, review redaction,
+import saved Twilio text or follow a batch transcription job. For OpenAI
+transcription and summaries, use the core Connect settings. For text during
+the call, see [Live voice](admin/live-voice.md).
 
 ### A recording plays as 0 seconds
 
-The metadata (duration, price, caller) comes from the Twilio API and is
-correct; the audio itself never arrived. The Odoo log names the URL and the
-status the store answered.
+Odoo can show a duration even when it cannot read the audio. Check the
+recording status before changing storage settings.
 
-Playback goes through the media proxy: the player asks Odoo for the file and
-Odoo fetches it, using the account credentials when Twilio requires them
-(`connect.settings.get_media_auth()`, ADR-060). Nothing extra is needed for a
-standard account.
-
-The usual cause is **External Storage** on the Twilio account (Voice >
-Settings > Recording storage): Twilio writes the audio to your own S3 bucket
-and keeps only the metadata, so the Twilio API no longer serves the file and
-the bucket rejects an unauthenticated request. Either turn External Storage
-off so Twilio stores the media, or configure
-[S3 Recording Storage](s3-recording-storage.md), which owns that setup and reads
-the audio back from the bucket.
+1. On the call's **Twilio** tab, choose **Check recordings**. Open the
+   recording and use **Refresh from Twilio** to check the media again.
+   Encrypted audio and recordings awaiting review can be unavailable.
+2. For audio stored by Twilio, check the owning account and the
+   credential's read access. For audio stored in your bucket, check
+   [S3 storage](s3-recording-storage.md), the object and its retention
+   policy. Older recordings can still be on Twilio after a switch.
+3. Check the Odoo log for the response status and record ID. Keep
+   temporary media URLs and credentials out of support tickets.
 
 ## Troubleshooting
 
@@ -66,9 +76,9 @@ the audio back from the bucket.
 |---------|-------|
 | Preview reports an API error | Check the Account SID, credentials, region and permissions. Select a smaller import scope to isolate an unavailable resource. |
 | Import or publication stops | Preview again after a failed page or a change. Apply within 15 minutes as the reviewer. Check the public HTTPS URL and webhook credentials before publication. |
-| Webhooks do nothing / log *"Twilio request is not valid!"* | Signature mismatch — confirm the Auth Token matches the account and that Odoo is reachable over the exact public HTTPS URL configured as **API URL**. |
+| Webhooks do nothing / log *"Twilio request is not valid!"* | Check the [signing method](webhooks-security.md#signature-validation), account and exact public HTTPS URL configured as **API URL**. |
 | Webhooks log *"Twilio requires HTTPS to be setup!"* | Odoo is being reached over plain HTTP. Terminate TLS in front of Odoo and use an `https://` API URL. |
-| Web phone will not register | Verify **API Key SID / Secret** in settings and that **Web Phone Enabled** is on for the user. |
+| Web phone will not register | Verify the API key pair. Check the username, domain and **Web Phone** switch under [Users](users-and-sip.md#per-user-telephony-setup). |
 | Outbound call raises *"User does not have a SIP username defined!"* | The user has no PBX (`connect_user`) profile / username. Fill in the Twilio user fields. |
 | Call prices never appear | Check **Fetch Call Prices**, account and leg status. Use **Recheck missing charges** after correcting a credential problem. |
 | Balance shows *"Balance API not available"* | The Twilio account type/region does not expose the balance endpoint; this is informational, not an error. |
@@ -94,7 +104,7 @@ the audio back from the bucket.
 ## Recover call status
 
 Use **Refresh from Twilio** on an existing call. If the call is missing
-and you do not know its SID, open **Twilio → Settings → Voice tools** as
+and you do not know its SID, open **Twilio → Configuration → Settings → Voice tools** as
 administrator. Filter by caller, destination, status, parent Call SID,
 or start and end dates. Dates include both days in UTC. Enter the same
 date twice for a single day or leave one bound open.
@@ -130,7 +140,7 @@ different SID.
   private details, open the original event in Twilio.
 - Under **Alerts**, enter a Monitor Alert SID beginning with NO. The
   alert must belong to this leg and account. The deprecated per-call
-  notification list and detail require **Twilio → Settings → Voice tools
+  notification list and detail require **Twilio → Configuration → Settings → Voice tools
   → Legacy Call Notifications** and may be unavailable on some accounts.
 - For an active browser phone, enable **Voice SDK notes** and reload the
   operator's phone. Start a subscription on the channel, send a private

@@ -6,7 +6,7 @@ a representation supported by the delivery channel.
 
 ## Find and import
 
-1. Under **Twilio Settings → Content**, choose the v2 search with or
+1. Under **Twilio → Configuration → Settings → Content**, choose the v2 search with or
    without approval status. Filter by name pattern, language or content type.
    Choose v1 for an unfiltered inventory or the mapping from legacy names.
    Search returns identifiers and metadata. It leaves local templates alone.
@@ -49,6 +49,10 @@ limits and registration requirements. A type present in the SDK, such as
 and the [card properties](https://www.twilio.com/docs/content/twiliocard).
 Keep authentication, voice permission and contact requests separate from
 all other representations.
+
+![Pickup notification template with a Confirm button, example variable and text alternative](../images/content-card.png)
+
+*Keep the same order number variable in the card and the text alternative. The composer supplies its value for each message.*
 
 ## Publish and edit
 
