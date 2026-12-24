@@ -270,10 +270,13 @@ mailbox or interactive diagram directly from a registered phone.
 
 Choose a valid pattern or an exact extension. Duplicating a numeric extension
 reserves the next free number with no destination. A published diagram cannot
-enter another published diagram through an extension. Dial queues directly
-from the phone so the carrier has assigned a call ID. The silence mailbox
+enter another published diagram through an extension. Dial queues,
+mailboxes and interactive call flows directly from the phone so the
+carrier has assigned a call ID. The silence mailbox
 is selected only when the caller actually stays silent.
 
-## Messaging routes and reports
+## Number assignments
 
-Automatic number renames leave messaging assignments unchanged. Order setup checks both messaging profiles for assistant ownership before a transfer.
+Renaming a number with Auto Sync enabled leaves its messaging assignment
+unchanged. Order setup checks both messaging profiles for assistant
+ownership before a transfer.

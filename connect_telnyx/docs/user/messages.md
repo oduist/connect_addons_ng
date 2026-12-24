@@ -210,6 +210,9 @@ An incoming call alone never enables a return call through WhatsApp.
 
 ## Messaging routes and reports
 
-SMS with note renders the template for each contact and leaves one note per recipient. Final Telnyx delivery and failure reports also update the SMS Marketing report, even after Odoo clears the queue.
+**SMS with note** fills in the template for each contact and leaves one
+note per recipient. Final Telnyx delivery and failure reports also update
+SMS Marketing, even after Odoo clears the queue.
 
-Contact shortcuts require a Connect account. Without one, the Call link uses your normal phone app. Internal notes have no Telnyx reply menu.
+Contact shortcuts require a Connect account. Without one, the Call link
+uses your normal phone app. Internal notes have no Telnyx reply menu.
