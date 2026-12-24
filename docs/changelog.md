@@ -1,9 +1,3 @@
----
-title: Changelog
-hide:
-  - navigation
----
-
 # Changelog
 
 Changes are grouped by the month they reached the `19.0` branch. Each module

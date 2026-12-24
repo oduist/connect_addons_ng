@@ -1,4 +1,4 @@
-# 059 — Connect Book reads the MkDocs tree
+# 059 — Connect Book and Fumadocs share module guides
 
 ## Status
 
@@ -6,38 +6,19 @@ Accepted.
 
 ## Context
 
-`connect_book` was written in `connect_addons`, where every module keeps a
-flat `doc/` folder holding exactly three files — `user_guide.md`,
-`admin_guide.md`, `tech_spec.md` — plus a `doc/changes/YYYY-MM-DD.md`
-timeline. The model reads those file names directly, and the client action is a
-one-page-per-module viewer.
+The earlier Connect Book expected one file per audience in a flat `doc/`
+folder. Connect NG splits each guide into pages under `<module>/docs/`.
+Maintaining a second copy would let the Odoo and public guides drift apart.
+Flattening the guides would lose their navigation, page links and audience
+boundaries.
 
-`connect_addons_ng` has no such folder. Documentation here lives in
-`<module>/docs/` as a tree of pages, listed and titled by a per-module
-`mkdocs.yml`, and the root `mkdocs.yml` aggregates all of them into the public
-documentation site through `mkdocs-monorepo-plugin` (ADR-050). Seventy-three
-pages across twenty-six modules, written against `pymdownx` — admonitions,
-content tabs — and cross-linking each other by relative `.md` file name.
+## Publication
 
-Porting the module verbatim would therefore need a second documentation tree,
-written and maintained in parallel with the one the site is built from.
-
-## Options considered
-
-**A. Port verbatim; write `doc/user_guide.md` and `doc/admin_guide.md` per
-module.** Almost no code change. But it creates two documentation trees over
-one product, with nothing keeping them in step. Everyone who edits a page has
-to remember to edit its twin, and the day someone forgets, the Book and the
-site disagree — with no test able to tell which one is right. Rejected.
-
-**B. Migrate the repository to the flat `doc/` layout and drop MkDocs.** One
-source of truth, and the module ports unchanged. But it throws away the
-documentation site, its Aurora theme and its navigation, to spare a parser.
-Rejected.
-
-**C. Teach `connect.book` to read `<module>/docs/` and `<module>/mkdocs.yml`.**
-One source, two readers: MkDocs builds the site, `connect.book` serves the same
-files inside Odoo. Chosen.
+Fumadocs is the only public documentation site. Its importer discovers
+each module's `mkdocs.yml` directly. We retain this filename because it is
+part of the navigation contract shared with installed Odoo modules.
+Both readers discover pages without a site-wide navigation file.
+The public release comes from `19.0` through `/publish-connect-docs`.
 
 ## Decision
 
@@ -55,9 +36,8 @@ files inside Odoo. Chosen.
   `docs/admin/` or `docs/user/` path prefix; else administrator. The default is
   the narrower audience, so a page never becomes readable to more people
   because nobody classified it.
-- The Markdown renderer gains the two MkDocs constructs the documentation
-  actually uses: `!!!` admonitions and `=== "Label"` content tabs. Tabs render
-  as stacked labelled panels — a documentation page carries no JavaScript, and
+- The Markdown renderer supports `!!!` admonitions and `=== "Label"` content
+  tabs. Tabs render as stacked labelled panels — a documentation page carries no JavaScript, and
   in a manual every variant is worth reading anyway.
 - Cross-page `.md` links are rewritten server-side into `data-book-page` page
   ids, which the client action turns into a jump within the viewer. A link
@@ -92,8 +72,8 @@ HTML attributes, link targets or inline image bytes.
 
 ## Consequences
 
-- Editing a documentation page updates the site and the Book at once. There is
-  no export step and no second tree to keep in sync.
+- An edit reaches the Book when the module files are updated and the public
+  portal on its next release.
 - The `nav` of a module's `mkdocs.yml` is now load-bearing beyond the site: it
   decides page titles, page order, and — through its section names — who may
   read a page. That contract is documented in
@@ -114,7 +94,7 @@ HTML attributes, link targets or inline image bytes.
 
 Keep Markdown and the module nav as the authoring contract. Odoo must
 work offline without a Node build or executing JSX from installed addons.
-The public site can use Fumadocs through a build-time adapter. Only NG
+The public site uses Fumadocs through a build-time adapter. Only NG
 module docs belong on connect.docs.oduist.com. Mintlify and other products
 have independent lifecycles.
 

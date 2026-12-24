@@ -9,7 +9,7 @@ Modular telephony integration platform for Odoo with a technology-agnostic core 
 ## Modules
 
 - **`connect`** — Technology-agnostic core: the shared call/message ledger (`connect.call`, `connect.channel`, `connect.recording`, `connect.message`), PBX people (`connect.user`), common settings, OpenAI transcription/summarization, partner integration. **Never imports provider-specific code and holds NO PBX-configuration models.**
-- **`connect_book`** — the documentation, served inside Odoo (ADR-059). `connect.book` is an abstract model that reads every installed `connect*` module's own `docs/` folder and its `mkdocs.yml` `nav` — the same source the documentation site is built from — and assembles two client actions: **User Guide** (`connect.group_user`) and **Admin Guide** (`connect.group_admin`). A page's audience comes from an explicit `Admin Guide:`/`User Guide:` nav section, else the `docs/admin/` or `docs/user/` path prefix, else admin. Ships a dependency-free Markdown renderer covering the MkDocs subset in use (`!!!` admonitions, `=== "tabs"`). **Documentation** submenu under the Connect app. Depends `['connect', 'web']`.
+- **`connect_book`** — Serves the same Markdown pages as Fumadocs inside Odoo (ADR-059). `connect.book` reads each installed module's `docs/` and `mkdocs.yml` navigation. The **Documentation** action combines the User Guide (`connect.group_user`) and Admin Guide (`connect.group_admin`). An explicit guide section sets the audience, followed by the `docs/admin/` or `docs/user/` path prefix. Unclassified pages default to admin. The dependency-free renderer supports admonitions and tabs. Depends on `connect` and `web`.
 - **`connect_twilio`** — Twilio integration. Owns its PBX configuration: `connect.twilio.{exten,callflow,callflow_choice,number,outgoing_callerid,user_callflow,message_configuration,twiml,domain}`, WhatsApp, sms.composer, webhook handlers, Twilio Voice JS SDK phone widget. **Twilio** submenu under the Connect app (incl. Messages). Also carries **S3 recording storage** (Twilio External S3 Storage; formerly the separate `connect_s3` module, ADR-060): extends `connect.settings` (AWS config, bucket provisioning via lazily imported boto3, Twilio AWS credential management) and `connect.recording` (read media back from S3, `recording_expired`), and subclasses the core media controller. Twilio writes recordings into the customer's bucket itself; Odoo only configures and reads. Mixed mode: pre-switch recordings stay on Twilio. Menu under Connect → Configuration → **S3 Storage**.
 - **`connect_freeswitch`** — FreeSWITCH integration. Owns `connect.freeswitch.{exten,callflow,callflow_choice,number,endpoint,outgoing_callerid}` plus gateways/routes/FIFO/parking/firewall, Verto WebRTC client, XML dialplan generation. **FreeSWITCH** submenu under the Connect app.
 - **`connect_freeswitch_website`** — website widgets for FreeSWITCH number working schedules (ADR-037): Phone Status and Phone Opening Hours snippets + public JSON endpoints under `/freeswitch/schedule/*`. The only module that may depend on `website`; not auto-installed. Core `connect` owns the schedule engine (`connect.schedule` on top of `resource.calendar`).
@@ -108,7 +108,7 @@ Config:  _name = 'connect.<provider>.<noun>' → fully owned by the provider mod
 - `specs/connect_hindsight.md` — Hindsight base module spec (outbox/inbox contract, capture, backfill, controllers, deploy sidecar)
 - `specs/connect_hindsight_sale.md` — Hindsight Sale domain module spec (sale/invoice/payment events, payment digest)
 - `specs/connect_book.md` — Book module spec (docs discovery, nav contract, audiences, client actions)
-- `<module>/docs/{user,admin}/` + `<module>/mkdocs.yml` — user and admin documentation, aggregated into one MkDocs site whose home page lives in `docs/` (the Aurora theme installs from `docs/requirements.txt`, see `specs/docs_site.md`) and served inside Odoo by `connect_book`
+- `<module>/docs/` + `<module>/mkdocs.yml` — shared sources for the [Fumadocs portal](https://connect.docs.oduist.com/) and Connect Book. The portal imports module navigation directly. See `specs/docs_site.md` and `portal/README.md`.
 
 ## Version Compatibility
 
@@ -340,7 +340,11 @@ When making code changes, **always** keep these in sync:
 
 If a code change adds, removes, or modifies a feature, the corresponding documentation and spec files must be updated in the same commit.
 
-A new page also needs an entry in its module's `mkdocs.yml` `nav`: both the documentation site and `connect_book` discover pages only through it (see `specs/connect_book.md`).
+List new pages in the module's `mkdocs.yml` under `nav`. Fumadocs and
+`connect_book` both read that list. Register new providers and integrations
+in `connect_book/static/src/book/catalog.js`. See `specs/connect_book.md`.
+Run `npm ci` and `npm run build` in `portal/` to verify the static site.
+Public releases use `/publish-connect-docs` from upstream `19.0`.
 
 # Testing
 
