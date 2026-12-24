@@ -32,6 +32,14 @@ class Employee(models.Model):
         'Employee verification phone', groups=ADMIN, copy=False, index=True,
         help='Unique international number including +. Clear to disable voice sign-in.')
 
+    def write(self, vals):
+        changed = self.filtered(lambda row: row.user.id != vals['user']) if 'user' in vals else self.browse()
+        result = super().write(vals)
+        if changed:
+            # A new owner must enroll separately, even if a form resubmits the old phone.
+            changed.sudo().write({'telnyx_employee_phone': False})
+        return result
+
     @api.constrains('telnyx_employee_phone')
     def _check_employee_phone(self):
         for row in self.sudo():
@@ -106,7 +114,7 @@ class EmployeeCall(models.Model):
             try:
                 response = self.env['connect.settings']._telnyx_api_request(
                     'POST', 'verifications/%s/actions/verify' % check['sid'], payload={'code': code}, timeout=3)
-                result = response.get('data') if isinstance(response, dict) else None
+                result = response.get('data') if not has_errors(response) else None
                 accepted = (isinstance(result, dict) and result.get('response_code') == 'accepted'
                             and result.get('phone_number') == employee.telnyx_employee_phone
                             and check['until'] > stamp())

@@ -22,6 +22,26 @@ test('refresh follows a changed deadline without dropping notes or resubmitting 
     await agenda.change('reschedule', agenda.current)
 })
 
+test('refresh discards the previous recipient’s draft when the partner or phone changes', async () => {
+    const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
+        Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})},
+    })
+    let row = {id: 7, partner_id: 1, number: '501', date: '2026-01-10'}
+    const agenda = Object.assign(Object.create(Agenda.prototype), {
+        sequence: 0, state: {rows: [], drafts: {}},
+        orm: {call: async () => ({rows: [row], methods: []})},
+    })
+    await agenda.load()
+    for (const change of [{partner_id: 2}, {number: '502'}]) {
+        Object.assign(agenda.draft, {result: 'Private notes', follow: true, task: 'Quote'})
+        row = {...row, ...change}
+        await agenda.load()
+        assert.equal(agenda.draft.result, '')
+        assert.equal(agenda.draft.follow, false)
+        assert.equal(agenda.draft.task, '')
+    }
+})
+
 test('an agenda without a calling provider still allows rescheduling', async () => {
     const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
         Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})}, _t: text => text,

@@ -143,7 +143,7 @@ class TeXMLApp(models.Model):
                 debug(self, 'TeXML app {} updated.'.format(self.name))
                 return application.data
             except Exception as e:
-                if 'not found' in str(e).lower() or '404' in str(e):
+                if getattr(e, 'status_code', None) == 404:
                     debug(self, 'TeXML app {} not found by sid {}, creating new app.'.format(
                         self.name, self.sid))
                     return self.create_telnyx_app(client)
@@ -153,22 +153,28 @@ class TeXMLApp(models.Model):
             debug(self, 'No current SID for TeXML app {}, creating new app.'.format(self.name))
             return self.create_telnyx_app(client)
 
+    @api.ondelete(at_uninstall=False)
+    def _check_domain_application(self):
+        if self.env['connect.telnyx.domain'].sudo().search_count([('application', 'in', self.ids)], limit=1):
+            raise ValidationError('Assign a different application to the SIP domain before deleting this one.')
+
     def unlink(self):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         self._check_sid_owner()
-        for rec in self:
-            if rec.sid:
-                try:
-                    client.texml_applications.delete(rec.sid)
-                except Exception as e:
-                    if 'not found' in str(e).lower() or '404' in str(e):
-                        logger.warning('Cannot delete app %s in Telnyx, not found', rec.name)
-                    else:
-                        raise
-        return super().unlink()
+        targets = [(rec.sid, rec.name) for rec in self if rec.sid]
+        # Let Odoo check permissions, ondelete hooks and all references first.
+        result = super().unlink()
+        for sid, name in targets:
+            try:
+                client.texml_applications.delete(sid)
+            except Exception as e:
+                if getattr(e, 'status_code', None) != 404:
+                    raise
+                logger.warning('Cannot delete app %s in Telnyx, not found', name)
+        return result
 
     @api.model
     def sync(self):

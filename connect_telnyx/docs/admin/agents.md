@@ -468,3 +468,7 @@ With Telnyx Website installed, a separate Employee Assistant can use
 choose allowed employees and set the Sales Desk assistant on the website
 number. Publish the assistant again after changing sign-in modes. This mode
 does not use a Verify profile and cannot send email.
+
+## Reassigning an employee
+
+Changing the Odoo user clears the employee verification phone. Enroll the new employee's own number after reassignment. A verification response containing an error cannot authorize access or an action. Preview voices at speeds from 0.5 to 1.5. Changing the voice, speed or greeting discards a pending preview. Check the active rollout in Telnyx if ending it reports an error.

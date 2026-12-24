@@ -41,7 +41,7 @@ class Lead(models.Model):
     telnyx_offers = fields.Many2many(
         'connect.message', string='Product offers', compute='_compute_telnyx_offers', groups=ACCESS)
 
-    @api.depends('company_id')
+    @api.depends('company_id', 'partner_id', 'phone_normalized', 'active')
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     def _compute_telnyx_offers(self):
         rows = self.env['connect.message'].search([
@@ -49,7 +49,7 @@ class Lead(models.Model):
             ('telnyx_offer_company', '=', self.env.company.id), ('telnyx_offer_mode', '!=', False)])
         for lead in self:
             lead.telnyx_offers = rows.filtered(
-                lambda row: row.res_id == lead.id and row.telnyx_offer_company == lead.company_id)
+                lambda row: row.res_id == lead.id and row.sudo()._current_offer_lead())
 
     def _offer_phone(self):
         self.ensure_one()

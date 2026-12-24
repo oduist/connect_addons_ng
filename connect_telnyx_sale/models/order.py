@@ -79,14 +79,15 @@ class OrderChannel(models.Model):
         if (not call or not call.partner or not assistant or not assistant.order_status_enabled
                 or assistant._sales_leg(self.sid) != self):
             return False
+        if withdrawal:
+            # The panel checks the original buyer, order, user and call binding.
+            # A temporary phone change or overlapping call must not hide revocation.
+            return True
         company = assistant.sales_company_id
         source = assistant.with_context({}, allowed_company_ids=[company.id])
         partner, count = source._strict_partner_match(self.caller, company)
         if count != 1 or partner != call.partner:
             return False
-        if withdrawal:
-            # An overlapping call suspends disclosure but must not hide revocation.
-            return True
         # A failed child Dial can also hide a second live call for this buyer.
         others = self.env['connect.call'].sudo().search([
             ('id', '!=', call.id), ('telnyx_logged', '=', True), ('direction', '=', 'incoming'),

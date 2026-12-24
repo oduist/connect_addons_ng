@@ -135,6 +135,24 @@ class TestNumberComments(TelnyxTestCommon):
         self.order._change(state='succeeded')
         self.assertFalse(self.order.carrier_comments()['signature'])
 
+    def test_nested_error_is_not_a_carrier_acknowledgement(self):
+        thread = self.order.carrier_comments()
+
+        def ambiguous(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if method == 'POST':
+                result['data']['errors'] = ['denied']
+            return result
+
+        self.request.side_effect = ambiguous
+        self.assertFalse(self.send(thread))
+        self.assertTrue(self.order.reply_pending_at)
+        self.assertFalse(self.order.carrier_comments()['signature'])
+        self.assertNotIn('comment_sent', self.order.event_ids.mapped('kind'))
+        with self.assertRaises(UserError):
+            self.send(thread)
+        self.assertEqual(len(self.posts), 1)
+
     def test_timeout_keeps_a_claim_until_manual_review(self):
         thread = self.order.carrier_comments()
         self.failure = True

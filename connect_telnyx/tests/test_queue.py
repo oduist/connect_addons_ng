@@ -601,8 +601,12 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertFalse(self.first.telnyx_reserved_call)
 
     def test_device_status_does_not_expose_credentials(self):
-        self.registration.return_value = {'registered': False, 'sip_username': 'private'}
         desk = self.queue.with_user(self.first.user)
+        self.assertEqual(desk.my_queues(True)['devices'], {'client': 'online'})
+        for registered in (True, False):
+            self.registration.return_value = {'registered': registered, 'errors': ['request failed']}
+            self.assertEqual(desk.my_queues(True)['devices'], {'client': 'unknown'})
+        self.registration.return_value = {'registered': False, 'sip_username': 'private'}
         self.assertEqual(desk.my_queues(True)['devices'], {'client': 'offline'})
         self.registration.side_effect = ValidationError('Unavailable')
         self.assertEqual(desk.my_queues(True)['devices'], {'client': 'unknown'})

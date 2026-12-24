@@ -9,7 +9,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .number_order import FINAL, INTERNAL, ORDER, REF, _internal
-from .utils import complete_page
+from .utils import complete_page, has_errors
 
 REQUIREMENT = ORDER + '.requirement'
 KINDS = [('textual', 'Text'), ('document', 'Document'), ('address', 'Address'),
@@ -29,7 +29,7 @@ def _request(settings, method, path, values=None, params=None, *, envelope=False
     """No carrier-provided error text or submitted values in exception chains."""
     try:
         data = settings._telnyx_api_request(method, path, payload=values, params=params, timeout=16)
-        if not isinstance(data, dict) or data.get('errors'):
+        if has_errors(data):
             raise ValueError()
         return data if envelope else data.get('data', data)
     except (UserError, KeyError, TypeError, AttributeError, ValueError):
@@ -67,7 +67,7 @@ def _previous(settings, path, reference):
     response = _request(settings, 'GET', path, params=params, envelope=True)
     matches = response.get('data')
     if (not isinstance(matches, list) or not complete_page(response, matches)
-            or any(not isinstance(row, dict) or row.get('customer_reference') != reference for row in matches)):
+            or any(has_errors(row) or row.get('customer_reference') != reference for row in matches)):
         raise UserError('Unable to verify previous submissions.')
     if len(matches) > 1:
         raise UserError('Several carrier records share this reference. Review them in the carrier portal.')

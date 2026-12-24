@@ -956,8 +956,6 @@ class Settings(models.Model):
                 flow = exten._stored_dst().sudo()
                 if flow.ring_group:
                     raise ValidationError('Dial the ring group call flow directly from your phone.')
-                if flow.voicemail_enabled and flow.mailbox_id and not flow.ring_users and not flow.gather_input:
-                    raise ValidationError('Dial this mailbox call flow directly from your phone.')
                 version = flow.published_version_id
                 if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
                     raise ValidationError('Dial the call flow extension directly from your phone.')

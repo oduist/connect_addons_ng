@@ -173,7 +173,9 @@ class TestWebsiteCalls(TelnyxTestCommon):
             self.assertFalse(self.sessions._reserve(self.site, self.number, 'another', 'address', 'other'))
 
     def test_ambiguous_inbound_number_is_not_published(self):
-        self.number.copy({'phone_number': self.number.phone_number, 'sid': 'ambiguous-did'})
+        # Simulate a legacy conflict that predates the active route constraint.
+        with patch.object(type(self.number), 'search_count', return_value=0):
+            self.number.copy({'phone_number': self.number.phone_number, 'sid': 'ambiguous-did'})
         self.assertFalse(self.site._telnyx_route())
         self.assertEqual(self.sessions._open(self.site, 'browser', 'address'), {'error': 'unavailable'})
 
@@ -254,6 +256,9 @@ class TestWebsiteCalls(TelnyxTestCommon):
             self.assertEqual(self.guest._issue(), 'old-guest')
             name = api.call_args.kwargs['payload']['name']
         self.assertEqual(self.guest.installation, self.settings._telnyx_installation_key())
+        self.guest.installation = 'old-verified-binding'
+        self.settings._telnyx_rotate_pending('old-verified-binding', self.settings._telnyx_installation_key())
+        self.assertEqual(self.guest.installation, self.settings._telnyx_installation_key())
         self.settings.set_param('telnyx_website_connection', '451230001')
         foreign = self.guest.copy({'ticket': 'other-account', 'connection': CONNECTION,
                                    'credential_id': 'foreign', 'sip_username': 'visitor',
@@ -310,6 +315,25 @@ class TestWebsiteCalls(TelnyxTestCommon):
                 root = base.rstrip('/') + '/telnyx/webhook/website/'
                 self.assertEqual(payload['Url'], root + 'voice')
                 self.assertEqual(payload['StatusCallback'], root + 'status')
+
+    def test_invite_cannot_reuse_call(self):
+        self.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})
+        second = self.guest.copy({'ticket': 'different', 'connection': CONNECTION, 'sip_username': 'guest-B'})
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}):
+            self.assertIn('invite', self.guest._invite())
+            self.assertEqual(second._invite(), {'error': 'unavailable'})
+        self.assertFalse(second.sid)
+        self.assertEqual(self.sessions.search([('sid', '=', 'v3:guest')]), self.guest)
+
+    def test_website_removal_must_keep_cleanup_reference(self):
+        other = self.env['website'].create({'name': 'Temporary site'})
+        guest = self.guest.copy({'ticket': 'temporary', 'website_id': other.id, 'credential_id': 'pending'})
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            other.unlink()
+        self.assertEqual(guest.credential_id, 'pending')
+        guest.credential_id = False
+        other.unlink()
+        self.assertTrue(self.site.exists())
 
     def test_single_use_and_fixed_destination(self):
         self.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})

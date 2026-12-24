@@ -69,6 +69,12 @@ class Message(models.Model):
             raise AccessError('Product offer receipts are read-only.')
         return super().write(vals)
 
+    def copy_data(self, default=None):
+        self.check_access('read')
+        if self.filtered('telnyx_offer_mode'):
+            raise ValidationError('Product offer receipts cannot be duplicated. Prepare a new offer in CRM.')
+        return super().copy_data(default=default)
+
     def action_retry(self):
         if self.filtered('telnyx_offer_mode'):
             raise ValidationError('Review the delivery in Telnyx before preparing a new offer in CRM.')

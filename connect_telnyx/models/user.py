@@ -602,23 +602,25 @@ class User(models.Model):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         company = call._telnyx_route_company()
-        parent = call.channels.filtered(lambda leg: leg.sid == request.get('CallSid'))[:1]
+        phones = params.get('reachable', {}).get('sip')
+        if 'sip' in devices and phones is None:
+            phones = self._telnyx_usernames('sip', company)
+        uris = []
+        for device in devices:
+            if device == 'client':
+                uris.append(self._telnyx_client_uri(request, params))
+            else:
+                uris.extend(self._telnyx_credential_uri(username) for username in phones)
         attrs = self.env['connect.settings']._telnyx_dial_recording(
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
-            policy=parent.telnyx_capture_policy)
+            policy=call._telnyx_prepare_offer(request.get('CallSid'), uris))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or callback_url(
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
-        phones = params.get('reachable', {}).get('sip')
-        if 'sip' in devices and phones is None:
-            phones = self._telnyx_usernames('sip', company)
-        for device in devices:
-            uris = ([self._telnyx_client_uri(request, params)] if device == 'client' else [
-                self._telnyx_credential_uri(username) for username in phones])
-            for uri in uris:
-                dial.sip(uri, statusCallbackEvent='initiated answered completed',
-                         statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'))
+        for uri in uris:
+            dial.sip(uri, statusCallbackEvent='initiated answered completed',
+                     statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'))
         response.append(dial)
 
     @api.private

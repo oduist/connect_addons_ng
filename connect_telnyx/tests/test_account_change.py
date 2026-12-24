@@ -216,6 +216,18 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(self.remote.recording_attachment)
         self.assertTrue(self.remote.media_url)
 
+    def test_key_rotation_preserves_pending_receipts_only_for_same_installation(self):
+        self.request.return_value = {'data': {'organization_id': 'old'}}
+        previous = self.settings._telnyx_installation_key()
+        delivery = self.env['connect.telnyx.delivery'].sudo()
+        row, foreign = delivery.create([{'installation': key, 'sid': key, 'payload': {'id': key}}
+                                        for key in (previous, 'foreign')])
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(self.change())
+        self.assertNotEqual(previous, self.settings._telnyx_installation_key())
+        self.assertEqual(row.installation, self.settings._telnyx_installation_key())
+        self.assertEqual(foreign.installation, 'foreign')
+
     def test_key_rotation_skips_reset(self):
         self.request.return_value = {'data': {'organization_id': 'old'}}
         preview = self.change()

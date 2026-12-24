@@ -161,7 +161,8 @@ class QuotationAssistant(models.Model):
 
     def _quote_values(self, order, position):
         return {'position': position, 'reference': order.name, 'customer': order.partner_id.display_name,
-                'date': fields.Date.to_string(order.date_order), 'valid_until': fields.Date.to_string(order.validity_date),
+                'date': fields.Date.to_string(fields.Datetime.context_timestamp(order, order.date_order)),
+                'valid_until': fields.Date.to_string(order.validity_date),
                 'total': order.amount_total, 'currency': order.currency_id.name, 'salesperson': order.user_id.name}
 
 

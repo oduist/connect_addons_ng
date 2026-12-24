@@ -69,6 +69,38 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         return {'data': {'response_code': 'accepted' if payload['code'] == code else 'rejected',
                          'phone_number': self.call.caller}}
 
+    def test_employee_reassignment_requires_reenrollment(self):
+        replacement = new_test_user(self.env, login='quote-next',
+                                    groups='sales_team.group_sale_salesman,connect.group_user')
+        self.employee.with_context(skip_telnyx_sync=True).write({'user': replacement.id})
+        self.assertFalse(self.employee.telnyx_employee_phone)
+        self.assertFalse(self.tool('request_employee_verification')['ok'])
+        self.assertFalse(self.tool('list_pending_quotations')['ok'])
+        self.assertEqual(len(self.verifications), 1)
+        self.employee.telnyx_employee_phone = '+12025550199'
+        self.call.caller = self.employee.telnyx_employee_phone
+        self.leg.caller = self.call.caller
+        self.call._store_voice_state(telnyx_employee_session=False)
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='012345')['ok'])
+
+    def test_sms_error_cannot_authorize_email(self):
+        self.tool('send_quotation', **self.selection)
+        self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        result = {'data': {'response_code': 'accepted', 'phone_number': self.call.caller, 'errors': ['refused']}}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=result):
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+
+    def test_quote_date_in_employee_timezone(self):
+        self.user.tz = 'America/New_York'
+        for hour, day in ((0, '09'), (6, '10')):
+            self.order.date_order = f'2026-03-10 {hour:02}:30:00'
+            result = self.tool('list_pending_quotations')
+            details = self.tool('get_quotation_details', selection=result['selection'], position=1)
+            for row in (result['quotations'][0], details):
+                self.assertEqual(row['date'], '2026-03-' + day)
+                self.assertEqual(row['valid_until'], fields.Date.to_string(self.order.validity_date))
+
     def test_list_filters_and_tool_defaults(self):
         tool = next(t['webhook'] for t in self.assistant._employee_tools()
                     if t['webhook']['name'] == 'list_pending_quotations')

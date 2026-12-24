@@ -268,7 +268,7 @@ class FlowRouting(models.Model):
             return hangup()
         settings = self.env['connect.settings']
         base = settings.get_param('api_url')
-        attrs = settings._telnyx_dial_recording(self.flow_id.record_calls)
+        attrs = settings._telnyx_dial_recording(self.flow_id.record_calls, policy=parent.telnyx_capture_policy)
         response = VoiceResponse()
         dial = Dial(callerId=cid, timeout=30, timeLimit=settings.get_param('call_duration_limit'), **attrs)
         dial.number(number, statusCallbackEvent='initiated answered completed',

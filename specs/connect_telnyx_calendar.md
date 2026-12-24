@@ -142,3 +142,5 @@ passes matching results through the normal signed reminder handler.
 A reminder cannot claim an existing message or booking SID. An ambiguous submission remains under review.
 
 Booking validation covers both appointment settings and changes to receptionist mode.
+
+The reminder stores its planning time. Out-of-order STOP events revoke earlier reminders without overwriting a later START. Existing rows without planning time use the booking creation date.

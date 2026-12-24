@@ -59,7 +59,8 @@ class UserCallflowCall(models.Model):
             attempt = self.create({
                 'call': call.id, 'callflow': (eligible or callflows)[0].id,
                 'sip_phones': reachable.get('sip'),
-                'parallel_devices': ','.join(eligible.mapped('callflow_type')),
+                # A fully offline parallel attempt also exhausted every phone.
+                'parallel_devices': ','.join((eligible or callflows).mapped('callflow_type')),
                 'outcome': False if eligible else 'offline',
             })
             return attempt if eligible else self.browse()

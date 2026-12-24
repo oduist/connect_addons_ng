@@ -5,7 +5,7 @@ import {AutoComplete} from "@web/core/autocomplete/autocomplete"
 import {_t} from "@web/core/l10n/translation"
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
-import {Component, onWillStart, onWillUnmount, useEffect, useState} from "@odoo/owl"
+import {Component, onWillStart, useEffect, useState} from "@odoo/owl"
 import {standardFieldProps} from "@web/views/fields/standard_field_props"
 
 export class TelnyxVoiceField extends Component {
@@ -25,7 +25,7 @@ export class TelnyxVoiceField extends Component {
         this.state = useState({displayValue: this.rawValue, revision: 0, playing: false})
         this.audio = null
         onWillStart(() => this.loadDisplayValue())
-        onWillUnmount(() => this.stopSample())
+        useEffect(() => () => this.stopSample(), () => [this.props.record, ...this.sampleParams])
         useEffect(
             (voiceId) => {
                 if (voiceId !== this.state.voiceId) {
@@ -102,6 +102,7 @@ export class TelnyxVoiceField extends Component {
     }
 
     async selectOption(option) {
+        this.stopSample()
         this.state.displayValue = this.formatOption(option)
         this.state.voiceId = option.value
         await this.props.record.update({[this.props.name]: option.value})
@@ -114,11 +115,21 @@ export class TelnyxVoiceField extends Component {
     }
 
     stopSample() {
+        this.pendingSample = null
         if (this.audio) {
             this.audio.pause()
             this.audio = null
         }
         this.state.playing = false
+    }
+
+    get sampleParams() {
+        const {record, speedField, textField} = this.props
+        return [
+            this.rawValue,
+            speedField ? record.data[speedField] : 1,
+            textField ? record.data[textField] || false : false,
+        ]
     }
 
     /**
@@ -131,23 +142,31 @@ export class TelnyxVoiceField extends Component {
             return
         }
         this.stopSample()
+        const params = this.sampleParams
+        const speed = params[1]
+        if (!Number.isFinite(speed) || speed < 0.5 || speed > 1.5) {
+            this.notification.add(_t("Voice speed must be between 0.5 and 1.5."), {type: "warning"})
+            return
+        }
         this.state.playing = true
-        const speed = this.props.speedField
-            ? this.props.record.data[this.props.speedField] || 1.0
-            : 1.0
-        const text = this.props.textField
-            ? this.props.record.data[this.props.textField] || false
-            : false
+        this.pendingSample = params
         let result
         try {
             result = await this.orm.call(
                 this.props.record.resModel,
                 "telnyx_preview_voice",
-                [this.rawValue, speed, text]
+                params
             )
         } catch (error) {
-            this.state.playing = false
+            if (this.pendingSample !== params) return
+            this.stopSample()
             throw error
+        }
+        if (this.pendingSample !== params) return
+        this.pendingSample = null
+        if (this.sampleParams.some((value, i) => value !== params[i])) {
+            this.stopSample()
+            return
         }
         const audio = new Audio(`data:audio/mpeg;base64,${result.audio}`)
         this.audio = audio

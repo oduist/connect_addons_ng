@@ -118,6 +118,25 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             self.agenda.telnyx_agenda_finish(key, revision, 'Duplicate', 'Send quote', str(self.tomorrow))
         self.assertTrue(self.contact.message_ids.filtered(lambda msg: 'Agreed on delivery' in (msg.body or '')))
 
+    def test_activity_history_and_manual_logs_follow_the_recipient(self):
+        def log(number, direction):
+            return self.agenda.telnyx_log_call(
+                number, direction, 'completed', 4, 'Notes', activity_id=self.row.id,
+                revision=self.plan()['revision'])
+
+        original = log(self.number, 'incoming')
+        other = self.env['res.partner'].create({'name': 'New recipient', 'phone': self.number})
+        self.row.res_id = other.id
+        self.assertFalse(self.plan()['call'])
+        replacement = log(self.number, 'outgoing')
+        self.assertEqual(self.plan()['call']['id'], replacement)
+        self.row.res_id = self.contact.id
+        self.assertEqual(self.plan()['call']['id'], original)
+        self.contact.phone = '+48221811005'
+        self.assertFalse(self.plan()['call'])
+        changed = log(self.contact.phone, 'outgoing')
+        self.assertEqual(self.plan()['call']['id'], changed)
+
     def test_unanswered_incoming_log_stays_linked_after_rescheduling(self):
         for result in ('busy', 'no-answer'):
             with self.subTest(result=result):

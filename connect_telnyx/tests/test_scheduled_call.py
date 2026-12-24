@@ -553,7 +553,9 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             event.action_submit()
             self.assertEqual(event.sender, self.caller.number)
             self.assertEqual(event.state, 'review')
-        numbers.create(dict(values, sid='ambiguous'))
+        # Simulate a legacy conflict that predates the active route constraint.
+        with patch.object(type(numbers), 'search_count', return_value=0):
+            numbers.create(dict(values, sid='ambiguous'))
         with self.assertRaises(UserError):
             self.Events.create(self.values).action_submit()
         self.provider.assert_not_called()

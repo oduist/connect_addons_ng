@@ -130,10 +130,13 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(UserError):
                 self.test.action_stop_rollout()
             req.assert_called_once()
-        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {'errors': ['refused']}]):
-            with self.assertRaises(ValidationError):
-                self.test.action_stop_rollout()
-        self.assertTrue(self.test.deployment)
+        original = self.test.deployment, self.test.request_key
+        for error in ({'errors': ['refused']}, {'error': 'refused'}, {'data': {'error': 'refused'}}):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, error]) as req:
+                with self.assertRaises(ValidationError):
+                    self.test.action_stop_rollout()
+                self.assertEqual(req.call_args.args[0], 'DELETE')
+            self.assertEqual((self.test.deployment, self.test.request_key), original)
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {}]) as req:
             self.test.action_stop_rollout()
             self.assertEqual(req.call_args.args[0], 'DELETE')

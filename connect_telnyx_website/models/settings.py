@@ -17,6 +17,11 @@ class Settings(models.Model):
         help='Use a separate Telnyx credential connection for website calls. '
              'Enable outbound call parking and leave the outbound voice profile and webhooks empty.')
 
+    def _telnyx_rotate_pending(self, previous, current):
+        super()._telnyx_rotate_pending(previous, current)
+        self.env['connect.telnyx.website.session'].sudo().search([
+            ('installation', '=', previous), ('credential_id', '!=', False)]).write({'installation': current})
+
     def _telnyx_reset_bindings(self):
         result = super()._telnyx_reset_bindings()
         self.telnyx_website_connection = False

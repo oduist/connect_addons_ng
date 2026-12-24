@@ -45,10 +45,18 @@ class SmsDispatch(models.Model):
         if not wizard.id:
             raise UserError('Save the request before submitting it.')
         key = 'wizard:%s:%s' % (wizard._name, wizard.id)
-        warning = 'Check this request in Telnyx before opening a new wizard.'
+        self._reserve_request(key, 'Check this request in Telnyx before opening a new wizard.')
+
+    @api.model
+    def _reserve_request(self, key, warning, retry=None, profile=None):
         try:
             with self.env.registry.cursor() as cr:
                 dispatch = api.Environment(cr, SUPERUSER_ID, {})[self._name]
+                if retry:
+                    if retry._retry_exclusions() == 'check':
+                        dispatch._check_exclusions(retry.to_number, {})
+                    if dispatch.env['connect.telnyx.sms.consent']._send_blocked(retry.to_number, profile):
+                        raise UserError('The recipient opted out of SMS.')
                 if dispatch.search_count([('sms_uuid', '=', key)], limit=1):
                     raise UserError(warning)
                 dispatch.create({'sms_uuid': key})
@@ -70,6 +78,11 @@ class SmsDispatch(models.Model):
     @api.model
     def _reserve(self, recipient, profile):
         if self.env.context.get('telnyx_batch') is not MASS_SMS:
+            retry = self.env.context.get('telnyx_retry')
+            if isinstance(retry, models.BaseModel):
+                retry.ensure_one()
+                self._reserve_request('retry:%s' % retry.id, REPLAY, retry, profile)
+                return None
             self._reserve_wizard(self.env.context.get('telnyx_single'))
             return None
         uuid = self.env.context['telnyx_sms_uuid']

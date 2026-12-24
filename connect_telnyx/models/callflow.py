@@ -321,6 +321,7 @@ class CallFlow(models.Model):
                 response.append(self._build_dial(
                     api_url, caller_id, uris,
                     f'telnyx/webhook/callflow/{self.id}/salesperson_action',
+                    capture_policy=call._telnyx_prepare_offer(request.get('CallSid'), uris),
                     answerOnBridge=True,
                 ))
                 debug(self, pretty_xml(str(response)))
@@ -366,7 +367,8 @@ class CallFlow(models.Model):
             self.get_prompt_message(gather)
             response.append(gather)
             # A fallback may bind the call to a mailbox. Wait for actual silence.
-            if self.silence_action != 'continue' or (request.get('CallSid') and (self.mailbox_id or self.ring_group)):
+            routing = request.get('CallSid') or self.env.context.get('telnyx_inline_dial')
+            if self.silence_action != 'continue' or (routing and (self.mailbox_id or self.ring_group)):
                 response.redirect(f'{self.gather_action_url}?attempt={attempt}&silence=1', method='POST')
                 return response
         elif has_prompt:
@@ -390,13 +392,14 @@ class CallFlow(models.Model):
                     response = VoiceResponse()
                     response.say('Your must configure a default number for caller ID!')
                     return response
-            if call and len(uris) > 1 and not call.telnyx_parallel_flow:
-                call.telnyx_parallel_flow = 'offered'
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
+                capture_policy=call._telnyx_prepare_offer(request.get('CallSid'), uris),
             ))
         else:
             if self.voicemail_enabled and self.mailbox_id:
+                if not call and self.env.context.get('telnyx_inline_dial'):
+                    raise ValidationError('Dial this mailbox call flow directly from your phone.')
                 self.mailbox_id._record(response, request)
             elif self.voicemail_enabled and self.voicemail_prompt:
                 response.pause(length=1)

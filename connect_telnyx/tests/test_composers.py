@@ -144,6 +144,26 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 composer.action_send_whatsapp()
         self.sdk.messages.whatsapp.assert_not_called()
 
+    def test_sync_removing_a_template_invalidates_the_saved_preview(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        self.messages._create_telnyx_inbound({
+            'message_type': 'WhatsApp', 'from_number': self.contact.phone, 'status': 'received',
+            'to_number': self.wa.number, 'message_sid': 'wa-preview-inbound'})
+        self.wa._check_conversation_window(self.contact.phone)
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        composer.template_variables = '{"1": "Alex", "2": ""}'
+        composer._onchange_template_variables()
+        with self.assertRaisesRegex(ValidationError, 'template variables'):
+            composer.action_send_whatsapp()
+        self.api.return_value = {'data': [], 'meta': {'page_number': 1, 'total_pages': 0, 'total_results': 0}}
+        self.template.sync()
+        composer.invalidate_recordset()
+        self.assertFalse(self.template.exists())
+        with self.assertRaisesRegex(UserError, 'Reopen'):
+            composer.action_send_whatsapp()
+        self.sdk.messages.whatsapp.assert_not_called()
+
     def test_removing_template_clears_variables_and_requires_a_new_message(self):
         self.template.variables = False
         composer = self._composer('whatsapp', template_id=self.template.id)
@@ -304,6 +324,63 @@ class TestTelnyxComposers(TelnyxTestCommon):
             rows.send()
         send.assert_called_once()
         self.assertCountEqual(rows.mapped('state'), ['pending', 'error'])
+
+    def test_retry_checks_original_exclusions_after_queue_cleanup(self):
+        send = self.sdk.messages.send
+        send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='excluded-%d' % send.call_count, errors=[], media=[]))
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        rows.send()
+        receipts = self.messages.sudo().search([('message_sid', '=like', 'excluded-%')])
+        self.assertEqual(len(receipts), 2)
+        receipts.write({'status': 'failed'})
+        blocked = receipts.filtered(lambda row: row.to_number == self.contact.phone)
+        self.env['phone.blacklist'].sudo().add(self.contact.phone)
+        for cleanup in (False, True):
+            if cleanup:
+                rows.unlink()
+            with self.assertRaisesRegex(UserError, 'blocked SMS'):
+                blocked.with_user(self.employee).action_retry()
+            self.assertEqual(send.call_count, 2)
+        (receipts - blocked).with_user(self.employee).action_retry()
+        self.assertEqual(send.call_count, 3)
+
+    def test_retry_replay_after_acceptance(self):
+        row = self.messages.sudo().create({
+            'message_type': 'sms', 'status': 'failed', 'from_number': self.line.number,
+            'to_number': self.contact.phone, 'body': 'Retry once', 'sender_user': self.employee.id,
+        }).with_user(self.employee)
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='paid-once', errors=[], media=[])
+        try:
+            with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                row.action_retry()
+                raise RuntimeError('Transaction conflict')
+            with self.assertRaisesRegex(UserError, 'Check this SMS'):
+                row.action_retry()
+            send.assert_called_once()
+        finally:
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
+                    ('sms_uuid', '=', 'retry:%s' % row.id)]).unlink()
+
+    def test_single_sms_tracks_recipient_and_final_delivery(self):
+        signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        send = self.sdk.messages.send
+        for status, expected in [('delivered', 'sent'), ('delivery_failed', 'exception')]:
+            sid = 'contact-' + status
+            send.return_value.data = SimpleNamespace(id=sid, errors=[], media=[])
+            self.messages.with_user(self.employee).send(self.contact.phone, 'Test', self.contact.id, 'res.partner')
+            message = self.messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
+            notification = message.telnyx_tracker_id.mail_notification_id
+            self.assertEqual(notification.res_partner_id, self.contact)
+            self.assertEqual(notification.sms_number, self.contact.phone)
+            signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+                'id': sid, 'type': 'SMS', 'to': [{'phone_number': self.contact.phone, 'status': status}]}}})
+            self.assertEqual(notification.notification_status, expected)
+        self.assertEqual(send.call_count, 2)
 
     def test_rollback_after_acceptance_does_not_resend(self):
         self._batch(shared_cursor=False).action_send_sms()

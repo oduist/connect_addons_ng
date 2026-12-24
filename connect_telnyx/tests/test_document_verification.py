@@ -297,6 +297,24 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         with self.assertRaises(AccessError):
             self.operator.telnyx_open_verified(ref)
 
+    def test_conflicting_verification_receipts(self):
+        for nested in (True, False):
+            delivery = dict(phone_number=self.number, verify_profile_id=self.profile,
+                            type='sms', status='pending', id=self.verification)
+            for value, check in [(self.policy, checked_profile), (delivery, checked_delivery)]:
+                response = {'data': dict(value)}
+                (response['data'] if nested else response)['errors'] = ['refused']
+                if check == checked_profile:
+                    with self.assertRaises(UserError):
+                        check(response, self.profile, self.number)
+                else:
+                    self.assertFalse(check(response, self.profile, self.number))
+        ref = self.begin()
+        self.provider.side_effect = None
+        self.provider.return_value = {'errors': ['refused'], 'data': {
+            'phone_number': self.number, 'response_code': 'accepted'}}
+        self.assertFalse(self.channels._approve_verification(ref, '019358'))
+
     def test_require_protective_profile(self):
         for opts in ({'daily_spend_limit_enabled': False}, {'daily_spend_limit': 0},
                      {'sms': {'code_length': 5, 'whitelisted_destinations': ['*']}},

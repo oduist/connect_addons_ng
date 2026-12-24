@@ -76,3 +76,7 @@ If another call overlaps your approved call, you can still select
 the order while the two calls overlap.
 
 Refresh the order page for each new call. A code for another call cannot approve a different set of details. If a quotation transfer is unconfirmed, check the call history before calling again.
+
+## Reviewing permission and dates
+
+The buyer can still withdraw an approval from the order while the contact phone is temporarily missing. Speaking order details requires a current phone match. The employee assistant uses the salesperson's time zone for quotation dates and reads the validity date as saved.

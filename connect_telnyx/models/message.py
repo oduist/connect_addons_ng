@@ -2,6 +2,7 @@
 import ast
 import logging
 import re
+import uuid
 from types import SimpleNamespace
 
 from markupsafe import Markup
@@ -29,7 +30,7 @@ FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'i
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
-                  'telnyx_tracker_id', 'telnyx_received_at', 'telnyx_mailing_ref'}
+                  'telnyx_tracker_id', 'telnyx_exclusions', 'telnyx_received_at', 'telnyx_mailing_ref'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
@@ -162,6 +163,9 @@ class ConnectMessage(models.Model):
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
     # A native campaign retry can remove both the queue row and its tracker.
     telnyx_mailing_ref = fields.Integer(readonly=True, copy=False, groups='base.group_no_one')
+    telnyx_exclusions = fields.Selection(
+        [('check', 'Use exclusion list'), ('skip', 'Exclusion list disabled')],
+        readonly=True, copy=False, groups='base.group_no_one')
     telnyx_tracker_id = fields.Many2one('sms.tracker', readonly=True, copy=False, ondelete='set null',
                                         groups='base.group_no_one')
     telnyx_received_at = fields.Datetime(readonly=True, copy=False, groups='base.group_no_one')
@@ -174,7 +178,7 @@ class ConnectMessage(models.Model):
 
     def copy_data(self, default=None):
         self.check_access('read')
-        if any(row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
+        if any(row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
             raise UserError('Queue receipts cannot be duplicated. Open the original message or campaign.')
         return super().copy_data(default=default)
 
@@ -193,7 +197,7 @@ class ConnectMessage(models.Model):
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
             self.check_access('write')
             webhook = self.env.ref('connect.user_connect_webhook')
-            if any(row.telnyx_received_id or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
+            if any(row.telnyx_received_id or row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
                    for row in self.sudo()):
                 raise AccessError('The routing of a received message cannot be edited.')
@@ -735,6 +739,9 @@ class ConnectMessage(models.Model):
         if not pooled:
             message = self.telnyx_client_send(recipient, sender, body)
             message_data.update(sdk_receipt(message, 'SMS', sender, recipient, profile._sid()))
+        if self._pending_delivery_target(message.id) or self.sudo().search_count(
+                [('message_sid', '=', message.id)], limit=1):
+            raise ValidationError('Unconfirmed SMS. Message ID already used. Check delivery in Telnyx.')
         if private:
             message_data.update(to_number=masked(recipient), res_id=False, res_model=False, body=False)
         partner = self.env['res.partner'] if private else self.env['res.partner'].get_partner_by_number(recipient)
@@ -749,8 +756,12 @@ class ConnectMessage(models.Model):
             }
         )
         if batch:
+            route = self.env.context['telnyx_exclusions']
+            message_data['telnyx_exclusions'] = 'check' if route.get('use_exclusion_list', True) else 'skip'
             message_data['telnyx_mailing_ref'] = self.env.context.get('telnyx_mailing')
             message_data['telnyx_tracker_id'] = self.env.context.get('telnyx_tracker_id')
+        elif isinstance(self.env.context.get('telnyx_retry'), models.BaseModel):
+            message_data['telnyx_exclusions'] = self.env.context['telnyx_retry']._retry_exclusions()
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         if batch:
             return message.status
@@ -778,16 +789,16 @@ class ConnectMessage(models.Model):
                     {
                         'author_id': chatter.author_id.id,
                         'mail_message_id': chatter.id,
-                        'res_partner_id': chatter.author_id.id,
-                        'sms_number': sender,
+                        'res_partner_id': partner.id,
+                        'sms_number': recipient,
+                        'sms_tracker_ids': [fields.Command.create({'sms_uuid': uuid.uuid4().hex})],
                         'notification_type': message.message_type,
                         'is_read': True,
-                        'notification_status': 'ready',
+                        'notification_status': 'sent' if message.status == 'delivered' else 'pending',
                     }
                 ]
-                self.env['mail.notification'].with_context({}).sudo().create(
-                    mail_notification_values
-                )
+                notification = self.env['mail.notification'].with_context({}).sudo().create(mail_notification_values)
+                message.telnyx_tracker_id = notification.sms_tracker_ids
                 self.env['connect.settings'].connect_reload_view(
                     res_model
                 )
@@ -851,6 +862,12 @@ class ConnectMessage(models.Model):
             return tracker.mailing_trace_id.mass_mailing_id.id
         return False
 
+    def _retry_exclusions(self):
+        self.ensure_one()
+        receipt = self.sudo()
+        # Pre-upgrade queue receipts only carry a tracker. Err on the side of exclusion.
+        return receipt.telnyx_exclusions or ('check' if receipt.telnyx_tracker_id else False)
+
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
         # Check restricted receipt markers only after the ledger ACL check.
@@ -889,6 +906,8 @@ class ConnectMessage(models.Model):
         # A later opt-out must not roll back the ledger after the first SMS has left Odoo.
         for rec in self:
             if rec.status in ['failed'] + FAILED_STATUSES:
+                if rec._retry_exclusions() == 'check':
+                    self.env['connect.telnyx.sms.dispatch'].sudo()._check_exclusions(rec.to_number, {})
                 original = rec.sudo().telnyx_sms_profile_sid
                 current = self._check_sms_route(rec.to_number, rec.from_number)
                 if original and current != original:
@@ -900,7 +919,7 @@ class ConnectMessage(models.Model):
                 continue
             try:
                 with self.env.cr.savepoint():
-                    self.env['connect.message'].send(
+                    self.env['connect.message'].with_context(telnyx_retry=rec).send(
                         recipient=rec.to_number,
                         body=rec.body or '',
                         res_id=rec.res_id or None,

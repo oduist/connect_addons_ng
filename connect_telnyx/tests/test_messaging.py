@@ -487,11 +487,11 @@ class TestTelnyxMessaging(TelnyxTestCommon):
     def test_retry_does_not_hide_unexpected_or_database_errors(self):
         from psycopg2 import OperationalError
 
-        batch = self._failed_sms_batch()
         for error in (RuntimeError('Unexpected'), OperationalError('Database error')):
+            batch = self._failed_sms_batch()
             with patch.object(Settings, 'get_telnyx_client') as api:
                 send = api.return_value.with_options.return_value.messages.send
-                send.side_effect = [Mock(data=Mock(id='retry-before-error', media=[])), error]
+                send.side_effect = [Mock(data=Mock(id=f'retry-before-error-{batch[0].id}', media=[])), error]
                 with self.assertRaises(type(error)):
                     batch.action_retry()
                 self.assertEqual(send.call_count, 2)
@@ -816,6 +816,25 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         self.assertEqual(self.wa.profile_about, 'Before sync')
         self.assertFalse(self.template.exists())
         self.assertTrue(self.draft.exists())
+
+    def test_profile_errors_do_not_change_details_or_messaging_profile(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        self.wa.messaging_profile_id = 'current'
+        with patch.object(Settings, '_telnyx_api_request') as api:
+            api.return_value = {'data': {'about': 'Other', 'profile_id': 'other', 'errors': ['denied']}}
+            self.wa._fetch_profile()
+            self.assertEqual(api.call_args.args[0], 'GET')
+            self.assertEqual(self.wa.profile_about, 'Before sync')
+            self.assertEqual(self.wa.messaging_profile_id, 'current')
+            for response in ({'errors': ['denied']}, {'data': {'error': 'denied'}}):
+                api.return_value = response
+                with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                    self.wa.profile_about = 'Publish'
+                self.assertEqual(api.call_args.args[0], 'PATCH')
+                self.assertEqual(self.wa.profile_about, 'Before sync')
+            api.return_value = {}
+            self.wa.profile_about = 'Confirmed'
+            self.assertEqual(self.wa.profile_about, 'Confirmed')
 
     def test_profile_only_updates_explicit_valid_fields_and_respects_exclusion(self):
         self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)

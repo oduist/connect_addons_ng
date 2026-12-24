@@ -141,7 +141,7 @@ class Call(models.Model):
     @api.model
     def _telnyx_inline_route(self, extension, company, caller):
         """Click-to-call prepares inline TeXML before the carrier issues its CallSid."""
-        target = extension.sudo()
+        target = extension.sudo().with_context(telnyx_inline_dial=True)
         if company:
             target = target.with_context(allowed_company_ids=[company.id], telnyx_inline_route=_INLINE_ROUTE)
         return target.render(request={'Caller': caller, 'Called': extension.number}, params={})
@@ -156,6 +156,8 @@ class Call(models.Model):
 
     def _get_registration_records(self):
         self.ensure_one()
+        if self.env.context.get('telnyx_late_missed'):
+            return []
         if not self.telnyx_ai_fallback_company:
             records = super()._get_registration_records()
             company = self._telnyx_route_company()

@@ -12,7 +12,8 @@ const ringtone = {}
 const session = {connect_telnyx_shortcuts: {call: true, whatsapp: true}}
 const localStorage = {getItem(key) { return this[key] }, setItem(key, value) { this[key] = value }}
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
-    document: {getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
+    document: {hidden: true, getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
+    Notification: class { close() { this.closed = true } },
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
@@ -57,6 +58,30 @@ test('another tab or popup updates ringing and desktop alerts without re-registe
         assert.equal(Boolean(client.ringtoneFile), !enabled)
         assert.equal(p.userAgent, client)
     }
+})
+
+test('a waiting line keeps its alert through active and hangup events from the first call', () => {
+    global.document = {getElementById: id => ({id})}
+    const p = phone()
+    p.state.health.desktop = true
+    p.state.inCall = true
+    const call = {id: 1, options: {}, state: 'active', muteAudio() {}, unmuteAudio() {}}
+    const first = p.lines.attach(call)
+    first.accepted = true
+    p.lines.select(first)
+    const next = p.lines.attach({id: 2, options: {}, direction: 'inbound'})
+    p._ringAlert(next)
+    const alert = p.desktopAlert
+    p._onTelnyxNotification({type: 'callUpdate', call})
+    assert.ok(!alert.closed)
+    call.state = 'hangup'
+    p._onTelnyxNotification({type: 'callUpdate', call})
+    assert.equal(p.session, next)
+    assert.ok(!alert.closed)
+    next.accepted = true
+    Object.assign(next.call, {state: 'active', muteAudio() {}, unmuteAudio() {}})
+    p._onTelnyxNotification({type: 'callUpdate', call: next.call})
+    assert.ok(alert.closed)
 })
 
 test('mute and restore ringing without replacing the registered client', () => {
@@ -393,6 +418,25 @@ test('switching from favorites shows just the chosen call panel', () => {
     }
 })
 
+test('reopening a call hides favorites, then hangup clears the international hint', async () => {
+    const p = phone()
+    p.mini = {}
+    p.tabs = {phone: 'phone', favorites: 'favorites'}
+    Object.assign(p.state, {country: 'GB', phoneNumber: '02079460001', normalized: '+442079460001', isActive: true})
+    p.phoneInput = {el: {value: p.state.phoneNumber}}
+    p.startCall()
+    p._onClickFavorites()
+    p._onClickClose()
+    p.toggleDisplay()
+    assert.equal(p.state.isDisplay, true)
+    assert.equal(p.state.isDialingPanel, true)
+    assert.equal(p.state.isFavorites, false)
+    await p.endCall()
+    assert.equal(p.phoneInput.el.value, '')
+    assert.equal(p.state.normalized, '')
+    assert.equal(p.state.country, 'GB')
+})
+
 test('the shared Call link is only added when the other form extension is absent', () => {
     const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
         session, formPhoneField: {component: class {}}, patch(target, props) {
@@ -521,11 +565,14 @@ test('Forward Enter never substitutes a partial directory match for an extension
             [{name: 'Alice', phone_sanitized: '+12025550123'}]},
         bus: {trigger: (event, number) => forwarded.push([event, number])},
     })
-    for (const value of ['501', 'Alice']) {
+    for (const value of ['501', '123456789012345678', 'Alice']) {
         await c._onSearchContact({type: 'input', target: {value}})
         c._onSearchContact({key: 'Enter', target: {value}})
     }
-    assert.deepEqual(forwarded, [['busPhoneMakeForward', '501'], ['busPhoneMakeForward', '+12025550123']])
+    assert.deepEqual(forwarded, [
+        ['busPhoneMakeForward', '501'], ['busPhoneMakeForward', '123456789012345678'],
+        ['busPhoneMakeForward', '+12025550123'],
+    ])
 })
 
 test('returning to Contacts after Forward invalidates pending transfer results and restores calling', async () => {
@@ -564,11 +611,11 @@ test('Contacts Enter dials the typed extension even when only an external substr
         orm: {call: async () => ({users: [], partners: [{phone_sanitized: '+12025550123'}]})},
         bus: {trigger() {}}, _onClickMakeCall: number => dialed.push(number),
     })
-    for (const value of ['501', 'Alice']) {
+    for (const value of ['501', '1234567890123456', 'Alice']) {
         await c._onSearchContact({type: 'input', target: {value}})
         c._onSearchContact({key: 'Enter', target: {value}})
     }
-    assert.deepEqual(dialed, ['501', '+12025550123'])
+    assert.deepEqual(dialed, ['501', '1234567890123456', '+12025550123'])
 })
 
 test('a Telnyx SIP choice cannot originate a callback through another provider', async () => {
@@ -974,6 +1021,63 @@ for (const mobile of [false, true]) {
     })
 }
 
+test('Call accepts onchange formatting but cancels after another manual edit', async () => {
+    for (const edit of [false, true]) {
+        const widget = formWidget(false, false)
+        const record = widget.props.record
+        const input = Object.assign(new EventTarget(), {value: '02079460002'})
+        const click = {preventDefault() {}, currentTarget: {closest: () => ({querySelector: () => input})}}
+        const pending = widget._onClickCallButton(click)
+        if (edit) {
+            input.value = '02079460003'
+            input.dispatchEvent(new Event('input'))
+        }
+        record.data.phone = input.value = edit ? '+442079460003' : '+442079460002'
+        await pending
+        assert.deepEqual(widget.requests, edit ? [] : [['originate_call', '+442079460002', 'res.partner', 42, undefined]])
+    }
+})
+
+test('Call ignores a duplicate click until the originate request settles', async () => {
+    const widget = formWidget(false, false)
+    let count = 0, finish
+    const response = new Promise(resolve => { finish = resolve })
+    widget.env.model.orm.call = () => { count++; return response }
+    const click = () => widget._onClickCallButton({preventDefault() {}})
+    const first = click()
+    await Promise.resolve()
+    const second = click()
+    finish()
+    await Promise.all([first, second])
+    assert.equal(count, 1)
+    await click()
+    assert.equal(count, 2)
+})
+
+test('voice preview ignores superseded samples and refuses invalid speeds before a request', async () => {
+    const Voice = component('../widgets/voice_field/voice_field', 'TelnyxVoiceField', {
+        AutoComplete: class {}, standardFieldProps: {}, registry: {category: () => ({add() {}})},
+        Audio: class { constructor() { assert.fail('stale sample played') } },
+    })
+    const data = {voice: 'A', speed: 1, greeting: 'Welcome'}
+    let warnings = 0, requests = 0
+    const field = Object.assign(Object.create(Voice.prototype), {
+        props: {record: {data}, name: 'voice', speedField: 'speed', textField: 'greeting'},
+        state: {}, notification: {add() { warnings++ }},
+        orm: {async call() { requests++; return {audio: 'ignored'} }},
+    })
+    for (const change of [{voice: 'B'}, {speed: 1.2}, {greeting: 'Good morning'}]) {
+        const pending = field.playSample()
+        Object.assign(data, change)
+        await pending
+        assert.equal(field.state.playing, false)
+    }
+    data.speed = 0
+    await field.playSample()
+    assert.equal(requests, 3)
+    assert.equal(warnings, 1)
+})
+
 test('Contacts and second lines use the resolved extension or international destination', async () => {
     const Contacts = component('phone/contacts/contacts', 'Contacts')
     for (const [number, expected] of [
@@ -1028,7 +1132,7 @@ test('ambiguous extensions stop dialing while an explicit plus stays external', 
 test('a failed or cleared phone edit cannot dial the previous value', async () => {
     for (const value of ['501', false]) {
         const widget = formWidget(false, false)
-        const input = {value: '502'}
+        const input = Object.assign(new EventTarget(), {value: '502'})
         const currentTarget = {closest: () => ({querySelector: () => input})}
         const pending = widget._onClickCallButton({preventDefault() {}, currentTarget})
         widget.props.record.data.phone = value

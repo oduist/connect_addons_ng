@@ -31,15 +31,31 @@ patch(formPhoneField.component.prototype, {
     async _onClickCallButton(e) {
         if (!this.telnyxShortcuts.call) return
         e.preventDefault()
+        if (this.telnyxCalling) return
+        const input = e.currentTarget?.closest(".o_phone_content")?.querySelector("input")
+        // Odoo can reformat the clicked value during onchange. Only a new
+        // input event represents another edit, even if it has already saved.
+        let edited = false
+        const cancel = () => { edited = true }
+        input?.addEventListener("input", cancel)
+        this.telnyxCalling = true
+        try {
+            return await this._callTelnyxField(input, () => edited)
+        } finally {
+            input?.removeEventListener("input", cancel)
+            this.telnyxCalling = false
+        }
+    },
+
+    async _callTelnyxField(input, edited) {
         // The root model may be the parent company of a contact dialog.
         const {record, name} = this.props
         const {resModel, resId} = record
-        const sameField = () => status(this) === "mounted" && this.props.record === record &&
+        const sameField = () => !edited() && status(this) === "mounted" && this.props.record === record &&
             this.props.name === name && record.resId === resId
         // Blur queues phone validation before the click. Until onchange returns,
         // record.data can still contain the previous customer's number.
         const previous = record.data[name]
-        const input = e.currentTarget?.closest(".o_phone_content")?.querySelector("input")
         const clicked = input?.value
         await record.model.mutex.getUnlockedDef()
         if (!sameField() || !record.data[name]) return

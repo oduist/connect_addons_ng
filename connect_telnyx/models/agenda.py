@@ -153,7 +153,14 @@ class Agenda(models.Model):
             ], order='id desc')
             accessible = self.env['connect.call'].search([('id', 'in', candidates.ids)], order='id desc')
             for call in accessible:
-                key = call.sudo().telnyx_agenda_ref
+                # An activity can survive a change of customer or phone. A
+                # callback's channel already knows the party before the call
+                # has been matched to a partner by the provider.
+                partner = call.partner
+                if not call.telnyx_manual and not partner:
+                    parent = call.sudo().channels.filtered('telnyx_agenda_source')[:1]
+                    partner = parent.partner
+                key = (call.sudo().telnyx_agenda_ref, partner.id, call._get_contact_number())
                 result.setdefault(key, call)
         return result
 
@@ -169,8 +176,8 @@ class Agenda(models.Model):
 
     @api.model
     def telnyx_agenda_task(self, key, revision, call_id):
-        _, row, _, partner, _ = self._agenda_current(key, revision)
-        call = self._agenda_recent(row).get(row.id)
+        _, row, _, partner, number = self._agenda_current(key, revision)
+        call = self._agenda_recent(row).get((row.id, partner.id, number))
         if type(call_id) is not int or not call or call.id != call_id:
             raise AccessError(UNAVAILABLE)
         action = self._agenda_task_action(call, partner)
@@ -230,7 +237,7 @@ class Agenda(models.Model):
         recent = self._agenda_recent(activities.browse([row['id'] for row in rows]))
         allowed = self._agenda_followups(rows)
         for row in rows:
-            call = recent.get(row['id'])
+            call = recent.get((row['id'], row['partner_id'], row['number']))
             row['call'] = {
                 'id': call.id, 'status': call.status, 'duration': call.duration_human,
                 'summary': tools.html2plaintext(call.summary or '').strip()[:5000],
@@ -291,7 +298,7 @@ class Agenda(models.Model):
         document = partner
         if activity_id:
             _, row, document, partner, expected = self._agenda_current(activity_id, revision)
-            if expected != number or self._agenda_recent(row):
+            if expected != number or (row.id, partner.id, number) in self._agenda_recent(row):
                 raise UserError('Use the call already linked to this activity or check the source number.')
             # Serialize two simultaneous attempts to log the same call.
             self.env.cr.execute('UPDATE mail_activity SET write_date = write_date WHERE id = %s', [row.id])

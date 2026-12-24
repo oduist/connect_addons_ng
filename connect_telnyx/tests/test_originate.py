@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
+from datetime import timedelta
 from unittest.mock import Mock, patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -131,6 +133,11 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self._originate(captured, number='8457')
         self.assertFalse(captured)
         flow.ring_users = colleague
+        colleague.telnyx_dnd_until = fields.Datetime.now() + timedelta(hours=1)
+        with self.assertRaisesRegex(ValidationError, 'mailbox call flow'):
+            self._originate(captured, number='8457')
+        self.assertFalse(captured)
+        colleague.telnyx_dnd_until = False
         self._originate(captured, number='8457')
         self.assertIn(colleague.telnyx_client_username, captured['Texml'])
 

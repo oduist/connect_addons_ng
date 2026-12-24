@@ -61,3 +61,5 @@ Use the standard SMS receipt validation on explicit SMS fallback. Keep deferred 
 Reject additional recipients at offer submission and delivery. A reconciled early read is terminal.
 
 A signed choice can wait in the existing delivery queue by offer key. Recheck the installation, signature, lead and receipt before recording the first choice per item. Reminder identifiers cannot become offer identifiers.
+
+The lead history uses the same recipient checks as incoming replies. Offer receipts cannot be copied. Pending first replies follow verified same-account key changes.

@@ -709,6 +709,24 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
 
+    def test_delayed_stop_withdraws_old_reminder_only(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        stop = row.sms_planned_at + timedelta(seconds=1)
+        with patch.object(fields.Datetime, 'now', return_value=stop + timedelta(seconds=10)):
+            self._keyword('START', (stop + timedelta(seconds=3)).isoformat() + 'Z')
+            self._keyword('STOP', stop.isoformat() + 'Z')
+        self.assertEqual((row.sms_state, row.state), ('canceled', 'booked'))
+        self.assertFalse(self.env['connect.telnyx.sms.consent']._latest(row.phone, row.sms_profile).blocked)
+        self.assertFalse(self.Booking._claim_sms(self.start))
+        api.assert_not_called()
+
+    def test_historical_stop_before_new_permission(self):
+        row = self._sms_booking()
+        self._keyword('START', (row.sms_planned_at - timedelta(minutes=1)).isoformat() + 'Z')
+        self._keyword('STOP', (row.sms_planned_at - timedelta(minutes=2)).isoformat() + 'Z')
+        self.assertEqual(row.sms_state, 'scheduled')
+
     def test_stop_after_dispatch_commit_cannot_be_reversed_by_start(self):
         api = self._mock_sms()
         row = self._sms_booking()
@@ -865,6 +883,24 @@ class TestTelnyxBooking(TransactionCase):
         signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
             'id': original.message_sid, 'to': [{'phone_number': original.to_number, 'status': 'delivered'}]}}})
         self.assertEqual(original.status, 'delivered')
+
+    def test_sms_cannot_take_an_existing_reminder_id(self):
+        from types import SimpleNamespace
+        from odoo.addons.connect_telnyx.models.message import MASS_SMS
+
+        api, row, webhook, payload = self._submitted_reminder()
+        messages = self.env['connect.message']
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value='telnyx'), patch.object(
+                type(messages), 'telnyx_client_send', return_value=SimpleNamespace(id=row.sms_sid, media=[])):
+            for batch in (None, MASS_SMS):
+                with self.assertRaisesRegex(ValidationError, 'already used'):
+                    messages.with_context(telnyx_batch=batch).send(
+                        '+12025550142', 'Other SMS', outgoing_callerid=row.sms_sender)
+        self.assertFalse(messages.search([('message_sid', '=', row.sms_sid)]))
+        payload['to'][0]['status'] = 'delivered'
+        webhook.env['connect.message']._telnyx_receive({
+            'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(row.sms_state, 'delivered')
 
     def test_offer_cannot_take_an_existing_reminder_id(self):
         messages = self.env['connect.message'].sudo()

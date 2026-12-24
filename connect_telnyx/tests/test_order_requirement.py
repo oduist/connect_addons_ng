@@ -134,6 +134,23 @@ class TestNumberRequirements(TelnyxTestCommon):
         self.assertFalse(self.answer.answer)
         self.assertFalse(self.posts)
 
+    def test_registration_error_keeps_original_document_and_address(self):
+        self.proof.write({'document': self.file})
+        self.location.write(self.address)
+        for item, path in ((self.proof, 'documents'), (self.location, 'addresses')):
+            replies = [{'data': {'organization_id': 'org-19'}}, {'data': []}]
+            if item.kind == 'address':
+                replies.append({'data': {'result': 'valid'}})
+            replies.append({'data': {'id': 'item', 'customer_reference': item.reference, 'errors': ['denied']}})
+            with patch.object(type(self.settings), '_telnyx_api_request', side_effect=replies) as provider:
+                with self.assertRaises(UserError):
+                    item.action_register()
+                self.assertEqual(provider.call_args.args, ('POST', path))
+            self.assertFalse(item.item_ref)
+        self.assertEqual(self.proof.document, self.file)
+        self.assertEqual(self.location.street_address, self.address['street_address'])
+        self.assertNotIn('proof', self.order.event_ids.mapped('kind'))
+
     def test_invalid_inputs_and_bad_address(self):
         for file in (b'malformed!', base64.b64encode(b'<html>'), self.file * 400000):
             with self.assertRaises(ValidationError):
@@ -289,7 +306,7 @@ class TestNumberRequirements(TelnyxTestCommon):
                 {'data': [], 'meta': {'total_pages': 2}},
                 {'data': [], 'meta': {'total_results': 1}},
                 {'data': [None]}, {'data': [dict(previous, customer_reference='foreign')]},
-                {'data': [previous, previous]}]:
+                {'data': [dict(previous, error='denied')]}, {'data': [previous, previous]}]:
             with patch.object(type(self.settings), '_telnyx_api_request', side_effect=[
                     {'data': {'organization_id': 'org-19'}}, response]) as carrier:
                 with self.assertRaises(UserError):
