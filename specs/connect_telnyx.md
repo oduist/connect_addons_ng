@@ -2990,3 +2990,12 @@ assistants on customer profiles and conflicting quality report versions.
 Use the payment country for national numbers and require a confirmed
 call SID. Poll delayed recording state while connected, use the silent
 ORM service for quality, and gate reply actions on messaging access.
+
+## Voice event ordering
+
+Defer registration on ambiguous parallel completion and use queue expiry
+to resolve missing Dial events. Keep the parent recording policy for queue
+offers and accept loss of a new recording segment after completion.
+Reject error-bearing supervision and transfer replies. Validate conference
+anchor charges across both lookups. Replay offline voicemail without
+rechecking device registration. Normalize only the SIP scheme for captions.

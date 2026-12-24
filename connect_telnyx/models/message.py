@@ -109,7 +109,7 @@ def text_target(data):
 
 def matches_text_receipt(data, channel, sender, recipient, profile, *, private=False, delivery=False):
     """Validate all supplied addresses without requiring a full carrier response."""
-    if (data.get('type', channel) != channel or data.get('direction', 'outbound') != 'outbound'
+    if (data.get('cc') or data.get('type', channel) != channel or data.get('direction', 'outbound') != 'outbound'
             or data.get('record_type', 'message') != 'message'
             or (profile and data.get('messaging_profile_id', profile) != profile)):
         return False

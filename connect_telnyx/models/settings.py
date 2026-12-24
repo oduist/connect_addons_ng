@@ -451,13 +451,13 @@ class Settings(models.Model):
         return Telnyx(api_key=api_key, public_key=public_key or None)
 
     @api.model
-    def _telnyx_auto_record(self, route):
-        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+    def _telnyx_auto_record(self, route, policy=None):
+        policy = policy or self.sudo().get_param('telnyx_recording_policy') or 'legacy'
         return bool(route) if policy == 'legacy' else policy == 'mandatory'
 
     @api.model
-    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual'):
-        if not self._telnyx_auto_record(route):
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None):
+        if not self._telnyx_auto_record(route, policy):
             return {}
         attrs = {
             'record': mode,

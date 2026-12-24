@@ -184,6 +184,15 @@ class TestTelnyxOrderStatus(OrderCase):
         })
         self.assertEqual(self.check(), DENIED)
 
+    def test_withdraw_consent_even_with_parallel_call(self):
+        self.assertEqual(self.approve(), 'approved')
+        second = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True})
+        self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')
+        second.status = 'completed'
+        self.assertEqual(self.check(), DENIED)
+
     def test_portal_rule_rechecked_after_approval(self):
         self.assertEqual(self.approve(), 'approved')
         self.env['ir.rule'].create({

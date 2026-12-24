@@ -54,6 +54,8 @@ class QueueCall(models.Model):
     telnyx_queue_seconds = fields.Integer(groups=ADMIN, copy=False, readonly=True,
                                           string='Queue wait (seconds)')
 
+    telnyx_registration_due = fields.Datetime(copy=False, readonly=True, index='btree_not_null', groups=ADMIN)
+
     telnyx_queue_last_active = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
 
     def _telnyx_confirm_dial_answer(self):
@@ -77,6 +79,17 @@ class QueueCall(models.Model):
         if group_id:
             step = groups[group_id]
         elif call.telnyx_queue_state != 'answered':
+            # A completed parent and one losing phone do not establish a missed call.
+            # Give the final Dial action time to identify the winning child.
+            pending = (call.telnyx_queue_state in ('ringing', 'ended') and step.get('agents')
+                       or any(not value.get('finished') for value in groups.values()))
+            if (pending and not call.answered_user and call.channels.filtered(
+                    lambda leg: not leg.parent_channel and leg.status == 'completed')):
+                if not call.telnyx_registration_due:
+                    call.telnyx_registration_due = fields.Datetime.now() + timedelta(minutes=2)
+                return
+            if call.telnyx_registration_due:
+                call.telnyx_registration_due = False
             return super().register_call(channel, params)
         winner = step.get('answer_sid')
         if winner:
@@ -84,6 +97,8 @@ class QueueCall(models.Model):
             if step.get('registered') or not call.channels.filtered(
                     lambda leg: leg.sid == winner and leg.status == 'completed'):
                 return
+            if call.telnyx_registration_due:
+                call.telnyx_registration_due = False
             if group_id:
                 call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
             else:
@@ -99,6 +114,13 @@ class QueueCall(models.Model):
 
     @api.model
     def _expire_telnyx_queues(self):
+        for call in self.sudo().search([
+                ('telnyx_registration_due', '<=', fields.Datetime.now())], limit=200):
+            call.telnyx_registration_due = False
+            if (call.channels and all(leg.status in CALL_END_STATUSES for leg in call.channels)
+                    and not (call.telnyx_queue_step or {}).get('answer_sid')
+                    and not any(step.get('answer_sid') for step in (call.telnyx_group_steps or {}).values())):
+                super(QueueCall, call).register_call(call.channels[:1], {})
         for call in self.sudo().search([
                 ('telnyx_queue_state', 'in', OPEN),
                 ('telnyx_queue_deadline', '<', fields.Datetime.now() - timedelta(seconds=30))
@@ -421,7 +443,8 @@ class Queue(models.Model):
             if uris:
                 response.append(adapter._build_dial(
                     base, step['caller'], uris, path, timeout=step['seconds'],
-                    record_calls=self.record_calls or self.ring_group.record_calls))
+                    record_calls=self.record_calls or self.ring_group.record_calls,
+                    capture_policy=self.env['connect.channel'].sudo().browse(step['parent']).telnyx_capture_policy))
                 return response
             return hangup()
         seconds = step['seconds']

@@ -289,6 +289,22 @@ class TestTelnyxSupervision(TelnyxTestCommon):
             self.assertEqual(request.state, 'unverified')
             self.api.assert_called_once()
 
+    def test_conflicting_stop_and_poll_results_do_not_confirm_disconnect(self):
+        request = self._ask()
+        self._answer(request)
+        self.api.reset_mock()
+        self.api.return_value = {'sid': request.remote_sid, 'account_sid': 'account', 'status': 'completed',
+                                 'errors': [{'code': 'conflict'}]}
+        self.assertEqual(self.supervisor.stop_supervision(request.id)['state'], 'ending')
+        self.assertEqual(self.api.call_args.args[0], 'POST')
+        request.next_check = False
+        self.audit._expire_supervision()
+        self.assertIn('GET', [call.args[0] for call in self.api.call_args_list])
+        self.assertEqual(request.state, 'ending')
+        request.deadline = fields.Datetime.now() - timedelta(seconds=1)
+        self.audit._expire_supervision()
+        self.assertEqual(request.state, 'unverified')
+
     def test_revocation_disconnects_only_supervisor_and_requires_confirmation(self):
         request = self._ask()
         self._answer(request)

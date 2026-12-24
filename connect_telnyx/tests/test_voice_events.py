@@ -150,6 +150,39 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.telnyx_queue_agent, first)
         self.assertEqual(call.duration, 13)
 
+    def _check_late_parallel_answer(self, route):
+        first, second = self.agents[1], self.agents[2]
+        (first | second).write({'missed_calls_notify': True})
+        send = self.calls._on_telnyx_call_status
+        root = {'CallSid': 'v3:late-root', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        call = self.calls.browse(send(root))
+        with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
+            self.assertIn('<Dial', str(route.render(root)))
+        partner = self.env['res.partner'].create({'name': 'Late result', 'company_id': self.env.company.id})
+        call.partner = partner
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            send(dict(root, CallSid='v3:loser', ParentCallSid=root['CallSid'],
+                      To=self.address(second), CallStatus='no-answer'))
+            send(dict(root, CallStatus='completed', CallDuration='13'))
+            route.on_call_action(route.id, dict(root, step='0', DialCallStatus='completed', DialCallSid='v3:winner'))
+            send(dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
+                      To=self.address(first), CallStatus='completed', CallDuration='8'))
+        self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
+        notes = [msg for msg in post.call_args_list if msg.args[1] == partner]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('answered by: ' + first.user.name, notes[0].kwargs['body'])
+        self.assertEqual(call.answered_user, first.user)
+
+    def test_late_queue_answer_after_losing_leg_and_parent_end(self):
+        self._check_late_parallel_answer(self.env['connect.telnyx.queue'].create({
+            'name': 'Queue', 'strategy': 'all', 'direct_agents': [(6, 0, [self.agents[i].id for i in (1, 2)])]}))
+
+    def test_late_group_answer_after_losing_leg_and_parent_end(self):
+        self._check_late_parallel_answer(self.env['connect.telnyx.ring_group'].create({
+            'name': 'Group', 'strategy': 'all',
+            'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}))
+
     def test_queue_answer_before_dial_registers_only_once(self):
         first, second = self.agents[1], self.agents[2]
         queue = self.env['connect.telnyx.queue'].create({

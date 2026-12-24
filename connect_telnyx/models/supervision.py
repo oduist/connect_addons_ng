@@ -8,6 +8,8 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
+from .utils import has_errors
+
 ADMIN = 'connect.group_admin'
 SUPERVISOR = 'connect.group_reporting'
 PRIVATE = 'base.group_no_one'
@@ -318,7 +320,7 @@ class Supervision(models.Model):
                 data = settings._telnyx_api_request('GET', path, timeout=4)
         except UserError:
             return False
-        if (not isinstance(data, dict) or data.get('account_sid') != settings.get_param('telnyx_account_sid')
+        if (has_errors(data) or data.get('account_sid') != settings.get_param('telnyx_account_sid')
                 or data.get('sid') != self.remote_sid):
             return False
         return data.get('status')

@@ -198,13 +198,25 @@ class SaleOrder(models.Model):
                 'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled()}
 
     def _voice_decide(self, action, code):
+        # Withdrawing a specific approval never grants access. A second
+        # live call must not prevent the buyer revoking the first one.
+        if action == 'revoke' and self._voice_owner():
+            legs = self.env['connect.channel'].sudo().search([
+                ('call.partner', '=', self.partner_id.id),
+                ('telnyx_order_until', '>', fields.Datetime.now())], order='id')
+            revoked = False
+            for candidate in legs:
+                candidate._consult_lock()
+                approval = candidate.telnyx_order_check or {}
+                if (approval.get('state') == 'approved' and approval.get('user') == self.env.uid
+                        and approval.get('order') == self.id):
+                    candidate._store_order_check({'state': 'revoked'})
+                    revoked = True
+            return 'revoked' if revoked else 'unavailable'
         leg = self._voice_channel(lock=True)
         if not leg:
             return 'unavailable'
         data = leg.telnyx_order_check
-        if action == 'revoke' and data['state'] == 'approved' and data.get('user') == self.env.uid:
-            leg._store_order_check({'state': 'revoked'})
-            return 'revoked'
         if action != 'approve' or data['state'] != 'waiting':
             return 'unavailable'
         if (not isinstance(code, str) or not re.fullmatch('[0-9]{6}', code)

@@ -132,3 +132,6 @@ time. A review without a live token is never automatically rescheduled.
 ## Moving reminders
 
 Commit consumption of the pending token before the provider request. Recheck the locked appointment and consent before sending. A rollback after submission must leave no reusable token.
+
+A STOP cancels pending reminders even if the customer opts back in before dispatch.
+Report remaining due reminders to the scheduler after each committed batch.

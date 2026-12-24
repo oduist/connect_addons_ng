@@ -1049,7 +1049,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIsNotNone(ElementTree.fromstring(self._post_body(path, data).content).find('Hangup'))
         return ElementTree.fromstring(result.content)
 
-    def _caption_connected(self, sid):
+    def _caption_connected(self, sid, address='sip:caption-reception@sip.telnyx.com'):
         xml = self._caption_decide(sid, '1')
         transcribe = xml.find('Start/Transcription')
         self.assertIsNotNone(transcribe, ElementTree.tostring(xml))
@@ -1058,7 +1058,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn('X-Connect-Captions=1', xml.findtext('Dial/Sip'))
         base = {'From': '+12025550072', 'Direction': 'inbound', 'CallStatus': 'in-progress'}
         for party in [dict(CallSid=sid, To=self.number.phone_number),
-                      dict(CallSid=sid + '-rtc', ParentCallSid=sid, To='sip:caption-reception@sip.telnyx.com')]:
+                      dict(CallSid=sid + '-rtc', ParentCallSid=sid, To=address)]:
             r = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(base, **party)))
             self.assertEqual(r.status_code, 200)
         parent = self.caption_channels.search([('sid', '=', sid)])
@@ -1170,6 +1170,18 @@ class TestTelnyxWebhookSignature(HttpCase):
         send(Transcript='Already disconnected.')
         self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
         self.assertNotIn('lines', parent.telnyx_caption_data or {})
+
+    def test_caption_recipient_accepts_bare_address_but_checks_user_and_host(self):
+        self._direct_number_setup()
+        parent, leg, path, _dial = self._caption_connected('caption-bare', 'caption-reception@sip.telnyx.com')
+        body = {'CallSid': parent.sid, 'CallStatus': 'in-progress', 'TranscriptionSid': 'caption2',
+                'TranscriptionStatus': 'completed', 'TranscriptionText': 'Please call back.'}
+        self.assertEqual(self._post_body(path, urlencode(body)).status_code, 200)
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), ['Please call back.'])
+        for address in ('other@sip.telnyx.com', 'caption-reception@example.test'):
+            leg.called = address
+            self.assertFalse(parent._caption_recipient(self.number))
+            self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
 
     def test_caption_signed_fragments_are_transient_and_visible_only_on_answered_leg(self):
         settings = self._direct_number_setup()

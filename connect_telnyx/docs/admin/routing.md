@@ -280,3 +280,8 @@ is selected only when the caller actually stays silent.
 Renaming a number with Auto Sync enabled leaves its messaging assignment
 unchanged. Order setup checks both messaging profiles for assistant
 ownership before a transfer.
+
+Queue retries keep the recording policy from the original call.
+Speech choices match whole words. If a parallel call ends before the
+winning phone is known, its missed-call notification can be delayed
+while Odoo waits for the final result.

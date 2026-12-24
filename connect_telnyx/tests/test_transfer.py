@@ -67,6 +67,18 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertTrue(dial.get('action').endswith(f'/transfer/{self.child.id}'))
         self.assertEqual(self.child.telnyx_forward_to, '8250')
 
+    def test_rejected_redirect_does_not_block_an_explicit_retry(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'errors': ['rejected']}) as send:
+            with self.assertRaises(UserError), self.env.cr.savepoint():
+                self.transfer()
+            send.assert_called_once()
+            self.assertFalse(self.child.telnyx_forward_status)
+            self.assertFalse(self.child.telnyx_forward_to)
+            send.return_value = {'status': 'accepted'}
+            self.assertTrue(self.transfer())
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(self.child.telnyx_forward_status, 'requested')
+
     def test_parent_recording_after_transfer_is_not_shared_with_previous_operator(self):
         recordings = self.env['connect.recording']
         self.target.record_calls = True

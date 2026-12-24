@@ -8,6 +8,7 @@ from odoo.tests.common import new_test_user
 
 from odoo.addons.connect_telnyx.models.settings import Settings
 
+from ..models.whatsapp_template import TEMPLATE_SYNC
 from .common import TelnyxTestCommon
 
 
@@ -945,6 +946,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             self.wa._check_conversation_window(customer)
 
     def test_approval_business_account_and_record_access_precede_delivery(self):
+        self.template = self.template.with_context(telnyx_template_sync=TEMPLATE_SYNC)
         user = new_test_user(self.env, login='wa-writer', groups='base.group_user,connect.group_user')
         self.wa.waba_id = 'main-business'
         self.template.waba_id = self.wa.waba_id
@@ -1079,6 +1081,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             post.assert_not_called()
 
     def test_whatsapp_preview_and_positional_parameters(self):
+        self.template = self.template.with_context(telnyx_template_sync=TEMPLATE_SYNC)
         self.template.body = '{{2}} for {{1}} and {{2}}'
         wizard = self.env['connect.telnyx.whatsapp_composer']
         data = '{"2": "Order", "1": "Alex"}'
