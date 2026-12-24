@@ -219,7 +219,7 @@
                 </div>
                 <t t-else="">
                     <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="display(n)"/>
-                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase. Use speech:2 to say 2. Blank for silence."/>
                     <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
                         <option value="timeout">Timeout</option>
                         <option value="overflow">Overflow</option>

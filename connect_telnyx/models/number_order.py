@@ -13,7 +13,7 @@ if release.version_info[0] >= 19:
 
 from .number_catalog import FEATURES, NUMBER, TYPES, money
 from .queue_agent import SIGNED_DOMAIN
-from .utils import complete_page
+from .utils import complete_page, has_errors
 
 _logger = logging.getLogger(__name__)
 ORDER = 'connect.telnyx.number.order'
@@ -78,7 +78,7 @@ def _order_rows(data, order):
     rows = {}
     items = set()
     for row in phones:
-        if not isinstance(row, dict):
+        if has_errors(row):
             return None
         phone = row.get('phone_number')
         item = row.get('id')
@@ -467,7 +467,7 @@ class NumberOrder(models.Model):
             else:
                 response = settings._telnyx_api_request('POST', path, payload=payload, timeout=18)
             result = response.get('data', response)
-            if self.mode == 'release' and (response.get('errors') or response.get('error')):
+            if has_errors(response):
                 return self._mark_review()
             if not self._apply_result(result):
                 self._mark_review()
@@ -481,6 +481,8 @@ class NumberOrder(models.Model):
         self._change(state='review', next_check=fields.Datetime.now() + timedelta(minutes=2))
 
     def _apply_result(self, data, *, collecting=False):
+        if has_errors(data):
+            return False
         if self.mode == 'release':
             return self._apply_release(data)
         if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not REF.fullmatch(data['id'])
@@ -566,11 +568,11 @@ class NumberOrder(models.Model):
         path = 'advanced_orders' if self.mode == 'special' else 'number_orders'
         if self.carrier_id:
             response = settings._telnyx_api_request('GET', path + '/' + quote(self.carrier_id, safe=''))
-            return response.get('data', response)
+            return False if has_errors(response) else response.get('data', response)
         params = {} if self.mode == 'special' else {'filter[customer_reference]': self.reference}
         response = settings._telnyx_api_request('GET', path, params=params)
         rows = response.get('data')
-        if response.get('errors') or not isinstance(rows, list):
+        if has_errors(response) or not isinstance(rows, list):
             return False
         if not complete_page(response, rows):
             if self.mode != 'special':

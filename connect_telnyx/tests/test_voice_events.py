@@ -150,6 +150,29 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.telnyx_queue_agent, first)
         self.assertEqual(call.duration, 13)
 
+    def test_queue_answer_before_dial_registers_only_once(self):
+        first, second = self.agents[1], self.agents[2]
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Parallel', 'direct_agents': [(6, 0, (first | second).ids)], 'strategy': 'all'})
+        send = self.calls._on_telnyx_call_status
+        root = {'CallSid': 'v3:root', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        call = self.calls.browse(send(root))
+        with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
+            self.assertIn('<Dial', str(queue.render(root)))
+        partner = self.env['res.partner'].create({'name': 'Queue caller', 'company_id': self.env.company.id})
+        call.partner = partner
+        leg = dict(root, CallSid='v3:first', ParentCallSid=root['CallSid'], To=self.address(first))
+        send(leg)
+        queue.on_call_action(queue.id, dict(root, step='0', DialCallStatus='completed', DialCallSid=leg['CallSid']))
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            send(dict(leg, CallStatus='completed', CallDuration='8'))
+            send(dict(root, CallStatus='completed', CallDuration='13'))
+            send(dict(leg, CallSid='v3:second', To=self.address(second), CallStatus='no-answer'))
+        notes = [msg for msg in post.call_args_list if msg.args[1] == partner]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('answered by: ' + first.user.name, notes[0].kwargs['body'])
+
     def test_group_dial_answer_before_losing_phone_does_not_notify_missed(self):
         first, second = self.agents[1], self.agents[2]
         second.missed_calls_notify = True
@@ -161,6 +184,8 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
                 'To': '+12025550102', 'CallStatus': 'in-progress'}
         call = self.calls.browse(send(root))
         self.assertIn('<Dial', str(group.render(root)))
+        partner = self.env['res.partner'].create({'name': 'Group caller', 'company_id': self.env.company.id})
+        call.partner = partner
         group.on_call_action(group.id, dict(root, step='0', DialCallStatus='completed',
                                             DialCallSid='v3:group-winner'))
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
@@ -173,6 +198,9 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             send(dict(root, CallSid='v3:group-winner', ParentCallSid=root['CallSid'],
                       To=self.address(first), CallStatus='completed', CallDuration='8'))
         self.assertEqual(call.answered_user, first.user)
+        notes = [msg for msg in post.call_args_list if msg.args[1] == partner]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('answered by: ' + first.user.name, notes[0].kwargs['body'])
         self.assertEqual(call.telnyx_result, 'answered')
         self.assertTrue(call.handled_call)
         self.assertEqual(call.duration, 13)

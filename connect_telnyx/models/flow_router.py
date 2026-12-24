@@ -1,5 +1,6 @@
 """Route one signed step of a published call flow at a time."""
 import logging
+import re
 import secrets
 
 from markupsafe import Markup
@@ -304,7 +305,14 @@ class DesignerPreview(models.Model):
                 port = gather_port(node, gather_values(node, inputs.get(key)))
             elif kind == 'menu':
                 value = str(inputs.get(key) or '')
-                port = menu_port(node, {'Digits': value, 'SpeechResult': value})
+                # Numeric speech can overlap a different DTMF choice.
+                if value.startswith('speech:'):
+                    sample = {'SpeechResult': value[7:]}
+                elif 'dtmf' in node.get('input', 'dtmf') and re.fullmatch(r'[0-9*#]+', value.strip()):
+                    sample = {'Digits': value}
+                else:
+                    sample = {'SpeechResult': value}
+                port = menu_port(node, sample)
             elif kind == 'queue':
                 port = 'overflow' if inputs.get(key) == 'overflow' else 'timeout'
             path.append({'node': key, 'port': port})

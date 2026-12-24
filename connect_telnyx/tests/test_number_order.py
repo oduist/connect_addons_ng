@@ -63,7 +63,7 @@ class TestNumberOrder(TelnyxTestCommon):
         if path == 'number_orders':
             return {'data': self.found}
         if path == 'number_orders/order-19':
-            return {'data': self.found[0]}
+            return self.found[0] if 'data' in self.found[0] else {'data': self.found[0]}
         if path == 'advanced_orders':
             return {'data': self.found}
         self.fail('Unexpected provider request: %s' % path)
@@ -194,6 +194,24 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertFalse(second.line_ids[1].reserved_phone)
         self.assertEqual(self.posts[0][1]['customer_reference'], second.reference)
         self.assertEqual(self.posts[0][1]['phone_numbers'], [{'phone_number': n} for n in self.phones])
+
+    def test_conflicting_order_receipts_never_settle_or_repeat_purchase(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        result = self.result(order, ['success', 'success'])
+        self.payment_result = {'data': result, 'errors': ['conflict']}
+        order._send_claimed()
+        self.assertEqual(order.state, 'review')
+        self.assertTrue(all(order.line_ids.mapped('reserved_phone')))
+        order._change(carrier_id=result['id'])
+        self.found = [self.payment_result]
+        order.action_reconcile()
+        self.assertEqual(order.state, 'review')
+        self.found = [result]
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertEqual(len(self.posts), 1)
 
     def test_rechecking_a_settled_partial_order_cannot_reopen_it(self):
         order = self.cart()

@@ -209,6 +209,44 @@ class TestWebsiteCalls(TelnyxTestCommon):
                 api.assert_called_with('DELETE', 'telephony_credentials/case-123', timeout=4)
                 self.assertFalse(guest.credential_id)
 
+    def test_cleanup_rotates_and_retains_unresolved_references(self):
+        guests = self.sessions.browse()
+        for index in range(31):
+            guests |= self.guest.copy({'ticket': str(index), 'connection': CONNECTION,
+                                       'credential_id': 'case-%s' % index, 'sip_username': 'guest-A'})
+
+        def check(method, path, **kwargs):
+            self.assertEqual(method, 'GET')
+            if path.endswith('/case-0'):
+                raise UserError('Temporary failure')
+            if path.endswith('/case-30'):
+                return None
+            return {'data': {'expired': False}}
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=check), \
+                patch.object(fields.Datetime, 'now', return_value=self.guest.create_date + timedelta(days=2)):
+            guests._remove_expired_credentials()
+            self.assertTrue(guests[-1].credential_id)
+            guests._expire_guests()
+            self.assertEqual(len(guests.exists()), 31)
+            guests._remove_expired_credentials()
+            self.assertFalse(guests[-1].credential_id)
+            self.assertTrue(all(guests[:-1].mapped('credential_id')))
+
+    def test_callback_prefix(self):
+        for suffix in ('', '/odoo', '/odoo/'):
+            base = 'https://odoo.example.test' + suffix
+            set_system_param(self.env, 'connect.api_url', base)
+            self.settings.invalidate_model(['api_url'])
+            set_system_param(self.env, 'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
+            guest = self.guest.copy({'ticket': 'prefix', 'connection': CONNECTION, 'sip_username': 'guest-A'})
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}) as api:
+                guest._invite()
+                payload = api.call_args.kwargs['payload']
+                root = base.rstrip('/') + '/telnyx/webhook/website/'
+                self.assertEqual(payload['Url'], root + 'voice')
+                self.assertEqual(payload['StatusCallback'], root + 'status')
+
     def test_single_use_and_fixed_destination(self):
         self.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}) as api:

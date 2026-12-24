@@ -245,7 +245,8 @@ class Number(models.Model):
         if linked:
             client = self.env['connect.settings'].get_telnyx_client()
             for rec in linked:
-                rec.update_telnyx_number(client)
+                # Auto Sync edits carry no reviewed messaging assignment.
+                rec.with_context(telnyx_reviewed_messaging=()).update_telnyx_number(client)
         return res
 
     @api.model

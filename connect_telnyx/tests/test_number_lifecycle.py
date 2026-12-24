@@ -32,6 +32,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
         super().setUp()
         self.remote = {'id': 'did-38', 'phone_number': self.phone, 'status': 'active',
                        'country_iso_alpha2': 'US', 'phone_number_type': 'local', 'deletion_lock_enabled': False}
+        self.profiles = [{'id': sid} for sid in ('our-profile', 'assistant-profile', 'updated-elsewhere')]
         self.inventory = [self.remote]
         self.deleted = []
         self.updated = []
@@ -48,6 +49,9 @@ class TestNumberLifecycle(TelnyxTestCommon):
                 return {'data': {'organization_id': 'org-life'}}
             if path == 'phone_numbers/did-38':
                 return {'data': self.remote}
+            if path == 'messaging_profiles':
+                return {'data': self.profiles, 'meta': {
+                    'page_number': 1, 'total_pages': 1, 'total_results': len(self.profiles)}}
             if path == 'phone_numbers':
                 return {'data': self.inventory, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(self.inventory)}}
             if path in self.details:
@@ -421,6 +425,21 @@ class TestNumberLifecycle(TelnyxTestCommon):
         assistant.sid = 'published'
         line.action_apply_voice()
         self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
+
+    def test_order_setup_checks_remote_assistants_on_both_profiles(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.remote['messaging_profile_id'] = 'assistant-profile'
+        for profile in self.profiles[:2]:
+            line.action_preview()
+            self.assertEqual(line.profile_target, 'our-profile')
+            profile['ai_assistant_id'] = 'remote'
+            with self.assertRaises(UserError):
+                line.action_apply_profile()
+            line.action_preview()
+            self.assertFalse(line.profile_target)
+            profile.pop('ai_assistant_id')
+        self.assertFalse(self.updated)
 
     def test_order_setup_preserves_dedicated_messaging_after_preview(self):
         line = self.purchase().line_ids

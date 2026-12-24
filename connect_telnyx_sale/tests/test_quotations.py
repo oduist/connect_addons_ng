@@ -1,10 +1,12 @@
 import base64
 import json
 import time
+from datetime import timedelta
 from unittest.mock import patch
 
 from nacl.signing import SigningKey
 
+from odoo import fields
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import new_test_user
 
@@ -91,6 +93,20 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.partner.email = 'changed@example.com'
         self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
 
+
+    def test_expiry_matches_sales_across_timezones(self):
+        today = fields.Date.today()
+        for offset, zone in ((-1, 'America/New_York'), (1, 'Pacific/Auckland')):
+            self.user.tz = zone
+            with patch.object(fields.Date, 'context_today', return_value=today + timedelta(days=offset)):
+                self.order.validity_date = today
+                self.assertFalse(self.order.is_expired)
+                listed = self.tool('list_pending_quotations')
+                self.assertEqual(len(listed['quotations']), 1)
+                self.order.validity_date = today - timedelta(days=1)
+                self.assertTrue(self.order.is_expired)
+                self.assertFalse(self.tool('get_quotation_details', selection=listed['selection'], position=1)['ok'])
+                self.assertEqual(self.tool('list_pending_quotations')['quotations'], [])
 
     def test_selection_rechecked(self):
         self.assertTrue(self.tool('get_quotation_details', **self.selection)['ok'])

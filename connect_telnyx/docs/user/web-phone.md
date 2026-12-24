@@ -326,3 +326,5 @@ Muting the incoming ringer takes effect without reconnecting. The recording
 indicator continues checking for a late start or failure during a live call.
 Refreshing the agenda shows the current deadline if another person moved it.
 Review the new date before rescheduling.
+
+Mute Sound and Desktop alerts follow changes in other tabs and the phone popup. Desktop alerts still require browser permission.

@@ -409,8 +409,21 @@ class OrderNumber(models.Model):
             ('model', '=', DID), ('method', '=', 'route_call'),
             ('code_type', '=', 'model_method')], limit=1)
         profile = settings.sudo().get_param('telnyx_messaging_profile_id')
-        if self.phone in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+        assistants = self.env['connect.telnyx.ai.messaging'].sudo()
+        if self.phone in assistants._dedicated_numbers():
             profile = False
+        if profile:
+            # Recheck both ends of the transfer at preview and apply time.
+            try:
+                profiles = settings._telnyx_inventory('messaging_profiles')
+            except UserError:
+                profiles = {}
+            candidates = {profile}
+            if remote.get('messaging_profile_id'):
+                candidates.add(remote['messaging_profile_id'])
+            if (any(sid not in profiles or profiles[sid].get('ai_assistant_id') for sid in candidates)
+                    or assistants.search_count([('profile_sid', 'in', list(candidates))], limit=1)):
+                profile = False
         return {'voice_before': str(remote.get('connection_id') or '') or False,
                 'voice_target': app.sid or False, 'profile_target': profile or False,
                 'profile_before': remote.get('messaging_profile_id') or False,

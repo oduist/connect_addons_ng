@@ -195,6 +195,15 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.assertEqual(self.leg.recording_state, 'off')
         self.assertEqual(self.send.call_count, 3)
 
+    def test_stop_with_provider_errors_needs_review(self):
+        self.rpc.start_softphone_recording(self.payload)
+        self.send.return_value.update(status='stopped', errors=['conflict'])
+        result = self.rpc.stop_softphone_recording(dict(self.payload, revision=1))
+        self.assertEqual(result['state'], 'error')
+        with self.assertRaises(UserError):
+            self.rpc.start_softphone_recording(dict(self.payload, revision=2))
+        self.assertEqual(self.send.call_count, 2)
+
     def test_changed_policy_allows_only_manual_stop(self):
         self.rpc.start_softphone_recording(self.payload)
         self.settings.set_param('telnyx_recording_policy', 'mandatory')

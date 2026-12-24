@@ -4,7 +4,6 @@ import logging
 import re
 import secrets
 from time import monotonic
-from urllib.parse import urljoin
 
 from psycopg2.extensions import TransactionRollbackError
 
@@ -12,6 +11,7 @@ from odoo import api, fields, models, release, tools
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from odoo.addons.connect_telnyx.models.utils import callback_url, has_errors
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
@@ -34,6 +34,7 @@ class GuestSession(models.Model):
     address = fields.Char(required=True, index=True)
     ticket = fields.Char(required=True, index=True, copy=False)
     credential_id = fields.Char(readonly=True, copy=False)
+    cleanup_checked_at = fields.Datetime(copy=False, readonly=True)
     sip_username = fields.Char(copy=False)
     connection = fields.Char(copy=False)
     started = fields.Boolean(copy=False)
@@ -43,7 +44,8 @@ class GuestSession(models.Model):
 
     @api.autovacuum
     def _expire_guests(self):
-        self.search([('create_date', '<', fields.Datetime.now() - timedelta(days=1))]).unlink()
+        self.search([('credential_id', '=', False),
+                     ('create_date', '<', fields.Datetime.now() - timedelta(days=1))]).unlink()
 
     @api.model
     def _remove_expired_credentials(self):
@@ -55,12 +57,13 @@ class GuestSession(models.Model):
             return
         due = [('connection', '=', connection), ('credential_id', '!=', False),
                ('create_date', '<', fields.Datetime.now() - timedelta(minutes=11))]
-        batch = sessions.search(due, limit=30, order='create_date')
+        batch = sessions.search(due, limit=30, order='cleanup_checked_at ASC NULLS FIRST, create_date, id')
         deadline = monotonic() + 18
         removed = 0
         for guest in batch:
             if monotonic() > deadline:
                 break
+            guest.cleanup_checked_at = fields.Datetime.now()
             if (not GUEST_ID.fullmatch(guest.credential_id)
                     or any(leg.sid == guest.sid and leg.status not in CALL_END_STATUSES
                            for leg in guest.call_id.channels)):
@@ -69,18 +72,21 @@ class GuestSession(models.Model):
             try:
                 result = settings._telnyx_api_request('GET', path, timeout=4, allow_missing=True)
                 if result is not None:
-                    data = result.get('data') or {}
+                    if has_errors(result) or not isinstance(result.get('data'), dict):
+                        continue
+                    data = result['data']
                     if (data.get('expired') is not True or data.get('id') != guest.credential_id
                             or data.get('resource_id') != 'connection:' + connection
                             or data.get('sip_username') != guest.sip_username
+                            or not isinstance(data.get('name'), str)
                             or not re.fullmatch(r'Website call [a-f0-9]{16}', data.get('name') or '')):
                         continue
-                    settings._telnyx_api_request('DELETE', path, timeout=4)
+                    if has_errors(settings._telnyx_api_request('DELETE', path, timeout=4)):
+                        continue
                 guest.credential_id = False
                 removed += 1
             except UserError:
                 _logger.warning('Could not remove expired credential for website session %s', guest.id)
-                break
         if removed and self.env.context.get('ir_cron_progress_id'):
             cron = self.env['ir.cron']
             remaining = sessions.search_count(due)
@@ -175,7 +181,7 @@ class GuestSession(models.Model):
         if not app:
             return {'error': 'unavailable'}
         account = settings.get_param('telnyx_account_sid')
-        base = urljoin(settings.get_param('api_url'), 'telnyx/webhook/website/')
+        base = callback_url(settings.get_param('api_url'), 'telnyx/webhook/website/')
         nonce = secrets.token_hex(16)
         payload = {
             'ApplicationSid': app, 'From': self.phone,

@@ -33,3 +33,7 @@ an ordinary message. For an **unconfirmed** receipt, check delivery in Telnyx be
 If device detection reports an error together with card support, check
 the device again before sending. A delivery already confirmed at submission
 appears as delivered immediately.
+
+## SMS delivery
+
+A delayed SMS offer can still receive a final delivery update. Only RCS offers can show a read receipt.

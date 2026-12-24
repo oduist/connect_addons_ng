@@ -261,10 +261,22 @@ Use an international destination outside this account's DID list.
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
 
+In preview, digits in a mixed menu simulate keypad input. Enter
+`speech:2` to test someone saying “2”. An extension that routes to a
+queue counts toward the limit of one queue per path. Dial a queue,
+mailbox or interactive diagram directly from a registered phone.
+
 ## Check extension routes
 
 Choose a valid pattern or an exact extension. Duplicating a numeric extension
 reserves the next free number with no destination. A published diagram cannot
-enter another published diagram through an extension. Dial queues directly
-from the phone so the carrier has assigned a call ID. The silence mailbox
+enter another published diagram through an extension. Dial queues,
+mailboxes and interactive call flows directly from the phone so the
+carrier has assigned a call ID. The silence mailbox
 is selected only when the caller actually stays silent.
+
+## Number assignments
+
+Renaming a number with Auto Sync enabled leaves its messaging assignment
+unchanged. Order setup checks both messaging profiles for assistant
+ownership before a transfer.

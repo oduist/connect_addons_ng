@@ -4,8 +4,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
+from odoo.tests.common import new_test_user
 from odoo.tests import tagged
 
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -39,6 +41,12 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def _composer(self, channel, **values):
         return self.env[f'connect.telnyx.{channel}_composer'].with_user(self.employee).with_context(
             active_model='res.partner', active_id=self.contact.id, default_phone=self.contact.phone).create(values)
+
+    def test_contact_shortcuts_require_a_connect_account(self):
+        settings = self.env['connect.settings']
+        plain = new_test_user(self.env, login='plain_contact', groups='base.group_user,connect.group_user')
+        self.assertFalse(settings.with_user(plain)._telnyx_shortcuts())
+        self.assertEqual(settings.with_user(self.employee)._telnyx_shortcuts(), {'call': True, 'whatsapp': True})
 
     def test_submit_template_once_with_body_examples_and_business_account(self):
         self.api.return_value = {'data': {'id': 'telnyx-template', 'template_id': 'meta-template'}}
@@ -180,6 +188,53 @@ class TestTelnyxComposers(TelnyxTestCommon):
         receipts = self.messages.search([('message_sid', '=like', 'batch-%')])
         self.assertEqual(len(receipts), 2)
         self.assertEqual(receipts.sender_user, self.employee)
+
+    def test_server_action_comment_batch_renders_one_note_per_recipient(self):
+        other = self.contact.copy({'name': 'Second', 'phone': '+12025550132'})
+        partners = self.contact | other
+        template = self.env['sms.template'].create({
+            'name': 'Collection', 'model_id': self.env.ref('base.model_res_partner').id,
+            'body': 'Hello {{ object.name }}'})
+        composer = self.env['sms.composer'].with_user(self.employee).with_context(
+            default_res_model='res.partner', default_res_ids=partners.ids, default_composition_mode='comment',
+            default_template_id=template.id, default_mass_keep_log=False).create({})
+        composer.action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', 'like', 'Hello '), ('state', '=', 'outgoing')])
+        self.assertEqual(len(rows), 2)
+        for partner in partners:
+            row = rows.filtered(lambda sms: sms.number == partner.phone)
+            self.assertEqual(row.body, 'Hello ' + partner.name)
+            self.assertEqual(row.mail_message_id.res_id, partner.id)
+            self.assertIn(row.body, row.mail_message_id.body)
+        self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='comment-' + kw['to'][1:], errors=[], media=[]))
+        rows.send()
+        self.assertEqual(self.sdk.messages.send.call_count, 2)
+
+    def test_batch_finalization_updates_native_trackers_once_after_queue_cleanup(self):
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        self.assertEqual(len(rows), 2)
+        trackers = self.env['sms.tracker'].sudo().create([{'sms_uuid': row.uuid} for row in rows])
+        self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='track-' + kw['to'][1:], errors=[], media=[]))
+        rows.send()
+        self.assertEqual(rows.mapped('state'), ['pending', 'pending'])
+        rows.unlink()
+        signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        for tracker, status, state in zip(trackers, ('delivered', 'delivery_failed'), ('sent', 'error')):
+            row = self.messages.sudo().search([('telnyx_tracker_id', '=', tracker.id)])
+            payload = {'type': 'SMS', 'id': row.message_sid, 'to': [{'status': status}]}
+            event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+            with patch.object(type(tracker), '_action_update_from_sms_state', autospec=True) as update:
+                self.messages._telnyx_receive(event)
+                update.assert_not_called()
+                signed._telnyx_receive(event)
+                signed._telnyx_receive(event)
+                update.assert_called_once()
+                self.assertEqual(update.call_args.args, (tracker, state))
+                self.assertEqual(row.status, 'delivered' if state == 'sent' else 'failed')
 
     def test_mass_sms_does_not_follow_a_changed_default_sender(self):
         self._batch().action_send_sms()

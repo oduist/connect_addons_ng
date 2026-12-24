@@ -249,6 +249,7 @@ export class Phone extends Component {
             }
         }, 220)
 
+        useExternalListener(window, "storage", event => this._syncAlertSettings(event))
         useExternalListener(window, "online", () => this._onBrowserOnline())
         useExternalListener(window, "offline", () => {
             if (this.state.briefing?.live) closeBriefing(this)
@@ -521,6 +522,20 @@ export class Phone extends Component {
             desktop: () => this._desktopAlerts(),
             retry: () => this.updateToken(true),
         }, {onClose: () => { if (displayed) this.state.isDisplay = true }})
+    }
+
+    _syncAlertSettings({key, storageArea}) {
+        if (storageArea !== localStorage) return
+        if (key === null || key === 'connect_is_sound_mute') {
+            this.state.isSoundMute = localStorage.getItem('connect_is_sound_mute') === 'true'
+            this.setIncomingVolume()
+        }
+        if (key === null || key === this.alertKey) {
+            const health = this.state.health
+            health.desktop = localStorage.getItem(this.alertKey) === '1' && window.Notification?.permission === 'granted'
+            health.denied = window.Notification?.permission === 'denied'
+            if (!health.desktop) this.desktopAlert?.close()
+        }
     }
 
     async _desktopAlerts() {

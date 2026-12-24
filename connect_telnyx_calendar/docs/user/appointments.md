@@ -78,6 +78,8 @@ you see **Check in Telnyx**, ask an administrator to confirm delivery.
 the reminder. Check with an administrator before contacting the customer
 again. Odoo will not send a second reminder.
 
-Moving a visit updates its reminder even if a worker has already selected
-it for sending. If delivery may already have started, check the existing
-receipt before arranging another reminder.
+## Moving reminders
+
+Moving a visit reschedules its reminder until sending starts. Once sending
+starts, moving the visit cannot trigger a second SMS. If you see
+**Check in Telnyx**, verify delivery before arranging another reminder.

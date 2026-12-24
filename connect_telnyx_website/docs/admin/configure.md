@@ -94,3 +94,7 @@ sent quotations and request customer calls. Revoke a suspected leak
 immediately. Five failed attempts per address or twelve per site in fifteen
 minutes block further attempts. Fifty failures across the database in a
 rolling day also pause access. Regular visitor calls retain their own route.
+
+## Callback paths and cleanup
+
+Include any public path prefix in the API URL. Both website callbacks preserve it. Unresolved guest credentials stay linked for later verification while cleanup continues with other guests.

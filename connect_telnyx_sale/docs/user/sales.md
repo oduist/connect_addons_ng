@@ -64,3 +64,7 @@ Check delivery in Odoo before repeating the request.
 With Sales Desk enabled, you can also enter your PIN on the company website
 and ask the same quotation questions. Confirm the customer to call them in
 the browser. Email requires a separate phone call with SMS verification.
+
+## Quotation expiry
+
+The phone assistant uses the same expiry date as Sales, including when employees travel across time zones.

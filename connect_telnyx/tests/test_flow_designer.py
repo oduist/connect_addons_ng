@@ -269,6 +269,34 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
         self.assertIn('<Hangup', self.enter('unsigned')[2])
 
+    def test_queue_extension_cannot_follow_a_queue(self):
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8350', 'dst': f'connect.telnyx.queue,{self.queue.id}'})
+        dst = {'id': 'box', 'type': 'extension', 'ref': ext.id, 'exits': {}}
+        self.assertFalse(self.flow.designer_validate(route(dst), {}))
+        for port in ('overflow', 'timeout'):
+            exits = dict(timeout='end', overflow='end')
+            exits[port] = 'menu'
+            graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id, 'exits': exits},
+                          self.menu(), dst, END)
+            self.assertIn('only one queue', str(self.flow.designer_validate(graph, {})))
+
+    def test_preview_separates_digit_and_spoken_number(self):
+        choices = [{'key': '1', 'speech': '2'}, {'key': '2', 'speech': 'help'}]
+        for order in (choices, choices[::-1]):
+            menu = self.menu(choices=order)
+            menu['exits']['key:2'] = 'end'
+            for value, target in [('2', 'end'), ('speech:2', 'box')]:
+                result = self.flow.designer_preview(route(menu, self.box(), END), {}, {'menu': value})
+                self.assertEqual(result['path'][-1]['node'], target)
+
+    def test_mailbox_and_graph_need_live_call_sid(self):
+        self.publish(route(self.menu(), self.box(), END))
+        for number, dest in [('8351', self.shared), ('8352', self.flow)]:
+            self.env['connect.telnyx.exten'].create({'number': number, 'dst': f'{dest._name},{dest.id}'})
+            with self.assertRaisesRegex(ValidationError, 'directly'):
+                self.settings._originate_telnyx(number, None, None, self.employee.user, {})
+
     def test_queue_uses_graph_exits_and_keeps_standalone_settings(self):
         graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
                        'exits': {'timeout': 'box', 'overflow': 'end'}}, self.box(), END)

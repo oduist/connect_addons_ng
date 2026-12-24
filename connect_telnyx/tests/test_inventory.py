@@ -111,6 +111,13 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertEqual(plan['services'][-1]['id'], 'profile')
             self.assertEqual(plan['rows'][0]['messaging'], 'assistant')
             reviewed = self.settings._telnyx_reviewed_settings(plan)
+            self.settings.set_param('telnyx_messaging_profile_id', 'profile')
+            self.settings.set_param('telnyx_auto_sync', True)
+            with patch.object(type(self.number), 'get_number_app', return_value=Mock(sid='voice')):
+                self.number.friendly_name = 'Renamed'
+            client.phone_numbers.update.assert_called_once()
+            client.phone_numbers.messaging.update.assert_not_called()
+            self.settings.set_param('telnyx_messaging_profile_id', False)
             profiles[1]['ai_assistant_id'] = 'another'
             with self.assertRaises(ValidationError):
                 reviewed._ensure_telnyx_messaging_profile()

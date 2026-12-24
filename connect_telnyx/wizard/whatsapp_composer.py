@@ -203,7 +203,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
             message_sid = identifier(item.get('message_id'))
             conversation = identifier(item.get('conversation_id'))
             messages._confirm_chat_receipt(
-                profile.company_id.id, receipt_id, key, message_sid, conversation=conversation)
+                profile.company_id.id, receipt_id, key, message_sid, conversation=conversation,
+                profile=profile.profile_sid)
         except UserError:
             return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
                 'title': 'WhatsApp delivery unconfirmed', 'type': 'warning', 'sticky': True,

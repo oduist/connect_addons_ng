@@ -39,7 +39,12 @@ function replyAction(title, icon, sequence, model, name) {
         })
     }
     return {
-        condition: params => record(params)?.message_type != null,
+        condition: params => {
+            const message = record(params)
+            // Odoo 18 passes component props instead of the Odoo 19 store flag.
+            return ["sms", "mms", "whatsapp", "rcs"].includes(message?.message_type?.toLowerCase()) &&
+                (message.telnyx_can_reply ?? Boolean(params.props?.message))
+        },
         icon, sequence, title, name: title, onClick: reply, onSelected: reply,
     }
 }

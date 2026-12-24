@@ -128,3 +128,7 @@ the wizard's savepoint so a failed switch restores the sender.
 
 A move invalidates an unconsumed reminder token and recomputes the due
 time. A review without a live token is never automatically rescheduled.
+
+## Moving reminders
+
+Commit consumption of the pending token before the provider request. Recheck the locked appointment and consent before sending. A rollback after submission must leave no reusable token.

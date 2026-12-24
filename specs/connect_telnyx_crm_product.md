@@ -53,3 +53,7 @@ rows via `telnyx_offer_breakdown`. Legacy single-card tokens stay valid.
 Device capability errors inside or outside the resource yield an unknown
 result. A verified recipient status in the initial receipt takes precedence
 over the queued default.
+
+## SMS delivery
+
+Use the standard SMS receipt validation on explicit SMS fallback. Keep deferred and delivery_unconfirmed linked to the provider message ID.

@@ -221,6 +221,13 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
                 service.list.assert_not_called()
         self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'sms-existing')
 
+    def test_existing_profile_keeps_destination_restrictions(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-existing')
+        for _ in range(2):
+            self.settings._ensure_telnyx_messaging_profile()
+        for call in self.client.messaging_profiles.update.call_args_list:
+            self.assertNotIn('whitelisted_destinations', call.kwargs)
+
     def test_deleted_messaging_profile_reuses_connect_profile_only(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'gone')
         profiles = self.client.messaging_profiles

@@ -434,12 +434,16 @@ class Booking(models.Model):
 
     def _withdraw_sms(self):
         active = self.filtered(lambda rec: rec.sms_state == 'scheduled' or (
-            rec.sms_state == 'review' and rec.sms_token))
+            rec.sms_state == 'review' and rec._pending_sms()))
         if active:
             super(Booking, active).write({'sms_state': 'canceled', 'sms_due': False, 'sms_token': False})
 
+    def _pending_sms(self):
+        # Legacy tokens might already have been sent before a transaction rollback.
+        return (self.sudo().sms_token or '').startswith('pending:')
+
     def _move_sms(self, start):
-        if self.sms_state == 'scheduled' or (self.sms_state == 'review' and self.sudo().sms_token):
+        if self.sms_state == 'scheduled' or (self.sms_state == 'review' and self._pending_sms()):
             due = start - timedelta(minutes=self.sms_minutes)
             future = due > fields.Datetime.now()
             super(Booking, self.sudo()).write({'sms_token': False, 'sms_due': due if future else False,
@@ -478,7 +482,7 @@ class Booking(models.Model):
         row.invalidate_recordset()
         reason = row._sms_check(now)
         token = secrets.token_hex(16) if not reason else False
-        super(Booking, row).write({'sms_state': reason or 'review', 'sms_token': token})
+        super(Booking, row).write({'sms_state': reason or 'review', 'sms_token': 'pending:' + token if token else False})
         return row.id, token
 
     def _sms_text(self):
@@ -487,19 +491,28 @@ class Booking(models.Model):
         return ('%s appointment on %s (%s, UTC%s). Reply STOP to opt out.'
                 % (company, when.strftime('%Y-%m-%d at %H:%M'), when.tzinfo.zone, when.strftime('%z')))
 
-    def _send_claimed_sms(self, token, now):
+    def _lock_sms_review(self):
         self.ensure_one()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_booking WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             return
         self.invalidate_recordset()
-        if not token or self.sms_state != 'review' or token != self.sms_token:
+        return self.sms_state == 'review'
+
+    def _begin_sms_dispatch(self, token):
+        if not token or not self._lock_sms_review() or self.sms_token != 'pending:' + token:
+            return False
+        # Commit this transition in the worker before any provider I/O.
+        super().write({'sms_token': False})
+        return True
+
+    def _submit_sms(self, token, now):
+        if not token or not self._lock_sms_review() or self.sms_token:
             return
         reason = self._sms_check(now)
-        # Disarm the claim even when the response cannot be interpreted.
-        super().write({'sms_token': False, 'sms_state': reason or 'review'})
         if reason:
+            super().write({'sms_state': reason})
             return
         settings = self.env['connect.settings'].sudo().with_company(self.company_id)
         try:
@@ -533,7 +546,11 @@ class Booking(models.Model):
             if claim[1]:
                 with self.env.registry.cursor() as cr:
                     worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
-                    worker.browse(claim[0])._send_claimed_sms(claim[1], fields.Datetime.now())
+                    ready = worker.browse(claim[0])._begin_sms_dispatch(claim[1])
+                if ready:
+                    with self.env.registry.cursor() as cr:
+                        worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
+                        worker.browse(claim[0])._submit_sms(claim[1], fields.Datetime.now())
 
     @api.model
     def _delivery_event(self, data):
