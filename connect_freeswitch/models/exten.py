@@ -52,6 +52,7 @@ class Exten(models.Model):
         if field_name:
             dst[field_name] = exten
 
+    @api.depends('number', 'dst')
     def _get_name(self):
         for rec in self:
             try:
@@ -210,6 +211,7 @@ class Exten(models.Model):
         data_list[0]['res_id'] = False
         return data_list
 
+    @api.depends('model', 'res_id')
     def _get_dst(self):
         for rec in self:
             if rec.model and rec.model in self.env:
