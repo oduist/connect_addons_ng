@@ -3,6 +3,9 @@
 For a batch, select contacts and choose **Send SMS**. Odoo applies its
 duplicate and exclusion checks. Send immediately or use the standard SMS
 queue. Telnyx checks consent again when the message leaves the queue.
+**Retry** skips recipients excluded from the original mailing. If an
+interruption leaves a failed SMS, check the Telnyx message log first.
+Compose a new message only after confirming the original was never sent.
 Use individual messages for private profiles because Odoo stores queued
 numbers and message text.
 

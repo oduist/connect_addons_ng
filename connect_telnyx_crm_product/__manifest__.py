@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect RCS Product Offers',
-    'version': '19.0.1.1.6',
+    'version': '19.0.1.1.7',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Share catalog products from CRM and capture verified RCS button replies',

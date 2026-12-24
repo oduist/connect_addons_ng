@@ -123,5 +123,13 @@
             <field name="code">model._cron_mms_files()</field>
             <field name="state">code</field>
         </record>
+        <record id="telnyx_early_delivery" model="ir.cron">
+            <field name="name">Reconcile early Telnyx delivery receipts</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_telnyx_delivery"/>
+            <field name="code">model._reconcile()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

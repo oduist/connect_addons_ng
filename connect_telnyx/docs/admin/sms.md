@@ -176,3 +176,15 @@ Keep profiles used by assistants separate from the ordinary SMS profile,
 even when both have the name **Odoo Connect**. Review sync again if the
 assignment changes. The preview and applied callbacks both retain any
 deployment prefix in the public API URL.
+
+## Interrupted bulk sends
+
+Before each paid request, Connect reads the latest committed opt-out and
+reserves the Odoo SMS identifier separately from the queue transaction.
+An interrupted request can leave a failed row even when Telnyx received
+the SMS. Check Telnyx before composing a replacement. Retry cannot reuse
+a reserved identifier or send an excluded row through another provider.
+
+The **Reconcile early Telnyx delivery receipts** scheduled action checks
+signed final results that arrived before Odoo saved the message ID.
+It retries matching for up to one hour. It does not send messages.

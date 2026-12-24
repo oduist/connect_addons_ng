@@ -838,6 +838,19 @@ class TestTelnyxBooking(TransactionCase):
                    'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
         return api, row, webhook, payload
 
+    def test_early_delivery_reconciles_after_submission(self):
+        from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
+
+        signed = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+            'id': 'calendar-message', 'type': 'SMS', 'messaging_profile_id': 'ordinary-booking',
+            'to': [{'phone_number': self.call.caller, 'status': 'delivered'}]}}})
+        api, row, _, _ = self._submitted_reminder()
+        self.env['connect.telnyx.delivery']._reconcile()
+        self.assertEqual(row.sms_state, 'delivered')
+        api.assert_called_once()
+
     def test_contradictory_delivery_does_not_prevent_later_expiry(self):
         api, row, webhook, payload = self._submitted_reminder()
         target = payload['to'][0]

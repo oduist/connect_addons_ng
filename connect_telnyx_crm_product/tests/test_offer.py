@@ -384,6 +384,19 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.message_sid, 'new-offer')
         self.assertEqual(receipt.status, 'queued')
 
+    def test_early_delivery_rechecks_offer_profile_and_recipient(self):
+        for phone, profile, status in [
+                ('+12025550049', self.agent.profile_id, 'delivered'),
+                (self.phone, 'another', 'delivered'),
+                (self.phone, self.agent.profile_id, 'delivery_failed')]:
+            self.signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+                'id': 'rcs-order-1', 'type': 'RCS', 'messaging_profile_id': profile,
+                'to': [{'phone_number': phone, 'status': status}]}}})
+        _, receipt = self.send()
+        self.env['connect.telnyx.delivery']._reconcile()
+        self.assertEqual(receipt.status, 'failed')
+        self.assertEqual(len(self.requests), 1)
+
     def test_delivery_matches_the_checked_recipient(self):
         _, receipt = self.send()
         payload = {'from': {'agent_id': self.agent.agent_id}, 'type': 'RCS',

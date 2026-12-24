@@ -261,10 +261,12 @@ class ConnectMessage(models.Model):
             raise ValidationError('Review the Telnyx messaging profile first.')
         self.env['connect.telnyx.sms.consent']._check_send(recipient, False, profile.profile_sid)
         profile._check_pool()
+        key = self.env['connect.telnyx.sms.dispatch']._reserve(recipient, profile.profile_sid)
         try:
             response = self.env['connect.settings'].sudo()._telnyx_api_request(
-                'POST', 'messages/number_pool', payload={'messaging_profile_id': profile.profile_sid,
-                                                         'to': recipient, 'text': body, 'type': 'SMS'})
+                'POST', 'messages/number_pool', **({'idempotency_key': key} if key else {}),
+                payload={'messaging_profile_id': profile.profile_sid,
+                         'to': recipient, 'text': body, 'type': 'SMS'})
         except UserError as exc:
             hint = carrier_hint(exc)
             if hint:
@@ -405,6 +407,12 @@ class ConnectMessage(models.Model):
         # Ported numbers can retain other providers' documents at the same address.
         # Legacy Telnyx messages have neither a profile nor an inbound key.
         return [(field, '=', False) for field in FOREIGN_RECEIPTS if field in self._fields]
+
+    @api.model
+    def _pending_delivery_target(self, sid):
+        row = self.sudo().search([('message_sid', '=', sid)], limit=2)
+        if len(row) == 1:
+            return row.to_number, row.telnyx_masked
 
     @api.model
     def _telnyx_receive(self, event):
@@ -572,6 +580,9 @@ class ConnectMessage(models.Model):
                 if event_type == 'message.read' and status != 'read':
                     return ''
                 if status not in FAILED_STATUSES and (payload.get('errors') or text_target(payload).get('errors')):
+                    return ''
+                if not message and event_type == 'message.finalized':
+                    self.env['connect.telnyx.delivery']._defer(payload)
                     return ''
                 if len(message) != 1 or message.telnyx_received_id:
                     return ''
@@ -758,8 +769,10 @@ class ConnectMessage(models.Model):
         try:
             # A lost response can follow acceptance. Do not replay a billable POST.
             client = self.env['connect.settings'].get_telnyx_client().with_options(max_retries=0)
+            key = self.env['connect.telnyx.sms.dispatch']._reserve(recipient, profile)
             response = client.messages.send(
                 to=recipient,
+                **({'extra_headers': {'Idempotency-Key': key}} if key else {}),
                 from_=sender,
                 text=body,
                 **({'messaging_profile_id': profile} if profile else {}),

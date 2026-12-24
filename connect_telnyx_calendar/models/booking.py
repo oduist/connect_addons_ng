@@ -630,6 +630,13 @@ class Message(models.Model):
     _inherit = 'connect.message'
 
     @api.model
+    def _pending_delivery_target(self, sid):
+        rows = self.env[BOOKING].sudo().search([('sms_sid', '=', sid)], limit=2)
+        if len(rows) == 1:
+            return rows.phone, False
+        return super()._pending_delivery_target(sid)
+
+    @api.model
     def _telnyx_receive(self, event):
         if self.env[BOOKING]._delivery_event(event.get('data') or {}):
             return ''

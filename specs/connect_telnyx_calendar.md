@@ -135,3 +135,6 @@ Commit consumption of the pending token before the provider request. Recheck the
 
 A STOP cancels pending reminders even if the customer opts back in before dispatch.
 Report remaining due reminders to the scheduler after each committed batch.
+
+The early delivery reconciler checks the booking phone by SMS SID and
+passes matching results through the normal signed reminder handler.

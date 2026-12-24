@@ -2999,3 +2999,18 @@ offers and accept loss of a new recording segment after completion.
 Reject error-bearing supervision and transfer replies. Validate conference
 anchor charges across both lookups. Replay offline voicemail without
 rechecking device registration. Normalize only the SIP scheme for captions.
+
+### Bulk SMS and early delivery results
+
+Keep the Telnyx route on all native queue rows including exclusions.
+Before each billable bulk request, recheck consent in a new cursor and
+commit a unique reservation for the native SMS UUID. Use the same UUID
+as the request idempotency key. Retain the reservation while the queue
+row exists. Vacuum orphan reservations after one day.
+
+Signed final results without a visible SID wait in a private model.
+Store only routing metadata, recipient digests, status and error code.
+The Odoo scheduler reconciles results with the original installation,
+recipient and normal channel checks, including calendar reminders and CRM
+offers. Expire unmatched receipts after an hour. Never submit a new SMS
+from reconciliation.
