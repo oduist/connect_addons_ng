@@ -82,6 +82,7 @@ class UserCallflow(models.Model):
     _name = 'connect.telnyx.user_callflow'
     _description = 'Telnyx User Callflow'
 
+    active = fields.Boolean(default=True)
     user = fields.Many2one('connect.user', required=True, ondelete='cascade')
     prio = fields.Integer(required=True, default=1)
     callflow_type = fields.Char(string='Type', required=True)

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import re
 
-from odoo import api, models, fields
+from odoo import SUPERUSER_ID, api, models, fields
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
@@ -167,9 +167,19 @@ class SendSMS(models.TransientModel):
             raise UserError('Send individually with a private profile. The SMS queue stores the number and text.')
         consent = self.env['connect.telnyx.sms.consent']
         sid = profile._sid()
+        messages = self.env['connect.message']
+        # Marketing's cron keeps the inactive superuser as creator even when
+        # it copies the responsible employee's language and timezone.
+        if self.env.uid == SUPERUSER_ID and 'mailing_id' in self._fields and self.mailing_id:
+            owner = self.mailing_id.user_id or self.mailing_id.create_uid
+            if not owner.active or owner.id == SUPERUSER_ID:
+                raise UserError('Assign the campaign to an active employee before sending.')
+            messages = messages.with_user(owner).with_context({}, allowed_company_ids=[owner.company_id.id])
+            self.mailing_id.with_env(messages.env).check_access('read')
+            messages.check_access('create')
         default_sender = False
         if not self.telnyx_pool and not self.outgoing_callerid:
-            default_sender = self.env['connect.message']._telnyx_default_sms_sender()
+            default_sender = messages._telnyx_default_sms_sender()
         for record_id, item in values.items():
             if item['state'] == 'outgoing' and consent._send_blocked(item['number'], sid):
                 item.update(state='canceled', failure_type='sms_optout')
@@ -180,7 +190,8 @@ class SendSMS(models.TransientModel):
                 'composer': self.id,
                 'mailing': self.mailing_id.id if 'mailing_id' in self._fields else False,
                 'excluded': item['state'] != 'outgoing',
-                'company': self.env.company.id, 'sender': self.outgoing_callerid,
+                'company': messages.env.company.id, 'sender': self.outgoing_callerid,
+                'sender_user': messages.env.uid,
                 'default_sender': default_sender, 'pool': self.telnyx_pool,
                 'profile': sid, 'model': records._name, 'id': record_id,
             }

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect RCS Product Offers',
-    'version': '19.0.1.1.10',
+    'version': '19.0.1.1.11',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Share RCS product cards from CRM and track interest by variant',

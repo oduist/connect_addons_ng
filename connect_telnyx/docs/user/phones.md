@@ -173,3 +173,11 @@ Choose a personal or default outgoing number before calling externally.
 Use the phone directly for an extension that starts a ring group, including
 a group reached through a call flow. If both SIP and Web Phone are linked,
 disable one and confirm removal before reassigning the employee.
+
+## When to dial directly
+
+Save a new record before calling a local number. Dial directly from your
+phone for extensions that need a live call to reach personal voicemail or
+ring several devices in sequence. A browser callback from Agenda can use a
+second line. Transfer and conference controls require a suitable incoming call.
+If the conference roster cannot be verified, refresh before inviting or muting.

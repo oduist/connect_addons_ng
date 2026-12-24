@@ -139,6 +139,27 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.assertTrue(all(u.startswith('https://odoo.example.test/telnyx/media/mms/')
                             for u in self.writes[0]['media_urls']))
 
+    def test_repeated_mms_sid_leaves_second_submission_unconfirmed(self):
+        phone = '+12025550137'
+        first, second = [self.Messages._queue_mms(phone, self.number.phone_number, False, text,
+                                                  [('image/png', picture())], False, False)
+                         for text in ('One', 'Two')]
+        base = self.settings.get_param('api_url')
+        first._submit_mms(phone, first.body, base)
+        with self.assertRaisesRegex(UserError, 'already used'):
+            second._submit_mms(phone, second.body, base)
+        self.assertEqual(second.status, 'unconfirmed')
+        self.assertFalse(second.message_sid)
+        self.assertEqual(first.message_sid, 'test-mms-submitted')
+
+    def test_service_receipt_cannot_lose_call_on_copy(self):
+        call = self.env['connect.call'].create({'caller': '+12025550137', 'called': self.number.phone_number})
+        call._photo_ledger('service-mms', 1, incoming=True)
+        receipt = self.Messages.sudo().search([('message_sid', '=', 'service-mms')]).ensure_one()
+        with self.assertRaises(UserError):
+            receipt.copy()
+        self.assertEqual(receipt.telnyx_service_call_id, call)
+
     def test_queued_files_recheck_destination_and_consent_before_submission(self):
         from .common import receive_subscription
 

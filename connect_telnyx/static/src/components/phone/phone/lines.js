@@ -1,5 +1,9 @@
 /** @odoo-module **/
 
+export function isDialNumber(value) {
+    return typeof value === "string" && /^(?:\+\d{1,15}|\d{1,18})$/.test(value)
+}
+
 export function contactNumber(label) {
     // A SIP display name may arrive before the directory lookup or without a number.
     return typeof label === 'string' && /^\+?[0-9]{1,18}$/.test(label.replace(/[\s().-]/g, '')) ? label : ''
@@ -35,6 +39,12 @@ export class TelnyxLine {
 
     get incoming() {
         return this.originalIncoming ?? (this.call.direction === 'inbound')
+    }
+
+    // Click-to-call rings our browser, but it is the originating side of
+    // the call, not an operator leg that can transfer an incoming caller.
+    get callback() {
+        return this.incoming && this.headers.get('autoAnswer') === 'yes'
     }
 
     // Attach replaces the SDK object under the same ID. The SDK answers

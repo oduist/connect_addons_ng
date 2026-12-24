@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Calendar',
-    'version': '19.0.1.1.14',
+    'version': '19.0.1.1.15',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Book, move and cancel appointments during Telnyx assistant calls',

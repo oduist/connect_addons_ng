@@ -549,6 +549,7 @@ class User(models.Model):
         previous = {rec.id: (rec.telnyx_domain.id, rec.user.id) for rec in self}
         res = super().write(vals)
         sync = self.env['connect.settings'].get_param('telnyx_auto_sync')
+        replacements = []
         for rec in self:
             domain, owner = previous[rec.id]
             moved = domain != rec.telnyx_domain.id
@@ -566,7 +567,13 @@ class User(models.Model):
                     or (rec[f'telnyx_{channel}_enabled'] and not rec[f'telnyx_{channel}_credential_sid'])
                 ]
             if channels:
-                rec._replace_telnyx_phones(channels)
+                replacements.append((rec, channels))
+        # A remote revocation cannot be rolled back if the next employee fails.
+        if len(replacements) > 1 and any(
+                rec[f'telnyx_{kind}_credential_sid'] for rec, channels in replacements for kind in channels):
+            raise ValidationError('Change one employee at a time when replacing or disabling Telnyx phones.')
+        for rec, channels in replacements:
+            rec._replace_telnyx_phones(channels)
         return res
 
     def unlink(self):
@@ -636,6 +643,8 @@ class User(models.Model):
         caller_id = (self.telnyx_outgoing_callerid or self.env[
             'connect.telnyx.outgoing_callerid'].sudo().search([('is_default', '=', True)], limit=1)).number
         if (not call or call._telnyx_dial_ended(request.get('CallSid'))
+                or any(leg.parent_channel.sid == request.get('CallSid') and leg.called == number
+                       for leg in call.channels)
                 or not self._telnyx_valid_backup() or not caller_id
                 or number in (caller_id, call.caller, call.called, self._telnyx_caller(request))):
             response.hangup()
@@ -693,6 +702,8 @@ class User(models.Model):
                 ('owner_id', '=', self.user.id), ('company_id', '=', company.id),
             ], limit=1)
             if box:
+                if not call and self.env.context.get('telnyx_inline_dial'):
+                    raise ValidationError('Dial this employee directly from your phone to reach their mailbox.')
                 return box._record(response, request)
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         voicemail_record_status_url = callback_url(
@@ -774,7 +785,7 @@ class User(models.Model):
             or self._telnyx_usernames(flow.callflow_type, company)
         ))
         if call:
-            attempts = self.env['connect.telnyx.user_callflow_call'].sudo()
+            attempts = self.env['connect.telnyx.user_callflow_call'].sudo().with_context(active_test=False)
             done = attempts.search([
                 ('call', '=', call.id), ('callflow.user', '=', self.id),
             ], order='id')
@@ -803,7 +814,7 @@ class User(models.Model):
                 action = self.telnyx_unreachable_action
                 if action == 'default':
                     action = self.telnyx_unavailable_action
-                if action in ('voicemail', 'extension'):
+                if action in ('voicemail', 'extension', 'backup'):
                     return self._telnyx_fallback(response, call, 'unreachable', request)
             if done and not reason:
                 # Forwarding back to an already exhausted employee across webhooks.
@@ -816,6 +827,8 @@ class User(models.Model):
                 self._telnyx_dial_phones(response, request, params, callflows.mapped('callflow_type'),
                                          self.telnyx_parallel_timeout)
                 return response.to_xml()
+            if len(callflows) > 1 and self.env.context.get('telnyx_inline_dial'):
+                raise ValidationError('Dial this employee directly from your phone to ring devices in sequence.')
             for flow in callflows:
                 getattr(self, flow.method)(response, request, params)
             if callflows:
@@ -1058,37 +1071,21 @@ class User(models.Model):
             rec._manage_telnyx_channel_callflow('client', rec.telnyx_client_enabled)
 
     def _manage_telnyx_channel_callflow(self, channel, enable):
-        if enable:
-            callflow = self.env['connect.telnyx.user_callflow'].search(
-                [
-                    ('user', '=', self.id),
-                    ('callflow_type', '=', channel),
-                ]
-            )
-            if not callflow:
-                self.env['connect.telnyx.user_callflow'].create(
-                    {
-                        'user': self.id,
-                        'callflow_type': channel,
-                        'prio': int(
-                            getattr(
-                                self, 'telnyx_{}_priority'.format(channel)
-                            )
-                        ),
-                        'method': 'telnyx_render_{}'.format(channel),
-                    }
-                )
-            else:
-                callflow.prio = getattr(
-                    self, 'telnyx_{}_priority'.format(channel)
-                )
+        # Archive instead of cascading deletion to attempts on ongoing calls.
+        callflow = self.env['connect.telnyx.user_callflow'].with_context(active_test=False).search([
+            ('user', '=', self.id), ('callflow_type', '=', channel),
+        ])
+        if not enable:
+            callflow.write({'active': False})
+            return
+        priority = int(self[f'telnyx_{channel}_priority'])
+        if callflow:
+            callflow.write({'active': True, 'prio': priority})
         else:
-            self.env['connect.telnyx.user_callflow'].search(
-                [
-                    ('user', '=', self.id),
-                    ('callflow_type', '=', channel),
-                ]
-            ).unlink()
+            self.env['connect.telnyx.user_callflow'].create({
+                'user': self.id, 'callflow_type': channel, 'prio': priority,
+                'method': f'telnyx_render_{channel}',
+            })
 
     @api.onchange('telnyx_domain')
     def _restrict_telnyx_domain_change(self):

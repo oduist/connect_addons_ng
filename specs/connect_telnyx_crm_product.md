@@ -63,3 +63,7 @@ Reject additional recipients at offer submission and delivery. A reconciled earl
 A signed choice can wait in the existing delivery queue by offer key. Recheck the installation, signature, lead and receipt before recording the first choice per item. Reminder identifiers cannot become offer identifiers.
 
 The lead history uses the same recipient checks as incoming replies. Offer receipts cannot be copied. Pending first replies follow verified same-account key changes.
+
+## Checking the recipient
+
+Check the international destination in the offer preview. Local numbers use the CRM country when formatting is enabled. The product card and its SMS fallback use the same checked destination.

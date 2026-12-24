@@ -289,6 +289,24 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.registration.assert_called_once()
         self.assertLessEqual(self.registration.call_args.kwargs['timeout'], 0.8)
 
+    def test_offline_backup_repeats_only_before_dial_starts(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550129', 'friendly_name': 'Outbound'})
+        self.owner.write({
+            'telnyx_unreachable_action': 'backup', 'telnyx_backup_number': '+12025550130',
+            'telnyx_outgoing_callerid': cid.id})
+        self.registration.return_value = {'registered': False}
+        initial = self.owner.telnyx_render(self._request())
+        self.assertEqual(ElementTree.fromstring(initial).findtext('Dial/Number'), self.owner.telnyx_backup_number)
+        self.assertEqual(self.owner.telnyx_render(self._request()), initial)
+        self.registration.assert_called_once()
+        self.env['connect.channel'].create({
+            'sid': 'backup-child', 'parent_channel': self.channel.id, 'call': self.call.id,
+            'caller': cid.number, 'called': self.owner.telnyx_backup_number, 'status': 'ringing'})
+        self.assertNotIn('<Dial', self.owner.telnyx_render(self._request()))
+        self.channel.status = 'completed'
+        self.assertNotIn('<Dial', self.owner.telnyx_render(self._request()))
+
     def test_replay_of_offline_forward_keeps_the_same_pending_attempt(self):
         other = self._create_web_phone_user('replay_employee')
         other.telnyx_unreachable_action = 'voicemail'
@@ -419,6 +437,23 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         result = self.owner.telnyx_on_call_action(
             self.owner.id, self._request(DialCallStatus='failed'))
         self._assert_assistant(result)
+
+    def test_disabling_phone_preserves_earlier_no_answer(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_no_answer_action': 'voicemail', 'telnyx_unreachable_action': 'hangup'})
+        self.owner.telnyx_render(self._request())
+        second = self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='no-answer', DialCallSid='failed-web'))
+        self.assertIn('other-device', second)
+        self.owner.telnyx_client_enabled = False
+        self.assertIn('no_answer', self.call.telnyx_attempt_ids.mapped('outcome'))
+        last = self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='failed', DialCallSid='failed-sip'))
+        self.assertIn('<Record', last)
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_enabled = True
+        self.assertEqual(self.env['connect.telnyx.user_callflow'].with_context(active_test=False).search_count([
+            ('user', '=', self.owner.id), ('callflow_type', '=', 'client')]), 1)
 
     def test_no_answer_wins_even_if_last_phone_failed_and_sid_missing(self):
         self.owner.with_context(no_telnyx_create=True).write({
@@ -1070,6 +1105,20 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         self.assertEqual(captured['path'], 'outbound_voice_profiles/ovp-1')
         self.assertEqual(
             captured['payload'], {'whitelisted_destinations': ['PL', 'DE', 'US']})
+
+    def test_contradictory_voice_profile_keeps_verified_destinations(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_outbound_voice_profile_id', 'ovp-1')
+        settings.with_context(skip_protected_fields=True).set_param('telnyx_outbound_destinations', 'GB')
+        for data in ({'id': 'ovp-1', 'whitelisted_destinations': ['GB']},
+                     {'id': 'other', 'whitelisted_destinations': ['GB', 'DE']},
+                     {'id': 'ovp-1', 'errors': ['refused']}):
+            with patch.object(Settings, '_telnyx_api_request', return_value={'data': data}):
+                with self.assertRaisesRegex(ValidationError, 'allowed destinations'), self.env.cr.savepoint():
+                    settings.search([], limit=1).write({'telnyx_outbound_destinations': 'GB, DE'})
+                self.assertEqual(settings.search([], limit=1).telnyx_outbound_destinations, 'GB')
+                settings._read_telnyx_outbound_destinations()
+                self.assertEqual(settings.get_param('telnyx_outbound_destinations'), 'GB')
 
     def test_first_destination_save_keeps_admin_choice_after_profile_discovery(self):
         settings = self.env['connect.settings'].sudo()

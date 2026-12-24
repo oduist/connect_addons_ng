@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import hashlib
 import json
 import logging
 import re
@@ -563,9 +564,15 @@ class Settings(models.Model):
         """
         response = self.sudo()._telnyx_api_request(
             'GET', 'recordings/{}'.format(recording_id))
-        recording = response.get('data', response) or {}
-        urls = recording.get('download_urls') or {}
-        return urls.get('mp3') or urls.get('wav') or ''
+        recording = response.get('data', response) if not has_errors(response) else None
+        if not isinstance(recording, dict) or recording.get('id', recording_id) != recording_id:
+            # An explicit mismatch must not trigger the legacy URL fallback.
+            return ''
+        urls = recording.get('download_urls')
+        if not isinstance(urls, dict):
+            return ''
+        link = urls.get('mp3') or urls.get('wav')
+        return link if isinstance(link, str) else ''
 
     def telnyx_sync(self):
         from .inventory import CONFIRMED_SYNC
@@ -663,8 +670,7 @@ class Settings(models.Model):
         account_sid = self.sudo().get_param('telnyx_account_sid')
         if account_sid:
             return account_sid
-        data = (self._telnyx_api_request('GET', 'whoami') or {}).get('data') or {}
-        account_sid = data.get('organization_id') or data.get('user_id')
+        account_sid = self._telnyx_identity()
         if account_sid:
             self.sudo().set_param('telnyx_account_sid', account_sid)
             debug(self, 'Telnyx account SID set to {}.'.format(account_sid))
@@ -711,6 +717,16 @@ class Settings(models.Model):
             self._read_telnyx_outbound_destinations(profile_id)
         return profile_id
 
+    @staticmethod
+    def _confirmed_voice_profile(response, profile_id):
+        profile = response.get('data', response) if not has_errors(response) else None
+        if not isinstance(profile, dict) or str(profile.get('id', profile_id)) != str(profile_id):
+            return None
+        allowed = profile.get('whitelisted_destinations', [])
+        if not isinstance(allowed, list) or not all(isinstance(code, str) for code in allowed):
+            return None
+        return profile
+
     def _read_telnyx_outbound_destinations(self, profile_id=None):
         """Mirror the profile whitelist into the settings field."""
         profile_id = profile_id or self.sudo().get_param(
@@ -718,9 +734,10 @@ class Settings(models.Model):
         if not profile_id:
             return False
         try:
-            profile = (self._telnyx_api_request(
-                'GET', 'outbound_voice_profiles/{}'.format(profile_id)
-            ).get('data') or {})
+            response = self._telnyx_api_request('GET', 'outbound_voice_profiles/{}'.format(profile_id))
+            profile = self._confirmed_voice_profile(response, profile_id)
+            if not profile or 'whitelisted_destinations' not in profile:
+                return False
         except Exception as e:
             logger.warning('Cannot read the outbound voice profile: %s', e)
             return False
@@ -746,7 +763,9 @@ class Settings(models.Model):
         result = self._telnyx_api_request(
             'PATCH', 'outbound_voice_profiles/{}'.format(profile_id),
             payload={'whitelisted_destinations': regions})
-        if has_errors(result):
+        profile = self._confirmed_voice_profile(result, profile_id)
+        # Some PATCH responses acknowledge only the ID or have no body.
+        if profile is None or set(profile.get('whitelisted_destinations', regions)) != set(regions):
             raise ValidationError('Check the allowed destinations on the Telnyx voice profile.')
         # First-time discovery mirrors the old list while resolving the profile.
         self.sudo().with_context(skip_protected_fields=True).set_param(
@@ -823,16 +842,13 @@ class Settings(models.Model):
             return True
         try:
             response = self._telnyx_api_request('GET', 'outbound_voice_profiles/{}'.format(profile_id))
-            if has_errors(response):
-                return True
-            profile = response.get('data') or {}
+            profile = self._confirmed_voice_profile(response, profile_id)
         except Exception as e:
             logger.warning('Cannot read the outbound voice profile: %s', e)
             return True
-        allowed = profile.get('whitelisted_destinations')
-        if (not isinstance(allowed, list) or not all(isinstance(code, str) for code in allowed)
-                or str(profile.get('id', profile_id)) != str(profile_id)):
+        if not profile or 'whitelisted_destinations' not in profile:
             return True
+        allowed = profile['whitelisted_destinations']
         self.sudo().with_context(skip_protected_fields=True).set_param(
             'telnyx_outbound_destinations', ', '.join(allowed))
         if not allowed:
@@ -978,8 +994,10 @@ class Settings(models.Model):
                 if company and company != obj.company_id:
                     raise ValidationError('Choose a phone that belongs to the company of this document.')
                 company = obj.company_id
-        if (obj and not exten and not voice and not digits.startswith(('+', '00'))
+        if (res_model and not exten and not voice and not digits.startswith(('+', '00'))
                 and len(digits) > MAX_EXTEN_LEN):
+            if not obj:
+                raise ValidationError('Save the source record before dialing a local phone number.')
             country = obj.partner_country_id if res_model == 'payment.transaction' else False
             number = obj._phone_format(number=digits, country=country)
             if not number:
@@ -1092,32 +1110,16 @@ class Settings(models.Model):
                 'RecordingStatusCallback': record_status_url,
                 'RecordingStatusCallbackEvent': 'in-progress completed absent',
             })
-        request_options = {'idempotency_key': voice.sudo().voice_review} if voice else {}
-        try:
-            response = self._telnyx_api_request(
-                'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
-                payload=payload, **request_options) or {}
-            if has_errors(response):
-                if voice:
-                    return False
-                raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
-            channel_sid = (response.get('sid')
-                           or (response.get('data') or {}).get('sid'))
-        except (UserError, requests.RequestException, AttributeError, ValueError):
-            if voice:
-                return False
-            raise
-        if voice and (not isinstance(channel_sid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', channel_sid)):
+        channel_sid = self._telnyx_submit_call(account_sid, payload, user.id, company.id, voice)
+        if not channel_sid:
             return False
-        if not isinstance(channel_sid, str) or not re.fullmatch(r'[A-Za-z0-9._+/:=-]{1,256}', channel_sid):
-            raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
         activity = kwargs.get('telnyx_activity')
         agenda = False
         if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
                 and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
             agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
-        self.env["connect.channel"].sudo().create(
-            {
+        self.env["connect.channel"].with_context({}).sudo()._telnyx_bind_originate(
+            to, {
                 "sid": channel_sid,
                 "technical_direction": "outbound-api",
                 "telnyx_origin_company_id": company.id,
@@ -1136,6 +1138,53 @@ class Settings(models.Model):
         )
         if voice:
             return True
+
+    def _telnyx_submit_call(self, account, payload, user_id, company_id, voice):
+        # Odoo retries the RPC on the same cursor with new transaction
+        # callbacks. Preserve only the immutable acceptance for each request
+        # position. A changed route must never start another paid call.
+        cr = self.env.cr
+        position = cr.postrollback.data.get('telnyx_call', 0)
+        cr.postrollback.data['telnyx_call'] = position + 1
+        # ORM reset clears cr.cache. Keep receipts in rollback callbacks
+        # instead. A rollback re-arms the hook even if the next attempt
+        # fails before reaching this method. Commit drops both queues.
+        key = 'connect_telnyx.accepted_calls'
+        accepted = cr.prerollback.data.get(key)
+        if accepted is None:
+            accepted = {}
+
+            def restore():
+                cr.prerollback.data[key] = accepted
+                cr.prerollback.add(lambda: cr.postrollback.add(restore))
+
+            restore()
+        intent = hashlib.sha256(json.dumps(
+            [account, payload, user_id, company_id, bool(voice)], sort_keys=True).encode()).digest()
+        if position in accepted:
+            previous, sid = accepted[position]
+            if previous != intent:
+                raise ValidationError('The call changed during a retry. Check Telnyx before dialing again.')
+            return sid
+        options = {'idempotency_key': voice.sudo().voice_review} if voice else {}
+        try:
+            response = self._telnyx_api_request(
+                'POST', 'texml/Accounts/{}/Calls'.format(account), payload=payload, **options) or {}
+            if has_errors(response):
+                if voice:
+                    return False
+                raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
+            sid = response.get('sid') or (response.get('data') or {}).get('sid')
+        except (UserError, requests.RequestException, AttributeError, ValueError):
+            if voice:
+                return False
+            raise
+        if voice and (not isinstance(sid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', sid)):
+            return False
+        if not isinstance(sid, str) or not re.fullmatch(r'[A-Za-z0-9._+/:=-]{1,256}', sid):
+            raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
+        accepted[position] = (intent, sid)
+        return sid
 
     @api.model
     def telnyx_check_call_failure(self, cause=None, sip_code=None):

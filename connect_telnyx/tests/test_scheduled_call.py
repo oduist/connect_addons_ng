@@ -467,6 +467,28 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertTrue(self.event.permission_confirmed)
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
 
+    def test_out_of_order_stop_only_cancels_earlier_permission(self):
+        from .common import receive_subscription
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        vals = dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder')
+        row, draft, renewed = self.Events.create([vals, vals, vals])
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        self.submit(row)
+        self.provider.reset_mock()
+        stop = fields.Datetime.now() + timedelta(seconds=2)
+        with patch.object(fields.Datetime, 'now', return_value=stop + timedelta(seconds=10)):
+            receive_subscription(self.env, keyword='START', sid='new-start',
+                                 time=(stop + timedelta(seconds=3)).isoformat() + 'Z')
+            renewed.permission_confirmed = True
+            receive_subscription(self.env, time=stop.isoformat() + 'Z')
+        self.assertFalse(draft.permission_confirmed)
+        self.assertTrue(renewed.permission_confirmed)
+        self.assertTrue(row.sms_revoked)
+        self.provider.side_effect = [self.provider.return_value, {}]
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'canceled')
+
     def test_stop_cancels_only_pending_sms_even_after_start(self):
         from .common import receive_subscription
 

@@ -331,6 +331,9 @@ class TestTelnyxCharges(TelnyxTestCommon):
     def test_hosted_cost_waits_for_leg_and_conference_amounts_to_agree(self):
         self._check_conflicting_host_response(change={'cost': '0.009'})
 
+    def test_hosted_cost_waits_for_agreeing_durations(self):
+        self._check_conflicting_host_response(change={'call_sec': 80, 'billed_sec': 120})
+
     def test_hosted_cost_checks_the_leg_query_session_before_finalizing(self):
         self._check_conflicting_host_response(change={'call_session_id': 'another-session'})
 

@@ -73,6 +73,15 @@ class TestTelnyxAudioHttp(TelnyxTestCommon, HttpCase):
         self.assertEqual(fallback.status_code, 303)
         self.assertEqual(fallback.headers['Location'], f'/connect/recording/{self.recording.id}')
 
+    def test_voicemail_rejects_another_recording_or_unconfirmed_link(self):
+        self.authenticate(self.owner.login, self.owner.login)
+        valid = {'id': 'voice-id', 'download_urls': {'mp3': self.url}}
+        for response in ({'data': dict(valid, id='other')}, {'data': dict(valid, errors=['failed'])},
+                         {'data': valid, 'error': 'refused'}):
+            self.api.return_value = response
+            self.assertEqual(self.url_open(self.voicemail).status_code, 404)
+        self.download.assert_not_called()
+
     def test_voicemail_fetches_fresh_link_and_streams_only_the_requested_bytes(self):
         self.authenticate(self.owner.login, self.owner.login)
         self.remote.iter_content.return_value = [b'RI', b'FFabcd']
@@ -82,7 +91,7 @@ class TestTelnyxAudioHttp(TelnyxTestCommon, HttpCase):
         self.api.assert_called_once_with('GET', 'recordings/voice-id')
         self.download.assert_called_once_with(self.url, timeout=15, stream=True, allow_redirects=False)
         self.remote.iter_content.return_value = [b'ID3mp3']
-        self.api.return_value = {'data': {'download_urls': {'mp3': self.url + '2'}}}
+        self.api.return_value = {'data': {'id': 'voice-id', 'download_urls': {'mp3': self.url + '2'}}}
         self._assert_audio(self.url_open(self.voicemail), b'ID3mp3', 'audio/mpeg')
         self.assertEqual(self.download.call_args.args[0], self.url + '2')
 

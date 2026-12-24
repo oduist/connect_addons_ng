@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Sales',
-    'version': '19.0.1.1.13',
+    'version': '19.0.1.1.14',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Check catalog prices, approve order status by phone and review sent quotations',

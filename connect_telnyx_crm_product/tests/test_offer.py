@@ -73,6 +73,16 @@ class TestTelnyxOffers(TransactionCase):
         wizard._submit_offer(receipt.id)
         return wizard, receipt
 
+    def test_offer_for_imported_foreign_lead(self):
+        self.env.company.country_id = self.env.ref('base.fr')
+        self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877'})
+        self.phone = self.lead._phone_format(fname='phone')
+        self.assertEqual(self.phone, '+32456998877')
+        self.assertEqual(self.send()[1].to_number, self.phone)
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
+        with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+            self.assertEqual(self.send(sms_fallback=True, sms_fallback_from='+12025550055')[1].to_number, self.phone)
+
     def test_conflicting_capabilities_cannot_authorize_an_offer(self):
         self.features['errors'] = [{'code': 'invalid'}]
         self.assertEqual(self.agent._device_mode(self.phone), 'unknown')

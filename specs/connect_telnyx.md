@@ -3055,3 +3055,10 @@ so native SMS Marketing Retry can re-evaluate the recipient.
 * A contact batch stores its exclusion preference on the receipt. Retry reserves the failed receipt ID in the existing dispatch ledger before the paid request. Individual document SMS link the recipient notification to a native SMS tracker. Reject reused submission IDs, including calendar reminders. The account wizard migrates pending delivery and extension work only on a verified same-account key rotation.
 * Reassignment resets the verification phone. Verify, order submissions, rollouts and WhatsApp profile changes reject explicit errors at either response level. Template deletion invalidates saved composers.
 * Validate active DID uniqueness during normal ORM edits and keep existing ambiguity checks. Auto Sync renames do not change connections. TeXML deletion checks local references first. Only HTTP 404 permits missing-application recovery.
+
+## Callback and receipt reconciliation
+
+- The Odoo cursor retains the accepted call SID and a digest of the request across RPC transaction retries. The position resets on rollback. Changed requests require reconciliation. A nullable unique Telnyx API SID serializes the first status and originate response. Only matching outbound legs can be joined.
+- SMS Marketing restores the campaign employee for system-created rows. A late or recovered STOP revokes previously confirmed assistant texts. Chat notifications use native SMS trackers and the actual recipient. Message IDs must identify a single receipt.
+- Missed queue calls register once. Archived device routes preserve outcomes. Repeated events can recover the last eligible fallback. Routes requiring a live parent use direct dialing. Browser callbacks use a separate second line. Only resolved extensions may exceed 15 digits.
+- Account checks, number mappings, recording IDs, voice destinations and monitoring reports reject contradictory carrier responses. Conference reconciliation includes both durations. Unknown participant IDs disable controls.

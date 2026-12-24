@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Website',
-    'version': '19.0.1.1.5',
+    'version': '19.0.1.1.6',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Let visitors call from an Odoo website using their browser microphone',

@@ -73,16 +73,12 @@ class OrderChannel(models.Model):
         signature = tools.hmac(self.sudo().env, 'connect.telnyx.sales.pair', (data['nonce'], data['binding']))
         return str(int(signature, 16) % 1000000).zfill(6)
 
-    def _order_eligible(self, assistant, *, withdrawal=False):
+    def _order_eligible(self, assistant):
         """Use one unambiguous active conversation, even with repeated calls or shared numbers."""
         call = self.call
         if (not call or not call.partner or not assistant or not assistant.order_status_enabled
                 or assistant._sales_leg(self.sid) != self):
             return False
-        if withdrawal:
-            # The panel checks the original buyer, order, user and call binding.
-            # A temporary phone change or overlapping call must not hide revocation.
-            return True
         company = assistant.sales_company_id
         source = assistant.with_context({}, allowed_company_ids=[company.id])
         partner, count = source._strict_partner_match(self.caller, company)
@@ -97,11 +93,11 @@ class OrderChannel(models.Model):
         ])
         return not any(other._telnyx_ai_line_active() for other in others)
 
-    def _order_current(self, assistant, now, *, withdrawal=False):
+    def _order_current(self, assistant, now):
         data = self.telnyx_order_check
         return (data and data.get('state') in ('waiting', 'approved')
                 and self.telnyx_order_until and now < self.telnyx_order_until
-                and self._order_eligible(assistant, withdrawal=withdrawal)
+                and self._order_eligible(assistant)
                 and data.get('binding') == self._order_binding(assistant))
 
     def _order_tool(self, assistant):
@@ -206,13 +202,13 @@ class SaleOrder(models.Model):
                 ('call.partner', '=', self.partner_id.id), ('status', '=', 'in-progress'),
                 ('telnyx_order_until', '>', fields.Datetime.now())]):
             approval = candidate.telnyx_order_check or {}
-            assistant = candidate.call.telnyx_ai_assistant
+            # Withdrawal only removes a grant. It remains possible while
+            # the original call is live, even if its settings changed.
             if (approval.get('state') == 'approved' and approval.get('order') == self.id
-                    and approval.get('user') == self.env.uid and assistant
-                    and candidate._order_current(assistant, fields.Datetime.now(), withdrawal=True)):
-                return {'state': 'approved', 'delivery': assistant._order_delivery_enabled()}
+                    and approval.get('user') == self.env.uid):
+                return {'state': 'approved', 'delivery': approval.get('delivery', False)}
         leg = self._voice_channel()
-        if not leg:
+        if not leg or leg.telnyx_order_check.get('state') != 'waiting':
             return {}
         return {'state': leg.telnyx_order_check['state'], 'binding': self._voice_binding(leg),
                 'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled()}
@@ -249,5 +245,6 @@ class SaleOrder(models.Model):
             leg._store_order_check(dict(data, mistakes=data['mistakes'] + 1))
             return 'incorrect'
         leg._store_order_check({'state': 'approved', 'binding': data['binding'],
+                                'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled(),
                                 'order': self.id, 'user': self.env.uid})
         return 'approved'

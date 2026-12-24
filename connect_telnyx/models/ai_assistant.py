@@ -15,7 +15,7 @@ from .ai_results import IDENTIFIER
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
-from .utils import callback_url, find_partner_matches
+from .utils import callback_url, find_partner_matches, has_errors
 
 logger = logging.getLogger(__name__)
 
@@ -1341,9 +1341,11 @@ class TelnyxAIAssistant(models.Model):
             for rec in self:
                 if rec.sid:
                     # Recently Deleted assistants keep their shared tool links.
-                    self.env["connect.settings"]._telnyx_api_request(
+                    result = self.env["connect.settings"]._telnyx_api_request(
                         "DELETE", "ai/assistants/{}".format(rec.sid)
                     )
+                    if has_errors(result):
+                        raise ValidationError("Telnyx did not confirm assistant deletion.")
         return super().unlink()
 
     @api.model

@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import { isDialNumber } from "./lines"
 import { PhoneTabs } from "./tabs"
 import { _t } from "@web/core/l10n/translation"
 
@@ -61,7 +62,7 @@ export function startPhoneTabs(phone) {
             if (other) other.browserKey ||= crypto.randomUUID()
             snap.line = {
                 otherId: other?.browserKey,
-                id: line.browserKey, number: /^\+?\d{1,15}$/.test(line.number) ? line.number : "",
+                id: line.browserKey, number: isDialNumber(line.number) ? line.number : "",
                 incoming: s.inIncoming, accepted: line.accepted, started: line.started,
                 held: s.isHeld, muted: s.isMicrophoneMute, controller: s.controlledBy,
                 capture: s.capture ? {state: s.capture.state, supported: s.capture.supported} : null,
@@ -85,6 +86,7 @@ export function startPhoneTabs(phone) {
             } else if (previous && !line) {
                 s.isDisplay = s.isDisplayLastState
                 s.phoneNumber = ""
+                s.normalized = ""
                 if (phone.phoneInput.el) phone.phoneInput.el.value = ""
                 s.isContactList = false
             }
@@ -116,7 +118,7 @@ export function startPhoneTabs(phone) {
                 return
             }
             if (command === "dial" && !phone.session && (phone.practice || phone.sipRegistered)
-                    && typeof number === "string" && /^\+?\d{1,15}$/.test(number)) {
+                    && isDialNumber(number)) {
                 s.isDisplayLastState = s.isDisplay
                 phone.makeCall({phone: number})
                 if (phone.session) s.controlledBy = from

@@ -112,3 +112,7 @@ Expired guest credentials are checked against their original connection even aft
 ## Removing a website
 
 Wait until the guest phone cleanup has completed before deleting the site. Changing the key for the same verified account preserves pending cleanup. A repeated call identifier cannot replace another visitor's invitation.
+
+## Removing a number
+
+Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.

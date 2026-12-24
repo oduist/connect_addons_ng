@@ -1,11 +1,12 @@
 {
     'name': 'Oduist Connect CRM Telnyx Bridge',
-    'version': '19.0.1.1.5',
+    'version': '19.0.1.1.6',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Capture products, quantities, dates and next steps on Odoo opportunities',
     'depends': ['connect_crm', 'connect_telnyx'],
     'auto_install': True,
+    'post_init_hook': 'post_init_hook',
     'pre_init_hook': 'pre_init_hook',
     'data': ['views/crm_lead_views.xml'],
     'images': ['static/description/banner.png'],

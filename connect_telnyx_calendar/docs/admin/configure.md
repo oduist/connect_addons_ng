@@ -135,3 +135,7 @@ again on the new assistant after the switch.
 ## Delayed SMS keywords
 
 An earlier STOP received after START still cancels reminders planned before the STOP. The meeting and subsequent permission remain valid. A reminder planned under the new permission is unaffected.
+
+## Reminder checks
+
+A recovered STOP cancels reminders planned before the stop, even if a later START arrived first. A refreshed profile that is disabled or no longer includes the sender for the booking company blocks dispatch. The appointment stays booked.

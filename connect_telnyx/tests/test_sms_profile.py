@@ -457,6 +457,14 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         row = self.open()
         self._us_report(row)
         saved = deepcopy(row.ten_dlc_data)
+        checked = row.ten_dlc_checked_at
+        empty = {'records': [], 'page': 1, 'totalRecords': 0, 'errors': ['unavailable']}
+        with patch.object(Settings, '_telnyx_api_request', return_value=empty), \
+                patch.object(type(self.settings), '_telnyx_inventory', return_value={}):
+            with self.assertRaises(UserError):
+                row.action_check_ten_dlc()
+        self.assertEqual(row.ten_dlc_data, saved)
+        self.assertEqual(row.ten_dlc_checked_at, checked)
         with self.assertRaises(UserError):
             self._us_report(row, mismatch=True)
         self.assertEqual(row.ten_dlc_data, saved)
