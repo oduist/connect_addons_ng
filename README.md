@@ -24,7 +24,7 @@ handles their messaging (`message_provider`).
 - **Author:** Oduist OÜ
 - **Odoo series:** 19.0 (this branch); the same product ships on 18.0 and 17.0
 - **License:** Business Source License 1.1 (`BUSL-1.1`) with unrestricted production use and a four-year transition to LGPL-3.0-or-later — see [`LICENSE`](connect/LICENSE)
-- **Documentation:** <https://oduist.github.io/connect_addons_ng/>
+- **Documentation:** <https://connect.docs.oduist.com/>
 
 ---
 
@@ -187,9 +187,10 @@ oduflow run_odoo_tests connect_freeswitch
 # … one target per module
 ```
 
-Documentation is built with **MkDocs Material** (`mkdocs.yml`). When a code
-change adds, removes, or modifies a feature, update the matching files under
-`docs/` (user + admin guides) and `specs/` in the **same commit**.
+For Odoo 15, keep the Markdown guides in `docs/user/` and `docs/admin/`
+and the matching files in `specs/` up to date with each feature change.
+The public [Fumadocs portal](https://connect.docs.oduist.com/) is built
+from the `19.0` branch.
 
 See [`AGENTS.md`](AGENTS.md) for the full contributor guide (conventions,
 boundary rules, testing, image versioning, and the ADR workflow).

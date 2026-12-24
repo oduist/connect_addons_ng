@@ -119,4 +119,4 @@ Frontend (`phone_service.js`) subscribes via `bus_service.subscribe("parking_sta
 - `connect_freeswitch/tests/test_parking.py` — park, unpark, webhook (incl. HTTP case)
 
 ### Docs
-- `docs/user/parking.md`, `docs/admin/parking.md`, `docs/mkdocs.yml`
+- `docs/user/parking.md`, `docs/admin/parking.md`

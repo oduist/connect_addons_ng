@@ -269,7 +269,6 @@ No test contacts AWS or Twilio — the boto3 client is stubbed.
 - `connect_twilio/docs/s3-recording-storage-setup.md` — the full setup
   walkthrough: AWS IAM user and policy, Odoo settings, the manual Twilio Console
   step
-- both pages are in the `connect_twilio/mkdocs.yml` nav
 - `requirements.txt` — `boto3`
 
 ## Migration from connect_s3
