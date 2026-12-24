@@ -19,6 +19,29 @@ CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
 
 
+def _matching_routes(numbers, inventory):
+    """Resolve the same local assignment for preview and sync before any DID update."""
+    by_id = {n.sid: n for n in numbers if n.sid}
+    by_phone = {}
+    active = {}
+    for number in numbers:
+        if number.released_at:
+            continue
+        by_phone.setdefault(number.phone_number, number)
+        if number.active:
+            active.setdefault(number.phone_number, []).append(number)
+    matches = {}
+    for sid, remote in inventory.items():
+        phone = remote['phone_number']
+        current = active.get(phone, [])
+        linked = by_id.get(sid)
+        # Restoring an archived SID alongside a manual route makes every inbound call ambiguous.
+        if len(current) > 1 or (linked and current and linked != current[0]):
+            raise ValidationError('Review the active and archived routes for %s before syncing.' % phone)
+        matches[sid] = linked or (current[0] if current else by_phone.get(phone))
+    return matches
+
+
 def reset_unreviewed_sync(cr):
     """Run before loading module data, without invoking provider write hooks."""
     if column_exists(cr, 'connect_settings', 'telnyx_auto_sync'):
@@ -77,12 +100,21 @@ def _messaging_capability(item, phone):
     """Only propose a profile where the carrier lists a usable product."""
     if not item or item.get('phone_number') != phone:
         return 'unknown'
-    features = item.get('features') or {}
+    features = item.get('features')
+    if features is None:
+        features = {}
+    if not isinstance(features, dict):
+        return 'unknown'
     if any(isinstance(features.get(kind), dict) and any(
             value is True for value in features[kind].values()) for kind in ('sms', 'mms')):
         return 'available'
-    if any(item.get('eligible_messaging_products') or []):
-        return 'available'
+    products = item.get('eligible_messaging_products')
+    if products is not None:
+        if not isinstance(products, list) or any(
+                p is not None and (not isinstance(p, str) or not p.strip()) for p in products):
+            return 'unknown'
+        if any(products):
+            return 'available'
     return 'unavailable' if 'sms' in features and 'mms' in features else 'unknown'
 
 
@@ -236,8 +268,7 @@ class InventorySettings(models.Model):
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
         if reset:
             numbers = numbers.browse()
-        by_id = {n.sid: n for n in numbers if n.sid}
-        by_phone = {n.phone_number: n for n in numbers if not n.released_at}
+        matches = _matching_routes(numbers, inventory)
         apps = self.env['connect.telnyx.texml'].search([], order='id')
         if reset:
             apps = apps.browse()
@@ -272,7 +303,7 @@ class InventorySettings(models.Model):
         dedicated = set() if reset else self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
-            current = by_id.get(sid) or by_phone.get(phone)
+            current = matches[sid]
             skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
@@ -351,8 +382,12 @@ class InventorySettings(models.Model):
         expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
         messaging = tuple(row['id'] for row in plan['rows']
                           if row.get('messaging') == 'available' and not row['ignored'])
+        routes = tuple((row['id'], row['before'], row['profile']) for row in plan['rows']
+                       if 'before' in row and not row['ignored'])
+        # The final service is the messaging profile, after all TeXML applications.
         return self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
-                                 telnyx_reviewed_messaging=messaging)
+                                 telnyx_reviewed_profile=plan['services'][-1]['id'],
+                                 telnyx_reviewed_messaging=messaging, telnyx_reviewed_routes=routes)
 
     def action_telnyx_review_sync(self):
         self._telnyx_require_admin()

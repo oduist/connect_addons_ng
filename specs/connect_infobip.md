@@ -135,9 +135,8 @@ specs/connect_core.md).
 
 ### message.py — `_inherit connect.message`
 
-`infobip_bulk_id`; `_compute_direction()` override (Infobip numbers +
-WhatsApp senders; co-installation last-loaded-wins limitation restated,
-ADR-032/ADR-036); `send()` guards on
+`infobip_bulk_id`. `_owned_message_addresses()` adds Infobip phone numbers
+and WhatsApp senders to the shared direction calculation. `send()` guards on
 `connect.settings._get_message_provider() != 'infobip'` and falls
 through to `super()` (core per-user dispatcher), else →
 `_infobip_client_send()` =
@@ -244,6 +243,10 @@ tab; core call form with an "Infobip" page.
 
 ## Frontend (`static/src/`)
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 Port of the connect_telnyx phone widget to the vendored
 `lib/infobip.rtc.js` (official infobip-rtc 2.x browser bundle; exports
 scoped to `window.InfobipRTC`, lazy-loaded via `loadJS`, outside the assets
@@ -271,11 +274,11 @@ WhatsApp sender isolation and ACL). All HTTP is mocked.
 
 ## Known limitations
 
-- `connect.message._compute_direction()` and other providers that replace
-  `sms.composer` can still depend on load order (ADR-032/ADR-036). `send()` is no
-  longer affected — it routes through the core
-  `_get_message_provider()` dispatcher (per-user
-  `connect.user.message_provider`).
+- Choosing a different provider affects new drafts. The Infobip composer uses
+  `composer_numbers`, `composer_recipient` and `_check_composer_provider`.
+  Manual retry delegates unless Infobip is selected and checks the batch with
+  `_check_retry_provider` before sending. Older receipts without a provider
+  identifier cannot always be attributed to their original service.
 - API payload shapes flagged for live confirmation are listed in
   ADR-036 (event envelope, dialog `connectTimeout`, customData
   round-trip, Numbers API config schemas, WhatsApp senders listing,

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import jinja2
 import logging
-import random
+import secrets
 import re
 import string
 from urllib.parse import urljoin
@@ -14,11 +14,12 @@ from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
-    MAX_EXTEN_LEN, TWILIO_EDGES, strip_number, format_connect_response)
-from .twiml import pretty_xml
+    MAX_EXTEN_LEN, TWILIO_EDGES)
+from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -104,15 +105,10 @@ class User(models.Model):
         self.ensure_one()
         if self.twilio_exten.number:
             return self.twilio_exten.number
-        callerid = self.twilio_outgoing_callerid.number or self.env[
-            'connect.twilio.outgoing_callerid'
-        ].sudo().search([('is_default', '=', True)], limit=1).number
+        callerid = self.env['connect.twilio.outgoing_callerid'].sudo()._active(self.twilio_outgoing_callerid).number
         if not callerid and self.username and self.domain:
             callerid = 'client:{}'.format(self.get_client_identity())
-        logger.warning(
-            'Exten not set for user %s, calling as %s',
-            self.name, callerid or '(no caller ID)',
-        )
+        logger.warning('No Twilio extension for PBX user %s. Caller ID available: %s', self.id, bool(callerid))
         return callerid or ''
 
     @api.model
@@ -126,11 +122,12 @@ class User(models.Model):
             user = self.env['connect.user'].search([
                 ('username', '=', found_username.group(1))])
             if user:
-                debug(self, 'Found user: {} by {}.'.format(user.name, userinfo))
+                debug(self, 'Found PBX user by Twilio URI')
                 return user
         return super().get_user_by_uri(userinfo)
 
-    sid = fields.Char('SID', readonly=True)
+    sid = fields.Char('SID', readonly=True, copy=False)
+    twilio_sip_managed = fields.Boolean('Credential created by Connect', readonly=True, copy=False)
     password = fields.Char(
         groups="connect.group_admin,connect.group_user"
     )
@@ -152,6 +149,11 @@ class User(models.Model):
             return False
         return self.env['connect.twilio.domain'].search(
             [('subdomain', 'not like', 'byoc')], limit=1)
+    twilio_sip_auto_answer = fields.Boolean(
+        'SIP Auto Answer', help='Request X-AUTOANSWER on your own SIP click-to-call leg only.')
+    twilio_mobile_fallback = fields.Boolean('Mobile fallback')
+    twilio_mobile_number = fields.Char('Mobile number', help='International number, including + and country code.')
+    twilio_mobile_timeout = fields.Integer('Mobile ring timeout', default=25)
     sip_enabled = fields.Boolean('SIP Phone Enabled')
     sip_priority = fields.Selection(
         [('1', '1'), ('2', '2')], required=True, default='2'
@@ -206,227 +208,117 @@ class User(models.Model):
                     rec.username, rec.domain.subdomain, edge
                 )
 
-    def _create_sip_account(self, username, password, client=None):
+    def _sip_credentials(self, *, change=False):
         self.ensure_one()
-        try:
-            client = client or self.env['connect.settings'].get_client()
-            credential = (
-                client.sip.credential_lists(
-                    self.domain.cred_list_sid
-                )
-                .credentials.create(
-                    username=username, password=password
-                )
-            )
-            if not credential:
-                raise ValidationError('Cannot create a SIP user!')
-            return credential.sid
-        except Exception as e:
-            if 'A strong password is required' in str(e):
-                msg = (
-                    'A strong password is required. It must have a minimum '
-                    'length of 12, at least one number, uppercase char and '
-                    'lowercase character.'
-                )
-                raise ValidationError(msg)
-            elif 'already exists' in str(e):
-                debug(
-                    self,
-                    'SIP credential {} already exists in Twilio - importing existing SID'.format(
-                        username
-                    ),
-                )
-                return self._import_existing_sip_credential(
-                    username, client
-                )
-            else:
-                raise ValidationError(format_connect_response(e))
+        require_admin(self)
+        domain = self.domain
+        settings = self.env['connect.settings']
+        if (not domain or not valid_sid(domain.cred_list_sid, 'CL') or not valid_sid(domain.sid, 'SD')
+                or domain.twilio_account_sid and domain.twilio_account_sid != account_sid(self.env)):
+            raise ValidationError('Link a SIP domain from this account before managing credentials.')
+        if change and not settings.get_param('twilio_auto_sync'):
+            raise ValidationError('Enable managed changes in Twilio settings before managing SIP credentials.')
+        return settings.get_client().sip.credential_lists(domain.cred_list_sid).credentials
 
-    def _import_existing_sip_credential(self, username, client=None):
-        """Import existing SIP credential from Twilio by username."""
-        self.ensure_one()
-        client = client or self.env['connect.settings'].get_client()
-        try:
-            credentials = (
-                client.sip.credential_lists(
-                    self.domain.cred_list_sid
-                )
-                .credentials.list()
-            )
-            matching_credential = None
-            for credential in credentials:
-                if credential.username == username:
-                    matching_credential = credential
-                    break
-            if matching_credential:
-                debug(
-                    self,
-                    'Found existing SIP credential for {} with SID {}'.format(
-                        username, matching_credential.sid
-                    ),
-                )
-                return matching_credential.sid
-            else:
-                debug(
-                    self,
-                    'Could not find existing credential for {} in credential list'.format(
-                        username
-                    ),
-                    level='error',
-                )
-                raise ValidationError(
-                    'SIP credential "{}" already exists but could not be found in credential list'.format(
-                        username
-                    )
-                )
-        except Exception as e:
-            debug(
-                self,
-                'Error importing existing SIP credential for {}: {}'.format(
-                    username, str(e)
-                ),
-                level='error',
-            )
-            raise ValidationError(
-                'Failed to import existing SIP credential for "{}": {}'.format(
-                    username, format_connect_response(e)
-                )
-            )
+    def _validate_sip_credential(self, row):
+        if (not row or row.account_sid != account_sid(self.env) or not valid_sid(row.sid, 'CR')
+                or row.credential_list_sid != self.domain.cred_list_sid or row.username != self.username
+                or self.sid and self.sid != row.sid):
+            raise ValidationError('Check the username, list and credential in the active Twilio account.')
+        return row.sid
 
-    def _update_sip_password(self, password):
-        self.ensure_one()
-        if not self.sid:
-            logger.warning(
-                'SIP account %s SID not set, not updating.', self.id
-            )
-            return
-        try:
-            client = self.env['connect.settings'].get_client()
-            client.sip.credential_lists(
-                self.domain.cred_list_sid
-            ).credentials(self.sid).update(password=password)
-        except Exception as e:
-            if 'A strong password is required.' in str(e):
-                msg = (
-                    'A strong password is required. It must have a minimum '
-                    'length of 12, at least one number, uppercase char and '
-                    'lowercase character.'
-                )
-                raise ValidationError(msg)
-            elif 'not found' in str(e):
-                debug(
-                    self,
-                    'SIP cred {} SID {} not found in Twilio'.format(
-                        self.username, self.sid
-                    ),
-                )
-                self._create_sip_account(self.username, password)
-            else:
-                raise ValidationError(format_connect_response(e))
+    def action_twilio_link_credential(self):
+        credentials = self._sip_credentials()
+        if self.sid or not self.sip_enabled or not self.username:
+            raise ValidationError('Select an enabled SIP user without an assigned credential.')
+        matches = [row for row in read_pages(credentials, 'SIP credentials') if row.username == self.username]
+        if len(matches) != 1:
+            raise ValidationError('No unique SIP credential matches this username.')
+        self._bind_sip_credential(self._validate_sip_credential(matches[0]))
+        return True
+
+    def _bind_sip_credential(self, sid, managed=False):
+        super(User, self).write({'sid': sid, 'twilio_sip_managed': managed})
+
+    def _save_sip_password(self, password):
+        credentials = self._sip_credentials(change=True)
+        if not self.sip_enabled or not self.username:
+            raise ValidationError('Enable the SIP phone before setting a password.')
+        if (len(password) < 12 or not any(c.isdigit() for c in password)
+                or not any(c.islower() for c in password) or not any(c.isupper() for c in password)):
+            raise ValidationError('Use at least 12 characters with uppercase and lowercase letters and a digit.')
+        if self.sid:
+            if not valid_sid(self.sid, 'CR'):
+                raise ValidationError('Invalid SIP credential SID.')
+            endpoint = credentials(self.sid)
+            self._validate_sip_credential(api_request('SIP credential', endpoint.fetch))
+            self._validate_sip_credential(api_request('SIP password change', endpoint.update, password=password))
+        else:
+            row = api_request('SIP credential creation', credentials.create,
+                              username=self.username, password=password)
+            self._bind_sip_credential(self._validate_sip_credential(row), managed=True)
 
     def delete_sip_account(self):
-        self.ensure_one()
-        if not self.sid:
-            logger.warning(
-                'Attempt to delete SIP account %s (%s) without SID!',
-                self.id,
-                self.name,
-            )
-            return
-        try:
-            client = self.env['connect.settings'].get_client()
-            client.sip.credential_lists(
-                self.domain.cred_list_sid
-            ).credentials(self.sid).delete()
-            debug(
-                self,
-                'Deleted SIP account {}.'.format(self.username),
-            )
-            return True
-        except Exception as e:
-            if 'not found' in str(e):
-                logger.warning(
-                    'SIP account %s was not present in Twilio.',
-                    self.username,
-                )
-            else:
-                raise ValidationError(format_connect_response(e))
+        credentials = self._sip_credentials(change=True)
+        if not self.twilio_sip_managed or not valid_sid(self.sid, 'CR'):
+            raise ValidationError('Only a credential created by Connect can be removed here.')
+        endpoint = credentials(self.sid)
+        self._validate_sip_credential(api_request('SIP credential', endpoint.fetch))
+        if not api_request('SIP credential removal', endpoint.delete):
+            raise ValidationError('Verify the credential in Twilio before retrying.')
+        self._bind_sip_credential(False)
+        super(User, self).write({'password': False})
+        return True
 
     @staticmethod
     def generate_twilio_password():
-        """Generate a strong password for Twilio SIP credentials."""
-        password_chars = [
-            random.choice(string.ascii_lowercase),
-            random.choice(string.ascii_uppercase),
-            random.choice(string.digits),
-        ]
-        all_chars = string.ascii_letters + string.digits
-        password_chars += random.choices(
-            all_chars, k=12 - len(password_chars)
-        )
-        random.shuffle(password_chars)
-        return ''.join(password_chars)
+        random = secrets.SystemRandom()
+        chars = [random.choice(group) for group in (string.ascii_lowercase, string.ascii_uppercase, string.digits)]
+        chars += random.choices(string.ascii_letters + string.digits, k=13)
+        random.shuffle(chars)
+        return ''.join(chars)
 
     @api.model_create_multi
     def create(self, vals_list):
-        recs = super().create(vals_list)
-        if not self.env.context.get('no_twilio_create'):
-            for rec in recs:
-                try:
-                    if rec.sip_enabled and rec.password:
-                        if not self.env.context.get(
-                            'skip_create_credential'
-                        ):
-                            rec.sid = rec._create_sip_account(
-                                username=rec.username,
-                                password=rec.password,
-                            )
-                        rec.with_context(
-                            skip_sync=True
-                        ).password = '*' * len(rec.password)
-                except Exception as e:
-                    if 'A strong password is required' in str(e):
-                        msg = (
-                            'A strong password is required. It must have a '
-                            'minimum length of 12, at least one number, '
-                            'uppercase char and lowercase character.'
-                        )
-                        raise ValidationError(msg)
-                    else:
-                        raise ValidationError(
-                            format_connect_response(e)
-                        )
-        return recs
+        if (any('twilio_sip_managed' in values or values.get('sid') for values in vals_list)
+                or any(self.env.context.get('default_' + key) for key in ('twilio_sip_managed', 'sid', 'password'))):
+            raise ValidationError('Use the Twilio credential actions to link an existing SIP user.')
+        records = super().create([dict(values, password='****') if values.get('password') else values
+                                  for values in vals_list])
+        if not self.env.context.get('no_twilio_create') and not self.env.context.get('skip_create_credential'):
+            for rec, values in zip(records, vals_list):
+                if values.get('password'):
+                    rec._save_sip_password(values['password'])
+        return records
 
     def write(self, vals):
-        if self.env.context.get('skip_sync'):
-            res = super().write(vals)
-            return res
+        if {'sid', 'twilio_sip_managed'}.intersection(vals):
+            raise ValidationError('Use the Twilio credential actions to manage a SIP binding.')
+        if 'domain' in vals and any(rec.sid and rec.domain.id != vals['domain'] for rec in self):
+            raise ValidationError('A SIP credential belongs to its original domain.')
         if 'username' in vals and any(
                 rec.username and rec.username != vals['username'] for rec in self):
             raise ValidationError('Username cannot be changed!')
         password = vals.get('password')
-        if not password:
-            return super().write(vals)
-        # Apply the submitted domain and username before provisioning. Each
-        # row receives its own SID, even on a multi-user password change.
-        res = super().write(dict(vals, password='*' * len(password)))
-        if self.env['connect.settings'].get_param('twilio_auto_sync'):
-            for rec in self:
-                if rec.sid:
-                    rec._update_sip_password(password)
-                else:
-                    sid = rec._create_sip_account(rec.username, password)
-                    rec.with_context(skip_sync=True).write({'sid': sid})
-        return res
+        if password and password != '****':
+            self.ensure_one()
+            result = super().write(dict(vals, password='****'))
+            self._save_sip_password(password)
+        else:
+            result = super().write(vals)
+        if 'user' in vals:
+            invalidate_read_access(self.env, 'connect.twilio.queue', 'connect.twilio.queue.entry')
+        return result
 
     def unlink(self):
-        for rec in self:
-            if self.env["connect.settings"].get_param(
-                "twilio_auto_sync"
-            ):
-                rec.delete_sip_account()
-        return super(User, self).unlink()
+        result = super().unlink()
+        invalidate_read_access(self.env, 'connect.twilio.queue', 'connect.twilio.queue.entry')
+        return result
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_if_sip_managed(self):
+        if self.filtered('twilio_sip_managed'):
+            raise ValidationError('Remove the managed Twilio SIP credential before deleting this employee.')
 
     def render_client(self, response, request, params):
         caller_name = self._get_caller_name(request, params)
@@ -450,16 +342,17 @@ class User(models.Model):
             'twilio/webhook/callstatus#e={}'.format(edge),
         )
         dial_client_kwargs = {
-            'timeout': self.client_ring_timeout,
+            'timeout': params.get('ring_timeout', self.client_ring_timeout),
             'callerId': callerId,
             'action': (
                 params.get('dial_action_url') or self._get_dial_action_url()
             ),
         }
-        if self.record_calls:
+        if self.record_calls or params.get('record_calls'):
             dial_client_kwargs.update(
                 {
                     'record': 'record-from-answer',
+                    'recordingStatusCallbackEvent': 'completed absent',
                     'recordingStatusCallback': record_status_url,
                 }
             )
@@ -477,9 +370,9 @@ class User(models.Model):
             client.parameter(name='From', value=callerId)
         if caller_name:
             client.parameter(name='CallerName', value=caller_name)
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', request.get('CallSid'))]
-        )
+        channels = self.env['connect.channel'].sudo()
+        channel = (channels.search([('sid', '=', request['CallSid'])], limit=1)
+                   if request.get('CallSid') else channels)
         call = channel.call
         if call and call.partner:
             partner_id = call.partner.id
@@ -517,15 +410,16 @@ class User(models.Model):
             'twilio/webhook/callstatus#e={}'.format(edge),
         )
         dial_sip_kwargs = {
-            'timeout': self.sip_ring_timeout,
+            'timeout': params.get('ring_timeout', self.sip_ring_timeout),
             'callerId': callerId,
             'action': (
                 params.get('dial_action_url') or self._get_dial_action_url()
             ),
         }
-        if self.record_calls:
+        if self.record_calls or params.get('record_calls'):
             dial_sip_kwargs.update(
                 {
+                    'recordingStatusCallbackEvent': 'completed absent',
                     'recordingStatusCallback': record_status_url,
                     'record': 'record-from-answer-dual',
                 }
@@ -537,6 +431,51 @@ class User(models.Model):
             statusCallback=status_url,
         )
         response.append(dial_sip)
+
+    @api.constrains('twilio_mobile_fallback', 'twilio_mobile_number', 'twilio_mobile_timeout')
+    def _manage_mobile_fallback(self):
+        flows = self.env['connect.twilio.user_callflow']
+        for user in self:
+            mobile = flows.search([('user', '=', user.id), ('callflow_type', '=', 'mobile')])
+            if not user.twilio_mobile_fallback:
+                mobile.unlink()
+                continue
+            if not re.fullmatch(r'\+[1-9][0-9]{6,14}', user.twilio_mobile_number or ''):
+                raise ValidationError('Enter the mobile fallback number in E.164 format, for example +12025550129.')
+            if not 5 <= user.twilio_mobile_timeout <= 60:
+                raise ValidationError('Mobile ring timeout must be between 5 and 60 seconds.')
+            if not mobile:
+                flows.create({'user': user.id, 'prio': 5, 'callflow_type': 'mobile',
+                              'method': '_render_twilio_mobile'})
+
+    def _mobile_caller_id(self, request, call):
+        # Mobile forwarding is a separate PSTN call. Never loop it back
+        # through a local DID or use it for WhatsApp.
+        number = self.twilio_mobile_number
+        addresses = [request.get(key) or '' for key in ('Caller', 'From', 'To', 'Called')]
+        if (not self.twilio_mobile_fallback or not number or number in addresses
+                or not self.env['connect.settings'].get_param('twilio_verify_requests')
+                or call.call_type == 'whatsapp' or any(a.startswith('whatsapp:') for a in addresses)
+                or self.env['connect.twilio.number'].sudo().search_count([('phone_number', '=', number)])):
+            return False
+        caller = self.env['connect.twilio.outgoing_callerid'].sudo()._active(self.twilio_outgoing_callerid).number
+        return caller if caller != number else False
+
+    def _render_twilio_mobile(self, response, request, params):
+        settings = self.env['connect.settings']
+        api_url = settings.get_param('api_url')
+        edge = settings.get_param('twilio_edge')
+        attrs = {
+            'caller_id': params['mobile_caller_id'], 'timeout': self.twilio_mobile_timeout,
+            'time_limit': int(settings.get_param('call_duration_limit')),
+            'action': params.get('dial_action_url') or self._get_dial_action_url(),
+        }
+        if self.record_calls:
+            attrs.update(record='record-from-answer-dual', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
+                api_url, 'twilio/webhook/recordingstatus#e=%s' % edge))
+        response.dial(**attrs).number(
+            self.twilio_mobile_number, status_callback_event='initiated ringing answered completed',
+            status_callback=urljoin(api_url, 'twilio/webhook/callstatus#e=%s' % edge))
 
     def render_voicemail_prompt(self):
         self.ensure_one()
@@ -581,15 +520,21 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
-            recordingStatusCallback=voicemail_record_status_url,
+            recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url,
         )
 
-    def render(self, request={}, params={}):
+    def render(self, request=None, params=None):
         self.ensure_one()
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
-        )
+        request = request or {}
+        params = dict(params or {})
+        channels = self.env['connect.channel'].sudo()
+        channel = (channels.search([('sid', '=', request['CallSid'])], limit=1)
+                   if request.get('CallSid') else channels)
         call = channel.call
+        params['mobile_caller_id'] = self._mobile_caller_id(request, call)
+        destinations = [('user', '=', self.id)]
+        if not params['mobile_caller_id']:
+            destinations.append(('callflow_type', '!=', 'mobile'))
         response = VoiceResponse()
         if call:
             done_callflow_ids = (
@@ -605,10 +550,7 @@ class User(models.Model):
                 self.env['connect.twilio.user_callflow']
                 .sudo()
                 .search(
-                    [
-                        ('user', '=', self.id),
-                        ('id', 'not in', done_callflow_ids),
-                    ],
+                    destinations + [('id', 'not in', done_callflow_ids)],
                     order='prio',
                     limit=1,
                 )
@@ -623,7 +565,7 @@ class User(models.Model):
                 getattr(self, next_call_flow.method)(
                     response, request, params
                 )
-                debug(self, pretty_xml(response.to_xml()))
+                debug(self, 'Rendered Twilio user call flow')
                 return response.to_xml()
             else:
                 callflows = (
@@ -647,7 +589,7 @@ class User(models.Model):
                 self.env['connect.twilio.user_callflow']
                 .sudo()
                 .search(
-                    [('user', '=', self.id), ('id', 'not in', done_ids)],
+                    destinations + [('id', 'not in', done_ids)],
                     order='prio',
                     limit=1,
                 )
@@ -660,7 +602,7 @@ class User(models.Model):
                 done_ids + [next_flow.id]
             )
             getattr(self, next_flow.method)(response, request, params)
-            debug(self, pretty_xml(response.to_xml()))
+            debug(self, 'Rendered Twilio dial continuation')
             return response.to_xml()
 
     def _get_dial_action_url(self, done_callflows=None):
@@ -740,6 +682,12 @@ class User(models.Model):
                 .sudo()
                 .get_param('twilio_api_secret')
             )
+            if not (account_sid and api_key and api_secret):
+                # The web client also asks during initial setup.
+                return {'token': False}
+            application = (user.application if user.application.sid else user.domain.application).sudo()
+            if application.twilio_account_sid and application.twilio_account_sid != account_sid:
+                return {'token': False}
             identity = user.get_client_identity()
             token = AccessToken(
                 account_sid,
@@ -752,16 +700,17 @@ class User(models.Model):
                 .get_param('twilio_region'),
             )
             voice_grant = VoiceGrant(
-                outgoing_application_sid=(
-                    user.application.sid
-                    or user.domain.application.sid
-                ),
+                outgoing_application_sid=application.sid,
                 outgoing_application_params={},
                 incoming_allow=True,
             )
             token.add_grant(voice_grant)
             return {
                 'token': token.to_jwt(),
+                'browser_whatsapp': region(self.env) == 'us1' and bool(
+                    self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')),
+                'voice_messages': region(self.env) != 'au1' and bool(
+                    self.env['connect.settings'].sudo().get_param('twilio_sdk_messages')),
                 'edge': (
                     user.twilio_edge
                     or self.env['connect.settings']
@@ -783,17 +732,13 @@ class User(models.Model):
                 # end will see, without leaving the panel.
                 'exten': user.twilio_exten_number or '',
                 'outgoing_callerid': (
-                    user.twilio_outgoing_callerid.number
-                    or self.env['connect.twilio.outgoing_callerid']
-                    .sudo()
-                    .search([('is_default', '=', True)], limit=1)
-                    .number
+                    self.env['connect.twilio.outgoing_callerid'].sudo()._active(user.twilio_outgoing_callerid).number
                     or ''
                 ),
             }
         except Exception as e:
-            logger.exception('Error getting Twilio JWT:')
-            return {'error': str(e)}
+            logger.warning('Could not issue Twilio browser token (%s)', type(e).__name__)
+            return {'error': 'Could not issue the web phone token. Check Twilio credentials and the phone application.'}
 
     def _get_caller_id(self, request, params):
         caller_user = self.env['connect.user'].get_user_by_uri(
@@ -879,8 +824,7 @@ class User(models.Model):
     def _restrict_sip_domain_change(self):
         if self.sip_enabled and self.sid:
             raise ValidationError(
-                'You cannot change SIP domain for existing SIP account! '
-                'Disable SIP account first!'
+                'A SIP credential belongs to its original domain.'
             )
 
     @api.onchange('sip_enabled')
@@ -902,8 +846,10 @@ class User(models.Model):
     def _clear_done_callflows(self, request):
         """Drop the walk bookkeeping once the call stops progressing."""
         self.ensure_one()
+        if not request.get('CallSid'):
+            return
         channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
+            [('sid', '=', request['CallSid'])], limit=1
         )
         call = channel.call
         if not call:
@@ -922,7 +868,7 @@ class User(models.Model):
         """
         self.ensure_one()
         callflow_ids = self._parse_done_callflows(request)
-        if not callflow_ids:
+        if not callflow_ids or not request.get('CallSid'):
             return
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', request.get('CallSid'))], order='id desc'

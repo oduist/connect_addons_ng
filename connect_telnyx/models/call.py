@@ -135,7 +135,7 @@ class Call(models.Model):
     def _telnyx_dial_ended(self, parent_sid):
         # The aggregate status can be "canceled" because of a single child.
         return bool(self and (self.answered_user or self.channels.filtered(
-            lambda leg: (leg.sid == parent_sid and leg.status in ('completed', 'canceled'))
+            lambda leg: (leg.sid == parent_sid and leg.status in CALL_END_STATUSES)
             or (leg.parent_channel and leg.status == 'completed'))))
 
     @api.model
@@ -165,6 +165,15 @@ class Call(models.Model):
             return records
         # A shared contact's chatter does not enforce the call's company rule.
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
+
+    def register_call_post_message(self, obj, **kwargs):
+        previous = self.env.context.get('telnyx_prior_missed_partners')
+        if previous and obj == self and kwargs.get('partner_ids'):
+            recipients = [key for key in kwargs['partner_ids'] if key not in previous]
+            if not recipients:
+                return
+            kwargs['partner_ids'] = recipients
+        return super().register_call_post_message(obj, **kwargs)
 
     @api.model
     @api.private
@@ -256,11 +265,13 @@ class Call(models.Model):
 
     @api.model
     def _telnyx_company_event(self, channel, *, byon_company=None):
-        """Snapshot DID, device or document ownership once, at call creation."""
+        """Snapshot DID, device or API origin ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
         company = existing._telnyx_route_company()
+        # The AI wizard seeds an outbound API leg without a PBX employee.
+        api_origin = channel.technical_direction == 'outbound-api' and channel.telnyx_origin_company_id
         if not existing and not channel.parent_sid:
-            if channel.caller_pbx_user:
+            if channel.caller_pbx_user or api_origin:
                 company = channel.telnyx_origin_company_id
             elif byon_company and channel.technical_direction == 'inbound' and self._telnyx_signed_event():
                 company = byon_company
@@ -277,26 +288,29 @@ class Call(models.Model):
                     # The outgoing API leg can have the very same From and To.
                     # Keep a snapshot, but don't assign its contact or owner yet.
                     channel.telnyx_pending_company_id = number.routing_company_id
+        # An outbound Dial on an inbound call can resolve the transfer
+        # destination as a contact. Never promote it to the original caller,
+        # even on numbers without an explicit routing company.
+        if channel.parent_channel and existing.direction == 'incoming' and channel.partner != existing.partner:
+            channel.with_context(tracking_disable=True).partner = existing.partner
         if not company:
             return self, channel
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
                                    default_telnyx_logged=True)
         channel = channel.with_env(scoped.env)
         # A global lookup can choose a private contact in another company.
-        # Resolve the original caller only once, before matching business
+        # Resolve the external party only once, before matching business
         # documents. A late device callback must not change that decision.
         partner = channel.partner
-        # A callback may already carry the contact selected in a permitted document.
-        selected = channel.caller_pbx_user and channel.technical_direction == 'outbound-api' and partner
+        # The document or AI wizard may have selected a specific contact.
+        selected = api_origin and partner
         if not existing and not selected:
             party = channel.caller
-            if channel.caller_pbx_user:
+            if channel.caller_pbx_user or api_origin:
                 party = (channel.called or '').removeprefix('sip:').partition('@')[0]
                 if not re.fullmatch(r'\+?[0-9]{5,15}', party):
                     party = False
             partner = scoped._telnyx_scoped_partner(party, company)
-        elif channel.parent_channel and existing.direction == 'incoming':
-            partner = existing.partner
         if partner.company_id and partner.company_id != company:
             partner = partner.browse()
         if channel.partner != partner:
@@ -322,15 +336,33 @@ class Call(models.Model):
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False
+        repeat_initiated = channel.env.context.get('telnyx_repeat_initiated')
         if channel.env.context.get('telnyx_replay'):
+            # A signed answer can arrive after completion. Reconcile only the
+            # transfer result, without reopening media controls or registering again.
+            if (channel.status == 'completed' and params.get('CallStatus') == 'in-progress'
+                    and channel.parent_channel and params.get('ParentCallSid') == channel.parent_sid
+                    and channel.called and (params.get('Called') or params.get('To')) == channel.called
+                    and self._telnyx_signed_event()):
+                channel._confirm_telnyx_employee_transfer(late_answer=True)
             return channel.call.id
-        if channel.parent_sid and not channel.parent_channel and not channel.call:
+        if channel.parent_channel and not channel.parent_channel.call:
+            channel.parent_channel._telnyx_link_callback()
+        if channel.parent_sid and not channel.parent_channel.call and not channel.call:
             # A Dial callback can arrive before the application's own event.
             # Attach the child once the parent appears. Do not invent a second call.
             return False
 
         # Core call processing
         self, channel = self._telnyx_company_event(channel, byon_company=byon_company)
+        # A queue can report each failed device for the first time after
+        # hangup. Core already notified the users on the closed legs.
+        prior = channel.parent_channel.call
+        if (prior and not channel.call and prior.direction == 'incoming'
+                and channel.status in CALL_END_STATUSES and channel.status != 'completed'
+                and prior.status in CALL_END_STATUSES and prior.status != 'completed'
+                and prior.called_users and all(leg.status in CALL_END_STATUSES for leg in prior.channels)):
+            channel = channel.with_context(telnyx_prior_missed_partners=tuple(prior.called_users.partner_id.ids))
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
@@ -340,7 +372,7 @@ class Call(models.Model):
             if channel.call.telnyx_call_sid != channel.sid:
                 channel.call.telnyx_call_sid = channel.sid
             waiting = self.env['connect.channel'].search([
-                ('parent_sid', '=', channel.sid), ('parent_channel', '=', False),
+                ('parent_sid', '=', channel.sid), ('parent_channel', 'in', [False, channel.id]),
                 ('call', '=', False), ('id', '!=', channel.id)], order='id')
             for child in waiting:
                 child.parent_channel = channel
@@ -353,6 +385,10 @@ class Call(models.Model):
 
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
+
+        if (channel.parent_channel and channel.called_user and channel.status == 'completed'
+                and channel.call.direction == 'incoming'):
+            channel.call._telnyx_reconcile_recording_user(channel)
 
         if (channel.parent_channel and params.get('CallStatus') in ('in-progress', 'completed')
                 and self._telnyx_signed_event()):
@@ -373,7 +409,8 @@ class Call(models.Model):
         # Desktop notification for incoming SIP calls
         if (channel.call
                 and channel.call.direction == 'incoming'
-                and params.get('CallStatus') == 'initiated'
+                and params.get('CallStatus') == 'initiated' and not repeat_initiated
+                and channel.parent_channel.status not in CALL_END_STATUSES
                 and params.get('To', '').startswith('sip:') and channel.called_user
                 and not channel.call.channels.filtered(
                     lambda ch: ch.id < channel.id and ch.called_user == channel.called_user
@@ -392,6 +429,24 @@ class Call(models.Model):
             self._notify_telnyx_error(channel, error_data)
 
         return call_id
+
+    def _telnyx_reconcile_recording_user(self, child):
+        """A parent recording can finish before the answering SIP leg arrives."""
+        self.ensure_one()
+        parent = child.parent_channel
+        winner = (self.telnyx_queue_step or {}).get('answer_sid')
+        if (parent.call != self or parent.called_user or self.telnyx_mailbox_sid
+                or (winner and winner != child.sid)
+                or self.telnyx_ai_conversation_id or self.channels.filtered('telnyx_forward_status')
+                or self.channels.filtered(lambda leg: leg.parent_channel == parent
+                                          and leg.status in ('in-progress', 'completed')) != child):
+            return
+        pending = self.recording_ids.filtered(lambda rec: (
+            rec.channel == parent and rec.call_sid == parent.sid and not rec.called_user
+            and rec.telnyx_callback_key and rec.telnyx_callback_key == rec.telnyx_recording_id
+            and rec.status == 'completed' and not rec._uses_provider_transcript()))
+        if pending:
+            pending.write({'called_user': child.called_user.id})
 
     @api.model
     def _notify_telnyx_error(self, channel, error_data):
@@ -466,6 +521,9 @@ class Call(models.Model):
                 duration = max(0, int(params.get('RecordingDuration') or 0))
             except (TypeError, ValueError):
                 return True
+            if rid == channel.call.telnyx_voicemail_recording_id:
+                # Retries may omit the duration or report a provisional zero.
+                duration = max(duration, channel.call.voicemail_duration)
             channel.call.write({
                 'voicemail_url': '/connect/voicemail/%d' % channel.call.id,
                 'voicemail_duration': duration,
@@ -542,6 +600,8 @@ class Call(models.Model):
         for number in range(1, 11):
             response = settings._telnyx_api_request(
                 'GET', path, params={'page[number]': number, 'page[size]': 100}, timeout=8)
+            if isinstance(response, dict) and response.get('errors'):
+                return None
             rows = response.get('data') if isinstance(response, dict) else response
             if not isinstance(rows, list) or len(rows) > 100 or not all(isinstance(m, dict) for m in rows):
                 return None
@@ -783,16 +843,26 @@ class Call(models.Model):
         if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False
         self.env['connect.telnyx.scheduled_call']._sync_due()
-        response = settings._telnyx_api_request(
-            'GET', 'ai/conversations', params={
-                'metadata->telnyx_conversation_channel': 'eq.phone_call',
-                'limit': limit,
-                'order': 'last_message_at.desc',
-            })
-        conversations = response.get('data', response)
+        # A failed conversation poll must not roll back scheduled events
+        # already refreshed or canceled remotely in this cron transaction.
+        try:
+            response = settings._telnyx_api_request(
+                'GET', 'ai/conversations', params={
+                    'metadata->telnyx_conversation_channel': 'eq.phone_call',
+                    'limit': limit,
+                    'order': 'last_message_at.desc',
+                })
+        except ValidationError:
+            logger.warning('Could not fetch Telnyx conversations')
+            return False
+        if isinstance(response, dict) and response.get('errors'):
+            return False
+        conversations = response.get('data') if isinstance(response, dict) else response
         if not isinstance(conversations, list):
             return False
         for conversation in conversations:
+            if not isinstance(conversation, dict):
+                continue
             try:
                 with self.env.cr.savepoint():
                     recording = self._telnyx_sync_ai_conversation(conversation)

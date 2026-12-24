@@ -44,14 +44,61 @@ class TestTwilioSmsComposer(TwilioTestCommon):
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',
                                         'account_sid': 'test-account', 'to_number': self.contact.phone,
-                                        'body': 'Try again'})
+                                        'body': 'Try again', 'sender_user': self.env.uid})
         self.assertEqual(receipt.direction, 'outgoing')
+        settings = self.env['connect.settings'].sudo()
         with patch.object(type(self.messages), 'send') as send:
+            settings.set_param('account_sid', 'different-account')
+            with self.assertRaisesRegex(ValidationError, 'original Twilio account'):
+                receipt.action_retry()
+            send.assert_not_called()
+            settings.set_param('account_sid', receipt.account_sid)
             receipt.action_retry()
             send.assert_called_once()
             self.assertEqual(send.call_args.kwargs['outgoing_callerid'], self.number.phone_number)
             with self.assertRaises(ValidationError):
                 receipt._check_retry_provider('another')
+
+    def test_public_actions_check_a_stale_draft_before_provider_dispatch(self):
+        composer = self.env['sms.composer']
+        values = {'composition_mode': 'comment', 'res_model': 'res.partner',
+                  'res_id': self.contact.id, 'number_field_name': 'phone', 'body': 'Test'}
+        draft = composer.create(values)
+        self.assertTrue(draft.twilio_sms_expected)
+        # Another provider can intercept the private method without super().
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another'), patch.object(type(composer), '_action_send_sms') as dispatch:
+            for submit in (draft.action_send_sms, draft.action_send_sms_mass_now):
+                with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
+                    submit()
+            dispatch.assert_not_called()
+            fresh = composer.create(values)
+            self.assertFalse(fresh._has_twilio_draft())
+            fresh.action_send_sms()
+            dispatch.assert_called_once()
+
+    def test_options_alone_protect_the_draft_without_a_route_digest(self):
+        composer = self.env['sms.composer']
+        item = self.env['ir.attachment'].create({'name': 'draft.txt', 'raw': b'x'})
+        options = {
+            'twilio_upload_ids': [(6, 0, [item.id])], 'twilio_feedback': True,
+            'twilio_shorten_urls': True, 'twilio_send_at': '2031-02-01 14:30:00',
+            'twilio_use_rcs': True, 'twilio_rcs_variables': '{}', 'twilio_rcs_content': 'revision',
+            'twilio_rcs_backup': 'Text', 'twilio_rcs_expected': 'route',
+            'twilio_smart_encoding': 'off', 'twilio_validity_period': 50, 'twilio_as_mms': True,
+            'twilio_delivery_options': True, 'twilio_hide_text': True, 'twilio_mask_recipient': True,
+        }
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another'), patch.object(type(composer), '_action_send_sms') as dispatch:
+            for key, value in options.items():
+                with self.subTest(key=key):
+                    values = {'body': 'Test', key: value, 'twilio_sms_expected': False}
+                    # A rollback can discard unsaved records from the field cache.
+                    with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
+                        composer.new(values).action_send_sms()
+                    with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
+                        self.messages._check_composer_provider(composer.new(values), 'another')
+            dispatch.assert_not_called()
 
     def test_ambiguous_provider_has_no_fallback_sender(self):
         with patch.object(type(self.env['connect.settings']), '_get_message_provider',

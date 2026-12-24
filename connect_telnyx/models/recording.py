@@ -180,35 +180,50 @@ class Recording(models.Model):
                 or status not in ('in-progress', 'completed', 'absent')):
             return True
         channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=2)
-        if len(channel) != 1 or not channel.call:
+        if len(channel) != 1:
             return True
         # The signed form does not cover the callback path. Never expose
         # a mailbox event as an ordinary recording on the shared call.
         call = channel.call
-        if ((call._redaction_scope() or self.env['connect.settings']._redaction())
+        if ((channel.telnyx_redaction_scope or call._redaction_scope() or self.env['connect.settings']._redaction())
                 and not call._telnyx_signed_event()):
             return True
         if (call.telnyx_mailbox_sid == sid or self.env['connect.telnyx.voicemail'].search_count([
                 ('recording_id', '=', rid)], limit=1)):
             return True
         existing = self.search([('telnyx_recording_id', '=', rid)], limit=1)
-        if existing and (existing.telnyx_media_purged or existing._uses_provider_transcript() or existing.channel != channel
-                         or existing.status == 'completed' and existing.media_url):
+        if existing and (existing.telnyx_media_purged or existing._uses_provider_transcript()
+                         or existing.channel != channel):
             return True
-        channel._telnyx_recording_event(rid, status)
+        delivered = existing and existing.status == 'completed' and existing.media_url
         if status != 'completed':
+            if call and not delivered:
+                channel._telnyx_recording_event(rid, status)
             return True
         try:
             duration = max(0, int(params.get('RecordingDuration') or 0))
         except (ValueError, TypeError):
             return True
+        if delivered:
+            # A retry may supply the missing duration without restarting capture or analysis.
+            if duration and not existing.duration and existing.telnyx_callback_key == rid and existing.call == call:
+                existing.duration = duration
+            return True
+        if not call:
+            channel._telnyx_link_callback()
+            call = channel.call
+            if not call:
+                return True
+        channel._telnyx_recording_event(rid, status)
         # A ringing sibling may be a different employee. Only a connected
         # child can own a recording made on its parent.
         connected = call.channels.filtered(
             lambda leg: leg.parent_channel == channel and leg.called_user
             and leg.status in ('in-progress', 'completed'))
         called = channel.called_user
-        if not called and len(connected) == 1:
+        # A transfer reuses the parent SID for a different conversation.
+        # Its recipient may be external or their SIP event may still be in flight.
+        if not called and len(connected) == 1 and not call.channels.filtered('telnyx_forward_status'):
             called = connected.called_user
         data = {
             'sid': rid, 'telnyx_recording_id': rid, 'telnyx_callback_key': rid,

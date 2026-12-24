@@ -42,6 +42,8 @@ visit does not change the provider's assessment.
    The catalog keeps Telnyx's newest-first order. Check **Main version**
    to see which version currently receives ordinary traffic. Unavailable
    versions disappear from active choices and stay linked to historical tests.
+   If Telnyx returns only part of the list, Odoo keeps the previous catalog.
+   Check the version in Telnyx before starting a test.
 2. Select **New Test** on a version. Give the simulated customer a fictional
    request, state what counts as success and set a limit of 1–600 seconds.
 3. **Run Web Chat Test** creates a Telnyx test and runs it against that exact
@@ -64,6 +66,9 @@ before starting a paid chat. If **Check in Telnyx** remains after a refresh,
 avoid duplicating the test. If the ID is missing, look for the displayed
 reference in the test description in Telnyx. Odoo cannot start a chat
 without first saving the test ID.
+
+If Telnyx reports an error alongside a result, Odoo leaves the result
+unconfirmed. Check the test or rollout in Telnyx before trying again.
 
 With a confirmed ID use **Check Run History**. It only reads data and
 requires the original test settings and one matching run. If the history
@@ -89,7 +94,7 @@ transaction failure. Deleting a local test does not delete the provider test.
 Only Connect administrators can access versions, tests and rollouts.
 
 Use a single version for prepared or connected AI messaging, mandatory
-transfer acceptance and protected recordings. Odoo checks the deployed
+transfer acceptance, keypad employee requests and protected recordings. Odoo checks the deployed
 assistant and candidate before allowing a traffic split. These checks do
 not prevent ending a previously confirmed rollout.
 
@@ -156,6 +161,8 @@ late conversation ID. A conflicting identity stops the import. The call
 keeps any recording restrictions that applied at submission. **Linked calls**
 lists each identified attempt in your Odoo time zone. Open a row for its
 call record. The attempt time comes from Telnyx and can precede import.
+Call history and reports use the attempt time. Refresh an older event to
+correct the start time on linked calls without changing their creation dates.
 
 Enable the optional **Check retry policy** column to find calls where
 Telnyx reported a different retry count or interval. The event also

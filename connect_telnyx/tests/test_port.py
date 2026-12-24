@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from odoo import fields
@@ -56,6 +57,8 @@ class TestNumberPort(TelnyxTestCommon):
             return {'data': [self.check]}
         if method == 'GET' and path in ('porting_orders', 'phone_numbers'):
             rows = ([self.order] if self.exists else []) if path == 'porting_orders' else self.inventory
+            if path == 'porting_orders' and params['params'].get('include_phone_numbers') != 'true':
+                rows = [dict(row, phone_numbers=None) for row in rows]
             return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
         if (method, path) == ('GET', 'porting_orders/case-120'):
             return {'data': deepcopy(self.order)}
@@ -156,11 +159,22 @@ class TestNumberPort(TelnyxTestCommon):
         self.inventory[0]['connection_id'] = self.app.sid
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'local')
-        self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+        number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
             'phone_number': self.phone, 'sid': 'owned-port', 'routing_company_id': self.env.company.id,
             'destination': 'user', 'user': self.employee.id})
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'ready')
+        self.employee.user.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Port assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        number.write({'destination': 'ai_assistant', 'ai_assistant': assistant.id})
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'ready')
+        assistant.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
         self.assertTrue(all(method == 'GET' for method, _ in self.api))
 
     def enable(self):
@@ -219,6 +233,31 @@ class TestNumberPort(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.reviewed().action_submit_port()
         self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
+
+    def test_preflight_change_does_not_leave_an_unsent_reply_pending(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('reply')
+        wizard.body = 'Please check the cutover'
+        payload = wizard._payload()
+        wizard.action_send()
+        self.order['status']['value'] = 'exception'
+        self.port._send_once(self.port.request_ref, 'reply', payload)
+        self.assertNotIn(('POST', 'porting_orders/case-120/comments'), self.api)
+        self.assertFalse(self.port.pending or self.port.request_ref or self.port.request_digest)
+        self.port.action_refresh()
+        self.assertTrue(self.form('reply').can_send)
+
+    def test_neutralization_removes_unsubmitted_port_documents(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('loa')
+        wizard.document = b'JVBERi0xLjQ='
+        self.env.flush_all()
+        self.env.cr.execute((Path(__file__).parents[1] / 'data' / 'neutralize.sql').read_text())
+        self.env.invalidate_all()
+        self.assertFalse(wizard.exists())
+        self.assertTrue(self.port.exists())
 
     def test_documents_and_windows(self):
         self.enable()

@@ -9,7 +9,6 @@ from PIL import Image, ImageOps
 import requests
 
 from odoo import api, fields, models, tools
-from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE
@@ -156,7 +155,7 @@ class Assistant(models.Model):
             return {'ok': False, 'error': 'call_not_available'}
         profile = self._messaging_profile()
         if tool_name == 'request_service_photos' and profile.keep_service_photos:
-            return call._issue_photo_request()
+            return call._issue_photo_request(profile)
         if tool_name == 'send_service_images' and profile.service_image_urls:
             return call._send_telnyx_diagrams(profile)
         return {'ok': False, 'error': 'photos_disabled'}
@@ -197,7 +196,7 @@ class Call(models.Model):
                 or not assistant.active or call.telnyx_ai_assistant != assistant
                 or not call.telnyx_ai_conversation_id or not call.telnyx_call_sid
                 or call.telnyx_ai_fallback_user or call.direction != 'incoming'
-                or (not previously_received and call.status in CALL_END_STATUSES)
+                or (not previously_received and not call._telnyx_ai_line_active())
                 or not PHONE.fullmatch(call.caller or '') or call.caller == call.called
                 or call.called != profile.mms_number_id.phone_number
                 or call._telnyx_route_company() != profile.company_id
@@ -209,16 +208,25 @@ class Call(models.Model):
         return bool(settings._telnyx_binding_state() == 'ready' and settings.get_param('telnyx_verify_requests')
                     and not settings.get_param('telnyx_private_analysis'))
 
-    def _issue_photo_request(self):
+    def _issue_photo_request(self, profile):
         self.ensure_one()
         now = fields.Datetime.now()
         if self.telnyx_photo_status in ('pending', 'saved'):
             return {'ok': True, 'status': self.telnyx_photo_status, 'received': len(self.telnyx_service_photos)}
         if not self.telnyx_photo_request or self.telnyx_photo_expires <= now:
             self.write({'telnyx_photo_request': '%08d' % secrets.randbelow(100000000),
+                        'telnyx_photo_job': {'profile': profile.id, 'profile_sid': profile.profile_sid,
+                                             'conversation': self.telnyx_ai_conversation_id},
                         'telnyx_photo_expires': now + timedelta(minutes=10), 'telnyx_photo_status': 'waiting'})
+        elif not self._photo_request_matches(profile):
+            return {'ok': False, 'error': 'profile_changed'}
         return {'ok': True, 'status': 'waiting', 'number': self.called, 'code': self.telnyx_photo_request,
                 'expires_utc': fields.Datetime.to_string(self.telnyx_photo_expires)}
+
+    def _photo_request_matches(self, profile):
+        job = self.telnyx_photo_job or {}
+        return (profile.id == job.get('profile') and profile.profile_sid == job.get('profile_sid')
+                and self.telnyx_ai_conversation_id == job.get('conversation'))
 
     def _photo_ledger(self, sid, count, *, incoming):
         message = self.env['connect.message'].sudo()
@@ -252,7 +260,8 @@ class Call(models.Model):
         except UserError:
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         item = response.get('data') if isinstance(response, dict) else None
-        if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
+        if (not isinstance(item, dict) or response.get('errors') or item.get('errors')
+                or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])
                 or not matches_text_receipt(item, 'MMS', self.called, self.caller, profile.profile_sid)):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
@@ -275,7 +284,8 @@ class Call(models.Model):
         ticket = self._telnyx_photo_destination(ticket_id)
         if (not ticket or ticket._name != 'helpdesk.ticket' or ticket.id != ticket_id
                 or ticket.company_id != self._telnyx_route_company()
-                or not self.partner or ticket.partner_id != self.partner or ticket.partner_phone != self.caller
+                or not self.partner or ticket.partner_id != self.partner
+                or re.sub(r'[ ()-]', '', ticket.partner_phone or '') != self.caller
                 or ('ticket' in self._fields and self.ticket and self.ticket != ticket)
                 or any(image.public or image.res_model != self._name or image.res_id != self.id
                        for image in self.telnyx_service_photos)):
@@ -284,7 +294,8 @@ class Call(models.Model):
             return self.telnyx_photo_ticket == ticket.id
         self.telnyx_photo_ticket = ticket.id
         for image in self.telnyx_service_photos:
-            image.copy({'res_model': ticket._name, 'res_id': ticket.id, 'public': False, 'access_token': False})
+            image.copy({'res_model': ticket._name, 'res_id': ticket.id, 'company_id': ticket.company_id.id,
+                        'public': False, 'access_token': False})
         ticket.message_post(body='The caller confirmed the attached service photos.', subtype_xmlid='mail.mt_note')
         return True
 
@@ -301,32 +312,39 @@ class Call(models.Model):
             return False
         profiles = self.env[PROFILE].sudo().search([
             ('mms_number_id.phone_number', '=', receiver), ('state', '=', 'active')], limit=2)
-        if not profiles:
-            return False
-        if (len(profiles) != 1 or len(to) != 1 or not profiles.keep_service_photos
-                or not self._telnyx_signed_event() or payload.get('messaging_profile_id') != profiles.profile_sid):
-            return True
         sender = payload.get('from')
         code = payload.get('text')
         event = payload.get('id')
         if (not isinstance(sender, dict) or not isinstance(sender.get('phone_number'), str)
-                or not isinstance(code, str) or not re.fullmatch('[0-9]{8}', code.strip())
-                or not isinstance(event, str) or not IDENTIFIER.fullmatch(event)):
-            return True
+                or not isinstance(code, str) or not re.fullmatch('[0-9]{8}', code.strip())):
+            return bool(profiles)
+        # A reply to a live code stays private even after the number moves
+        # to an ordinary inbox. Consumed codes are covered by the message ID.
         now = fields.Datetime.now()
         call = self.sudo().search([
             ('telnyx_photo_request', '=', code.strip()), ('telnyx_photo_expires', '>', now),
             ('telnyx_photo_status', '=', 'waiting'), ('called', '=', receiver),
-            ('caller', '=', sender['phone_number']), ('telnyx_ai_assistant', '=', profiles.assistant_id.id),
+            ('caller', '=', sender['phone_number']),
         ], limit=2)
+        if not profiles:
+            if call:
+                return True
+            if not isinstance(event, str) or not IDENTIFIER.fullmatch(event):
+                return False
+            return bool(self.env['connect.message'].sudo().search_count([
+                ('message_sid', '=', event), ('telnyx_service_call_id', '!=', False)], limit=1))
+        if (len(profiles) != 1 or len(to) != 1 or not profiles.keep_service_photos
+                or not self._telnyx_signed_event() or payload.get('messaging_profile_id') != profiles.profile_sid
+                or not isinstance(event, str) or not IDENTIFIER.fullmatch(event)
+                or len(call) != 1 or not call._photo_request_matches(profiles)):
+            return True
         items = media_items(payload.get('media'))
-        if (len(call) != 1 or not items or not call._service_photo_route(profiles.assistant_id)
+        if (not items or not call._service_photo_route(profiles.assistant_id)
                 or self.env['connect.message'].sudo().search_count([('message_sid', '=', event)], limit=1)):
             return True
         call.write({'telnyx_photo_request': False, 'telnyx_photo_status': 'pending',
                     'telnyx_photo_expires': now + timedelta(minutes=10),
-                    'telnyx_photo_job': {'profile': profiles.id, 'items': items,
-                                         'conversation': call.telnyx_ai_conversation_id}})
+                    'telnyx_photo_job': dict(call.telnyx_photo_job, items=items)})
         call._photo_ledger(event, len(items), incoming=True)
         return True
 
@@ -339,7 +357,13 @@ class Call(models.Model):
         pending = self.sudo().search([('telnyx_photo_status', '=', 'pending'),
                                       ('telnyx_photo_expires', '>', now)], order='id', limit=5)
         for call in pending:
-            call._save_telnyx_photos()
+            try:
+                with self.env.cr.savepoint():
+                    call._save_telnyx_photos()
+            except UserError:
+                # Roll back partial attachments without retaining signed media URLs.
+                call.write({'telnyx_photo_status': 'failed', 'telnyx_photo_job': False,
+                            'telnyx_photo_expires': False})
 
     def _save_telnyx_photos(self):
         self.ensure_one()
@@ -347,8 +371,7 @@ class Call(models.Model):
         profile = self.telnyx_ai_assistant._messaging_profile() if self.telnyx_ai_assistant else False
         vals = {'telnyx_photo_status': 'failed', 'telnyx_photo_job': False, 'telnyx_photo_expires': False}
         items = media_items(job.get('items'))
-        if (profile and profile.id == job.get('profile') and profile.keep_service_photos and items
-                and self.telnyx_ai_conversation_id == job.get('conversation')
+        if (profile and self._photo_request_matches(profile) and profile.keep_service_photos and items
                 and self._service_photo_route(profile.assistant_id, previously_received=True)):
             try:
                 contents = []
@@ -362,6 +385,7 @@ class Call(models.Model):
             else:
                 images = self.env['ir.attachment'].sudo().create([{
                     'name': 'service-%s-%s.jpg' % (self.id, index), 'res_model': self._name,
+                    'company_id': profile.company_id.id,
                     'res_id': self.id, 'mimetype': 'image/jpeg', 'raw': image, 'public': False,
                 } for index, image in enumerate(contents, 1)])
                 vals.update(telnyx_photo_status='saved', telnyx_service_photos=[(6, 0, images.ids)])

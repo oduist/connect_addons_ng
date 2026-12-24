@@ -5,6 +5,15 @@ Provider-specific settings have their own menus: **Connect > Twilio > Configurat
 Settings**, **Connect > FreeSWITCH > Configuration > Settings**, **Connect > Asterisk >
 Configuration > Settings**.
 
+## Call history after an upgrade
+
+Upgrade Connect together with the phone integration. Version 4.6.4
+initializes **Call started** from the creation timestamp of each existing
+call. Allow time for this operation and its index on large databases.
+Keep the provider and Odoo clocks synchronized. If an event arrives late,
+compare **Date** and **Logged in Odoo** in the call list. Reports use
+the start time in the viewer's time zone.
+
 ## General Tab
 
 | Setting | Description |

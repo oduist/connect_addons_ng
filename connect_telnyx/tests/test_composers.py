@@ -1,0 +1,163 @@
+"""Follow ordinary employee messages from the composer to the SDK and the ledger."""
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxComposers(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.employee = cls._create_connect_user('tnx_composer', message_provider='telnyx').user
+        cls._grant_group(cls.employee, 'connect.group_user')
+        cls._grant_group(cls.employee, 'base.group_partner_manager')
+        cls.contact = cls.env['res.partner'].create({'name': 'Buyer', 'phone': '+12025550129'})
+        cls.line = cls.env['connect.telnyx.outgoing_callerid'].create({
+            'friendly_name': 'Shop', 'number': '+12025550131', 'is_default': True})
+        cls.wa = cls.env['connect.telnyx.whatsapp_sender'].create({
+            'number': cls.line.number, 'waba_id': 'shop-business', 'is_default': True})
+        cls.agent = cls.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'shop@rbm.goog', 'enabled': True, 'profile_id': 'shop-profile', 'is_default': True})
+        cls.template = cls.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'pickup', 'language': 'en_US', 'body': 'Hello {{1}}, order {{ 2 }} is ready, {{1}}.',
+            'variables': '{"2": "42", "1": "Sam"}'})
+
+    def setUp(self):
+        super().setUp()
+        settings = type(self.env['connect.settings'])
+        self.api = self.startPatcher(patch.object(settings, '_telnyx_api_request'))
+        self.client = self.startPatcher(patch.object(settings, 'get_telnyx_client')).return_value
+        self.sdk = self.client.with_options.return_value
+        self.messages = self.env['connect.message']
+
+    def _composer(self, channel, **values):
+        return self.env[f'connect.telnyx.{channel}_composer'].with_user(self.employee).with_context(
+            active_model='res.partner', active_id=self.contact.id, default_phone=self.contact.phone).create(values)
+
+    def test_submit_template_once_with_body_examples_and_business_account(self):
+        self.api.return_value = {'data': {'id': 'telnyx-template', 'template_id': 'meta-template'}}
+        self.template.create_in_telnyx()
+        self.api.assert_called_once_with('POST', 'whatsapp/message_templates', payload={
+            'name': 'pickup', 'language': 'en_US', 'category': 'UTILITY', 'waba_id': 'shop-business',
+            'components': [{'type': 'BODY', 'text': self.template.body, 'example': {'body_text': [['Sam', '42']]}}],
+        })
+        self.assertEqual(self.template.status, 'PENDING')
+        self.assertEqual(self.template.telnyx_id, 'telnyx-template')
+        self.assertEqual(self.template.template_id, 'meta-template')
+        self.assertEqual(self.template.waba_id, self.wa.waba_id)
+        with self.assertRaises(ValidationError):
+            self.template.create_in_telnyx()
+        self.api.assert_called_once()
+
+    def test_invalid_or_rejected_template_stays_local(self):
+        for vals in ({'variables': 'not JSON'}, {'name': 'Invalid name'}):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.template.write(vals)
+        self.template.body = False
+        with self.assertRaises(ValidationError):
+            self.template.create_in_telnyx()
+        self.api.assert_not_called()
+        self.template.body = 'Ready'
+        self.api.side_effect = ValidationError('Unavailable')
+        with self.assertRaises(ValidationError):
+            self.template.create_in_telnyx()
+        self.assertFalse(self.template.telnyx_id)
+        self.assertEqual(self.template.status, 'unsubmitted')
+
+    def test_whatsapp_template_rebuilds_preview_and_sends_only_current_parameters(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        self.assertEqual(composer.whatsapp_sender_id, self.wa)
+        composer._onchange_template()
+        self.assertEqual(composer.body, 'Hello Sam, order 42 is ready, Sam.')
+        composer.template_variables = '{"2": 57, "1": "Alex", "3": "ignored"}'
+        composer._onchange_template_variables()
+        preview = 'Hello Alex, order 57 is ready, Alex.'
+        self.assertEqual(composer.body, preview)
+        composer.body = 'Stale preview'
+        send = self.sdk.messages.whatsapp
+        send.return_value.data = SimpleNamespace(id='wa-order', errors=[])
+        composer.action_send_whatsapp()
+        self.client.with_options.assert_called_once_with(max_retries=0)
+        send.assert_called_once_with(
+            from_=self.wa.number, to=self.contact.phone, type='WHATSAPP',
+            whatsapp_message={'type': 'template', 'template': {
+                'name': 'pickup', 'language': {'code': 'en_US'},
+                'components': [{'type': 'body', 'parameters': [
+                    {'type': 'text', 'text': 'Alex'}, {'type': 'text', 'text': '57'}]}]}})
+        receipt = self.messages.search([('message_sid', '=', 'wa-order')]).ensure_one()
+        self.assertEqual(receipt.body, preview)
+        self.assertEqual(receipt.sender_user, self.employee)
+
+    def test_removing_template_clears_variables_and_requires_a_new_message(self):
+        self.template.variables = False
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        self.assertEqual(json.loads(composer.template_variables), {'1': '', '2': ''})
+        composer.template_id = False
+        composer._onchange_template()
+        self.assertFalse(composer.body or composer.template_variables)
+        with self.assertRaises(ValidationError):
+            composer.action_send_whatsapp()
+        self.sdk.messages.whatsapp.assert_not_called()
+
+    def test_rcs_disabled_fallback_never_sends_sms_and_escapes_the_contact_note(self):
+        composer = self._composer('rcs', body='Price <b>10</b>', sms_fallback=False)
+        self.assertEqual(composer.rcs_agent_id, self.agent)
+        self.assertEqual(composer.sms_fallback_from, self.line.number)
+        send = self.sdk.messages.rcs.send
+        send.return_value.data = SimpleNamespace(id='rcs-price')
+        composer.action_send_rcs()
+        self.client.with_options.assert_called_once_with(max_retries=0)
+        send.assert_called_once_with(
+            agent_id=self.agent.agent_id, to=self.contact.phone, messaging_profile_id=self.agent.profile_id,
+            type='RCS', agent_message={'content_message': {'text': composer.body}})
+        receipt = self.messages.search([('message_sid', '=', 'rcs-price')]).ensure_one()
+        self.assertEqual(receipt.from_number, self.agent.agent_id)
+        self.assertEqual(receipt.sender_user, self.employee)
+        self.assertEqual(receipt.res_id, self.contact.id)
+        note = self.contact.message_ids.filtered(lambda m: m.message_type == 'RCS').ensure_one()
+        self.assertIn('&lt;b&gt;10&lt;/b&gt;', str(note.body))
+        self.assertEqual(note.author_id, self.employee.partner_id)
+
+    def test_missing_fallback_number_blocks_rcs_before_submission(self):
+        composer = self._composer('rcs', body='Check', sms_fallback=True, sms_fallback_from=False)
+        with self.assertRaisesRegex(ValidationError, 'fallback sender'):
+            composer.action_send_rcs()
+        self.sdk.messages.rcs.send.assert_not_called()
+
+    def test_missing_provider_ids_never_create_receipts_or_contact_notes(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        whatsapp = self._composer('whatsapp', template_id=self.template.id)
+        rcs = self._composer('rcs', body='Check', sms_fallback=False)
+        before = self.contact.message_ids
+        for send, action in (
+                (self.sdk.messages.whatsapp, whatsapp.action_send_whatsapp),
+                (self.sdk.messages.rcs.send, rcs.action_send_rcs),
+                (self.sdk.messages.send, lambda: self.messages.with_user(self.employee).send(
+                    self.contact.phone, 'Check', res_model='res.partner', res_id=self.contact.id))):
+            send.return_value.data = SimpleNamespace(id=None)
+            with self.assertRaisesRegex(ValidationError, 'message ID'):
+                action()
+            send.assert_called_once()
+        self.assertFalse(self.messages.search([('to_number', '=', self.contact.phone)]))
+        self.assertEqual(self.contact.message_ids, before)
+
+    def test_sms_contact_note_links_receipt_and_treats_body_as_text(self):
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='sms-quote', errors=[], media=[])
+        body = 'Quote <i>ready</i>'
+        self.messages.with_user(self.employee).send(
+            self.contact.phone, body, res_model='res.partner', res_id=self.contact.id)
+        send.assert_called_once_with(to=self.contact.phone, from_=self.line.number, text=body)
+        receipt = self.messages.search([('message_sid', '=', 'sms-quote')]).ensure_one()
+        note = self.contact.message_ids.filtered(lambda m: m.message_type == 'sms').ensure_one()
+        self.assertEqual(note.author_id, self.employee.partner_id)
+        self.assertIn('&lt;i&gt;ready&lt;/i&gt;', str(note.body))
+        self.assertIn(f'id={receipt.id}&amp;model=connect.message', str(note.body))

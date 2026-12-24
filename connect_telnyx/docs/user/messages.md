@@ -1,17 +1,60 @@
 # Messaging
 
+If you use the Twilio keypad with Telnyx as your messaging provider,
+check **To** in the SMS window. You can edit the number before sending.
+Enter one valid phone number. Clearing it or entering several numbers
+disables **Send**.
+
+**Queued** means the carrier is still processing the message. Check the
+message log in Telnyx before retrying an uncertain submission. To retry a
+failed SMS, use its original provider and messaging profile. Telnyx
+includes the profile it checked for consent when one is known. A batch
+containing a failed SMS identified as belonging to another provider
+stops before the first send. Check that the sending
+number is active and has no release in progress. If part of a batch failed,
+check which recipients already received a message before selecting rows.
+When a batch retry stops after one or more successful submissions, the
+warning shows how many were submitted and which original message to check.
+Later messages in that batch were skipped. Check the uncertain message
+in Telnyx before retrying it.
+**Delivery unconfirmed** can still change when Telnyx reports the result.
+If the original document or app was removed, incoming replies follow the
+usual routing rules. A later delivery failure remains in the message log.
+
 ## Your assigned WhatsApp and RCS chats
 
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
 
+Choose the WhatsApp icon labelled **Telnyx** next to a phone number.
+It saves the form before opening **Send WhatsApp Message via Telnyx**.
+Check the title if you use several providers.
+If the form has errors, correct them and click the button
+again. Your edits stay on the form. When you select a local mobile
+number, Odoo uses the contact's country to determine the calling code.
+
+Use the message menu to choose **SMS Reply**, **WhatsApp Reply via Telnyx** or
+**RCS Reply**. From the Inbox, the reply keeps the original document.
+When you reply in the same channel from a document, Odoo selects the
+WhatsApp number or RCS agent that received the message. If that line is
+unavailable, choose a sender explicitly. Older messages without a Telnyx
+receipt use your usual defaults.
+
 For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission
 to post there. For RCS, you need permission to edit the document.
+Enter WhatsApp template variables as a JSON object such as
+`{"1": "Alex", "2": "Friday"}`. The numbers match the placeholders
+even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
-   Use **Refresh** to see new messages.
+   Use **Refresh** to see up to 30 recent messages. Chats managed by an
+   archived assistant are hidden. If Odoo cannot verify one profile, you
+   can still work with verified chats on other profiles. If no chats can
+   be verified, ask your administrator to check the profiles.
+   If another chat is reassigned during a refresh, your current draft stays
+   open. Losing access to the current chat clears its draft.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.
@@ -20,6 +63,7 @@ to post there. For RCS, you need permission to edit the document.
    refresh. An unconfirmed reply may already have reached the customer.
    If only history is unconfirmed, keep AI paused and ask an administrator
    to check the conversation. Sending again can duplicate the message.
+   The same receipt applies when another operator takes over this turn.
 4. Clear any unsent draft and select **Return to AI** when finished.
    Closing your browser leaves the assistant paused.
 
@@ -122,6 +166,10 @@ campaign and number assignment. Repeated sends cannot resolve a registration
 problem.
 
 ## Check RCS delivery
+
+You can check before writing the message or choosing a fallback sender.
+Changing the agent or number clears the previous result. To send, enter
+the message and choose a fallback sender if SMS fallback is enabled.
 
 Choose the agent and destination and use **Check Device**. The result
 distinguishes rich cards, text-only RCS, unavailable RCS and a check that

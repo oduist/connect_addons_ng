@@ -108,6 +108,191 @@ class TestTelnyxWebhookSignature(HttpCase):
             ('CallSid', 'signed-call'), ('CallStatus', 'initiated')])
         self.assertEqual(response.status_code, 200)
         self.assertIn('<Reject', response.text)
+        self.assertEqual(response.headers['Content-Type'].split(';')[0], 'application/xml')
+        self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
+
+    def test_signed_action_ignores_unsigned_dial_failure(self):
+        for path in (
+            f'callflow/{self.callflow.id}/salesperson_action',
+            f'connect.telnyx.callflow/call_action/{self.callflow.id}',
+        ):
+            with self.subTest(path=path):
+                response = self._post_body(
+                    f'/telnyx/webhook/{path}?DialCallStatus=busy', 'CallStatus=in-progress')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([node.tag for node in ElementTree.fromstring(response.content)], ['Hangup'])
+
+    def test_gather_passes_only_menu_cursor_from_url(self):
+        path = f'/telnyx/webhook/callflow/{self.callflow.id}/gather?attempt=2&silence=1&Digits=9'
+        with patch.object(type(self.callflow), 'gather_action', return_value='<Response/>') as gather:
+            response = self._post_body(path, 'CallSid=menu-leg')
+        self.assertEqual(response.status_code, 200)
+        gather.assert_called_once_with(self.callflow.id, {'CallSid': 'menu-leg', 'attempt': '2', 'silence': '1'})
+
+    def test_custom_texml_receives_only_form_fields(self):
+        path = f'/telnyx/webhook/texml/{self.texml.id}?CallSid=unsigned'
+        with patch.object(type(self.texml), 'render', return_value='<Response/>') as render:
+            response = self._post_body(path, 'CallStatus=initiated')
+        self.assertEqual(response.status_code, 200)
+        render.assert_called_once_with({'CallStatus': 'initiated'})
+
+    def test_unknown_action_and_stale_routes_hang_up_on_retry(self):
+        for path in ('res.partner/call_action/1', 'connect.telnyx.callflow/call_action/2147483647',
+                     'texml/2147483647'):
+            with self.subTest(path=path):
+                for _ in range(2):
+                    response = self._post_body(f'/telnyx/webhook/{path}', 'DialCallStatus=busy')
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIsNotNone(ElementTree.fromstring(response.content).find('Hangup'))
+
+    def test_invalid_call_status_form_does_not_create_channel(self):
+        for body in ('CallStatus=completed', 'CallSid=bad-leg',
+                     'CallSid=bad-leg&CallSid=other&CallStatus=completed',
+                     'CallSid=bad-leg&CallStatus=completed&CallDuration=NaN',
+                     'CallSid=bad-leg&CallStatus=completed&CallDuration=2147483648'):
+            with self.subTest(body=body):
+                response = self._post_body('/telnyx/webhook/callstatus', body)
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.content)
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', 'bad-leg')]))
+
+    def test_invalid_application_form_hangs_up_before_routing(self):
+        route = self.env.ref('connect_telnyx.number_route_call')
+        for path in ('number', 'domain', f'texml/{route.id}'):
+            for body in ('CallStatus=initiated', 'CallSid=bad-leg&CallDuration=NaN',
+                         'CallSid=bad-leg&CallSid=other'):
+                with self.subTest(path=path, body=body):
+                    response = self._post_body(f'/telnyx/webhook/{path}', body)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual([node.tag for node in ElementTree.fromstring(response.content)], ['Hangup'])
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', 'bad-leg')]))
+
+    def test_invalid_recording_event_never_changes_capture_or_mailbox(self):
+        with patch.object(type(self.env['connect.recording']), '_on_telnyx_recording_status') as record, \
+                patch.object(type(self.env['connect.call']), 'on_telnyx_vm_recording_status') as voicemail:
+            for path in ('recordingstatus', 'vm_recordingstatus'):
+                for suffix in ('RecordingDuration=2147483648', 'RecordingDuration=NaN',
+                               'RecordingSid=other', 'CallSid=other'):
+                    body = f'CallSid=leg&RecordingSid=rec&{suffix}'
+                    response = self._post_body(f'/telnyx/webhook/{path}', body)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertFalse(response.content)
+            record.assert_not_called()
+            voicemail.assert_not_called()
+
+    def test_single_recipient_service_photos_stay_out_of_shared_messages(self):
+        recipient = {'phone_number': '+12025550180'}
+        payload = {'id': 'photo-1', 'to': recipient, 'from': {'phone_number': '+12025550181'},
+                   'text': '12345678', 'media': [{'content_type': 'image/png'}]}
+
+        def receive(**changes):
+            body = {'data': {'event_type': 'message.received', 'payload': dict(payload, **changes)}}
+            response = self._post_body('/telnyx/webhook/message', json.dumps(body), content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            return body
+
+        with patch.object(type(self.env['connect.call']), '_receive_telnyx_photos', return_value=True) as photos, \
+                patch.object(type(self.env['connect.message']), '_telnyx_receive', return_value='') as inbox:
+            for changes in ({'type': 'MMS'}, {}, {'type': None}, {'type': 'SMS'}, {'type': 'unknown'}):
+                with self.subTest(changes=changes):
+                    receive(**changes)
+                    photos.assert_called_once_with(dict(payload, to=[recipient], type='MMS'))
+                    photos.reset_mock()
+            receive(type='MMS', direction='outbound')
+            receive(type=['MMS'])
+            photos.assert_not_called()
+            inbox.assert_not_called()
+            for channel in ('WhatsApp', 'rcs'):
+                body = receive(type=channel)
+                inbox.assert_called_once_with(body)
+                inbox.reset_mock()
+            photos.assert_not_called()
+
+    def test_open_player_after_manual_archive_removal(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.env['connect.settings']._telnyx_installation_key())
+        user = self.connect_user.user
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        user.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'sid': 'manual-removal', 'telnyx_recording_id': 'manual-removal', 'called_user': user.id,
+        })
+        original = f'/connect/recording/{recording.id}'
+        recording.with_context(skip_transcription=True).media_url = original
+        recording._archive_write('stored', {'mime': 'audio/mpeg', 'generation': '123'})
+        player = recording._get_media_src(False)
+        self.authenticate(user.login, user.login)
+        with patch('odoo.addons.connect_telnyx.models.gcs.read', return_value=b'ID3abcdef') as read:
+            first = self.url_open(player, headers={'Range': 'bytes=0-2'}, allow_redirects=False)
+            self.assertEqual(first.status_code, 206)
+            self.assertEqual(first.content, b'ID3')
+            recording._archive_write('removed')
+            retry = self.url_open(player, headers={'Range': 'bytes=3-5'}, allow_redirects=False)
+            self.assertEqual(retry.status_code, 303)
+            self.assertEqual(retry.headers['Location'], original)
+            recording.media_url = False
+            self.assertEqual(self.url_open(player, allow_redirects=False).status_code, 404)
+            read.assert_called_once()
+
+    def test_truncated_mms_attachment_is_unavailable(self):
+        row = self.env['connect.message'].sudo().create({
+            'message_type': 'sms', 'from_number': '+12025550192', 'to_number': '+12025550137',
+            'num_media': 1, 'telnyx_mms_state': 'saved', 'telnyx_mms_until': int(time.time()) + 600,
+            'telnyx_mms_data': base64.b64encode(b'PK-truncated')})
+        self.assertEqual(self.url_open(row._mms_urls('/')[0]).status_code, 404)
+
+    def test_signed_sound_requires_the_original_attachment(self):
+        from .test_sound import wav_data
+
+        sound = self.env['connect.telnyx.sound'].create({
+            'name': 'Greeting', 'audio': base64.b64encode(wav_data())})
+        url = urlsplit(sound._media_url())
+        path = url.path + '?' + url.query
+        self.assertEqual(self.url_open(path).content, wav_data())
+        attachment = self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', sound._name), ('res_id', '=', sound.id), ('res_field', '=', 'audio')])
+        attachment.ensure_one()
+        # Simulate storage damage without writing through the sound model.
+        attachment.write({'datas': base64.b64encode(wav_data()[:-2])})
+        sound.invalidate_recordset(['audio'])
+        self.assertEqual(self.url_open(path).status_code, 404)
+        attachment.unlink()
+        sound.invalidate_recordset(['audio'])
+        self.assertEqual(self.url_open(path).status_code, 404)
+
+    def test_malformed_assistant_envelopes_return_json_errors(self):
+        for route in ('1/variables', 'insights'):
+            for body in ('{"data":[1]}', '{"data":{"payload":"bad"}}',
+                         '{"payload":{"telnyx_conversation_id":"invalid/id"}}',
+                         '{"payload":{"call_control_id":[]}}', '[' * 1200 + ']' * 1200):
+                with self.subTest(route=route, body=body[:40]):
+                    response = self._post_body(
+                        f'/telnyx/webhook/assistant/{route}', body, content_type='application/json')
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json(), {'error': 'invalid_json'})
+
+    def test_caption_replay_is_not_call_progress(self):
+        path = '/telnyx/webhook/callstatus'
+        leg = {'CallSid': 'caption-leg', 'CallStatus': 'in-progress'}
+        with patch.object(type(self.env['connect.call']), '_on_telnyx_call_status', return_value=1) as status:
+            for fragment in (
+                {'Transcript': 'Monday', 'TranscriptionTrack': 'inbound', 'IsFinal': 'true'},
+                {'TranscriptionText': 'Tuesday', 'TranscriptionSid': 'frag-1', 'TranscriptionStatus': 'completed'},
+            ):
+                response = self._post_body(path, urlencode(dict(leg, **fragment)))
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.content)
+            status.assert_not_called()
+            self._post_body(path, urlencode(leg))
+            status.assert_called_once_with(leg)
+
+    def test_plain_conversation_and_speech_are_redacted(self):
+        for key in ('MessageHistory', 'messages', 'SpeechResult', 'UnstableSpeechResult',
+                    'Transcript', 'TranscriptionText'):
+            with self.subTest(key=key):
+                output = format_telnyx_debug_payload({'nested': [{key: 'private conversation'}]})
+                self.assertNotIn('private conversation', output)
+                self.assertIn('[redacted]', output)
 
     def test_pay_forms_do_not_reach_call_or_media_handlers(self):
         form = {'CallSid': 'v3:not-a-call-event', 'CallStatus': 'in-progress',
@@ -466,6 +651,24 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.partner, partner)
         self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
+    def test_archived_assistant_variables_without_local_call(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Former receptionist', 'sid': 'former-receptionist', 'memory_enabled': True})
+        path = f'/telnyx/webhook/assistant/{assistant.id}/variables'
+        body = json.dumps({'data': {'payload': {
+            'assistant_id': assistant.sid, 'call_control_id': 'former-call',
+            'telnyx_conversation_id': 'former-conversation', 'telnyx_end_user_target': '+12025550129',
+        }}})
+        response = self._post_body(path, body, content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('dynamic_variables', response.json())
+        assistant.active = False
+        with patch.object(type(assistant), '_strict_partner_match') as lookup:
+            response = self._post_body(path, body, content_type='application/json')
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {'error': 'assistant_not_found'})
+            lookup.assert_not_called()
+
     def test_assistant_variables_do_not_mix_company_contact_or_phone_history(self):
         assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
         assistant = assistants.create({'name': 'Office', 'sid': 'office-ai', 'memory_enabled': True})
@@ -562,16 +765,17 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
 
-    def _live_tool(self):
+    def _live_tool(self, *, scoped=True):
         agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
             'name': 'Tool fixture', 'sid': 'tool-http-test', 'enable_contact_tools': True,
             'callback_employee': self.connect_user.id})
         # A populated upgrade database can already contain our example caller.
         phones = ('+120255501%02d' % suffix for suffix in range(29, 100))
-        caller = next(phone for phone in phones if not agent._strict_partner_match(phone, self.env.company)[1])
+        company = self.env.company if scoped else self.env['res.company']
+        caller = next(phone for phone in phones if not agent._strict_partner_match(phone, company)[1])
         call = self.env['connect.call'].create({
             'caller': caller, 'called': '+12025550119', 'direction': 'incoming',
-            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'status': 'in-progress', 'routing_company_id': company.id,
             'telnyx_ai_assistant': agent.id})
         leg = self.env['connect.channel'].create({
             'call': call.id, 'sid': 'voice-tools-qa', 'caller': call.caller, 'status': 'in-progress'})
@@ -671,6 +875,45 @@ class TestTelnyxWebhookSignature(HttpCase):
         leg.status = 'completed'
         self.assertEqual(submit().json()['error'], 'voice_call_required')
 
+    def test_voice_retries_after_contact_number_reassignment(self):
+        agent, leg = self._live_tool(scoped=False)
+        agent.memory_enabled = True
+        original = self.env['res.partner'].create({'name': 'Original caller', 'phone': leg.caller})
+        base = f'/telnyx/webhook/assistant/{agent.id}'
+        headers = {'X-Odoo-Telnyx-Token': agent.tool_token, 'x-telnyx-call-control-id': leg.sid}
+        event = {'payload': {'assistant_id': agent.sid, 'call_control_id': leg.sid,
+                             'telnyx_conversation_id': 'contact-retry', 'telnyx_end_user_target': leg.caller}}
+        note = {'note': 'Confirmed private order details'}
+
+        def post(path, data):
+            response = self._post_body(base + path, json.dumps(data), content_type='application/json', extra=headers)
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        first = post('/variables', event)
+        self.assertIn('memory', first)
+        self.assertEqual(first['dynamic_variables']['partner_id'], original.id)
+        self.assertEqual(post('/tool/lookup_contact', {})['partner_id'], original.id)
+        self.assertEqual(post('/tool/add_contact_note', note)['partner_id'], original.id)
+        original.phone = False
+        replacement = self.env['res.partner'].create({
+            'name': 'Replacement customer', 'phone': leg.caller, 'email': 'replacement@example.test'})
+        self.assertEqual(agent._strict_partner_match(leg.caller)[0], replacement)
+        retry = post('/variables', event)
+        self.assertNotIn('memory', retry)
+        self.assertNotIn('odoo_memory_assistant', retry['conversation']['metadata'])
+        self.assertFalse(retry['conversation']['metadata']['odoo_partner_id'])
+        for values in (retry['dynamic_variables'], post('/tool/lookup_contact', {})):
+            self.assertFalse(values['found'])
+            self.assertNotIn('partner_id', values)
+            self.assertNotIn(replacement.name, str(values))
+            self.assertNotIn(replacement.email, str(values))
+        self.assertEqual(post('/tool/add_contact_note', note), {'ok': False, 'error': 'contact_not_found'})
+        self.env.invalidate_all()
+        self.assertEqual(leg.call.partner, original)
+        self.assertEqual(len(original.message_ids.filtered(lambda m: note['note'] in (m.body or ''))), 1)
+        self.assertFalse(replacement.message_ids.filtered(lambda m: note['note'] in (m.body or '')))
+
     def test_confirmed_callback_retry_returns_the_existing_request(self):
         agent, leg = self._live_tool()
         path = f'/telnyx/webhook/assistant/{agent.id}/tool/register_call_request'
@@ -734,6 +977,31 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(reply.status_code, 403)
         self.assertEqual(reply.json()['error'], 'voice_call_required')
         self.assertNotIn(partner.name, reply.text)
+
+    def test_text_variables_after_profile_reassignment(self):
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
+        former = assistants.create({'name': 'Former agent', 'sid': 'former-chat', 'memory_enabled': True})
+        replacement = assistants.create({'name': 'New agent', 'sid': 'new-chat'})
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({'number': '+12025550172'})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Support', 'profile_sid': 'chat-support', 'assistant_id': former.id,
+            'whatsapp_id': sender.id,
+        })
+        path = f'/telnyx/webhook/assistant/{former.id}/variables'
+        body = json.dumps({'data': {'payload': {
+            'assistant_id': former.sid, 'telnyx_end_user_target': '+12025550173',
+            'telnyx_conversation_channel': 'whatsapp_chat',
+        }}})
+        profile.assistant_id = replacement
+        self.assertFalse(former._messaging_profile())
+        with patch.object(type(former), '_strict_partner_match', return_value=(self.env['res.partner'], 0)) as lookup:
+            response = self._post_body(path, body, content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            lookup.assert_not_called()
+        result = response.json()
+        self.assertNotIn('memory', result)
+        self.assertFalse(result['dynamic_variables']['found'])
+        self.assertFalse(result['dynamic_variables']['transfer_targets'])
 
     def _direct_number_setup(self):
         settings = self.env['connect.settings'].sudo()

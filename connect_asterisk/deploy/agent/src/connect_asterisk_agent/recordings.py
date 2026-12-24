@@ -36,8 +36,12 @@ class RecordingUploader:
         retry_hours: int = 24,
         delete_after_upload: bool = False,
         enabled: bool = True,
+        managed: bool = False,
+        retention_days: int = 0,
     ):
         self.odoo = odoo
+        self.managed = managed
+        self.retention_days = retention_days if managed else 0
         self.state_path = state_path
         self.upload_delay = upload_delay
         self.max_bytes = max_mb * 1024 * 1024
@@ -105,7 +109,9 @@ class RecordingUploader:
 
     def schedule(self, uniqueid: str, file_path: str,
                  persist: bool = True) -> None:
-        if (persist and not self.enabled) or uniqueid in self._pending:
+        # Managed files are created only by the published dialplan. A cold
+        # start without Odoo must still persist them until uploads resume.
+        if (persist and not self.enabled and not self.managed) or uniqueid in self._pending:
             return
         self._pending[uniqueid] = file_path
         self._queue.put_nowait((uniqueid, file_path, time.time(), RETRY_DELAY_START))
@@ -138,6 +144,11 @@ class RecordingUploader:
             raise OSError("Recording is missing or still being written")
         await self._enabled.wait()
         size = os.path.getsize(path)
+        if self.managed and size <= 44 and path.endswith(".wav"):
+            # MixMonitor with the bridge-only option creates a header on unanswered calls.
+            if self.delete_after_upload:
+                os.unlink(path)
+            return False
         if size > self.max_bytes:
             logger.warning("Recording %s is %d bytes (limit %d); skipped",
                            uniqueid, size, self.max_bytes)
@@ -153,7 +164,40 @@ class RecordingUploader:
                 os.unlink(path)
             except OSError as exc:
                 logger.warning("Cannot delete %s: %s", path, exc)
+        elif self.retention_days:
+            # Mark this version only after Odoo has acknowledged its audio.
+            self._mark_uploaded(Path(path))
         return True
+
+    @staticmethod
+    def _mark_uploaded(path):
+        stat = path.stat()
+        path.with_suffix(".wav.uploaded").write_text(f"{stat.st_size}:{stat.st_mtime_ns}")
+
+    def expire_uploaded(self, directory):
+        if not self.retention_days:
+            return
+        before = time.time() - self.retention_days * 86400
+        for marker in directory.glob("*.wav.uploaded"):
+            try:
+                if marker.is_symlink() or marker.stat().st_mtime >= before:
+                    continue
+                audio = marker.with_suffix("")
+                if audio.is_symlink() or audio.stem in self._pending:
+                    continue
+                if audio.is_file():
+                    stat = audio.stat()
+                    if marker.read_text() != f"{stat.st_size}:{stat.st_mtime_ns}":
+                        continue
+                    audio.unlink()
+                marker.unlink()
+            except OSError as exc:
+                logger.warning("Cannot expire %s: %s", marker, exc)
+
+    async def retention_worker(self):
+        while True:
+            await asyncio.to_thread(self.expire_uploaded, Path("/var/spool/asterisk/monitor"))
+            await asyncio.sleep(3600)
 
     async def worker(self) -> None:
         while True:

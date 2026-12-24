@@ -5,98 +5,49 @@ import {registry} from "@web/core/registry"
 
 export const messageActionsRegistry = registry.category("mail.message/actions")
 
+function replyAction(title, icon, sequence, model, name) {
+    // Odoo 18 passes the component. Odoo 19 passes MessageAction.params,
+    // where action is the menu item and thread may be the inbox.
+    const record = params => params.message ?? params.props?.message
+    async function reply(params) {
+        const {orm, notification, action} = (params.owner ?? params).env.services
+        const message = record(params)
+        const id = message.id
+        const context = {
+            default_res_model: message.thread?.model ?? message.model,
+            default_res_id: message.thread?.id ?? message.res_id,
+        }
+        const numbers = await orm.call("mail.message", "get_message_numbers", [id])
+        if (!numbers) {
+            notification.add(_t("You can't reply to this message!"), {type: "danger"})
+            return
+        }
+        if (model === "sms.composer") {
+            Object.assign(context, {
+                default_number_field_name: message.record_name,
+                default_recipient_single_number_itf: numbers.from_number,
+                default_recipient_single_number: numbers.from_number,
+                default_outgoing_callerid: numbers.to_number,
+                default_composition_mode: "comment",
+            })
+        } else {
+            Object.assign(context, {default_phone: numbers.from_number, telnyx_reply_mail_id: id})
+        }
+        return action.doAction({
+            type: "ir.actions.act_window", target: "new", name, res_model: model,
+            views: [[false, "form"]], context,
+        })
+    }
+    return {
+        condition: params => record(params)?.message_type != null,
+        icon, sequence, title, name: title, onClick: reply, onSelected: reply,
+    }
+}
+
 messageActionsRegistry
-    .add("telnyx-sms-reply", {
-        condition: (component) =>
-            component.message.message_type !== null,
-        icon: "fa fa-mail-reply",
-        title: _t("SMS Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't replay to this message!"), {type: 'danger'})
-                return
-            }
-
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send Message"),
-                    res_model: "sms.composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_number_field_name: component.message.record_name,
-                        default_recipient_single_number_itf: numbers.from_number,
-                        default_recipient_single_number: numbers.from_number,
-                        default_outgoing_callerid: numbers.to_number,
-                        default_composition_mode: "comment",
-                    },
-                },
-            )
-        },
-        sequence: 120,
-    })
-    .add("telnyx-whatsapp-reply", {
-        condition: (component) => component.message.message_type !== null,
-        icon: "fa fa-whatsapp",
-        title: _t("WhatsApp Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't reply to this message!"), {type: 'danger'})
-                return
-            }
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send WhatsApp Message"),
-                    res_model: "connect.telnyx.whatsapp_composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_phone: numbers.from_number,
-                    },
-                },
-            )
-        },
-        sequence: 121,
-    })
-    .add("telnyx-rcs-reply", {
-        condition: (component) => component.message.message_type !== null,
-        icon: "fa fa-commenting-o",
-        title: _t("RCS Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't reply to this message!"), {type: 'danger'})
-                return
-            }
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send RCS Message"),
-                    res_model: "connect.telnyx.rcs_composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_phone: numbers.from_number,
-                    },
-                },
-            )
-        },
-        sequence: 122,
-    })
+    .add("telnyx-sms-reply", replyAction(
+        _t("SMS Reply"), "fa fa-mail-reply", 120, "sms.composer", _t("Send Message")))
+    .add("telnyx-whatsapp-reply", replyAction(
+        _t("WhatsApp Reply via Telnyx"), "fa fa-whatsapp", 121, "connect.telnyx.whatsapp_composer", _t("Send WhatsApp Message via Telnyx")))
+    .add("telnyx-rcs-reply", replyAction(
+        _t("RCS Reply"), "fa fa-commenting-o", 122, "connect.telnyx.rcs_composer", _t("Send RCS Message")))

@@ -61,16 +61,13 @@ class TestCallDashboard(TelnyxTestCommon):
         hidden = queues.create({'name': 'Restricted roster', 'direct_agents': [(4, colleague.id)]})
         other = self.env['res.company'].create({'name': 'Other queue company'})
         data = {'telnyx_logged': True, 'status': 'completed', 'direction': 'incoming',
+                'started_at': '2034-05-01 12:00:00',
                 'routing_company_id': self.env.company.id, 'telnyx_queue_state': 'timeout',
                 'telnyx_queue_seconds': 6, 'telnyx_queue_id': hidden.id}
         rows = self.env['connect.call'].create([
             dict(data, telnyx_queue_id=own.id, telnyx_queue_state='answered'),
             data, dict(data, telnyx_queue_seconds=18), dict(data, routing_company_id=other.id),
         ])
-        rows.flush_recordset()
-        self.env.cr.execute("UPDATE connect_call SET create_date='2034-05-01 12:00:00' WHERE id IN %s",
-                            [tuple(rows.ids)])
-        rows.invalidate_recordset(['create_date'])
         viewer = self.env['connect.call'].with_user(manager.user).with_context(
             tz='UTC', allowed_company_ids=[self.env.company.id])
         opts = {'scope': 'telnyx', 'company_report': True, 'start': '2034-05-01', 'end': '2034-05-01'}

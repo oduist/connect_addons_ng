@@ -1,17 +1,9 @@
 # -*- coding: utf-8 -*-
-import logging
-
-import requests
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 
 from . import s3_utils
-
-logger = logging.getLogger(__name__)
-
-S3_PROTECTED_FIELDS = [
-    "display_aws_secret_access_key",
-]
+from .twilio_api import require_admin
 
 
 class Settings(models.Model):
@@ -23,11 +15,11 @@ class Settings(models.Model):
              "below). Recordings are read from S3 only once a bucket is configured "
              "and Twilio uploads there; otherwise they keep playing from Twilio.",
     )
-    aws_access_key_id = fields.Char(string="AWS Access Key ID")
+    aws_access_key_id = fields.Char(string="AWS Access Key ID", groups="connect.group_admin")
     aws_secret_access_key = fields.Char(
         string="AWS Secret Access Key", groups="base.group_erp_manager"
     )
-    display_aws_secret_access_key = fields.Char()
+    display_aws_secret_access_key = fields.Char(groups="connect.group_admin")
     aws_region = fields.Selection(
         selection=[
             ("eu-central-1", "EU (Frankfurt)"),
@@ -68,10 +60,6 @@ class Settings(models.Model):
         help="Least-privilege policy to attach to the AWS IAM user whose access "
              "key you enter below. Copy it into IAM -> Users -> Add inline policy.",
     )
-    twilio_aws_credential_sid = fields.Char(
-        string="Twilio AWS Credential SID", readonly=True,
-    )
-
     def _effective_s3_prefix(self):
         """The bucket prefix actually in force (blank field falls back)."""
         self.ensure_one()
@@ -100,6 +88,7 @@ class Settings(models.Model):
             rec.aws_iam_policy = s3_utils.build_iam_policy(rec._effective_s3_prefix())
 
     def open_s3_form(self):
+        require_admin(self, "read")
         rec = self.search([])
         if not rec:
             rec = self.sudo().with_context(no_constrains=True).create({})
@@ -115,11 +104,6 @@ class Settings(models.Model):
             "target": "current",
         }
 
-    # Friendly name of the credential this module manages on the Twilio side.
-    # Used to look one up before creating a duplicate.
-    _TWILIO_CREDENTIAL_NAME = "connect-s3-recordings"
-    _TWILIO_CREDENTIALS_URL = "https://accounts.twilio.com/v1/Credentials/AWS"
-
     def _get_s3_client(self):
         """boto3 S3 client built from the singleton settings.
 
@@ -134,6 +118,10 @@ class Settings(models.Model):
                 "Install it on the Odoo server and restart Odoo."
             ) from e
         rec = self.env["connect.settings"].sudo().search([], limit=1)
+        # Preserve the SDK credential chain for deployments reading with
+        # an IAM role. An incomplete explicit pair must never use that role.
+        if bool(rec.aws_access_key_id) != bool(rec.aws_secret_access_key):
+            raise ValidationError("Complete the AWS access key and secret pair.")
         return boto3.client(
             "s3",
             aws_access_key_id=rec.aws_access_key_id,
@@ -148,6 +136,7 @@ class Settings(models.Model):
         configuration instead of failing.
         """
         self.ensure_one()
+        require_admin(self)
         if not (self.aws_s3_bucket and self.aws_region):
             raise ValidationError("Set S3 bucket name and region first.")
         # The client is built first so a missing boto3 fails with a clear
@@ -213,149 +202,3 @@ class Settings(models.Model):
             "S3 bucket '%s' provisioned." % bucket, notify_uid=self.env.uid
         )
         return True
-
-    def _twilio_auth(self):
-        """(account_sid, auth_token) for the Twilio accounts API.
-
-        Both fields are added to connect.settings by connect_twilio's own
-        settings model (models/settings.py).
-        """
-        settings = self.env["connect.settings"].sudo()
-        return settings.get_param("account_sid"), settings.get_param("auth_token")
-
-    def _aws_credentials_or_raise(self):
-        """Return (access_key, secret) or raise if either is missing."""
-        self.ensure_one()
-        settings = self.env["connect.settings"].sudo()
-        access_key = self.aws_access_key_id
-        secret = settings.get_param("aws_secret_access_key")
-        if not (access_key and secret):
-            raise ValidationError("Set AWS access key and secret first.")
-        return access_key, secret
-
-    def _create_twilio_credential(self, access_key, secret):
-        """POST a new AWS credential to Twilio, store and return its SID."""
-        sid, token = self._twilio_auth()
-        try:
-            resp = requests.post(
-                self._TWILIO_CREDENTIALS_URL, auth=(sid, token), timeout=30,
-                data={
-                    "Credentials": "%s:%s" % (access_key, secret),
-                    "FriendlyName": self._TWILIO_CREDENTIAL_NAME,
-                },
-            )
-            resp.raise_for_status()
-        except requests.RequestException as e:
-            raise ValidationError("Twilio AWS credential request failed: %s" % e)
-        self.twilio_aws_credential_sid = resp.json()["sid"]
-        return self.twilio_aws_credential_sid
-
-    def _list_twilio_credentials(self):
-        """Return the account's AWS credentials, or raise on a transport error."""
-        sid, token = self._twilio_auth()
-        try:
-            existing = requests.get(
-                self._TWILIO_CREDENTIALS_URL, auth=(sid, token), timeout=30
-            )
-            existing.raise_for_status()
-        except requests.RequestException as e:
-            raise ValidationError("Twilio AWS credential request failed: %s" % e)
-        return existing.json().get("credentials", [])
-
-    def _delete_twilio_credential(self, cred_sid):
-        """Delete one AWS credential on the Twilio side."""
-        sid, token = self._twilio_auth()
-        try:
-            deleted = requests.delete(
-                "%s/%s" % (self._TWILIO_CREDENTIALS_URL, cred_sid),
-                auth=(sid, token), timeout=30,
-            )
-            deleted.raise_for_status()
-        except requests.RequestException as e:
-            raise ValidationError("Twilio AWS credential request failed: %s" % e)
-
-    def action_create_twilio_aws_credential(self):
-        """Create the Twilio-side AWS credential, or adopt an existing one.
-
-        Keeps the AWS keys out of the Twilio Console: the admin only selects
-        the resulting credential there.
-        """
-        self.ensure_one()
-        access_key, secret = self._aws_credentials_or_raise()
-        for cred in self._list_twilio_credentials():
-            if cred.get("friendly_name") == self._TWILIO_CREDENTIAL_NAME:
-                self.twilio_aws_credential_sid = cred["sid"]
-                self.connect_notify(
-                    "Twilio AWS credential '%s' already exists: %s"
-                    % (self._TWILIO_CREDENTIAL_NAME, cred["sid"]),
-                    notify_uid=self.env.uid,
-                )
-                return True
-        new_sid = self._create_twilio_credential(access_key, secret)
-        self.connect_notify(
-            "Twilio AWS credential created: %s" % new_sid, notify_uid=self.env.uid
-        )
-        return True
-
-    def action_recreate_twilio_aws_credential(self):
-        """Delete the managed credential and create a fresh one.
-
-        Twilio cannot update a credential's key in place, so rotating the AWS
-        keys means replacing the credential. The new SID must be re-selected in
-        the Console, hence the sticky notification.
-        """
-        self.ensure_one()
-        access_key, secret = self._aws_credentials_or_raise()
-        deleted_sids = []
-        for cred in self._list_twilio_credentials():
-            if cred.get("friendly_name") == self._TWILIO_CREDENTIAL_NAME:
-                self._delete_twilio_credential(cred["sid"])
-                deleted_sids.append(cred["sid"])
-        try:
-            new_sid = self._create_twilio_credential(access_key, secret)
-        except Exception as e:
-            if not deleted_sids:
-                raise
-            # Twilio has already committed the deletion; rolling back this
-            # transaction cannot undo it, so the stored SID is now stale and
-            # Twilio can no longer write recordings to S3. Say so plainly
-            # instead of leaving a dead SID on screen looking current.
-            raise ValidationError(
-                "The old Twilio AWS credential (%s) was DELETED, but creating the "
-                "replacement failed: %s\n\nThe SID shown in settings is now stale "
-                "and Twilio can no longer upload recordings to S3. Press RECREATE "
-                "TWILIO CREDENTIAL again to finish creating a new one, then "
-                "re-select it in Twilio Console -> Voice -> Recordings -> Settings."
-                % (", ".join(deleted_sids), e)
-            )
-        self.connect_notify(
-            "Twilio AWS credential recreated: %s. Re-select it in Twilio Console "
-            "-> Voice -> Recordings -> Settings." % new_sid,
-            notify_uid=self.env.uid, sticky=True,
-        )
-        return True
-
-    def write(self, vals):
-        # Mirror-and-mask the AWS secret, same pattern as core PROTECTED_FIELDS
-        # and connect_twilio's TWILIO_PROTECTED_FIELDS: the UI binds to the
-        # display_ field, the real value is copied across and the display copy
-        # is overwritten with asterisks.
-        if self.env.context.get("skip_protected_fields"):
-            return super(Settings, self).write(vals)
-        res = super(Settings, self).write(vals)
-        changed_fields = {}
-        for field_name in S3_PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update(
-                    {
-                        field_name.replace("display_", ""): vals.get(field_name),
-                        field_name: "*" * len(vals.get(field_name)),
-                    }
-                )
-        if changed_fields:
-            self.with_context(skip_protected_fields=True).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
-        return res

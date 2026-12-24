@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="byoc_route_list" model="ir.ui.view">
+        <field name="name">connect.twilio.byoc.route.list</field>
+        <field name="model">connect.twilio.byoc.route</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="kind"/>
+                <field name="name"/>
+                <field name="state" widget="badge" decoration-success="state == 'linked'" decoration-danger="state == 'uncertain'"/>
+                <field name="sid"/>
+                <field name="outbound"/>
+                <field name="checked"/>
+                <field name="account_sid" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="byoc_route_form" model="ir.ui.view">
+        <field name="name">connect.twilio.byoc.route.form</field>
+        <field name="model">connect.twilio.byoc.route</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <field name="review_revision" invisible="1"/>
+                    <field name="can_apply" invisible="1"/>
+                    <button name="action_list" type="object" string="Find resources" invisible="sid"/>
+                    <button name="action_refresh" type="object" string="Load from Twilio"
+                            invisible="state == 'removed' or (not sid and not lookup)"
+                            confirm="Replace this local draft with the verified configuration in Twilio?"/>
+                    <button name="action_review" type="object" string="Review change" class="btn-primary"
+                            invisible="lookup or state == 'removed' or (state == 'uncertain' and not outbound)"/>
+                    <button name="action_apply" type="object" string="Apply reviewed change" class="btn-primary"
+                            invisible="not can_apply or not review_revision"
+                            context="{'twilio_review_revision': review_revision}"
+                            confirm="Apply this carrier change? It can route calls to another carrier or service, interrupt calls and incur charges."/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'uncertain'">
+                        Check Twilio and load the verified resource before making any more changes.
+                        If the SID is missing, find the exact resource in Twilio. Do not retry creation.
+                    </div>
+                    <group invisible="state != 'uncertain' or not outbound" string="Return to default routing">
+                        <field name="reference" placeholder="Reference to stop local BYOC routing"/>
+                    </group>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" readonly="state in ('removed','uncertain') or operation != 'save'"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="kind" readonly="sid or state == 'uncertain'"/>
+                            <field name="lookup" invisible="sid" placeholder="Existing resource SID"/>
+                            <field name="sid" invisible="not sid"/>
+                            <field name="created_here" invisible="not sid"/>
+                        </group>
+                        <group>
+                            <field name="account_sid"/>
+                            <field name="checked" invisible="not checked"/>
+                            <field name="outbound" invisible="kind != 'trunk'"/>
+                        </group>
+                    </group>
+                    <group string="Available resources" invisible="not directory">
+                        <field name="directory" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="Policy targets" invisible="kind != 'policy' or not sid">
+                        <field name="target_ids" colspan="2" nolabel="1">
+                            <list create="0" delete="0" edit="0">
+                                <field name="name"/>
+                                <field name="uri"/>
+                                <field name="priority"/>
+                                <field name="weight"/>
+                                <field name="enabled"/>
+                                <field name="sid" optional="hide"/>
+                            </list>
+                        </field>
+                    </group>
+                    <group string="Current callback hosts" invisible="kind != 'trunk' or not current_hosts">
+                        <field name="current_hosts" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Proposed change" invisible="lookup or state in ('removed', 'uncertain')">
+                        <group>
+                            <field name="operation" readonly="not sid"/>
+                            <field name="reference" placeholder="Ticket or change request"/>
+                            <field name="interconnect" invisible="kind not in ('ip','mapping')"/>
+                            <field name="policy_sid" invisible="kind != 'trunk' or operation != 'save'" placeholder="NY…"/>
+                            <field name="trunk_sid" invisible="kind != 'domain'" readonly="sid" placeholder="BY…"/>
+                            <field name="domain_sid" invisible="kind not in ('trunk','mapping') or operation != 'save'" placeholder="SD…"/>
+                            <field name="ip_sid" invisible="kind != 'mapping'" readonly="sid" placeholder="IL…"/>
+                            <field name="ip_network" invisible="kind != 'ip'" readonly="sid" placeholder="192.0.2.0/28"/>
+                            <field name="hostname" invisible="kind != 'domain'" readonly="sid"
+                                   placeholder="carrier.sip.twilio.com"/>
+                            <field name="secure" invisible="kind != 'domain'"/>
+                            <field name="publish_callbacks" invisible="kind != 'trunk' or operation != 'save'"/>
+                            <field name="application_id" invisible="kind != 'trunk' or not publish_callbacks"
+                                   options="{'no_create': True}"/>
+                            <field name="cnam" invisible="kind != 'trunk' or operation != 'save'"/>
+                            <field name="confirm_fees" invisible="kind != 'trunk' or not cnam or operation != 'save'"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted" invisible="can_apply">
+                                Review only. Enable routing and BYOC changes in Twilio Settings to apply.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="kind != 'trunk'">
+                                Activating this trunk is a separate step. It affects outbound telephone calls.
+                                Existing callbacks stay in place unless you publish Connect callbacks.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="kind != 'policy'">
+                                Lower priority values take precedence. Higher weights receive more traffic
+                                among enabled targets with the same priority.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="kind not in ('ip','mapping')">
+                                Interconnect must already be configured for this Twilio account and address range.
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="kind != 'domain'">
+                                Use a dedicated carrier termination domain. Employee registration stays disabled.
+                            </div>
+                        </group>
+                        <group invisible="kind != 'policy' or operation not in ('add','edit','remove')">
+                            <field name="target_id" domain="[('route_id', '=', id)]" options="{'no_create': True, 'no_open': True}"
+                                   invisible="operation == 'add'"/>
+                            <field name="target_name" invisible="operation == 'remove'"/>
+                            <field name="target_uri" invisible="operation == 'remove'" placeholder="sip:voice.example.org:5061;transport=tls"/>
+                        </group>
+                        <group invisible="kind != 'policy' or operation not in ('add','edit')">
+                            <field name="priority"/>
+                            <field name="weight"/>
+                            <field name="target_enabled"/>
+                        </group>
+                    </group>
+                    <group string="Review" invisible="not review_preview">
+                        <field name="review_preview" colspan="2" nolabel="1"/>
+                    </group>
+                    <group string="Last submission" invisible="not result">
+                        <field name="result" colspan="2" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="byoc_route_action" model="ir.actions.act_window">
+        <field name="name">BYOC carrier routes</field>
+        <field name="res_model">connect.twilio.byoc.route</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_byoc_routes" name="BYOC carrier routes" parent="menu_connect_twilio"
+              action="byoc_route_action" sequence="62" groups="connect.group_admin"/>
+</odoo>

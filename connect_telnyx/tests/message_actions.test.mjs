@@ -1,0 +1,81 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {runInNewContext} from "node:vm"
+
+const actions = new Map()
+const registry = {category: () => ({
+    add(name, action) {
+        actions.set(name, action)
+        return this
+    },
+})}
+const source = readFileSync(new URL("../static/src/services/mail/message_actions.js", import.meta.url), "utf8")
+runInNewContext(source.replace(/^import .*$/gm, "").replace("export const", "const"), {registry, _t: text => text})
+
+test("Telnyx chat replies pass the original chatter ID, SMS still uses the phone number", async () => {
+    const numbers = {from_number: "+12025550144", to_number: "+12025550145"}
+    const orm = {call: async (model, method, ids) => {
+        assert.equal(model, "mail.message")
+        assert.equal(method, "get_message_numbers")
+        assert.equal(ids[0], 91)
+        return numbers
+    }}
+    const message = {id: 91, model: "res.partner", res_id: 38}
+    for (const channel of ["sms", "whatsapp", "rcs"]) {
+        let context
+        const action = {doAction: options => { context = options.context }}
+        await actions.get(`telnyx-${channel}-reply`).onClick({props: {message}, env: {services: {orm, action}}})
+        assert.equal(context.default_res_id, 38)
+        if (channel === "sms") {
+            assert.equal(context.default_outgoing_callerid, numbers.to_number)
+            assert.equal(context.telnyx_reply_mail_id, undefined)
+        } else {
+            assert.equal(context.default_phone, numbers.from_number)
+            assert.equal(context.telnyx_reply_mail_id, message.id)
+        }
+    }
+})
+
+test("SMS inheritance preserves the three native body positions when another provider changes visibility", () => {
+    const arch = readFileSync(new URL("../wizard/sms_composer_views.xml", import.meta.url), "utf8")
+    // Twilio addresses the first three bodies by position and extends their
+    // invisible expressions. Both installation orders must remain possible.
+    const patches = Array.from(arch.matchAll(/<xpath expr="([^"]+)" position="([^"]+)">([\s\S]*?)<\/xpath>/g))
+    const target = "(//field[@name='body'][@widget='sms_widget'])[3]"
+    const hide = patches.find(([, path, position]) => path === target && position === "attributes")
+    assert.match(hide?.[3] || "", /name="invisible" add="telnyx_uploads" separator=" or "/)
+    const editors = patches.filter(([, , , content]) => content.includes('<field name="body"'))
+    assert.deepEqual(editors.map(([, path, position]) => [path, position]), [[target, "after"]])
+})
+
+test("Odoo 19 message actions open replies on the source thread even in the inbox", async () => {
+    for (const channel of ["sms", "whatsapp", "rcs"]) {
+        let opened
+        const services = {
+            orm: {async call(_, method, [id]) {
+                assert.equal(method, "get_message_numbers")
+                assert.equal(id, 91)
+                return {from_number: "+12025550144", to_number: "+12025550145"}
+            }},
+            action: {doAction(options) { opened = options }},
+        }
+        const definition = actions.get(`telnyx-${channel}-reply`)
+        const message = {id: 91, thread: {model: "res.partner", id: 38}, message_type: channel}
+        const params = {message, owner: {env: {services}}, action: {definition}, thread: {model: "mail.box", id: "inbox"}}
+        assert.ok(definition.name)
+        assert.ok(definition.condition(params))
+        await definition.onSelected(params)
+        if (channel === "whatsapp") assert.match(opened.name, /Telnyx/)
+        assert.equal(opened.context.default_res_model, "res.partner")
+        assert.equal(opened.context.default_res_id, 38)
+        assert.equal(opened.context.default_phone ?? opened.context.default_recipient_single_number_itf, "+12025550144")
+        if (channel !== "sms") assert.equal(opened.context.telnyx_reply_mail_id, 91)
+    }
+})
+
+test("WhatsApp replies identify Telnyx in both the chatter menu and composer", () => {
+    const reply = actions.get("telnyx-whatsapp-reply")
+    assert.match(reply.name, /Telnyx/)
+    assert.match(reply.title, /Telnyx/)
+})

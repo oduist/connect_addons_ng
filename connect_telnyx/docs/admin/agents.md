@@ -22,7 +22,16 @@ TeXML routing application; do not assign it directly to the assistant in
 Mission Control.
 
 The **Call with Assistant** button starts an outbound call using an existing
-owned caller ID. When a tool needs a contact and no phone number is supplied,
+owned caller ID. Choose an active, synced assistant. If it has a messaging
+profile, switch to that profile's company. Enter an international number.
+An optional contact must be active, shared or in this company, and have
+that number on its phone or mobile field. Odoo keeps the selected contact
+and company on the call. When Telnyx confirms the request, Odoo links the
+call to the assistant and closes the wizard. This also applies to assistants
+that handle messages. The call can appear before anyone answers. If the
+request times out, check Telnyx before trying again to avoid a second call.
+
+When a tool needs a contact and no phone number is supplied,
 Odoo looks up the customer being called. CRM tools require **Connect CRM**,
 and ticket tools require **Connect Helpdesk**. Enable the corresponding
 option on the assistant and push it again after installing the bridge.
@@ -265,7 +274,9 @@ its greeting, so an unusable pair is reported in the form instead of ending
 every call after one second. The sample reads the assistant greeting, or a
 standard sentence when that greeting contains dynamic variables. Only Connect
 administrators can play it, since each sample spends Telnyx text-to-speech
-credit.
+credit. Ultra samples play as MP3. If the browser blocks audio, allow sound
+for the Odoo site and click the speaker again. A playback warning does
+not change the saved voice.
 
 The catalog behind the selector is the cached account catalog shared with
 **System Voice**. Refresh it with **REFRESH VOICES** in the Telnyx settings
@@ -289,13 +300,20 @@ is selected and clears itself when you move to another provider. Both values
 are stored in Odoo and published by automatic sync and **Push to Telnyx**.
 
 - **Enable Contact Tools** allows strict contact lookup and adding internal
-  notes.
+  notes. If someone moves the number to a different contact during a call,
+  the assistant keeps the original call link, skips personalization and
+  history, and declines to write to either contact, CRM or Helpdesk.
+  Record the request on the call and check the contact before following up.
 - **Register Call Request** is always available to save the qualified reason,
   context, and agreed next step as an internal note on the current call.
 - **Enable CRM Tools** allows creation/update of an open CRM lead when CRM is
-  installed.
+  installed. Check the lead manually if another open lead now matches the
+  number or if the contact has changed. A call without a routing company
+  does not automatically link a new lead through this tool.
 - **Enable Helpdesk Tools** allows creation/update of a ticket when Helpdesk is
-  installed.
+  installed. The first successful request links the ticket to the call.
+  If a newer ticket takes its place in phone lookup, Odoo stops the
+  update. Check the linked ticket before following up.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
   `connect_hindsight` module. Shared assistants skip history on all calls.

@@ -24,7 +24,7 @@
                             <fieldset t-att-disabled="state.busy">
                                 <div class="row gy-3 gx-3 mb-3">
                                     <label class="col-md-5">Country
-                                        <select class="form-select mt-1" aria-label="Country" t-on-change="e => this.info(e.target.value)">
+                                        <select class="form-select mt-1" aria-label="Country" t-on-change="changeCountry">
                                             <option t-foreach="state.info.countries" t-as="c" t-key="c.code"
                                                     t-att-selected="c.code === state.country" t-att-value="c.code" t-out="c.name"/>
                                         </select>
@@ -108,7 +108,7 @@
                             <p t-if="!state.cart.length" class="text-muted">Search for a number, then select Add. Items are not reserved.</p>
                             <div t-foreach="state.cart" t-as="r" t-key="r.phone" class="d-flex align-items-center justify-content-between">
                                 <span t-out="r.phone"/>
-                                <button class="btn btn-link text-muted" aria-label="Remove item" t-on-click="() => this.toggle(r)"><i class="fa fa-times"/></button>
+                                <button class="btn btn-link text-muted" aria-label="Remove item" t-att-disabled="state.busy" t-on-click="() => this.toggle(r)"><i class="fa fa-times"/></button>
                             </div>
                             <div class="border-top mt-2 pt-3">
                                 <div class="d-flex justify-content-between"><span>One-time</span><strong t-out="total('upfront')"/></div>

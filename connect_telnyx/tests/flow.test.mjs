@@ -1,5 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {runInNewContext} from "node:vm"
 import {arrange, connector, newNode, ports, removeNode} from "../static/src/components/flow/layout.js"
 import {previewInputs, sampleKey} from "../static/src/components/flow/preview.js"
 
@@ -91,4 +93,64 @@ test("preview sends only current fields and the selected mode", () => {
     form.raw.intake = false
     node.answers[0].name = "purpose"
     assert.equal(previewInputs(form).intake, '{}')
+})
+
+function designer() {
+    const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
+    const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
+        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode})
+    return Object.assign(Object.create(Designer.prototype), {
+        state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
+        undoStack: [], notify: {add() {}},
+    })
+}
+
+test("removing a node is blocked until the pending save finishes", () => {
+    const editor = designer()
+    editor.state.pending = true
+    editor.remove()
+    assert.ok(editor.node("menu"))
+    assert.equal(editor.undoStack.length, 0)
+    editor.state.pending = false
+    editor.remove()
+    assert.equal(editor.node("menu"), undefined)
+})
+
+test("a failed version switch resets the selector to the displayed graph", async () => {
+    const editor = designer()
+    editor.state.history = true
+    editor.state.selected = 1
+    editor.rpc = async () => { throw Error("offline") }
+    await editor.selectVersion({target: {value: "2"}})
+    assert.equal(editor.state.selected, 1)
+    assert.equal(editor.state.serial, 1)
+    assert.equal(editor.state.pending, false)
+})
+
+for (const correction of ["remove", "rename"]) {
+    test("correcting a duplicate IVR key preserves the original route: " + correction, () => {
+        const editor = designer()
+        editor.addChoice()
+        editor.choice(1, "key", {value: "1"})
+        if (correction === "remove") editor.removeChoice(1)
+        else editor.choice(1, "key", {value: "3"})
+        assert.equal(editor.current.exits["key:1"], "queue")
+        assert.equal(editor.current.exits["key:3"], undefined)
+    })
+}
+
+test("renaming a routed choice onto a different route cannot discard either destination", () => {
+    const editor = designer()
+    editor.addChoice()
+    editor.current.exits["key:2"] = "mail"
+    const input = {value: "2"}
+    editor.choice(0, "key", input)
+    assert.equal(editor.current.exits["key:1"], "queue")
+    assert.equal(editor.current.exits["key:2"], "mail")
+    assert.equal(input.value, "1")
+    assert.equal(editor.current.choices[0].key, "1")
+    input.value = "3"
+    editor.choice(0, "key", input)
+    assert.equal(editor.current.exits["key:3"], "queue")
+    assert.equal(editor.current.exits["key:1"], undefined)
 })

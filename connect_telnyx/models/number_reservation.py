@@ -314,11 +314,22 @@ class Reservation(models.Model):
                 body = {'customer_reference': self.reservation_ref,
                         'phone_numbers': [{'phone_number': n.phone} for n in self.line_ids]}
             else:
-                if (outcome(self.reservation_snapshot, fields.Datetime.now() + MARGIN)[0] != 'active'
-                        or self._read_reservation(settings) != self.reservation_snapshot):
+                if (self._read_reservation(settings) != self.reservation_snapshot
+                        or outcome(self.reservation_snapshot, fields.Datetime.now() + MARGIN)[0] != 'active'):
                     raise UserError(REVIEW)
                 path = 'number_reservations/%s/actions/extend' % self.reservation_sid
                 body = None
+        except UserError:
+            # A failed preflight cannot have created or extended a hold.
+            if self.reservation_action == 'reserve':
+                self._change(reservation_ref=False, reservation_action=False, reservation_installation=False,
+                             reservation_requested=False)
+                self._invalidate_quote()
+            else:
+                self._change(reservation_action=False)
+                self._log('note', user=self.env.uid, note='Reservation extension not sent.')
+            return
+        try:
             response = settings._telnyx_api_request('POST', path, payload=body, timeout=12)
             self._record_reservation(self._reservation_receipt(
                 response.get('data') if isinstance(response, dict) else None))

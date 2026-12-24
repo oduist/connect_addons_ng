@@ -27,6 +27,7 @@ class Exten(models.Model):
             ('connect.user', 'User'),
             ('connect.twilio.callflow', 'Call Flow'),
             ('connect.twilio.twiml', 'TwiML'),
+            ('connect.twilio.queue', 'Queue'),
         ],
         compute='_get_dst', inverse='_set_dst')
     dst_name = fields.Char(compute='_get_dst')
@@ -53,6 +54,7 @@ class Exten(models.Model):
         if field_name:
             dst[field_name] = exten
 
+    @api.depends('number', 'dst')
     def _get_name(self):
         for rec in self:
             try:
@@ -211,6 +213,7 @@ class Exten(models.Model):
         data_list[0]['res_id'] = False
         return data_list
 
+    @api.depends('model', 'res_id')
     def _get_dst(self):
         for rec in self:
             if rec.model and rec.model in self.env:
@@ -254,6 +257,7 @@ class Exten(models.Model):
             }
         }
 
+    @api.depends('number', 'dst')
     def _get_dialplan(self):
         for rec in self:
             try:

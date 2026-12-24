@@ -188,6 +188,19 @@ class TestBirdMessageSend(BirdTestCommon):
                 res_id=self.settings.id)
         self.assertFalse(mock.calls)
 
+    def test_composer_only_shows_the_active_sms_provider(self):
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'bird_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['bird_can_send_sms'])
+        self.assertIn(self.sms_number.number, dict(wizard._list_all_numbers()))
+        with patch.object(CoreSettings, '_get_message_provider', return_value='another-provider'):
+            self.assertFalse(wizard.new({}).bird_can_send_sms)
+            self.assertNotIn(self.sms_number.number, dict(wizard._list_all_numbers()))
+        with patch.object(CoreSettings, '_get_message_provider', side_effect=UserError('Choose a provider')):
+            self.assertFalse(wizard.new({}).bird_can_send_sms)
+            self.assertEqual(wizard._list_all_numbers(), [])
+
     def test_composer_prefers_corrected_number(self):
         partner = self.env['res.partner'].create({
             'name': 'Bird SMS', 'phone': '+14155550100'})
@@ -201,7 +214,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(send.call_args.args[0], '+14155550101')
 
     def test_mass_composer_delegates_to_odoo(self):
-        wizard = self.env['sms.composer'].new({
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user).new({
             'composition_mode': 'mass', 'res_model': 'res.partner',
             'res_ids': '[]', 'body': 'Test',
         })

@@ -63,6 +63,20 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(self.lookup()['availability'], 'available')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed', 'delivery_status': 'cancelled'})
 
+    def test_cancelled_transfers_with_empty_standard_status(self):
+        order = self._confirm()
+        self._consent(order)
+        order.picking_ids.action_cancel()
+        self.assertTrue(order.picking_ids)
+        self.assertEqual(set(order.picking_ids.mapped('state')), {'cancel'})
+        # Odoo 18 and earlier 19.0 builds expose False after the last cancellation.
+        order.flush_recordset(['delivery_status'])
+        order.delivery_status = False
+        self.assertFalse(order.delivery_status)
+        self.assertEqual(self.check(), {
+            'ok': True, 'order_status': 'confirmed', 'delivery_status': 'cancelled'})
+        self.assertFalse(self.check()['ok'])
+
     def test_no_warehouse_or_untracked_item_keeps_price_without_stock(self):
         self.assistant.sales_warehouse_id = False
         self.assertNotIn('availability', self.lookup())
@@ -81,6 +95,27 @@ class TestTelnyxStock(OrderCase):
         staff = new_test_user(self.env, login='tnx-stock-employee', groups='base.group_user,connect.group_user')
         with self.assertRaises(AccessError):
             self.assistant.with_user(staff).read(['sales_warehouse_id', 'share_delivery_status'])
+
+    def test_switching_company_clears_catalog_warehouse_and_delivery_permission(self):
+        self.assistant.share_delivery_status = True
+        editor = self.assistant.new({}, origin=self.assistant)
+        self.assertTrue(editor.catalog_product_ids and editor.sales_warehouse_id and editor.share_delivery_status)
+        editor.sales_company_id = self.env['res.company'].create({'name': 'Another sales company'})
+        editor._onchange_sales_company_id()
+        self.assertFalse(editor.catalog_product_ids or editor.sales_warehouse_id or editor.share_delivery_status)
+        self.assertEqual(self.assistant.sales_warehouse_id, self.warehouse)
+
+    def test_stock_tool_description_and_instructions_follow_disclosure_settings(self):
+        def lookup_description():
+            return next(hook['description'] for tool in self.assistant._tool_payload()
+                        if (hook := tool.get('webhook', {})).get('name') == 'lookup_catalog_product')
+
+        self.assertIn('availability', lookup_description())
+        self.assertNotIn('delivery_status', self.assistant._effective_instructions())
+        self.assistant.write({'sales_warehouse_id': False, 'share_delivery_status': True})
+        self.assertNotIn('availability', lookup_description())
+        self.assertIn('delivery_status', self.assistant._effective_instructions())
+        self.assertNotIn('availability', self.lookup())
 
     def test_change_in_disclosure_scope_requires_new_consent(self):
         self.assertEqual(self.approve(), 'approved')
@@ -102,6 +137,39 @@ class TestTelnyxStock(OrderCase):
         self.assertFalse(buyer._voice_panel()['delivery'])
         self.assertEqual(buyer._voice_decide('approve', code), 'approved')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
+
+    def test_completed_pick_with_cancelled_shipment_is_not_delivered(self):
+        self.warehouse.delivery_steps = 'pick_ship'
+        self._stock(3)
+        order = self._confirm()
+        self._consent(order)
+        pick = order.picking_ids.filtered(lambda p: p.picking_type_code == 'internal').ensure_one()
+        pick.action_assign()
+        pick.move_ids.picked = True
+        pick.with_context(skip_sms=True)._action_done()
+        shipment = order.picking_ids.filtered(lambda p: p.picking_type_code == 'outgoing').ensure_one()
+        shipment.action_cancel()
+        self.assertEqual(pick.state, 'done')
+        self.assertEqual(order.order_line.qty_delivered, 0)
+        self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
+        self.assertFalse(self.check()['ok'])
+
+    def test_cancel_remaining_backorder_keeps_partial_delivery(self):
+        self._stock(3)
+        order = self._confirm()
+        self._consent(order)
+        picking = order.picking_ids.ensure_one()
+        picking.action_assign()
+        picking.move_ids.quantity = 1
+        picking.move_ids.picked = True
+        picking.with_context(skip_sms=True)._action_done()
+        remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
+        remaining.action_cancel()
+        self.assertEqual(order.order_line.qty_delivered, 1)
+        self.assertEqual(order.order_line.product_uom_qty, 3)
+        self.assertEqual(self.check(), {
+            'ok': True, 'order_status': 'confirmed', 'delivery_status': 'partially_delivered'})
+        self.assertFalse(self.check()['ok'])
 
     def test_partial_delivery_then_done_reads_current_status(self):
         self._stock(3)

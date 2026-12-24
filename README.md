@@ -1,6 +1,6 @@
 # Oduist Connect — AI Voice Platform for Odoo
 
-**Supported platforms:** Asterisk · FreeSWITCH · Twilio · Telnyx · Bird ·
+**Supported platforms:** Asterisk · FreeSWITCH · Twilio · VoiceTel · Telnyx · Bird ·
 Infobip · LiveKit · Pipecat · Dograh
 
 **Give Odoo a voice.** Oduist Connect brings AI voice agents that live inside
@@ -24,7 +24,7 @@ handles their messaging (`message_provider`).
 - **Author:** Oduist OÜ
 - **Odoo series:** 19.0 (this branch); the same product ships on 18.0 and 17.0
 - **License:** Business Source License 1.1 (`BUSL-1.1`) with unrestricted production use and a four-year transition to LGPL-3.0-or-later — see [`LICENSE`](connect/LICENSE)
-- **Documentation:** <https://oduist.github.io/connect_addons_ng/>
+- **Documentation:** <https://connect.docs.oduist.com/>
 
 ---
 
@@ -34,6 +34,7 @@ handles their messaging (`message_provider`).
 |--------|:----:|---------|
 | **`connect`** | 4.2.0 | Technology-agnostic **core** and Odoo app. Shared call/message ledger (`connect.call`, `connect.channel`, `connect.recording`, `connect.message`), PBX people (`connect.user`), common settings, OpenAI transcription/summarization, working-schedule engine, partner integration. Holds **no** provider-specific code or PBX configuration. |
 | **`connect_twilio`** | 2.2.0 | **Twilio** integration. Owns its numbers/extensions/call flows/caller IDs; Twilio Voice JS SDK web phone, SIP domains, TwiML apps, SMS & WhatsApp. |
+| **`connect_voicetel`** | 1.0.0 | **VoiceTel VoiceML** integration (Twilio-compatible, self-hosted). Owns numbers/extensions/call flows/caller IDs; JsSIP browser phone over SIP/WSS on tenant `*.vml.voice.tel` domains, VoiceML apps, SMS (inbound MMS media shows on the message), recordings pulled into Odoo. |
 | **`connect_freeswitch`** | 2.1.1 | **FreeSWITCH** integration (self-hosted). Owns numbers/extensions/call flows/endpoints/caller IDs; Verto WebRTC client, XML dialplan generation, SIP gateways/routes, FIFO, parking, SIP firewall. |
 | **`connect_freeswitch_website`** | 1.0.0 | Website snippets for FreeSWITCH number working schedules (Phone Status, Phone Opening Hours) + public `/freeswitch/schedule/*` endpoints. Only module allowed to depend on `website`. |
 | **`connect_asterisk`** | 2.1.0 | **Asterisk** integration for existing PBXs (FreePBX / Issabel / plain). Owns endpoints and DID mappings; JsSIP web phone over WSS, click-to-call and AMI event pipeline via the `oduist/asterisk-agent` sidecar, config-snippet generation. |
@@ -47,8 +48,8 @@ handles their messaging (`message_provider`).
 | **`connect_twilio_crm`** | 1.0.0 | Auto-installed glue (`connect_crm` + `connect_twilio`): message routing to CRM leads. |
 | **`connect_helpdesk`** | 1.0.0 | Bridges Connect with Odoo **Helpdesk** — call/message history on tickets. |
 
-Provider modules (`connect_twilio`, `connect_freeswitch`, `connect_asterisk`,
-`connect_telnyx`, `connect_livekit`, `connect_infobip`, `connect_bird`,
+Provider modules (`connect_twilio`, `connect_voicetel`, `connect_freeswitch`,
+`connect_asterisk`, `connect_telnyx`, `connect_livekit`, `connect_infobip`, `connect_bird`,
 `connect_dograh`, `connect_pipecat`) all depend on `connect` and are
 **independent of each other**.
 
@@ -59,6 +60,7 @@ Provider modules (`connect_twilio`, `connect_freeswitch`, `connect_asterisk`,
 | Provider | Voice | Browser web phone | Messaging | IVR / call flows | AI voice agents | Deployment |
 |----------|:-----:|:-----------------:|-----------|:----------------:|:---------------:|------------|
 | Twilio | ✅ TwiML | ✅ Voice JS SDK | SMS, WhatsApp | ✅ | — | Cloud |
+| VoiceTel (VoiceML) | ✅ Twilio-compatible | ✅ JsSIP (SIP/WSS) | SMS (MMS inbound) | ✅ | — | Self-hosted / VoiceTel cloud |
 | FreeSWITCH | ✅ XML dialplan | ✅ Verto WebRTC | — | ✅ | via Dograh / Pipecat | Self-hosted |
 | Asterisk | ✅ AMI sidecar | ✅ JsSIP | — | (uses existing PBX) | — | Existing PBX |
 | Telnyx | ✅ TeXML | ✅ @telnyx/webrtc | SMS, WhatsApp, RCS | ✅ | — | Cloud |
@@ -127,7 +129,8 @@ Config:  _name = 'connect.<provider>.<noun>' → fully owned by the provider mod
 CRUD), `connect.group_webhook` (webhook record creation).
 
 **Webhook routes** are namespaced and authenticated per provider —
-`/twilio/webhook/*` (X-Twilio-Signature), `/asterisk/webhook/*` &
+`/twilio/webhook/*` (X-Twilio-Signature), `/voicetel/webhook/*`
+(X-Twilio-Signature with the VoiceML account key), `/asterisk/webhook/*` &
 `/asterisk/api/*` (Bearer agent token), `/telnyx/webhook/*` (Ed25519),
 `/infobip/webhook/*` (shared token), `/livekit/webhook` (JWT WebhookReceiver),
 `/dograh/api/*` (Bearer service token), `/bird/webhook` (Standard-Webhooks).
@@ -169,8 +172,8 @@ product version; the head marks the target Odoo series.
 `oduist/livekit-agent`, `oduist/dograh-api`) are built from each module's
 `deploy/` folder.
 
-Full setup lives in the [Admin Guide](docs/admin/installation.md); end-user
-workflows in the [User Guide](docs/user/getting-started.md).
+Full setup lives in the [Admin Guide](connect/docs/admin/installation.md). See the
+[User Guide](connect/docs/user/getting-started.md) for everyday tasks.
 
 ---
 
@@ -187,9 +190,10 @@ oduflow run_odoo_tests connect_freeswitch
 # … one target per module
 ```
 
-Documentation is built with **MkDocs Material** (`mkdocs.yml`). When a code
-change adds, removes, or modifies a feature, update the matching files under
-`docs/` (user + admin guides) and `specs/` in the **same commit**.
+The [Fumadocs portal](portal/README.md) and Connect Book use each module's
+`docs/` pages and `mkdocs.yml` navigation. The shared [catalog](connect_book/static/src/book/catalog.js)
+groups providers and integrations. Keep guides and `specs/` in sync with
+feature changes in the same commit.
 
 See [`AGENTS.md`](AGENTS.md) for the full contributor guide (conventions,
 boundary rules, testing, image versioning, and the ADR workflow).

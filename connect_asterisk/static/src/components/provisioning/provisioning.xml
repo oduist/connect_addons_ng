@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_asterisk.PairingDialog">
+        <Dialog title="title" size="'md'">
+            <p>Enter these details in the phone’s Auto Provision settings. Run provisioning once and refresh the enrollment in Odoo.</p>
+            <label class="d-block mb-3">Server URL
+                <input class="form-control mt-1" readonly="readonly" t-att-value="props.url" t-on-focus="ev => ev.target.select()"/>
+            </label>
+            <label class="d-block mb-3">Username
+                <input class="form-control mt-1" readonly="readonly" t-att-value="props.login" t-on-focus="ev => ev.target.select()"/>
+            </label>
+            <label class="d-block" for="pbx_enrollment_key">Temporary password</label>
+            <div class="input-group">
+                <input id="pbx_enrollment_key" autocomplete="off" class="form-control" readonly="readonly"
+                       t-att-value="props.password" t-att-type="state.visible ? 'text' : 'password'" t-on-focus="ev => ev.target.select()"/>
+                <button class="btn btn-secondary" type="button" t-on-click="() => this.state.visible = !this.state.visible">
+                    <t t-if="state.visible">Hide</t><t t-else="">Show</t>
+                </button>
+            </div>
+            <p class="text-muted mt-3 mb-0">These details expire in 15 minutes. You cannot reopen this password after closing the dialog.</p>
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-primary" t-on-click="props.close">Close</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

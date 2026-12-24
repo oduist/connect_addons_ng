@@ -146,6 +146,7 @@ class Message(models.Model):
                 or (position and position > len(row.telnyx_offer_items or []))
                 or row.res_model != 'crm.lead' or row.message_type != 'RCS' or not row.message_sid
                 or row.direction != 'outgoing' or payload.get('direction') != 'inbound'
+                or payload.get('record_type', 'message') != 'message' or payload.get('id') == row.message_sid
                 or not isinstance(payload.get('id'), str) or not IDENTIFIER.fullmatch(payload['id'])
                 or payload.get('messaging_profile_id') != row.telnyx_sms_profile_sid
                 or not isinstance(origin, dict) or origin.get('phone_number') != row.to_number
@@ -155,7 +156,9 @@ class Message(models.Model):
             return
         lead = self.env['crm.lead'].sudo().browse(row.res_id).exists()
         if (not lead or not lead.active or lead.company_id != row.telnyx_offer_company
-                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner):
+                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner
+                or (row.telnyx_offer_items and row.telnyx_offer_items[0].get(
+                    'partner_id', row.partner.id) != lead.partner_id.id)):
             return
         # A concurrent write retries under Odoo's transaction isolation.
         row.flush_recordset(['telnyx_offer_reply', 'telnyx_offer_answers'])
@@ -179,7 +182,9 @@ class Message(models.Model):
     def _telnyx_receive(self, event):
         data = event.get('data') if isinstance(event, dict) else None
         payload = data.get('payload') if isinstance(data, dict) else None
-        if isinstance(payload, dict) and data.get('event_type') == 'message.received' and payload.get('type') == 'RCS':
+        channel = payload.get('type') if isinstance(payload, dict) else None
+        is_rcs = isinstance(channel, str) and channel.isascii() and channel.upper() == 'RCS'
+        if is_rcs and data.get('event_type') == 'message.received':
             body = payload.get('body')
             suggestion = body.get('suggestion_response') if isinstance(body, dict) else None
             value = suggestion.get('postback_data') if isinstance(suggestion, dict) else None
@@ -192,17 +197,13 @@ class Message(models.Model):
                 if value.startswith('offer.'):
                     self._receive_offer_reply(payload, TOKEN.fullmatch(value))
                     return ''
-        if (isinstance(payload, dict) and data.get('event_type') in ('message.sent', 'message.finalized')
+        if (isinstance(payload, dict) and data.get('event_type') in ('message.sent', 'message.finalized', 'message.read')
                 and isinstance(payload.get('id'), str) and payload['id']):
             offer = self.sudo().search([
                 ('message_sid', '=', payload['id']), ('telnyx_offer_mode', '!=', False)], limit=1)
-            if offer:
-                if (not self.env['connect.call']._telnyx_signed_event()
-                        or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
-                    return ''
-                try:
-                    check_message_destination(payload, offer.message_type.upper(), offer.from_number,
-                                              offer.to_number, delivery=True)
-                except ValidationError:
-                    return ''
+            # The shared delivery handlers validate channel, direction and every
+            # supplied address for both single-object and list recipients.
+            if offer and (not self.env['connect.call']._telnyx_signed_event()
+                          or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
+                return ''
         return super()._telnyx_receive(event)

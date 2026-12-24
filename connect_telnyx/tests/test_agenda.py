@@ -98,6 +98,29 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             self.agenda.telnyx_agenda_finish(key, revision, 'Duplicate', 'Send quote', str(self.tomorrow))
         self.assertTrue(self.contact.message_ids.filtered(lambda msg: 'Agreed on delivery' in (msg.body or '')))
 
+    def test_unanswered_incoming_log_stays_linked_after_rescheduling(self):
+        for result in ('busy', 'no-answer'):
+            with self.subTest(result=result):
+                row = self.contact.activity_schedule(
+                    'mail.mail_activity_data_call', date_deadline=self.today,
+                    summary=result, user_id=self.user.id)
+
+                def current():
+                    return next(item for item in self.agenda.telnyx_agenda()['rows'] if item['id'] == row.id)
+
+                call_id = self.agenda.telnyx_log_call(
+                    self.number, 'incoming', result, 0, 'Try again', activity_id=row.id,
+                    revision=current()['revision'])
+                self.agenda.telnyx_agenda_reschedule(row.id, current()['revision'], str(self.tomorrow))
+                plan = current()
+                self.assertEqual(plan['call']['id'], call_id)
+                self.assertEqual(plan['call']['status'], result)
+                self.assertFalse(plan['can_create_task'])
+                with self.assertRaises(UserError):
+                    self.agenda.telnyx_log_call(
+                        self.number, 'incoming', result, 0, 'Duplicate', activity_id=row.id,
+                        revision=plan['revision'])
+
     def test_incoming_log_is_visible_to_its_author(self):
         key = self.agenda.telnyx_log_call(self.number, 'incoming', 'completed', 12, 'Checked the order')
         call = self.env['connect.call'].with_user(self.user).search([('id', '=', key)])

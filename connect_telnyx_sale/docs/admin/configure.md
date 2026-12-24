@@ -23,7 +23,14 @@ different company can prevent answers. Correct the list before retesting.
 The product's currency applies even for a shared item. Customer pricelists,
 order details and cost prices stay private. The assistant uses its initial
 language or the language of a uniquely matched contact when configured.
+If the number moves to another contact while the call is still linked
+to the original contact, catalog lookups use the assistant's default
+language. The mismatch also blocks order checks, even after approval.
 Protected calls and calls answered by staff are excluded.
+An unanswered employee connection can leave the call history showing
+**No answer** while the customer is still speaking to the assistant.
+Price and order checks remain available on the original verified line.
+Another live call from the same buyer still blocks order approval.
 
 ## Authorize one spoken order status
 

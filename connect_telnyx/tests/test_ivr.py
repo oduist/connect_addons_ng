@@ -60,6 +60,16 @@ class TestTelnyxIVR(TelnyxTestCommon):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.flow.write(vals)
 
+    def test_stale_menu_and_dial_actions_after_hangup(self):
+        self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
+        call = self.env['connect.call'].create({'status': 'completed'})
+        parent = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'ivr-ended', 'status': 'completed'})
+        request = {'CallSid': parent.sid, 'CallStatus': 'in-progress'}
+        self.assertEqual([x.tag for x in self.gather(Digits='1', **request)], ['Hangup'])
+        xml = self.flow.on_call_action(self.flow.id, dict(request, DialCallStatus='no-answer'))
+        self.assertEqual([x.tag for x in ElementTree.fromstring(str(xml))], ['Hangup'])
+
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
         for status in ('completed', 'canceled'):

@@ -4,7 +4,7 @@ import logging
 from urllib.parse import urljoin
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.exceptions import AccessError, UserError
 
 from .ai_results import IDENTIFIER, INTAKE, INTAKE_SCHEMA, QUALITY_FIELDS, quality_values
 from .analysis import INTERNAL
@@ -43,21 +43,17 @@ class Assistant(models.Model):
                                 'Never include credentials, card numbers or medical details.',
                 'json_schema': INTAKE_SCHEMA,
             }))
-            template = result.get('id')
-            if not template:
-                raise ValidationError('Telnyx did not return an intake template ID.')
+            template = self._created_resource_id(result)
         if not group:
             result = self._unwrap(settings._telnyx_api_request('POST', 'ai/conversations/insight-groups', payload={
                 'name': 'Odoo Connect Summary and Intake',
                 'description': 'Summary and confirmed facts for opted-in assistants.',
                 'webhook': urljoin(settings.get_param('api_url'), 'telnyx/webhook/assistant/insights'),
             }))
-            group = result.get('id')
-            if not group:
-                raise ValidationError('Telnyx did not return an intake group ID.')
+            group = self._created_resource_id(result)
         for item in (settings.get_param('telnyx_ai_summary_insight_id'), template):
-            settings._telnyx_api_request('POST', 'ai/conversations/insight-groups/%s/insights/%s/assign'
-                                         % (group, item))
+            self._unwrap(settings._telnyx_api_request(
+                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (group, item)))
         settings.set_param('telnyx_intake_insight_id', template)
         settings.set_param('telnyx_intake_group_id', group)
         return group
@@ -216,7 +212,7 @@ class AIReport(models.Model):
             except UserError:
                 raise UserError('Telnyx did not return this report. Check availability and permissions.') from None
             data = body.get('data', body) if isinstance(body, dict) else None
-            if not isinstance(data, dict):
+            if not isinstance(data, dict) or body.get('errors') or data.get('errors'):
                 raise UserError(problem)
             return data
 
@@ -255,7 +251,7 @@ class AIReport(models.Model):
         call = self.sudo()
         assistant = call.telnyx_ai_assistant
         conversation = call.telnyx_ai_conversation_id
-        if (not assistant.collect_quality or call.telnyx_quality_at or not conversation
+        if (call.status != 'completed' or not assistant.collect_quality or call.telnyx_quality_at or not conversation
                 or not IDENTIFIER.fullmatch(conversation)
                 or (call.telnyx_quality_attempt and call.telnyx_quality_attempt >
                     fields.Datetime.now() - timedelta(minutes=15))):
@@ -269,10 +265,12 @@ class AIReport(models.Model):
         try:
             response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'ai/conversations/%s/quality' % conversation, timeout=5)
-        except ValidationError:
+        except UserError:
             _logger.info('No Telnyx quality record yet for call %s', call.id)
             return False
         data = response.get('data', response) if isinstance(response, dict) else None
+        if not isinstance(data, dict) or response.get('errors') or data.get('errors'):
+            return False
         values = quality_values(data, conversation, target.sid if target else assistant.sid)
         if not values or (target and data.get('assistant_version_id') != target.version_id):
             return False

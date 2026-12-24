@@ -232,6 +232,10 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.call_ids)
 
     def test_submit_once_retry_ledger_and_conversation_match(self):
+        self.when = self.when.replace(hour=23, minute=55, second=0)
+        self.event.scheduled_at = self.when
+        self.pending = dict(self.pending, scheduled_at_fixed_datetime=self.when.isoformat() + 'Z')
+        self.provider.return_value = self.pending
         self.submit(self.event.with_user(self.employee))
         self.assertEqual(self.event.state, 'pending')
         params = self.provider.call_args.kwargs
@@ -251,6 +255,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
                                           scheduled_at_fixed_datetime=(self.when + timedelta(minutes=10)).isoformat() + 'Z')
         self.event.action_refresh()
         self.assertEqual(self.event.call_ids.status, 'busy')
+        self.assertEqual(self.event.call_ids.started_at, self.when)
         self.assertEqual(self.event.next_attempt_at, self.when + timedelta(minutes=10))
         with self.assertRaises(UserError):
             self.event.action_prepare_move()
@@ -269,10 +274,21 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(call.duration, 23)
         self.assertEqual(call.scheduled_datetime, self.when)
         self.assertEqual(call.telnyx_attempt_at, self.when + timedelta(minutes=10))
+        self.assertEqual(call.started_at, call.telnyx_attempt_at)
         self.assertIn(fields.Datetime.to_string(call.telnyx_attempt_at), call.with_context(tz='UTC').name)
         self.assertEqual(call.company_id, self.env.company)
         self.assertFalse(call.caller_user)
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', 'v3:busy-first')]), 1)
+
+    def test_move_does_not_cancel_an_event_rescheduled_elsewhere(self):
+        self.submit(self.event)
+        changed = (self.when + timedelta(hours=1)).isoformat() + 'Z'
+        self.provider.return_value = dict(self.pending, scheduled_at_fixed_datetime=changed)
+        with self.assertRaises(UserError):
+            self.event.action_prepare_move()
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['POST', 'GET'])
+        self.assertEqual(self.event.state, 'pending')
+        self.assertEqual(self.event.event_sid, 'example-event')
 
     def test_prepare_move_requires_a_new_confirmation(self):
         self.submit(self.event)
@@ -379,6 +395,35 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.call_ids)
         self.assertTrue(all(c.args[0] == 'GET' for c in self.provider.call_args_list))
 
+    def test_failed_conversation_poll_preserves_due_event_refresh(self):
+        self.submit(self.event)
+        self.provider.side_effect = [dict(self.pending, status='failed'), ValidationError('Unavailable')]
+        with patch.object(fields.Datetime, 'now', return_value=self.when + timedelta(minutes=5)), \
+                patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'):
+            self.assertFalse(self.env['connect.call'].telnyx_sync_ai_conversations_batch())
+        self.assertEqual(self.event.state, 'failed')
+        self.assertEqual(self.provider.call_args.args[1], 'ai/conversations')
+
+    def test_partial_conversation_and_message_lists_are_rejected(self):
+        calls = self.env['connect.call']
+        self.provider.return_value = {'data': [{'id': 'partial'}], 'errors': ['pending']}
+        with patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
+                patch.object(type(self.Events), '_sync_due'), \
+                patch.object(type(calls), '_telnyx_sync_ai_conversation') as sync:
+            self.assertFalse(calls.telnyx_sync_ai_conversations_batch())
+            sync.assert_not_called()
+        self.provider.return_value = {'data': [{'role': 'user', 'content': 'Partial'}], 'errors': ['pending']}
+        self.assertIsNone(calls._telnyx_ai_messages('partial'))
+
+    def test_malformed_conversation_does_not_skip_later_rows(self):
+        calls = self.env['connect.call']
+        self.provider.return_value = {'data': [None, {'id': 'valid'}]}
+        with patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
+                patch.object(type(self.Events), '_sync_due'), \
+                patch.object(type(calls), '_telnyx_sync_ai_conversation', return_value=False) as sync:
+            self.assertTrue(calls.telnyx_sync_ai_conversations_batch())
+            sync.assert_called_once_with({'id': 'valid'})
+
     def test_opt_out_list_marks_existing_sms_for_normal_cancellation(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_messaging_profile_id', 'sms-default')
@@ -435,6 +480,25 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.Events._sync_due()
         self.assertEqual(row.state, 'review')
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
+
+    def test_archived_sender_blocks_dispatch_and_resubmission_only(self):
+        self.submit(self.event)
+        draft = self.Events.create(self.values)
+        draft.action_submit()
+        self.provider.reset_mock()
+        self.caller._remove_missing()
+        self.assertFalse(self.caller.active)
+        draft._send_committed(draft.request_key, self.env['connect.settings']._telnyx_installation_key())
+        self.assertEqual(draft.state, 'draft')
+        self.assertFalse(draft.permission_confirmed)
+        draft.permission_confirmed = True
+        with self.assertRaisesRegex(ValidationError, 'active outgoing number'):
+            draft.action_submit()
+        self.provider.assert_not_called()
+        self.event.action_refresh()
+        self.event.action_cancel()
+        self.assertEqual(self.event.state, 'canceled')
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['GET', 'GET', 'DELETE'])
 
     def test_callback_rechecks_identity_and_consent_after_commit(self):
         from .common import receive_subscription
@@ -498,6 +562,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.event_sid)
 
     def test_late_call_id_duration_and_conversation_are_merged_once(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_fetch_call_prices', True)
         self.submit(self.event)
         attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z', 'call_status': 'completed'}
         self.provider.return_value = dict(self.pending, status='completed', call_attempts=[attempt])
@@ -509,13 +574,31 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         call = self.event.call_ids
         self.assertTrue(call)
         self.assertFalse(call.telnyx_ai_conversation_id)
+        self.assertEqual(call.telnyx_call_sid, 'v3:late')
+        self.assertTrue(call.channels.telnyx_fee_next)
+        # Refreshing the attempt must not restart completed charge collection.
+        call.channels.write({
+            'telnyx_fee_complete': True, 'telnyx_fee_next': False,
+            'telnyx_fee_items': [{'product': 'sip-trunking', 'id': 'late-detail',
+                                  'amount': '0.012', 'currency': 'USD'}],
+        })
+        call._roll_up_price()
+        # Older imports used the sync time in the shared call history.
+        created = call.create_date
+        call.sudo().started_at = created
         attempt.update(call_duration=31)
         self.provider.return_value.update(conversation_id='conversation-late')
         owned.action_refresh()
         owned.action_refresh()
         self.assertEqual(self.event.call_ids, call)
+        self.assertEqual(call.started_at, self.when)
+        self.assertEqual(call.create_date, created)
         self.assertEqual(call.duration, 31)
         self.assertEqual(call.channels.duration, 31)
+        self.assertTrue(call.channels.telnyx_fee_complete)
+        self.assertFalse(call.channels.telnyx_fee_next)
+        self.assertTrue(call.telnyx_is_price_fetched)
+        self.assertEqual(call.telnyx_price, 0.012)
         self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-late')
         self.assertEqual(self.event.attempt_count, 1)
         self.assertNotIn('v3:late', owned.history)

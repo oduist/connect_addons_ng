@@ -31,6 +31,8 @@ UPDATE connect_telnyx_number_order_requirement
        first_name = NULL, last_name = NULL, business_name = NULL, street_address = NULL,
        extended_address = NULL, locality = NULL, administrative_area = NULL, postal_code = NULL,
        expires_at = NULL;
+-- Unsaved porting forms can contain subscriber details and uploaded documents.
+DELETE FROM connect_telnyx_port_change;
 -- A neutralized copy cannot redeem invitations or use managed credentials.
 UPDATE connect_telnyx_device
    SET state = 'revoked', invitation = NULL, expires_at = NULL, username = NULL, credential_sid = NULL,

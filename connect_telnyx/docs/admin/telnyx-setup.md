@@ -41,15 +41,21 @@ This clears old routing and credentials in Odoo and leaves the old Telnyx
 account untouched. Odoo keeps calls, messages, voicemails, summaries and
 saved audio. Audio stored only on the old account stops playing in Odoo.
 Reauthorization turns off automatic sync and paid operations.
+If document verification is required, it stays required. After
+reauthorization, select the Verify profile again and check the delivery
+channel before resuming verification.
 
 Before switching, finish or cancel open number orders, disconnect active
 assistant messaging profiles and resolve active tests or rollouts. Scheduled
-call records and published flows prevent a reset because they require the
+call records, Telnyx Calendar appointment history and published flows
+prevent a reset because they require the
 original configuration. Keep a backup of assistant knowledge and tests.
 A confirmed reset removes them along with assistant messaging profiles,
 clears queue and ring group fallback routes and retires additional phones
 and invitations locally. Revoke old phone credentials separately in Telnyx.
-Completed order history stays in Odoo.
+Completed order history stays in Odoo. A partial order stops blocking the
+switch once no further check is scheduled. Switching clears local number
+locks for successful purchases. Temporary reservations expire as usual.
 
 Assistants reuse the **Number Calls** application and its outbound profile.
 **Review and sync account** restores a missing application even on accounts
@@ -84,7 +90,9 @@ include Telnyx voices, supported third-party providers, and cloned voices
 available to the account. Select a language and provider first; **System
 Voice** then searches only that matching subset and displays readable voice
 names with gender and the underlying Telnyx ID. The speaker button next to the
-field plays a sample of the selected voice. Click **REFRESH VOICES** after
+field plays a sample of the selected voice, including Telnyx Ultra. If
+playback fails, check the warning and the site's audio permissions.
+Click **REFRESH VOICES** after
 adding a voice in Voice Design Lab. The normal **SYNC TELNYX ACCOUNT** action
 refreshes the same catalog. If the catalog cannot be fetched, the current
 selection and the basic TeXML voices remain available.
@@ -104,10 +112,24 @@ proposed voice and messaging assignments, application URLs and the target
 database. Check shared webhooks before continuing. **Authorize database**
 only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
+Sync updates the exact messaging profile in the review. If it disappears,
+start a new review even if another profile has the same name.
 Connect checks the full list of numbers again when importing routes and
 outgoing caller IDs. Missing pages, duplicate numbers or changes since
 review stop the import. Check the current assignments and open a fresh
 review before retrying.
+If an assignment changed in Mission Control while sync was running, Odoo
+stops before updating numbers. Review the current routes again. Earlier
+changes to other resources may already have reached Telnyx.
+
+If the carrier does not confirm SMS support, sync keeps the existing
+messaging profile. A missing routing application does not mean the SIP
+connection is missing. Check the application before replacing a connection.
+When removing a domain, check linked phones on archived users too.
+
+Custom TeXML applications receive the submitted form fields. Keep caller
+details out of the callback URL. A callback for a removed application or
+Dial flow ends the call silently. TeXML responses use `application/xml`.
 
 Repeat authorization after a move, a database rename, an API key rotation
 or a public Connect URL change. Verify the configured account SID before

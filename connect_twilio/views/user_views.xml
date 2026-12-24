@@ -56,9 +56,17 @@
                     <group>
                         <group string="SIP Phone">
                             <field name="sip_enabled" string="Enabled"/>
+                            <field name="twilio_sip_auto_answer" invisible="not sip_enabled"/>
                             <field name="sip_priority" string="Priority"/>
-                            <field name="password" password="1"
-                                   invisible="sip_enabled == False"/>
+                            <field name="password" password="1" groups="connect.group_admin"
+                                   invisible="not sip_enabled" help="Saving a new password changes the SIP credential in Twilio. Enable managed changes first."/>
+                            <field name="sid" groups="connect.group_admin" invisible="not sid" string="Credential SID"/>
+                            <field name="twilio_sip_managed" groups="connect.group_admin" invisible="not sid"/>
+                            <button name="action_twilio_link_credential" string="Link existing credential"
+                                    type="object" groups="connect.group_admin" invisible="not sip_enabled or sid"/>
+                            <button name="delete_sip_account" string="Remove credential in Twilio" type="object"
+                                    groups="connect.group_admin" invisible="not twilio_sip_managed"
+                                    confirm="Remove this SIP credential in Twilio? Phones using it will no longer be able to register."/>
                             <field name="sip_ring_timeout" string="Ring Timeout"
                                    invisible="sip_enabled == False"
                                    required="sip_enabled == True"/>
@@ -70,6 +78,12 @@
                             <field name="client_priority" string="Priority"/>
                             <field name="client_ring_timeout" string="Ring Timeout"
                                    invisible="client_enabled == False"/>
+                        </group>
+                        <group string="Mobile forwarding">
+                            <field name="twilio_mobile_fallback"/>
+                            <field name="twilio_mobile_number" placeholder="+12025550129"
+                                   invisible="not twilio_mobile_fallback" required="twilio_mobile_fallback"/>
+                            <field name="twilio_mobile_timeout" invisible="not twilio_mobile_fallback"/>
                         </group>
                     </group>
                 </page>

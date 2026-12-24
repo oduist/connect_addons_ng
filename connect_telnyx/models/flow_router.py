@@ -9,7 +9,7 @@ from odoo import api, fields, models, tools
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .ai_gather import answer_card, gather_port, gather_texml, gather_values
-from .flow_graph import RESOURCES
+from .flow_graph import RESOURCES, spoken_choice
 from .flow_version import ADMIN, VERSION
 from .queue_agent import SIGNED_DOMAIN
 from .ring_group import hangup
@@ -42,12 +42,18 @@ def menu_port(node, request):
     listen = node.get('input', 'dtmf')
     if not digits and not speech:
         return 'silence'
+    spoken = spoken_choice(speech) if 'speech' in listen else ''
+    matches = []
     for choice in node['choices']:
         phrase = choice.get('speech', '').strip().casefold()
         if (('dtmf' in listen and digits == choice['key'])
-                or ('speech' in listen and phrase and phrase == speech.rstrip('.!?'))):
+                or (spoken and phrase == spoken)):
             return 'key:' + choice['key']
-    return 'invalid'
+        if spoken and spoken_choice(phrase) == spoken:
+            matches.append(choice['key'])
+    # Older publications could contain both "Support" and "Support!".
+    # Preserve the original match and only fall back to a unique phrase.
+    return 'key:' + matches[0] if len(matches) == 1 else 'invalid'
 
 
 class RoutedCall(models.Model):

@@ -38,8 +38,21 @@
             <form>
                 <header>
                     <field name="state" widget="statusbar" statusbar_visible="draft,creating,active,error"/>
-                    <button name="action_retry_creation" type="object" string="Retry Creation" 
-                            invisible="state != 'error'" class="btn-primary"/>
+                    <button name="action_upload" type="object" string="Upload" class="btn-primary"
+                            invisible="knowledge_id or state == 'unknown'" groups="connect.group_admin"
+                            confirm="Upload this source to ElevenLabs?"/>
+                    <button name="action_update" type="object" string="Publish properties"
+                            invisible="not knowledge_id" groups="connect.group_admin" confirm="Update name and sync options?"/>
+                    <button name="action_refresh_url" type="object" string="Refresh source"
+                            invisible="not knowledge_id or document_type != 'url'" groups="connect.group_admin"
+                            confirm="Fetch this URL in ElevenLabs again?"/>
+                    <button name="action_move" type="object" string="Apply folder"
+                            invisible="not knowledge_id" groups="connect.group_admin" confirm="Move this item in ElevenLabs?"/>
+                    <button name="action_dependencies" type="object" string="Check dependencies"
+                            invisible="not knowledge_id" groups="connect.group_admin"/>
+                    <button name="action_delete_remote" type="object" string="Delete in ElevenLabs"
+                            invisible="not knowledge_id" groups="connect.group_admin"
+                            confirm="Permanently remove this managed source from ElevenLabs?"/>
                     <button name="action_view_agents" type="object" string="View Agents" 
                             invisible="agent_count == 0" class="btn-secondary"/>
                 </header>
@@ -58,7 +71,10 @@
                         <group name="timestamps">
                             <field name="created_at" readonly="1"/>
                             <field name="updated_at" readonly="1"/>
-                            <field name="force_delete" invisible="not knowledge_id"/>
+                            <field name="parent_id" domain="[('document_type','=','folder')]" options="{'no_create':True}"/>
+                            <field name="remote_name" invisible="not remote_name or remote_name == name"/>
+                            <field name="auto_sync" invisible="document_type not in ['folder','url']" groups="connect.group_admin"/>
+                            <field name="sync_days" invisible="not auto_sync" groups="connect.group_admin"/>
                         </group>
                     </group>
                     <group name="content" string="Content">
@@ -75,9 +91,32 @@
                         <field name="error_message" readonly="1" nolabel="1"/>
                     </group>
                     <notebook>
+                        <page string="Retrieval index" groups="connect.group_admin" invisible="not knowledge_id">
+                            <group>
+                                <field name="rag_model"/>
+                                <button name="action_index" type="object" string="Build or check index"
+                                        confirm="Start indexing if needed? Usage may be billed."/>
+                                <button name="action_indexes" type="object" string="List indexes"/>
+                                <field name="rag_info"/>
+                            </group>
+                        </page>
+                        <page string="Website crawl" groups="connect.group_admin" invisible="document_type != 'url'">
+                            <group>
+                                <field name="crawl_depth"/>
+                                <field name="crawl_pages"/>
+                                <button name="action_crawl" type="object" string="Start crawl" invisible="crawl_id"
+                                        confirm="Crawl the site within these limits? Usage may be billed."/>
+                                <field name="crawl_id" invisible="not crawl_id"/>
+                                <button name="action_crawl_status" type="object" string="Check progress" invisible="not crawl_id"/>
+                                <button name="action_cancel_crawl" type="object" string="Cancel crawl"
+                                        invisible="not crawl_id" confirm="Stop the website crawl?"/>
+                                <field name="crawl_info"/>
+                            </group>
+                        </page>
                         <page name="agents" string="Used by Agents">
                             <group>
                                 <field name="agent_count" readonly="1"/>
+                                <field name="dependencies" string="Remote dependencies" groups="connect.group_admin"/>
                             </group>
                             <field name="agent_ids" nolabel="1">
                                 <list>

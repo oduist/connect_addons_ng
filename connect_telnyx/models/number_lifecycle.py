@@ -5,7 +5,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .number_catalog import NUMBER, TYPES
-from .number_order import INTERNAL, LINE, ORDER, REF, _internal, _order_rows
+from .number_order import INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
 
 DID = 'connect.telnyx.number'
 CALLER = 'connect.telnyx.outgoing_callerid'
@@ -89,13 +89,20 @@ class Number(models.Model):
     def action_resume_inbound(self):
         return self._pause(False)
 
-    def _check_unused(self, remote):
+    def _check_unused(self, remote, account):
         self.ensure_one()
         if not self.inbound_paused:
             raise UserError('Pause inbound calls before releasing this number.')
         number = self.phone_number
         env = self.sudo().with_context(active_test=False).env
         blocked = []
+        # Inventory can show an active DID before its order result arrives.
+        # A late success would otherwise keep its lock or link a future repurchase.
+        if env[LINE].search_count([
+                ('phone', '=', number), ('order_id.customer_account', '=', account),
+                ('order_id.mode', 'in', ('purchase', 'special')), ('order_id.state', 'in', POLL),
+                ('carrier_status', 'in', [False, 'pending'])], limit=1):
+            blocked.append('pending number order')
         if self.destination or self.closed_exten or self.schedule_id:
             blocked.append('inbound routing or working hours')
         if env['connect.telnyx.exten'].search_count([('number', 'in', [number, number[1:]])], limit=1):
@@ -105,6 +112,10 @@ class Number(models.Model):
         cid = env[CALLER].search([('number', '=', number)])
         if cid.filtered('is_default') or cid.callerid_users:
             blocked.append('default or assigned caller ID')
+        # Scheduled events restrict caller ID deletion even after completion.
+        # Check before the irreversible DELETE, including events in other companies.
+        if cid and env['connect.telnyx.scheduled_call'].search_count([('caller_id', 'in', cid.ids)], limit=1):
+            blocked.append('scheduled calls or messages')
         if env['connect.telnyx.message_configuration'].search_count([('number', '=', self.id)], limit=1):
             blocked.append('message routing')
         if env['connect.telnyx.whatsapp_sender'].search_count([
@@ -138,7 +149,7 @@ class Number(models.Model):
             raise UserError('Release is disabled or already in progress.')
         account = settings._telnyx_identity()
         remote = _get_number(settings, self.sid, self.phone_number)
-        self._check_unused(remote)
+        self._check_unused(remote, account)
         kind = remote.get('phone_number_type')
         if kind == 'tollfree':
             kind = 'toll_free'
@@ -168,12 +179,12 @@ class OrderLifecycle(models.Model):
         number._lock_number()
         if number.sid != line.carrier_id or number.phone_number != line.phone:
             return False
-        number._check_unused(_get_number(settings, line.carrier_id, line.phone))
+        number._check_unused(_get_number(settings, line.carrier_id, line.phone), self.customer_account)
         return True
 
     def _lookup_release(self, settings):
         """Never reissue a DELETE. Require two complete, separated absence checks."""
-        inventory = settings._telnyx_inventory('phone_numbers')
+        inventory = settings._telnyx_number_inventory()
         if self.carrier_id in inventory or any(
                 n.get('phone_number') == self.line_ids.phone for n in inventory.values()):
             self._change(absence_checks=0, absence_checked=False)
@@ -194,10 +205,20 @@ class OrderLifecycle(models.Model):
             return False
         number.with_context(telnyx_order_internal=INTERNAL, skip_telnyx_sync=True).write({
             'active': False, 'released_at': fields.Datetime.now(), 'inbound_paused': True})
-        self.env[LINE].sudo().with_context(telnyx_order_internal=INTERNAL).search([
-            ('number_id', '=', number.id), ('reserved_phone', '!=', False)]).write({'reserved_phone': False})
+        lines = self.env[LINE].sudo().with_context(telnyx_order_internal=INTERNAL)
+        lines.search([('number_id', '=', number.id), ('reserved_phone', '!=', False)]).write({
+            'reserved_phone': False})
+        # Sync may import a DID before setup. Special requests receive the
+        # digits only at fulfillment, so their lines have no reservation.
+        lines.search([
+            ('phone', '=', number.phone_number), ('number_id', '=', False),
+            ('carrier_status', '=', 'success'), ('order_id.customer_account', '=', self.customer_account),
+            '|', ('order_id.mode', '=', 'special'),
+            '&', ('order_id.mode', '=', 'purchase'), ('reserved_phone', '=', number.phone_number),
+        ]).write({'number_id': number.id, 'reserved_phone': False})
         self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'carrier_status': 'deleted'})
-        cid = self.env[CALLER].sudo().search([('number', '=', number.phone_number), ('sid', '=', self.carrier_id)])
+        cid = self.env[CALLER].sudo().search([
+            ('number', '=', number.phone_number), ('sid', 'in', [False, self.carrier_id])])
         if cid and not cid.callerid_users and not cid.is_default:
             cid.unlink()
         self._change(state='succeeded', carrier_status='deleted', next_check=False)
@@ -237,15 +258,13 @@ class OrderLifecycle(models.Model):
         progress = dict(self.child_progress or {})
         existing = {line.phone: line for line in self.line_ids}
         items = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}
-        pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
-        if not pending and len(existing) < self.quantity and all(
-                progress[ref]['state'] == 'success' for ref in self.child_refs):
-            # More children may appear after the first fulfillment.
-            if not self._apply_result(self._lookup(settings)):
+        # A child waiting for documents must not hide a later delivery.
+        # Check each known child once before rereading an incomplete parent.
+        if (len(existing) < self.quantity and len(self.child_refs) < self.quantity
+                and all(ref in progress for ref in self.child_refs)):
+            if not self._apply_result(self._lookup(settings), collecting=True):
                 raise UserError('Recheck the original special request in the carrier portal.')
-            pending = [ref for ref in self.child_refs if ref not in progress]
-        if not pending:
-            return
+        pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
         pending.sort(key=lambda ref: progress.get(ref, {}).get('checks', 0))
         changes = {}
         for ref in pending[:4]:
@@ -290,8 +309,9 @@ class OrderLifecycle(models.Model):
             (1, existing[phone].id, values) if phone in existing else (0, 0, values)
             for phone, values in changes.items()])
         statuses = {progress.get(ref, {}).get('state') for ref in self.child_refs}
+        # A failed child settles only its own numbers. More children can still appear.
         complete = statuses <= {'success', 'failure'} and (
-            'failure' in statuses or len(self.line_ids) == self.quantity)
+            len(self.line_ids) == self.quantity or len(self.child_refs) == self.quantity and 'failure' in statuses)
         delivered = len(self.line_ids.filtered(lambda line: line.carrier_status == 'success'))
         if complete and delivered == self.quantity and statuses == {'success'}:
             state = 'succeeded'
@@ -365,17 +385,19 @@ class OrderNumber(models.Model):
         if not number or number.phone_number != self.phone or number._release_pending():
             raise UserError('Review the linked number before making changes.')
         number._lock_number()
+        if number.routing_company_id and number.routing_company_id != self.company_id:
+            raise UserError('This number is now assigned to another company.')
         remote = _get_number(settings, number.sid, self.phone)
         return settings, number, remote
 
     def action_default_caller(self):
         _settings, number, _remote = self._managed()
-        cid = self.env[CALLER].search([('number', '=', self.phone)], limit=1)
-        if cid and cid.sid and cid.sid != number.sid:
+        cid = self.env[CALLER].with_context(active_test=False).search([('number', '=', self.phone)], limit=1)
+        if cid and cid.active and cid.sid and cid.sid != number.sid:
             raise UserError('Review the caller ID already linked to this number.')
         vals = {'sid': number.sid, 'friendly_name': number.friendly_name or self.phone, 'is_default': True}
         if cid:
-            cid.write(vals)
+            cid._bind_number(vals)
         else:
             self.env[CALLER].create(dict(vals, number=self.phone))
         self.order_id._log('caller', user=self.env.uid)
@@ -386,6 +408,8 @@ class OrderNumber(models.Model):
             ('model', '=', DID), ('method', '=', 'route_call'),
             ('code_type', '=', 'model_method')], limit=1)
         profile = settings.sudo().get_param('telnyx_messaging_profile_id')
+        if self.phone in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            profile = False
         return {'voice_before': str(remote.get('connection_id') or '') or False,
                 'voice_target': app.sid or False, 'profile_target': profile or False,
                 'profile_before': remote.get('messaging_profile_id') or False,
@@ -403,8 +427,8 @@ class OrderNumber(models.Model):
         if (not self.preview_at or self.preview_at < fields.Datetime.now() - timedelta(minutes=10)
                 or any(self[k] != v for k, v in plan.items())):
             raise UserError('Review the current routing again before applying changes.')
-        if voice and not number.destination:
-            raise UserError('Set the inbound destination on this number first.')
+        if voice and not number._voice_destination_ready(self.company_id):
+            raise UserError('Set an available inbound destination on this number first.')
         target = self.voice_target if voice else self.profile_target
         if not target or target == (self.voice_before if voice else self.profile_before):
             raise UserError('No new destination is available. Review the carrier settings.')

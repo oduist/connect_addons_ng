@@ -63,3 +63,8 @@ from . import test_reputation
 from . import test_document_verification
 from . import test_voice_check
 from . import test_ai_employee
+from . import test_provisioning
+from . import test_media_http
+from . import test_composers
+from . import test_exten
+from . import test_exten_destination

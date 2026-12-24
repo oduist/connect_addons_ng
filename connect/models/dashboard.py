@@ -18,7 +18,7 @@ def window(start, end, zone):
     def boundary(day):
         instant = zone.localize(datetime.combine(day, time.min))
         return fields.Datetime.to_string(instant.astimezone(pytz.UTC).replace(tzinfo=None))
-    return [('create_date', '>=', boundary(start)), ('create_date', '<', boundary(end + timedelta(days=1)))]
+    return [('started_at', '>=', boundary(start)), ('started_at', '<', boundary(end + timedelta(days=1)))]
 
 
 class CallDashboard(models.Model):
@@ -76,7 +76,7 @@ class CallDashboard(models.Model):
                    for i in range(count)]
         summary = {k: 0 for k in ('total', 'incoming', 'outgoing', 'internal', 'handled', 'seconds', 'average')}
         for at, direction, handled, volume, seconds in self._read_group(
-                domain, ['create_date:day', 'direction', 'handled_call'], ['__count', 'duration:sum']):
+                domain, ['started_at:day', 'direction', 'handled_call'], ['__count', 'duration:sum']):
             day = at.date() if isinstance(at, datetime) else at
             index = (day - start).days
             for values in ([summary, buckets[index]] if 0 <= index < count else [summary]):

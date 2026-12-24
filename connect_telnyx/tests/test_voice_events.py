@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from odoo import fields
 from odoo.tests import tagged
+from odoo.addons.connect.models.call import Call as CoreCall
 
 from .common import TelnyxTestCommon
 
@@ -85,6 +86,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.status, expected['status'])
         self.assertEqual(call.duration, expected['duration'])
         self.assertEqual(call.telnyx_result, expected['result'])
+        self.assertTrue(call._telnyx_dial_ended(root))
         if trace.get('route_reason'):
             self.assertEqual(call.telnyx_route_reason, trace['route_reason'])
             self.assertFalse(call.handled_call)
@@ -104,6 +106,200 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertEqual(call.telnyx_queue_state, expected['queue'])
             self.assertEqual(call.telnyx_queue_agent, call.answered_pbx_user)
             self.assertFalse(queue._roster().telnyx_reserved_call)
+
+    def test_abandoned_queue_notifies_each_missed_recipient_once(self):
+        for index in (1, 2):
+            self.agents[index].missed_calls_notify = True
+        trace = next(case for case in self.traces if case['name'] == 'abandoned_queue')
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post, \
+                patch.object(type(self.agents[1]), '_telnyx_registration_status',
+                             return_value={'registered': True}):
+            self.replay(trace, parent_first=True)
+        recipients = [partner for message in post.call_args_list
+                      for partner in message.kwargs.get('partner_ids', [])]
+        self.assertCountEqual(recipients, [self.agents[i].user.partner_id.id for i in (1, 2)])
+
+    def test_answered_queue_does_not_report_losing_phone_as_missed(self):
+        first, second = self.agents[1], self.agents[2]
+        second.missed_calls_notify = True
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Parallel call', 'direct_agents': [(6, 0, (first | second).ids)], 'strategy': 'all'})
+        send = self.calls._on_telnyx_call_status
+        root = {'CallSid': 'v3:parallel-root', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        call = self.calls.browse(send(root))
+        with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
+            self.assertIn('<Dial', str(queue.render(root)))
+        queue.on_call_action(queue.id, dict(root, step='0', DialCallStatus='completed',
+                                            DialCallSid='v3:winner'))
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            send(dict(root, CallStatus='completed', CallDuration='13'))
+            send(dict(root, CallSid='v3:loser', ParentCallSid=root['CallSid'],
+                      To=self.address(second), CallStatus='no-answer'))
+            self.assertEqual(call.status, 'completed')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
+            send(dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
+                      To=self.address(first), CallStatus='completed', CallDuration='8'))
+        self.assertEqual(call.answered_user, first.user)
+        self.assertEqual(call.telnyx_queue_agent, first)
+        self.assertEqual(call.duration, 13)
+
+    def test_group_dial_answer_before_losing_phone_does_not_notify_missed(self):
+        first, second = self.agents[1], self.agents[2]
+        second.missed_calls_notify = True
+        group = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Parallel group', 'strategy': 'all',
+            'members': [(0, 0, {'employee': agent.id}) for agent in (first, second)]})
+        send = self.calls._on_telnyx_call_status
+        root = {'CallSid': 'v3:group-root', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        call = self.calls.browse(send(root))
+        self.assertIn('<Dial', str(group.render(root)))
+        group.on_call_action(group.id, dict(root, step='0', DialCallStatus='completed',
+                                            DialCallSid='v3:group-winner'))
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            send(dict(root, CallStatus='completed', CallDuration='13'))
+            send(dict(root, CallSid='v3:group-loser', ParentCallSid=root['CallSid'],
+                      To=self.address(second), CallStatus='no-answer'))
+            self.assertEqual(call.status, 'completed')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
+            send(dict(root, CallSid='v3:group-winner', ParentCallSid=root['CallSid'],
+                      To=self.address(first), CallStatus='completed', CallDuration='8'))
+        self.assertEqual(call.answered_user, first.user)
+        self.assertEqual(call.telnyx_result, 'answered')
+        self.assertTrue(call.handled_call)
+        self.assertEqual(call.duration, 13)
+
+    def test_parent_recording_before_answer_on_two_live_calls(self):
+        first, second = self.agents[1], self.agents[2]
+        send = self.calls._on_telnyx_call_status
+        recordings = self.env['connect.recording']
+        roots = [{'CallSid': f'v3:line-{i}', 'Direction': 'inbound', 'From': '+12025550101',
+                  'To': '+12025550102', 'CallStatus': 'in-progress'} for i in (1, 2)]
+        calls = [self.calls.browse(send(root)) for root in roots]
+        with patch.object(type(self.calls), 'register_call'), \
+                patch.object(type(recordings), '_queue_telnyx_archive') as archive:
+            for root, call in zip(roots, calls):
+                sid = root['CallSid']
+                send(dict(root, CallSid=sid + '-miss', ParentCallSid=sid,
+                          To=self.address(second), CallStatus='no-answer'))
+                recordings._on_telnyx_recording_status({
+                    'CallSid': sid, 'RecordingSid': sid + '-rec', 'RecordingStatus': 'completed'})
+                self.assertFalse(call.recording_ids.called_user)
+            for root, call in zip(reversed(roots), reversed(calls)):
+                sid = root['CallSid']
+                send(dict(root, CallStatus='completed'))
+                send(dict(root, CallSid=sid + '-answer', ParentCallSid=sid,
+                          To=self.address(first), CallStatus='completed'))
+                self.assertEqual(call.recording_ids.called_user, first.user)
+                self.assertTrue(call.recording_ids.with_user(first.user).has_access('read'))
+                self.assertFalse(call.recording_ids.with_user(second.user).has_access('read'))
+                self.assertEqual(call.recording_ids.call_sid, sid)
+                if call == calls[1]:
+                    self.assertFalse(calls[0].recording_ids.called_user)
+            self.assertEqual(archive.call_count, 2)
+
+    def test_incoming_alert_only_for_a_new_live_offer(self):
+        root = {'CallSid': 'v3:alerts', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        child = dict(root, CallSid='v3:first', ParentCallSid=root['CallSid'],
+                     To=self.address(self.agents[1]), CallStatus='initiated')
+        send = self.calls._on_telnyx_call_status
+        with patch.object(type(self.env['connect.channel']), 'telnyx_connect_notify') as alert, \
+                patch.object(type(self.calls), 'register_call'):
+            send(root)
+            send(child)
+            send(child)
+            parallel = dict(child, CallSid='v3:parallel')
+            send(parallel)
+            alert.assert_called_once()
+            send(dict(child, CallStatus='busy'))
+            send(dict(parallel, CallStatus='no-answer'))
+            send(dict(child, CallSid='v3:retry'))
+            self.assertEqual(alert.call_count, 2)
+            send(dict(root, CallStatus='completed'))
+            send(dict(child, CallSid='v3:late', To=self.address(self.agents[2])))
+            self.assertEqual(alert.call_count, 2)
+
+    def test_outgoing_completed_duration_correction_registers_once(self):
+        event = {'CallSid': 'v3:duration-root', 'Direction': 'outbound-api',
+                 'From': '+12025550101', 'To': '+12025550102', 'CallStatus': 'completed'}
+        with patch.object(type(self.calls), 'register_call') as register:
+            call = self.calls.browse(self.calls._on_telnyx_call_status(dict(event, CallDuration='3')))
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertEqual(call.duration, 3)
+            register.assert_called_once()
+            for seconds in ('7', '7', '3'):
+                self.assertEqual(self.calls._on_telnyx_call_status(dict(event, CallDuration=seconds)), call.id)
+                self.assertEqual(call.duration, 7)
+                self.assertEqual(call.channels.duration, 7)
+                register.assert_called_once()
+            self.assertEqual(call.channels.telnyx_events, [
+                {'status': 'completed', 'seconds': 3}, {'status': 'completed', 'seconds': 7}])
+
+    def test_child_duration_correction_preserves_parent_and_outcome_changes(self):
+        root = {'CallSid': 'v3:duration-parent', 'Direction': 'outbound-api',
+                'From': '+12025550101', 'To': '+12025550102'}
+        child = dict(root, CallSid='v3:duration-child', ParentCallSid=root['CallSid'], Direction='outbound-dial')
+        with patch.object(type(self.calls), 'register_call') as register:
+            call = self.calls.browse(self.calls._on_telnyx_call_status(dict(root, CallStatus='in-progress')))
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='busy'))
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='3'))
+            self.assertEqual(call.status, 'completed')
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='5'))
+            self.assertEqual(call.channels.filtered('parent_channel').duration, 5)
+            self.assertEqual(call.duration, 0)
+            register.assert_not_called()
+            self.calls._on_telnyx_call_status(dict(root, CallStatus='completed', CallDuration='15'))
+            register.assert_called_once()
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='7'))
+            self.assertEqual(call.channels.filtered('parent_channel').duration, 7)
+            self.assertEqual(call.duration, 15)
+            register.assert_called_once()
+
+    def test_ai_api_origin_resolves_destination_once_in_wizard_company(self):
+        office = self.env['res.company'].create({'name': 'AI outbound office'})
+        partners = self.env['res.partner']
+        sender = partners.create({'name': 'Office line', 'company_id': office.id, 'phone': '+12025550183'})
+        customer = partners.create({'name': 'Callee', 'company_id': office.id, 'phone': '+12025550184'})
+        customer.copy({'name': 'Other office', 'company_id': self.env.company.id, 'phone': customer.phone})
+        # Match the channel persisted by ai_call_wizard before the first status.
+        channel = self.env['connect.channel'].create({
+            'sid': 'v3:ai-origin', 'technical_direction': 'outbound-api', 'status': 'initiated',
+            'telnyx_origin_company_id': office.id, 'caller': sender.phone, 'called': customer.phone})
+        with patch.object(type(self.calls), 'register_call'):
+            call = self.calls.browse(self.calls._on_telnyx_call_status({
+                'CallSid': channel.sid, 'CallStatus': 'ringing'}))
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertEqual(call.routing_company_id, office)
+            self.assertEqual(call.company_id, office)
+            self.assertEqual(channel.partner, customer)
+            self.assertEqual(call.partner, customer)
+            customer.phone = False
+            with patch.object(type(self.calls), '_telnyx_scoped_partner') as lookup:
+                result = self.calls._on_telnyx_call_status({
+                    'CallSid': channel.sid, 'CallStatus': 'completed', 'CallDuration': '12'})
+                lookup.assert_not_called()
+            self.assertEqual(result, call.id)
+            self.assertEqual(call.partner, customer)
+            self.assertEqual(call.routing_company_id, office)
+
+    def test_ai_api_origin_keeps_explicit_contact_on_shared_number(self):
+        selected = self.env['res.partner'].create({
+            'name': 'Selected AI callee', 'company_id': False, 'phone': '+12025550185'})
+        selected.copy({'name': 'Same phone', 'phone': selected.phone})
+        channel = self.env['connect.channel'].create({
+            'sid': 'v3:ai-selected', 'technical_direction': 'outbound-api', 'status': 'initiated',
+            'telnyx_origin_company_id': self.env.company.id, 'partner': selected.id,
+            'caller': '+12025550186', 'called': selected.phone})
+        call = self.calls.browse(self.calls._on_telnyx_call_status({
+            'CallSid': channel.sid, 'Direction': 'outbound-api', 'CallStatus': 'in-progress',
+            'From': channel.caller, 'To': channel.called}))
+        self.assertEqual(call.routing_company_id, self.env.company)
+        self.assertEqual(call.partner, selected)
+        self.assertEqual(channel.partner, selected)
 
     def test_captured_progress_and_reordered_end(self):
         with patch.object(type(self.calls), 'register_call'), \

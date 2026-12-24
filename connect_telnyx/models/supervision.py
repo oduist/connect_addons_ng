@@ -138,7 +138,7 @@ class Supervision(models.Model):
         if reader._telnyx_browser_leg({'channel_sid': leg.sid}) != leg:
             return False
         queue = call.telnyx_queue_id
-        if queue:
+        if queue and call.telnyx_queue_state not in ('timeout', 'overflow'):
             step = call.telnyx_queue_step or {}
             if (call.telnyx_queue_state != 'answered' or call.telnyx_queue_agent != agent
                     or step.get('parent') != leg.parent_channel.id or agent.id not in step.get('agents', [])
@@ -150,6 +150,10 @@ class Supervision(models.Model):
         if len(steps) != 1:
             return False
         key, step = steps[0]
+        # Only a new group offer issued after the queue exit can take over.
+        if queue and (step.get('after_queue') != leg.parent_channel.id
+                      or (call.telnyx_queue_step or {}).get('parent') != leg.parent_channel.id):
+            return False
         if not key.isdecimal():
             return False
         group = leg.env['connect.telnyx.ring_group'].browse(int(key)).exists()
