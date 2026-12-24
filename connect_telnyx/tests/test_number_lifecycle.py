@@ -195,7 +195,10 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertFalse(purchase.line_ids.reserved_phone)
         self.assertEqual(purchase.line_ids.number_id, self.number)
         self.assertTrue(purchase.line_ids.number_id.released_at)
-        replacement = self.purchase()
+        replacement = self.orders._new_order('purchase', 'US', 'local', 1, {
+            'line_ids': [(0, 0, {'phone': self.phone})]})
+        replacement._claim_numbers()
+        replacement.line_ids.flush_recordset(['reserved_phone'])
         self.assertEqual(replacement.line_ids.reserved_phone, self.phone)
         self.assertFalse(replacement.line_ids.number_id)
 
