@@ -42,7 +42,7 @@ def configure(env, public_key):
     if not app:
         app = numbers.with_context(install_mode=True).get_number_app()
     app.sid = '987654321'
-    site = env.ref('website.default_website')
+    site = env.ref('base.default_website', raise_if_not_found=False) or env.ref('website.default_website')
     numbers.with_context(active_test=False).search([('website_ids', 'in', site.ids)]).write({
         'website_ids': [(3, site.id)]})
     flow = env['connect.telnyx.callflow'].create({'name': 'Visitors'})
