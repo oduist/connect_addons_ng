@@ -8,3 +8,4 @@ from . import test_recording_media
 from . import test_s3_utils
 from . import test_s3_settings
 from . import test_s3_recording
+from . import test_exten_destination

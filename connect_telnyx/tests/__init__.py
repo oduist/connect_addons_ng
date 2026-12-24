@@ -11,3 +11,4 @@ from . import test_telnyx_sync_errors
 from . import test_user_prompts
 from . import test_webhook_access
 from . import test_webhook_signature
+from . import test_exten_destination
