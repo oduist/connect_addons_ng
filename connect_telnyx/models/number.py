@@ -187,6 +187,30 @@ class Number(models.Model):
                 level='warning',
             )
 
+    def _routes_to_router(self):
+        return (self.destination == 'texml' and self.texml.code_type == 'model_method'
+                and self.texml.model in ('connect.telnyx.number', 'connect.telnyx.domain')
+                and self.texml.method == 'route_call')
+
+    @api.constrains('destination', 'texml')
+    def _check_router_destination(self):
+        for number in self.sudo():
+            if number._routes_to_router():
+                raise ValidationError('Choose a different TeXML application. This one routes calls back to the number.')
+
+    def _voice_destination_ready(self, company):
+        self.ensure_one()
+        if not self.destination or not self[self.destination] or self._routes_to_router():
+            return False
+        if self.destination == 'user':
+            return self.user._telnyx_can_ring(company)
+        if self.destination == 'ai_assistant':
+            assistant = self.ai_assistant
+            return bool(assistant.active and assistant.sid and (
+                assistant.receptionist_mode != 'personal' or not assistant.manager
+                or assistant.manager._telnyx_can_ring(company)))
+        return True
+
     @api.constrains('noise_filter', 'routing_company_id', 'destination')
     def _check_noise_filter(self):
         for number in self.sudo():
@@ -337,6 +361,9 @@ class Number(models.Model):
         if not self.destination:
             return self._render_matching_extension(self.phone_number, request, params)
         if self.destination == 'texml' and self.texml:
+            # Older assignments or a later edit to the app can bypass the number constraint.
+            if self._routes_to_router():
+                return '<Response><Reject reason="rejected"/></Response>'
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
             return self._offer_captions(request, self.user.telnyx_render(request))

@@ -215,6 +215,29 @@ class TestTelnyxCRMIntake(TransactionCase):
         self.assertFalse(call.lead)
         self.assertEqual(self.lead.message_ids, before)
 
+    def test_mobile_caller_does_not_replace_contact_phone(self):
+        phone = '+12025550182'
+        mobile = '+12025550183'
+        partner = self.env['res.partner'].create({
+            'name': 'Mobile caller', 'phone': phone, 'mobile': mobile})
+        call = self.env['connect.call'].create({
+            'caller': mobile, 'called': '+12025550181', 'direction': 'incoming',
+            'partner': partner.id, 'routing_company_id': self.env.company.id,
+            'telnyx_ai_assistant': self.assistant.id, 'status': 'in-progress'})
+        leg = self.env['connect.channel'].create({
+            'sid': 'crm-mobile-caller', 'call': call.id, 'caller': mobile,
+            'technical_direction': 'inbound', 'status': 'in-progress'})
+        for _ in range(2):
+            result = self.assistant._execute_tool(
+                'upsert_crm_lead', {'title': 'Mobile inquiry'}, leg.sid)
+            self.assertEqual(result['lead_id'], call.lead.id)
+            self.assertEqual(call.lead.partner_id, partner)
+            self.assertEqual(call.lead.phone_normalized, mobile)
+            self.assertEqual((partner.phone, partner.mobile), (phone, mobile))
+        # A subsequent manual edit still uses the standard CRM inverse.
+        call.lead.phone = '+12025550184'
+        self.assertEqual(partner.phone, call.lead.phone)
+
     def test_digits_only_mobile_match_links_the_updated_lead(self):
         call = self.call('digits')
         self.lead.write({'phone': False, 'mobile': call.caller[1:]})

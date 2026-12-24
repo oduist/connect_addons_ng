@@ -6,6 +6,7 @@ from odoo.addons.connect_telnyx.models.ai_results import INTAKE
 from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 
+VOICE_UPSERT = object()
 READERS = 'connect.group_user,connect.group_admin'
 OPTIONS = {'compute': '_compute_telnyx_intake', 'compute_sudo': False, 'groups': READERS}
 FOLLOWUP = {'compute': '_compute_intake_followup', 'compute_sudo': False, 'groups': READERS}
@@ -30,6 +31,11 @@ class Lead(models.Model):
     telnyx_next_step = fields.Char('Agreed next step', **OPTIONS)
     telnyx_intake_callback = fields.Char('Callback', **FOLLOWUP)
     telnyx_intake_booking = fields.Char('Appointment', **FOLLOWUP)
+
+    def _inverse_phone(self):
+        # A caller can match the mobile of a contact with a different main phone.
+        if self.env.context.get('telnyx_voice_upsert') is not VOICE_UPSERT:
+            return super()._inverse_phone()
 
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('company_id', 'connect_calls.company_id', 'connect_calls.telnyx_ai_conversation_id',
@@ -107,6 +113,7 @@ class Assistant(models.Model):
         # The generic CRM lookup takes the newest match and may post a note
         # immediately. Resolve ambiguity before giving it a voice request.
         if tool_name == 'upsert_crm_lead' and self._crm_tool_available():
+            self = self.with_context(telnyx_voice_upsert=VOICE_UPSERT)
             call = self.env['connect.call'].sudo()._telnyx_call_for_sid(call_control_id)
             company = call._telnyx_route_company()
             if call and company and call.telnyx_ai_assistant == self:

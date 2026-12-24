@@ -158,6 +158,13 @@ employee, check that they can receive calls for the order's company.
 The order keeps numbers dedicated to an assistant off the general
 messaging profile.
 
+Do not use **Number Calls** or **SIP Domain Calls** as the number's
+TeXML destination. They route a call back to the same number. Replace
+any such assignment before taking calls, since Odoo rejects that loop.
+For an AI destination, activate and sync the assistant first. Check
+that a personal assistant's manager can receive calls for the company.
+The same checks apply when confirming readiness after a port.
+
 Use **Check carrier status** to refresh a pending special request. A hold
 means Telnyx is waiting for inventory. An exception requires attention in
 the portal or a correction to the documents.
@@ -184,7 +191,8 @@ When Telnyx reports `ordered`, it has created separate number orders.
 One rejected order can be followed by additional orders for the rest
 of the request. Continue checking until all numbers are accounted for.
 Odoo waits for their identifiers and checks up to four open orders per
-pass. Choose **Check linked orders** to refresh them manually. Each
+pass. Odoo also checks for new deliveries while an earlier order waits
+for documents. Choose **Check linked orders** to refresh them manually. Each
 number has its own status and document requirements. A partially fulfilled
 request can include ready, pending and failed numbers. Use **Set up** on
 individual successful lines. **Apply to pending order** links documents

@@ -84,8 +84,14 @@ class TestNumberLifecycle(TelnyxTestCommon):
         o._change(customer_account='org-life', state='succeeded')
         return o
 
+    def test_number_cannot_route_back_to_its_dispatcher(self):
+        for app in (self.number.get_number_app(), self.domain.application):
+            with self.assertRaisesRegex(UserError, 'back to the number'):
+                self.number.write({'destination': 'texml', 'texml': app.id})
+
     def test_inbound_pause_and_resume(self):
-        self.number.write({'destination': 'texml', 'texml': self.domain.application.id})
+        app = self.env.ref('connect_telnyx.texml_reject')
+        self.number.write({'destination': 'texml', 'texml': app.id})
         with self.assertRaises(AccessError):
             self.number.with_user(self.staff).action_pause_inbound()
         with self.assertRaises(AccessError):
@@ -94,14 +100,14 @@ class TestNumberLifecycle(TelnyxTestCommon):
         call = self.env['connect.call'].create({'direction': 'incoming', 'status': 'no-answer', 'telnyx_logged': True})
         self.env['connect.channel'].create({'sid': 'paused-38', 'called': self.phone,
                                             'call': call.id, 'status': 'no-answer'})
-        with patch.object(type(self.domain.application), 'render', return_value='normal route') as render:
+        with patch.object(type(app), 'render', return_value='normal route') as render:
             self.assertIn('<Reject', self.did.render_inbound({'To': self.phone, 'CallSid': 'paused-38'}))
             self.assertEqual(call.telnyx_result, 'paused')
             self.assertEqual(call.status, 'no-answer')
             render.assert_not_called()
             self.number.action_resume_inbound()
             self.assertEqual(self.did.render_inbound({'To': self.phone}), 'normal route')
-        self.assertEqual(self.number.texml.id, self.domain.application.id)
+        self.assertEqual(self.number.texml.id, app.id)
         self.assertFalse(self.updated or self.deleted)
 
     def test_legacy_domain_respects_archived_pause_before_extension(self):
@@ -118,7 +124,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.number.action_review_release()
         self.number.action_pause_inbound()
-        self.number.write({'destination': 'texml', 'texml': self.domain.application.id})
+        self.number.write({'destination': 'texml', 'texml': self.env.ref('connect_telnyx.texml_reject').id})
         with self.assertRaisesRegex(UserError, 'routing'):
             self.number.action_review_release()
         self.number.write({'destination': False})
@@ -388,6 +394,25 @@ class TestNumberLifecycle(TelnyxTestCommon):
         line.action_apply_voice()
         self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
 
+    def test_voice_activation_rechecks_assistant_after_preview(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.number.get_number_app().with_context(skip_telnyx_sync=True).write({'sid': 'voice-app'})
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Inbound assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        self.number.write({'destination': 'ai_assistant', 'ai_assistant': assistant.id})
+        line.action_preview()
+        assistant.active = False
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        assistant.write({'active': True, 'sid': False})
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        self.assertFalse(self.updated)
+        assistant.sid = 'published'
+        line.action_apply_voice()
+        self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
+
     def test_order_setup_preserves_dedicated_messaging_after_preview(self):
         line = self.purchase().line_ids
         line.action_setup()
@@ -579,6 +604,24 @@ class TestNumberLifecycle(TelnyxTestCommon):
         order.action_reconcile()
         self.assertEqual(order.state, 'succeeded')
         self.assertFalse(order.next_check)
+
+    def test_pending_documents_do_not_hide_late_delivery(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, orders=['child-1'])))
+        self.child(1, 'pending', requirements_met=False)
+        order.action_reconcile()
+        self.assertEqual(order.state, 'requirements')
+        self.details['advanced_orders/adv-1'] = data
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(order.line_ids.mapped('carrier_status'), ['pending', 'success'])
+        self.assertEqual(order.child_progress['child-1']['state'], 'requirements')
+        self.assertTrue(order.next_check)
+        self.child(1, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check or self.updated or self.deleted)
 
     def test_failed_first_child_does_not_hide_late_delivery(self):
         order, data = self.special()

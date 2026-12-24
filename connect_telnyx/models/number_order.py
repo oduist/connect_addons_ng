@@ -478,7 +478,7 @@ class NumberOrder(models.Model):
             self._log('review')
         self._change(state='review', next_check=fields.Datetime.now() + timedelta(minutes=2))
 
-    def _apply_result(self, data):
+    def _apply_result(self, data, *, collecting=False):
         if self.mode == 'release':
             return self._apply_release(data)
         if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not REF.fullmatch(data['id'])
@@ -505,6 +505,9 @@ class NumberOrder(models.Model):
             if (isinstance(comment, str) and comment.strip() and comment != self.comments
                     and comment[:255] not in self.event_ids.filtered(lambda e: e.kind == 'reply').mapped('note')):
                 self._log('reply', note=comment[:255])
+            if collecting:
+                # The child pass computes the final state and next check once.
+                return True
         else:
             if status not in ('pending', 'success', 'failure'):
                 return False

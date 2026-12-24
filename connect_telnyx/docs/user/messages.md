@@ -26,12 +26,14 @@ usual routing rules. A later delivery failure remains in the message log.
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
 
-The WhatsApp button next to a phone number saves the form before opening
-the composer. If the form has errors, correct them and click the button
+Choose the WhatsApp icon labelled **Telnyx** next to a phone number.
+It saves the form before opening **Send WhatsApp Message via Telnyx**.
+Check the title if you use several providers.
+If the form has errors, correct them and click the button
 again. Your edits stay on the form. When you select a local mobile
 number, Odoo uses the contact's country to determine the calling code.
 
-Use the message menu to choose **SMS Reply**, **WhatsApp Reply** or
+Use the message menu to choose **SMS Reply**, **WhatsApp Reply via Telnyx** or
 **RCS Reply**. From the Inbox, the reply keeps the original document.
 When you reply in the same channel from a document, Odoo selects the
 WhatsApp number or RCS agent that received the message. If that line is

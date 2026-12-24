@@ -419,6 +419,19 @@ export class Phone extends Component {
         }
     }
 
+    async _longDestination(number) {
+        if (this.practice) return number
+        // A PBX extension may have as many digits as an international number.
+        // Resolve it before passing the destination to the tab with audio.
+        try {
+            const internal = await this.orm.searchCount("connect.telnyx.exten", [["number", "=", number]])
+            return internal ? number : "+" + number
+        } catch {
+            this.notifyError(_t("Could not check the extension. Try again."))
+            return null
+        }
+    }
+
     async prepareCall(props) {
         if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
@@ -452,6 +465,16 @@ export class Phone extends Component {
                 this.choosingDevice = false
                 if (!this.session && !this.state.remote) this.state.isDisplay = displayed
             }
+        }
+        const digits = String(props.phone).replace(/[().\s-]/g, "")
+        if (/^[0-9]{9,}$/.test(digits)) {
+            const {phoneNumber, country} = this.state
+            this.choosingDevice = true
+            const phone = await this._longDestination(digits)
+            this.choosingDevice = false
+            if (!phone || this.session || this.state.remote || this.state.switchPending || this.state.handoff ||
+                phoneNumber !== this.state.phoneNumber || country !== this.state.country) return
+            props = {...props, phone}
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
@@ -957,8 +980,9 @@ export class Phone extends Component {
                     return
                 }
             }
-            if (!current() || first.ended || this.session !== first || !first.held || this.lines.other) return
-            this.makeCall({phone, code})
+            const destination = !code && /^[0-9]{9,}$/.test(phone) ? await this._longDestination(phone) : phone
+            if (!destination || !current() || first.ended || this.session !== first || !first.held || this.lines.other) return
+            this.makeCall({phone: destination, code})
             if (code && this.session && first !== this.session) {
                 this.consultation = {first, second: this.session, payload: {code, channel_sid: first.sid}}
                 this._showLines()
@@ -1119,8 +1143,7 @@ export class Phone extends Component {
             this.notification.add(_t("Phone is not registered. Open Phone checks to reconnect."), {type: "warning"})
             return
         }
-        let phone = String(props.phone)
-        if (/^[0-9]{9,}$/.test(phone)) phone = '+' + phone
+        const phone = String(props.phone)
         const route = props.code || phone
         const destination = this.sipDomain && !route.startsWith('sip:')
             ? 'sip:' + route + '@' + this.sipDomain : route

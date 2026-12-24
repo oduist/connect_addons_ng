@@ -562,6 +562,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.event_sid)
 
     def test_late_call_id_duration_and_conversation_are_merged_once(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_fetch_call_prices', True)
         self.submit(self.event)
         attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z', 'call_status': 'completed'}
         self.provider.return_value = dict(self.pending, status='completed', call_attempts=[attempt])
@@ -573,6 +574,15 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         call = self.event.call_ids
         self.assertTrue(call)
         self.assertFalse(call.telnyx_ai_conversation_id)
+        self.assertEqual(call.telnyx_call_sid, 'v3:late')
+        self.assertTrue(call.channels.telnyx_fee_next)
+        # Refreshing the attempt must not restart completed charge collection.
+        call.channels.write({
+            'telnyx_fee_complete': True, 'telnyx_fee_next': False,
+            'telnyx_fee_items': [{'product': 'sip-trunking', 'id': 'late-detail',
+                                  'amount': '0.012', 'currency': 'USD'}],
+        })
+        call._roll_up_price()
         # Older imports used the sync time in the shared call history.
         created = call.create_date
         call.sudo().started_at = created
@@ -585,6 +595,10 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(call.create_date, created)
         self.assertEqual(call.duration, 31)
         self.assertEqual(call.channels.duration, 31)
+        self.assertTrue(call.channels.telnyx_fee_complete)
+        self.assertFalse(call.channels.telnyx_fee_next)
+        self.assertTrue(call.telnyx_is_price_fetched)
+        self.assertEqual(call.telnyx_price, 0.012)
         self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-late')
         self.assertEqual(self.event.attempt_count, 1)
         self.assertNotIn('v3:late', owned.history)

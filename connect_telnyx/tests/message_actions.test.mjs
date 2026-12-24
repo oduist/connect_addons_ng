@@ -66,9 +66,16 @@ test("Odoo 19 message actions open replies on the source thread even in the inbo
         assert.ok(definition.name)
         assert.ok(definition.condition(params))
         await definition.onSelected(params)
+        if (channel === "whatsapp") assert.match(opened.name, /Telnyx/)
         assert.equal(opened.context.default_res_model, "res.partner")
         assert.equal(opened.context.default_res_id, 38)
         assert.equal(opened.context.default_phone ?? opened.context.default_recipient_single_number_itf, "+12025550144")
         if (channel !== "sms") assert.equal(opened.context.telnyx_reply_mail_id, 91)
     }
+})
+
+test("WhatsApp replies identify Telnyx in both the chatter menu and composer", () => {
+    const reply = actions.get("telnyx-whatsapp-reply")
+    assert.match(reply.name, /Telnyx/)
+    assert.match(reply.title, /Telnyx/)
 })

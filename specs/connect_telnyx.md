@@ -305,6 +305,11 @@ Only the authenticated tool controller invokes `_execute_tool()`. Its CRM
 and Helpdesk tools require the lookup methods supplied by `connect_crm` and
 `connect_helpdesk`. For an outbound call, `_tool_phone()` uses the called
 number when the tool omits a phone.
+Reject a lead that conflicts with the call's current lead or known contact.
+On an unscoped call without a linked lead, reject multiple open matches
+across normalized phone and mobile values. Leave that call unlinked.
+Keep the first successful Helpdesk result on the call so a later ticket
+for the same number cannot receive a repeated note.
 
 The built-in Telnyx Transfer tool provides caller-side transfer progress and
 does not expose hold music. Music on hold requires a separate custom Call
@@ -906,6 +911,10 @@ editable `profile_*` (pushed via profile PATCH), `number_id`,
 (user pref → default flag → any), `send_whatsapp()`, `chatter_post()`.
 An excluded sender skips both profile reads and automatic writes.
 Profile imports update only explicitly returned valid fields.
+Store the sender profile's `profile_id` as admin-only `messaging_profile_id`.
+Clear it if the phone number ID or WABA changes. Pass a known ID to the
+WhatsApp SDK and check the response against it. This supports senders
+without SMS capability.
 A freeform reply requires a matching sender, customer and inbound receipt
 within 24 hours. Legacy webhook receipts with a message SID remain valid.
 Templates require APPROVED status, a Telnyx ID and matching business
@@ -1135,6 +1144,10 @@ Refreshing the outbound caller ID list requires a Connect administrator.
   and `Sync Telnyx AI Conversations` →
   `telnyx_sync_ai_conversations_batch()` (the repair path for delayed
   or missed AI conversation webhooks).
+  When price collection is enabled, queue each newly imported scheduled
+  attempt with a call SID through `_mark_cost`. This also covers attempts
+  without a TeXML completion event. Refreshing imported history must leave
+  reconciled fees intact.
 
 ---
 
@@ -1201,8 +1214,9 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   their normal handling.
 - Mail integration: `telnyx-sms-reply` / `telnyx-whatsapp-reply` /
   `telnyx-rcs-reply` chatter actions, the Notification icon patch for
-  the `WhatsApp`/`RCS` types, and a WhatsApp *Message* button on the
-  phone field widget (ADR-033). Open the WhatsApp composer only after
+  the `WhatsApp`/`RCS` types, and a WhatsApp *Telnyx* button on the
+  phone field widget (ADR-033). Identify Telnyx on the mobile shortcut,
+  reply action and composer title. Open the WhatsApp composer only after
   the record saves successfully. Bind the phone action to the form field's
   record, including in a nested contact dialog. Recheck the record and
   number after device selection. Skip stale completions and avoid reloading
@@ -1584,6 +1598,10 @@ before updating any DID. For an unrecognized ID prefer the active match.
 Order routing requires a populated voice target and an eligible employee
 for direct user routes. Exclude dedicated assistant numbers from the
 order's general messaging profile proposal.
+Reject Number Calls and SIP Domain Calls as direct TeXML destinations
+on a DID. Reject the call if a stored destination still loops back to
+the router. Both order activation and port readiness require an active,
+synced assistant and an eligible personal manager when configured.
 Compare the reviewed connection and messaging profile of every managed
 DID again before the first number update. Reject changes to either.
 Use the reviewed messaging profile ID throughout sync. Never substitute
@@ -1599,6 +1617,9 @@ Creating a quote never submits an order. A worker commits a claim in a separate 
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. An omitted number keeps its lock until explicitly resolved.
+While a special request has fewer lines and linked orders than requested
+numbers, recheck the parent after visiting each known child. Continue
+discovering deliveries while earlier orders wait for documents.
 Recheck quote expiry after preflight and before the paid POST or DELETE.
 A failed preflight requires a fresh quote for an unsent order or new
 reservation. Keep an existing hold if its extension was never attempted.
@@ -1754,6 +1775,12 @@ the same list server-side and refuses revoked or unrelated selections.
 Without a selection the first provisioned priority step is used. On mobile,
 phone fields respect the click-to-call provider. The Telnyx keypad
 offers WebRTC, SIP callback and an optional native tel link.
+Before originating from a form, wait for the pending field update and
+stop on a stale or cleared value. On either web phone line, check a
+destination of nine or more bare digits against visible extensions
+before adding a plus sign or forwarding the dial request to another tab.
+Abort on lookup errors. Explicit international numbers and prepared
+consultation codes bypass the extension check.
 
 ### Operator directory (ADR-075)
 

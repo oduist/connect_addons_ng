@@ -15,6 +15,10 @@ typing 501 and pressing Enter calls 501 even if a single contact has 501
 inside a longer number. Click the contact's call button to use that number.
 When searching by name, Enter calls a single match. If several names match,
 select the person first.
+For long numbers without a plus sign, the web phone checks for a matching
+extension visible to you before dialing an external number. Include **+**
+and the country code to specify an external destination. If the check
+fails, try again after reconnecting.
 When the phone is hidden, **Hang up** beside the phone icon ends the
 active line. If another tab controls the call, the button opens the phone
 panel so you can check which tab has control.

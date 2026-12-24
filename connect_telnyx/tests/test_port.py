@@ -159,12 +159,20 @@ class TestNumberPort(TelnyxTestCommon):
         self.inventory[0]['connection_id'] = self.app.sid
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'local')
-        self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+        number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
             'phone_number': self.phone, 'sid': 'owned-port', 'routing_company_id': self.env.company.id,
             'destination': 'user', 'user': self.employee.id})
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'ready')
         self.employee.user.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Port assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        number.write({'destination': 'ai_assistant', 'ai_assistant': assistant.id})
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'ready')
+        assistant.active = False
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'local')
         self.assertTrue(all(method == 'GET' for method, _ in self.api))

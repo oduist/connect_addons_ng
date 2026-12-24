@@ -1241,7 +1241,44 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         result = upsert('upsert_helpdesk_ticket', payload, channel.sid)
         self.assertTrue(result['ok'])
         self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
+        self.assertEqual(call.ticket.id, result['ticket_id'])
         self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
+        other = self.env['helpdesk.ticket'].with_company(office).create({
+            'name': 'Another request', 'team_id': local.id, 'partner_phone': call.caller})
+        self.assertEqual(other.get_ticket_by_number(call.caller), other)
+        before = other.message_ids
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid),
+                         {'ok': False, 'error': 'company_record_required'})
+        self.assertEqual(call.ticket.id, result['ticket_id'])
+        self.assertEqual(other.message_ids, before)
+
+    def test_unscoped_call_keeps_notes_off_a_newer_lead(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).enable_crm_tools = True
+        if not self.assistant._crm_tool_available():
+            self.skipTest('Requires connect_crm')
+        leads = self.env['crm.lead']
+        upsert = self.assistant._execute_tool
+        payload = {'title': 'Repair', 'note': 'Private repair details'}
+        for linked, phone in ((True, '+12025555089'), (False, '+12025555090')):
+            with self.subTest(linked=linked):
+                original = leads.create({'name': 'Original request', 'phone': phone}) if linked else leads
+                call = self.env['connect.call'].create({
+                    'caller': phone, 'status': 'in-progress', 'direction': 'incoming',
+                    'telnyx_ai_assistant': self.assistant.id, 'lead': original.id})
+                channel = self.env['connect.channel'].create({
+                    'sid': 'unscoped-case-%s' % call.id, 'call': call.id, 'caller': phone, 'status': 'in-progress'})
+                self.assertFalse(call._telnyx_route_company())
+                first = upsert('upsert_crm_lead', payload, channel.sid)
+                self.assertTrue(first['ok'])
+                self.assertEqual(call.lead, original)
+                self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid), first)
+                newer = leads.create({'name': 'New request', 'phone': phone})
+                self.assertEqual(leads.get_lead_by_number(phone), newer)
+                before = newer.message_ids
+                self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid),
+                                 {'ok': False, 'error': 'company_record_required'})
+                self.assertEqual(newer.message_ids, before)
+                self.assertEqual(call.lead, original)
 
     def test_reassigned_number_cannot_redirect_unscoped_voice_tools(self):
         self.assistant.write({'enable_contact_tools': True, 'enable_crm_tools': True, 'enable_helpdesk_tools': True})

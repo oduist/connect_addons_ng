@@ -148,7 +148,9 @@ Open a call's **Telnyx → Voice charges** section as a Connect administrator.
 consultations. For ongoing collection enable **Fetch Call Prices** in
 Telnyx settings. A scheduled job reconciles short batches and backs off
 when records are missing. Repeated refreshes prioritize incomplete legs
-on long transfers.
+on long transfers. With collection enabled, a newly imported scheduled
+call attempt with a call ID enters the same queue even if the completion
+webhook never arrives. Use **Refresh voice charges** for older imports.
 
 **Transport** covers SIP. **WebRTC** shows the separate browser fee, even
 when its detail ID and price match SIP. **Voice API** and **Conference**

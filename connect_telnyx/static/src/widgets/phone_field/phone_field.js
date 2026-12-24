@@ -2,6 +2,7 @@
 "use strict"
 
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
+import {_t} from "@web/core/l10n/translation"
 import {patch} from "@web/core/utils/patch"
 import {status} from "@odoo/owl"
 import {formPhoneField} from "@web/views/fields/phone/phone_field"
@@ -22,9 +23,19 @@ patch(formPhoneField.component.prototype, {
         // The root model may be the parent company of a contact dialog.
         const {record, name} = this.props
         const {resModel, resId} = record
+        const sameField = () => status(this) === "mounted" && this.props.record === record &&
+            this.props.name === name && record.resId === resId
+        // Blur queues phone validation before the click. Until onchange returns,
+        // record.data can still contain the previous customer's number.
+        const previous = record.data[name]
+        const input = e.currentTarget?.closest(".o_phone_content")?.querySelector("input")
+        const clicked = input?.value
+        await record.model.mutex.getUnlockedDef()
+        if (!sameField() || !record.data[name]) return
+        if (input && input.value !== clicked && input.value !== record.data[name]) return
+        if (input && clicked !== previous && record.data[name] === previous) return
         const args = [record.data[name], resModel, resId]
-        const current = () => status(this) === "mounted" && this.props.record === record &&
-            this.props.name === name && record.resId === resId && record.data[name] === args[0]
+        const current = () => sameField() && record.data[name] === args[0]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
         const kwargs = {}
@@ -55,7 +66,7 @@ patch(formPhoneField.component.prototype, {
             {
                 type: "ir.actions.act_window",
                 target: "new",
-                name: "Send WhatsApp Message",
+                name: _t("Send WhatsApp Message via Telnyx"),
                 res_model: "connect.telnyx.whatsapp_composer",
                 views: [[false, "form"]],
                 context: {

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {PhoneLines} from '../static/src/components/phone/phone/lines.js'
+import {PhoneLines, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
@@ -11,7 +11,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false,
 })
@@ -699,12 +699,12 @@ test('logging a manual call fills an empty agenda result but preserves notes typ
     }
 })
 
-function formWidget(twilioLast = false) {
+function formWidget(twilioLast = false, mobile = true) {
     class PhoneField {}
     const formPhoneField = {component: class extends PhoneField {}}
     const globals = {
         PhoneField, formPhoneField, session: {}, patch: Object.assign, status: widget => widget.lifecycle,
-        mobileDialer: () => true, chooseCallingDevice: dialog => dialog.pick(),
+        mobileDialer: () => mobile, chooseCallingDevice: dialog => dialog.pick(),
     }
     const twilio = () => component('../../../../connect_twilio/static/src/widgets/phone_field/phone_field',
         'PhoneField.prototype', globals)
@@ -714,7 +714,7 @@ function formWidget(twilioLast = false) {
     const requests = []
     const record = {
         resModel: 'res.partner', resId: 42, data: {phone: '501'},
-        model: {config: {resModel: 'res.partner', resId: 7}}, save: async () => true,
+        model: {config: {resModel: 'res.partner', resId: 7}, mutex: {getUnlockedDef: async () => {}}}, save: async () => true,
     }
     const orm = {async call(_, method, args, kwargs) {
         if (method === 'telnyx_call_methods') return [{id: 'client'}]
@@ -774,4 +774,107 @@ test('closing the composer only reloads its own clean contact', async () => {
     widget.props.record = record
     close()
     assert.equal(loads, 1)
+})
+
+test('Telnyx WhatsApp remains identifiable next to Infobip in either patch order', async () => {
+    const xml = readFileSync(new URL('../static/src/widgets/phone_field/phone_field.xml', import.meta.url), 'utf8')
+    const button = xml.match(/<a [^>]*t-on-click="_onClickTelnyxWhatsappMessageButton"[^>]*>[\s\S]*?<\/a>/)?.[0]
+    assert.match(button, /title="Send WhatsApp Message via Telnyx"/)
+    // Odoo hides small labels below md. The provider must remain visible on touch screens.
+    assert.match(button, /<small class="[^"]*\bd-inline\b[^"]*">Telnyx<\/small>/)
+    for (const telnyxFirst of [true, false]) {
+        class PhoneField {}
+        const formPhoneField = {component: class extends PhoneField {}}
+        const globals = {PhoneField, formPhoneField, patch: Object.assign, status: () => 'mounted'}
+        const paths = ['../widgets/phone_field/phone_field',
+            '../../../../connect_infobip/static/src/widgets/phone_field/phone_field']
+        for (const path of telnyxFirst ? paths : paths.reverse()) component(path, 'PhoneField.prototype', globals)
+        const opened = []
+        const widget = Object.assign(new formPhoneField.component(), {
+            props: {name: 'phone', record: {resModel: 'res.partner', resId: 7, data: {phone: '501'}, save: async () => true}},
+            action: {doAction: action => opened.push(action)},
+        })
+        const click = {preventDefault() {}}
+        await widget._onClickInfobipWhatsappMessageButton(click)
+        await widget._onClickTelnyxWhatsappMessageButton(click)
+        assert.deepEqual(opened.map(a => a.res_model), ['connect.infobip.whatsapp_composer', 'connect.telnyx.whatsapp_composer'])
+        assert.match(opened[1].name, /Telnyx/)
+        assert.equal(opened[1].context.default_phone, '501')
+        assert.equal(opened[1].context.active_id, 7)
+    }
+})
+
+for (const mobile of [false, true]) {
+    test('Call waits for the phone onchange before reading the destination, mobile = ' + mobile, async () => {
+        const widget = formWidget(false, mobile)
+        const record = widget.props.record
+        let finish
+        const update = new Promise(resolve => { finish = resolve })
+        record.model.mutex = {getUnlockedDef: () => update}
+        const pending = widget._onClickCallButton({preventDefault() {}})
+        assert.deepEqual(widget.requests, [])
+        record.data.phone = '502'
+        finish()
+        await pending
+        assert.deepEqual(widget.requests, [['originate_call', '502', 'res.partner', 42, mobile ? 'client' : undefined]])
+    })
+}
+
+test('long internal numbers stay internal on the audio tab and on a second line', async () => {
+    for (const internal of [true, false]) {
+        const p = phone()
+        const number = '12025550144'
+        const expected = internal ? number : '+' + number
+        p.orm = {async searchCount(model, domain) {
+            assert.equal(model, 'connect.telnyx.exten')
+            assert.equal(domain[0][2], number)
+            return Number(internal)
+        }}
+        const destinations = []
+        p.userAgent = {newCall(options) {
+            destinations.push(options.destinationNumber)
+            return {id: destinations.length, options}
+        }}
+        p._resolveCaller = () => {}
+        global.document = {getElementById: id => ({id})}
+        await p.prepareCall({phone: number})
+        assert.deepEqual(destinations, [expected])
+        Object.assign(p.session, {accepted: true, held: true, mute() {}})
+        Object.assign(p.state, {showSecondDial: true, secondNumber: number, isHeld: true})
+        await p._dialSecond()
+        assert.deepEqual(destinations, [expected, expected])
+    }
+})
+
+test('a failed or cleared phone edit cannot dial the previous value', async () => {
+    for (const value of ['501', false]) {
+        const widget = formWidget(false, false)
+        const input = {value: '502'}
+        const currentTarget = {closest: () => ({querySelector: () => input})}
+        const pending = widget._onClickCallButton({preventDefault() {}, currentTarget})
+        widget.props.record.data.phone = value
+        await pending
+        assert.deepEqual(widget.requests, [])
+    }
+})
+
+test('an unverified long number cannot reach the local or remote dialer', async () => {
+    for (const owner of [false, true]) {
+        const p = phone()
+        const actions = []
+        p.peers = {owner, command: () => actions.push('remote')}
+        p.state.health.status = 'ready'
+        p.makeCall = () => actions.push('local')
+        p.notifyError = () => actions.push('warning')
+        p.orm = {async searchCount() { throw Error('offline') }}
+        await p.prepareCall({phone: '12025550144'})
+        assert.deepEqual(actions, ['warning'])
+        p.orm.searchCount = async () => true
+        const pending = p.prepareCall({phone: '12025550144'})
+        p.state.phoneNumber = '102'
+        await pending
+        assert.deepEqual(actions, ['warning'])
+        await p.prepareCall({phone: '12025550144'})
+        assert.deepEqual(actions, ['warning', owner ? 'local' : 'remote'])
+    }
 })

@@ -240,9 +240,11 @@ class ScheduledCall(models.Model):
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
             telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at,
             telnyx_attempt_at=attempted_at, started_at=attempted_at))
-        self.env['connect.channel'].create(dict(
+        channel = self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))
+        # A scheduled attempt may never receive a TeXML completion callback.
+        call._mark_cost(channel)
         return call.id
 
     def _attempts(self, attempts):
