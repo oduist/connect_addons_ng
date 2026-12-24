@@ -283,6 +283,7 @@ class TelnyxWhatsappSender(models.Model):
             }
         # Telnyx requires the sender's messaging profile for numbers without SMS.
         profile = self.sudo().messaging_profile_id
+        self.env['connect.telnyx.sms.dispatch']._reserve_wizard(self.env.context.get('telnyx_single'))
         try:
             response = client.messages.whatsapp(
                 from_=self.number,

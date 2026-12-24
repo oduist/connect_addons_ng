@@ -175,6 +175,8 @@ class SendSMS(models.TransientModel):
                 item.update(state='canceled', failure_type='sms_optout')
             # Native Retry only changes the state. Keep exclusions on this route.
             item['telnyx_route'] = {
+                'use_exclusion_list': self.use_exclusion_list,
+                'lists': self.mailing_id.contact_list_ids.ids if 'mailing_id' in self._fields else [],
                 'composer': self.id,
                 'mailing': self.mailing_id.id if 'mailing_id' in self._fields else False,
                 'excluded': item['state'] != 'outgoing',
@@ -210,6 +212,6 @@ class SendSMS(models.TransientModel):
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:
             return self._send_telnyx_attachments(number)
-        self.env['connect.message'].send(
+        self.env['connect.message'].with_context(telnyx_single=self).send(
             number, self.body, self.res_id, self.res_model,
             None if self.telnyx_pool else self.outgoing_callerid, telnyx_pool=self.telnyx_pool)

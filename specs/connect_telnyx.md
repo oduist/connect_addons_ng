@@ -3040,3 +3040,10 @@ An ambiguous scheduled deletion keeps the event and spending reservation for rev
 Use native phone validation for national numbers, including applicant and payment fields. Only one provider-dispatched Call shortcut is needed when Twilio is installed.
 
 WhatsApp inventory archives missing linked senders. A mismatched submitted body cannot approve a local draft.
+
+The private dispatch table also reserves a saved wizard by model and ID
+before individual sends and assistant calls. No address or content is
+needed for that guard. Batch dispatch rechecks native exclusions and list
+membership in the fresh consent transaction. A signed campaign failure
+retains or restores an excluded error row linked to the original trace
+so native SMS Marketing Retry can re-evaluate the recipient.

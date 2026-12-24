@@ -238,3 +238,7 @@ changes the text while you are composing a message, review the updated
 preview before sending.
 
 A missing WhatsApp sender retained for configuration is unavailable until it reappears during sync. Check the approved message text after syncing a template. The payment’s saved country applies to its phone number.
+
+If a send or assistant call was interrupted, check Telnyx before starting
+over. Each saved SMS, WhatsApp, RCS or assistant call dialog can submit
+only once. Opening a new dialog starts a separate request.

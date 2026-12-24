@@ -99,7 +99,7 @@ class TelnyxRcsComposer(models.TransientModel):
         if self.sms_fallback and not (self.sms_fallback_from or '').strip():
             raise ValidationError(
                 'Set the fallback sender number or disable the SMS fallback.')
-        self.rcs_agent_id.send_rcs(
+        self.rcs_agent_id.with_context(telnyx_single=self).send_rcs(
             recipient=self.phone,
             body=self.body,
             res_model=self.res_model,

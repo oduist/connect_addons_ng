@@ -175,6 +175,7 @@ class TelnyxRcsAgent(models.Model):
                 'from': sms_fallback_from,
                 'text': body or '',
             }
+        self.env['connect.telnyx.sms.dispatch']._reserve_wizard(self.env.context.get('telnyx_single'))
         try:
             response = client.messages.rcs.send(**kwargs)
             message = response.data

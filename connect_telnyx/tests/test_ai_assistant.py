@@ -2,7 +2,8 @@
 import base64
 from unittest.mock import MagicMock, patch
 
-from odoo.exceptions import AccessError, ValidationError
+from odoo import SUPERUSER_ID, api
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
@@ -621,6 +622,24 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             request.assert_not_called()
         self.assertTrue(wizard.exists())
 
+    def test_ai_call_wizard_replay_does_not_redial(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550136'})
+        try:
+            with patch.object(Settings, '_telnyx_api_request', return_value={'call_sid': 'v3:accepted'}) as send:
+                with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                    wizard.action_call()
+                    raise RuntimeError('Rollback after acceptance')
+                with self.assertRaisesRegex(UserError, 'Check this request'):
+                    wizard.action_call()
+                send.assert_called_once()
+        finally:
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
+                    ('sms_uuid', '=', 'wizard:%s:%s' % (wizard._name, wizard.id))]).unlink()
+
     def test_ai_call_wizard_uses_texml_connection_endpoint(self):
         # The wizard dials through the number application, whatever
         # applications the database already contains.
@@ -1195,8 +1214,11 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
             for receipt in ({}, {'data': None}, {'id': 42}, {'id': 'wrong', 'To': '+12025550137'},
                             {'errors': ['rejected'], 'data': {'CallSid': 'wrong'}}):
                 request.return_value = receipt
+                fresh = self.env[wizard._name].create({
+                    'assistant': self.assistant.id, 'caller_id': caller.id,
+                    'partner': partner.id, 'to_number': partner.mobile})
                 with self.assertRaisesRegex(ValidationError, 'not confirmed'):
-                    wizard.action_call()
+                    fresh.action_call()
             self.assertEqual(request.call_count, 5)
         self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'wrong')]))
 

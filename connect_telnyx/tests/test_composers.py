@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, api
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import new_test_user
 from odoo.tests import tagged
 
@@ -42,6 +42,31 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def _composer(self, channel, **values):
         return self.env[f'connect.telnyx.{channel}_composer'].with_user(self.employee).with_context(
             active_model='res.partner', active_id=self.contact.id, default_phone=self.contact.phone).create(values)
+
+    def test_replaying_a_saved_wizard_after_lost_transaction_submits_once(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        whatsapp = self._composer('whatsapp', template_id=self.template.id)
+        whatsapp._onchange_template()
+        rcs = self._composer('rcs', body='Review', sms_fallback=False)
+        sms = self.env['sms.composer'].with_user(self.employee).create({
+            'composition_mode': 'numbers', 'numbers': self.contact.phone, 'body': 'Pickup'})
+        for wizard, send, action in (
+                (sms, self.sdk.messages.send, sms.action_send_sms),
+                (whatsapp, self.sdk.messages.whatsapp, whatsapp.action_send_whatsapp),
+                (rcs, self.sdk.messages.rcs.send, rcs.action_send_rcs)):
+            send.return_value.data = SimpleNamespace(id='accepted-' + wizard._name.replace('.', '-'),
+                                                     media=[], errors=[])
+            try:
+                with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                    action()
+                    raise RuntimeError('Transaction conflict after carrier acceptance')
+                with self.assertRaisesRegex(UserError, 'Check this request'):
+                    action()
+                send.assert_called_once()
+            finally:
+                with self.registry.cursor() as cr:
+                    api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
+                        ('sms_uuid', '=', 'wizard:%s:%s' % (wizard._name, wizard.id))]).unlink()
 
     def test_contact_shortcuts_require_a_connect_account(self):
         settings = self.env['connect.settings']
@@ -330,6 +355,70 @@ class TestTelnyxComposers(TelnyxTestCommon):
             'name': 'Collection', 'subject': 'Pickup', 'mailing_type': 'sms',
             'body_plaintext': 'Pickup today', 'sms_force_send': False,
             'mailing_model_id': self.env.ref('base.model_res_partner').id})
+
+    def test_odoo_blacklist_updated_after_queueing(self):
+        mailing = self._marketing_campaign()
+        mailing.use_exclusion_list = True
+        mailing.action_send_sms(res_ids=self.contact.ids)
+        row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
+        self.assertEqual(row.state, 'outgoing')
+        self.env['phone.blacklist'].sudo().add(self.contact.phone)
+        row.send()
+        self.sdk.messages.send.assert_not_called()
+        self.assertEqual(row.state, 'error')
+
+    def test_list_unsubscribe_after_queueing(self):
+        mailing = self._marketing_campaign()
+        audience = self.env['mailing.list'].create({'name': 'Pickup news'})
+        contact = self.env['mailing.contact'].create({
+            'name': 'Subscriber', 'phone': self.contact.phone, 'list_ids': [(4, audience.id)]})
+        mailing.write({'mailing_model_id': self.env.ref('mass_mailing.model_mailing_list').id,
+                       'contact_list_ids': [(4, audience.id)]})
+        mailing.action_send_sms(res_ids=contact.ids)
+        row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
+        self.assertEqual(row.state, 'outgoing')
+        contact.subscription_ids.opt_out = True
+        row.send()
+        self.sdk.messages.send.assert_not_called()
+        self.assertEqual(row.state, 'error')
+
+    def _retry_after_delivery_failure(self, vacuum, opt_out=False):
+        mailing = self._marketing_campaign()
+        mailing.write({'mailing_domain': repr([('id', '=', self.contact.id)]), 'use_exclusion_list': True})
+        queue = self.env['sms.sms'].sudo()
+        send = self.sdk.messages.send
+        send.side_effect = [SimpleNamespace(data=SimpleNamespace(id=sid, errors=[], media=[]))
+                            for sid in ('first-try', 'next-try')]
+        mailing.action_send_sms()
+        first = queue.search([('mailing_id', '=', mailing.id)]).ensure_one()
+        first.send()
+        receipt = self.messages.search([('message_sid', '=', 'first-try')]).ensure_one()
+        with self.assertRaises(UserError):
+            receipt.with_user(self.employee).copy()
+        if vacuum:
+            first.unlink()
+        self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)._telnyx_receive({'data': {
+                'event_type': 'message.finalized', 'payload': {
+                    'id': 'first-try', 'to': [{'status': 'delivery_failed'}]}}})
+        self.assertEqual(receipt.status, 'failed')
+        with self.assertRaises(UserError):
+            receipt.with_user(self.employee).copy()
+        if opt_out:
+            self.env['phone.blacklist'].sudo().add(self.contact.phone)
+        mailing.action_retry_failed_sms()
+        mailing.action_send_sms()
+        queue.search([('mailing_id', '=', mailing.id)]).send()
+        self.assertEqual(send.call_count, 1 if opt_out else 2)
+
+    def test_late_failure_campaign_retry(self):
+        self._retry_after_delivery_failure(False)
+
+    def test_late_failure_campaign_retry_after_vacuum(self):
+        self._retry_after_delivery_failure(True)
+
+    def test_late_failure_campaign_retry_after_vacuum_respects_blacklist(self):
+        self._retry_after_delivery_failure(True, opt_out=True)
 
     def test_campaign_retry_cannot_repeat_an_unconfirmed_submission(self):
         # A shared test cursor would roll back the reservation with the

@@ -191,3 +191,8 @@ a reserved identifier or send an excluded row through another provider.
 The **Reconcile early Telnyx delivery receipts** scheduled action checks
 signed sent, final and read results that arrived before Odoo saved the message ID.
 It retries matching for up to one hour. It does not send messages.
+
+Odoo checks active phone exclusions and mailing list subscriptions again
+before dispatch. A confirmed delivery failure remains eligible for Retry
+in SMS Marketing after queue cleanup. Its failure marker cannot send a
+message directly. Queue receipts cannot be duplicated.
