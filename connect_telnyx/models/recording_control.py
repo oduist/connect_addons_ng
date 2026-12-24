@@ -7,7 +7,7 @@ from urllib.parse import quote
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 ADMIN = 'connect.group_admin'
@@ -193,7 +193,7 @@ class RecordingChannel(models.Model):
             result = self.env['connect.settings'].sudo()._telnyx_api_request(
                 'POST', path + '.json', payload=data, form=True, timeout=7)
             rid = result.get('sid') or ''
-            confirmed = bool(result.get('call_sid') == sid and UUID.fullmatch(rid)
+            confirmed = bool(not has_errors(result) and result.get('call_sid') == sid and UUID.fullmatch(rid)
                              and (start or rid == previous)
                              and result.get('status') == ('in-progress' if start else 'stopped'))
         except (UserError, ValueError, TypeError, AttributeError):

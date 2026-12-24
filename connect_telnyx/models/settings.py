@@ -13,7 +13,7 @@ from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
@@ -860,8 +860,7 @@ class Settings(models.Model):
         if profile_id:
             try:
                 client.messaging_profiles.update(
-                    profile_id, webhook_url=webhook_url,
-                    whitelisted_destinations=['*'])
+                    profile_id, webhook_url=webhook_url)
                 if reviewed:
                     self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
@@ -877,8 +876,7 @@ class Settings(models.Model):
                 self.sudo().set_param(
                     'telnyx_messaging_profile_id', profile.id)
                 client.messaging_profiles.update(
-                    profile.id, webhook_url=webhook_url,
-                    whitelisted_destinations=['*'])
+                    profile.id, webhook_url=webhook_url)
                 return profile.id
         profile = client.messaging_profiles.create(
             name='Odoo Connect',
@@ -932,6 +930,12 @@ class Settings(models.Model):
         if exten:
             if exten.model == 'connect.telnyx.queue':
                 raise ValidationError('Dial the queue extension directly from your phone instead of click-to-call.')
+            if exten.model == 'connect.telnyx.mailbox':
+                raise ValidationError('Dial the mailbox extension directly from your phone.')
+            if exten.model == 'connect.telnyx.callflow':
+                version = exten._stored_dst().sudo().published_version_id
+                if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
+                    raise ValidationError('Dial the call flow extension directly from your phone.')
             number = exten.number
         else:
             number = strip_number(digits)
@@ -951,9 +955,11 @@ class Settings(models.Model):
                 if company and company != obj.company_id:
                     raise ValidationError('Choose a phone that belongs to the company of this document.')
                 company = obj.company_id
-        if (obj and res_model == 'res.partner' and not exten and not voice
+        if (obj and res_model in ('res.partner', 'crm.lead') and not exten and not voice
                 and not digits.startswith(('+', '00')) and len(digits) > MAX_EXTEN_LEN and obj.country_id):
-            number = obj._phone_format(number=digits, country=obj.country_id, raise_exception=True)
+            number = obj._phone_format(number=digits, country=obj.country_id)
+            if not number:
+                raise ValidationError('Check the phone number and country before calling.')
         if voice:
             company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):
@@ -1063,6 +1069,8 @@ class Settings(models.Model):
             response = self._telnyx_api_request(
                 'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
                 payload=payload, **request_options) or {}
+            if voice and has_errors(response):
+                return False
             channel_sid = (response.get('sid')
                            or (response.get('data') or {}).get('sid'))
         except (UserError, requests.RequestException, AttributeError, ValueError):

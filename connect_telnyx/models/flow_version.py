@@ -104,7 +104,7 @@ class FlowVersion(models.Model):
 
     def _validate_document(self, flow, graph, layout):
         check_shape(graph, layout)
-        issues = graph_errors(graph)
+        issues, queue_extensions = [], set()
         for node in graph:
             kind = node['type']
             if kind in RESOURCES and (kind != 'menu' or node.get('ref')):
@@ -112,6 +112,8 @@ class FlowVersion(models.Model):
                 if not resource:
                     issues.append({'node': node['id'], 'message': 'Choose an available resource in this company.'})
                     continue
+                if kind == 'extension' and resource.model == 'connect.telnyx.queue':
+                    queue_extensions.add(node['id'])
             if kind in ('contact', 'number'):
                 number = resource.phone_sanitized if kind == 'contact' else node.get('number')
                 if not self._outgoing(number):
@@ -120,7 +122,7 @@ class FlowVersion(models.Model):
         if any(n['type'] not in ('start', 'form') for n in graph) and not self.env[
                 'connect.settings'].sudo().get_param('telnyx_verify_requests'):
             issues.append({'node': 'start', 'message': 'Enable Telnyx signature verification before publishing.'})
-        return issues
+        return graph_errors(graph, queue_extensions) + issues
 
 
 class FlowDesigner(models.Model):

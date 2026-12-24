@@ -261,6 +261,11 @@ Use an international destination outside this account's DID list.
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
 
+In preview, digits in a mixed menu simulate keypad input. Enter
+`speech:2` to test someone saying “2”. An extension that routes to a
+queue counts toward the limit of one queue per path. Dial a queue,
+mailbox or interactive diagram directly from a registered phone.
+
 ## Check extension routes
 
 Choose a valid pattern or an exact extension. Duplicating a numeric extension

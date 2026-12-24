@@ -199,6 +199,10 @@ class Channel(models.Model):
                   or params.get('CallerId') or existing.caller)
         called = params.get('Called') or params.get('To') or existing.called
         destination = params.get('To') or existing.to or called
+        if (existing.technical_direction == 'outbound-api' and existing.called
+                and '@' in (called or '') and '@' not in existing.called):
+            # The callback leg targets the operator, not the business destination.
+            called = existing.called
         if '*97*' in (called or '') or '*97*' in (destination or ''):
             called = existing.called if existing and '*97*' not in (existing.called or '') else False
             destination = called

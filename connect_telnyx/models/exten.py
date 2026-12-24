@@ -190,7 +190,7 @@ class Exten(models.Model):
 
     def _matches_number(self, number):
         pattern = self._number_pattern()
-        return bool(pattern and pattern.match(number))
+        return bool(pattern and pattern.fullmatch(number))
 
     @api.constrains('model', 'res_id')
     def _check_destination_available(self):

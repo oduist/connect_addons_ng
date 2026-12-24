@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 import qrcode
 
 from odoo import api, fields, models, tools
+from .utils import complete_page, has_errors
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
@@ -291,8 +292,8 @@ class Device(models.Model):
     def _find_credential(self):
         result = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'telephony_credentials', params={'filter[name]': self.reference}, timeout=10)
-        rows = result.get('data')
-        if not isinstance(rows, list) or len(rows) > 1 or (result.get('meta') or {}).get('total_pages', 1) > 1:
+        rows = result.get('data') if not has_errors(result) else None
+        if not isinstance(rows, list) or len(rows) > 1 or not complete_page(result, rows):
             raise UserError('Check the credential in Telnyx before revoking this phone.')
         if not rows:
             return False

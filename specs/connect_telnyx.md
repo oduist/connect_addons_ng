@@ -2962,3 +2962,13 @@ all WhatsApp variables at send time.
 
 Batch SMS uses Odoo's composer and queue through the Telnyx transport
 described in [ADR-132](decisions/132-telnyx-batch-sms.md).
+
+## Routing and provider confirmations
+
+Match the complete extension before dialing. Keep the business destination
+on outbound callbacks, including bare SIP addresses. Contact and lead
+numbers use their own country. A confirmed queue or group answer is
+registered once when the winning leg completes. Preview distinguishes
+key presses from speech. Explicit provider errors invalidate device,
+recording, order and WhatsApp call confirmations. Sync updates existing
+messaging webhooks without changing destination permissions.

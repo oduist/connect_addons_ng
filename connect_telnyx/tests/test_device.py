@@ -340,6 +340,10 @@ class TestTelnyxDevice(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.phone.action_revoke()
         self.phone._change(claimed_at=fields.Datetime.now() - timedelta(minutes=2))
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [], 'errors': ['busy']}):
+            with self.assertRaises(UserError):
+                self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'review')
         row = {'name': self.phone.reference, 'id': 'recovered', 'resource_id': 'connection:unknown'}
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [row]}):
             with self.assertRaises(UserError):

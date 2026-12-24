@@ -27,6 +27,13 @@ def callback_url(base, path):
     return urljoin((base or '').rstrip('/') + '/', path.lstrip('/'))
 
 
+def has_errors(response):
+    if not isinstance(response, dict):
+        return True
+    return any(isinstance(item, dict) and (item.get('errors') or item.get('error'))
+               for item in (response, response.get('data')))
+
+
 def complete_page(response, items):
     """Accept unpaginated lists and a single complete page of results."""
     if not isinstance(response, dict) or 'meta' not in response:

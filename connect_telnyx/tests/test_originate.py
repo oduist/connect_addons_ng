@@ -52,6 +52,23 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         self._originate(captured, number='020 7946 0001', res_model='res.partner', res_id=partner.id)
         self.assertIn('+442079460001', str(captured))
 
+    def test_invalid_local_number_never_becomes_a_dial_target(self):
+        partner = self.env['res.partner'].create({'name': 'US', 'country_id': self.env.ref('base.us').id})
+        captured = {}
+        with self.assertRaises(ValidationError):
+            self._originate(captured, number='23456', res_model='res.partner', res_id=partner.id)
+        self.assertFalse(captured)
+
+    def test_lead_and_agenda_use_the_lead_country(self):
+        if 'crm.lead' not in self.env:
+            self.skipTest('CRM is optional')
+        lead = self.env['crm.lead'].create({
+            'name': 'UK', 'country_id': self.env.ref('base.uk').id, 'phone': '020 7946 0001'})
+        captured = {}
+        self._originate(captured, number='020 7946 0001', res_model='crm.lead', res_id=lead.id)
+        self.assertIn('+442079460001', str(captured))
+        self.assertEqual(self.caller._agenda_party(lead)[1], '+442079460001')
+
     def test_queue_requires_live_call_sid(self):
         queue = self.env['connect.telnyx.queue'].create({'name': 'Support', 'direct_agents': [(4, self.caller.id)]})
         self.env['connect.telnyx.exten'].create({'number': '8454', 'dst': f'connect.telnyx.queue,{queue.id}'})
@@ -99,6 +116,12 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             [('sid', '=', 'call-sid-test')])
         self.assertEqual(len(channel), 1)
         self.assertEqual(channel.called, '+15559998888')
+
+        for prefix in ('sip:', ''):
+            uri = prefix + 'client-telnyx_originate@sip.telnyx.com'
+            values = channel._map_telnyx_params({'CallSid': channel.sid, 'To': uri, 'Direction': 'outbound-api'})
+            self.assertEqual(values['called'], '+15559998888')
+            self.assertEqual(values['to'], uri)
 
     def _recover_number_app(self, *, missing=False):
         self._grant_group(self.caller.user, 'connect.group_user')

@@ -72,14 +72,22 @@ class QueueCall(models.Model):
     def register_call(self, channel, params):
         call = channel.call.sudo()
         step = call.telnyx_queue_step or {}
+        groups = call.telnyx_group_steps or {}
+        group_id = next((key for key, value in groups.items() if value.get('answer_sid')), None)
+        if group_id:
+            step = groups[group_id]
+        elif call.telnyx_queue_state != 'answered':
+            return super().register_call(channel, params)
         winner = step.get('answer_sid')
-        if winner and call.telnyx_queue_state == 'answered':
+        if winner:
             # Parent and losing devices may finish before the winning SIP leg.
-            # Only register when the confirmed answer is in the ledger.
             if step.get('registered') or not call.channels.filtered(
                     lambda leg: leg.sid == winner and leg.status == 'completed'):
                 return
-            call.telnyx_queue_step = dict(step, registered=True)
+            if group_id:
+                call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
+            else:
+                call.telnyx_queue_step = dict(step, registered=True)
         return super().register_call(channel, params)
 
     def _match_call_records(self):
@@ -139,6 +147,8 @@ class QueueCall(models.Model):
                 return
             self.write({'telnyx_queue_state': 'answered',
                         'telnyx_queue_agent': channel.called_pbx_user.id})
+        if not step.get('answer_sid') and self.telnyx_queue_agent == channel.called_pbx_user:
+            self.telnyx_queue_step = dict(step, answer_sid=channel.sid)
         if (channel.status == 'completed' and self.telnyx_queue_agent == channel.called_pbx_user
                 and channel.write_date and (not self.telnyx_queue_last_active
                                             or channel.write_date > self.telnyx_queue_last_active)):

@@ -103,7 +103,7 @@ def spoken_choice(value):
     return value.strip().casefold().rstrip('.!?').rstrip()
 
 
-def graph_errors(graph):
+def graph_errors(graph, queue_extensions=()):
     """Check all components. Converging branches are allowed."""
     nodes = {node['id']: node for node in graph}
     issues = []
@@ -178,7 +178,7 @@ def graph_errors(graph):
         if key in seen or key not in nodes:
             continue
         seen.add(key)
-        if nodes[key]['type'] == 'queue':
+        if nodes[key]['type'] == 'queue' or key in queue_extensions:
             issue(nodes[key], 'A call can enter only one queue.')
         pending.extend(nodes[key]['exits'].values())
     return issues

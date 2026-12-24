@@ -60,6 +60,11 @@ class TestTelnyxExtensions(TelnyxTestCommon):
         self.assertFalse(self.extensions.new({'number': '['})._matches_number('123'))
         self.assertTrue(self.extensions.new({'number': '+12[34]'})._matches_number('+123'))
 
+    def test_alternatives_match_the_whole_extension(self):
+        line = self.extensions.new({'number': '810|811'})
+        for number in ('810', '811', '8109', '8119'):
+            self.assertEqual(line._matches_number(number), len(number) == 3)
+
     def test_upgrade_repairs_missing_and_stale_links_idempotently(self):
         menu_line = self.extensions.create({'number': '8373', 'dst': f'connect.telnyx.texml,{self.menu.id}'})
         self.employee.telnyx_exten = False

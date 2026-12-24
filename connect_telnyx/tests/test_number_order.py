@@ -195,6 +195,24 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(self.posts[0][1]['customer_reference'], second.reference)
         self.assertEqual(self.posts[0][1]['phone_numbers'], [{'phone_number': n} for n in self.phones])
 
+    def test_conflicting_order_receipts_never_settle_or_repeat_purchase(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        result = self.result(order, ['success', 'success'])
+        self.payment_result = {'data': result, 'errors': ['conflict']}
+        order._send_claimed()
+        self.assertEqual(order.state, 'review')
+        self.assertTrue(all(order.line_ids.mapped('reserved_phone')))
+        order._change(carrier_id=result['id'])
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=self.payment_result):
+            order.action_reconcile()
+        self.assertEqual(order.state, 'review')
+        self.found = [result]
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertEqual(len(self.posts), 1)
+
     def test_rechecking_a_settled_partial_order_cannot_reopen_it(self):
         order = self.cart()
         self.confirm(order)

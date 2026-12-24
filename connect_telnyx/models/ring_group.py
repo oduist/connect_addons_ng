@@ -149,7 +149,8 @@ class RingGroup(models.Model):
         if key != str(step['index']) and ('previous' not in step or key != str(step['previous'])):
             return hangup()
         if key == str(step['index']) and request.get('DialCallStatus') == 'completed':
-            group._save_step(call, {'finished': True, 'answered_parent': request['CallSid']})
+            group._save_step(call, {'finished': True, 'answered_parent': request['CallSid'],
+                                    'answer_sid': request.get('DialCallSid')})
             call._telnyx_confirm_dial_answer()
             return hangup()
         if not dial_outcome(request) or call._telnyx_dial_ended(request.get('CallSid')):

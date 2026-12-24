@@ -101,7 +101,8 @@ class Agenda(models.Model):
                 break
         if number:
             try:
-                country = partner.country_id.code or self.env.company.country_id.code
+                country = (obj.country_id.code if obj._name == 'crm.lead' else False)
+                country = country or partner.country_id.code or self.env.company.country_id.code
                 number = self._telnyx_normal_number(number, country or None)
             except ValidationError:
                 number = ''
