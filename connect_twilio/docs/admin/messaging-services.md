@@ -33,7 +33,7 @@ runs in US1. Plan a maintenance window and a rollback before you change
 where Twilio processes SMS. The Connect region also affects Voice. A move
 of the sender itself leaves the Voice region and Odoo settings unchanged.
 
-1. In US1, open **Twilio Settings → Routing** with the correct account
+1. In US1, open **Twilio → Configuration → Settings → Routing** with the correct account
    and Auth Token. Choose **Phone number · SMS processing region** or
    **Short code · SMS processing region**. Select a synchronized number,
    or enter the SC SID and country. Select the destination region and
@@ -77,6 +77,10 @@ Connect never sends a second message through another region.
    a destination-specific alphanumeric sender type you can limit the read
    to one country. Other countries keep their current state. Clear the
    filter to refresh all destinations.
+
+![Sender Pool listing phone numbers, a short code, a channel and alphanumeric senders](../images/sender-pool.png)
+
+*Check the Capabilities and In pool columns for the sender you intend to use.*
 
 Reopen services under **Twilio → Messages → Messaging Services**.
 Use **Read from Twilio** to discard local edits and reload the service options.
@@ -132,6 +136,10 @@ network failure, read the service or find it by name before retrying.
 
 See [Twilio Messaging Services](https://www.twilio.com/docs/messaging/services)
 and the [Service resource](https://www.twilio.com/docs/messaging/api/service-resource).
+
+![Review of a delivery callback change that keeps the current inbound routing](../images/service-callbacks.png)
+
+*To receive delivery updates without moving incoming traffic, check that the review keeps the current inbound route.*
 
 ## Send through a service
 
@@ -259,7 +267,7 @@ fallback sender. Register and launch the agent with Twilio first. Use
 account, region, webhook verification and inbound routes before enabling it.
 A mixed service requires a fixed or selected sender for ordinary SMS.
 
-1. Select the service on **Twilio Settings → Messaging Services**.
+1. Select the service on **Twilio → Configuration → Settings → Messaging Services**.
    Optionally pin a fallback phone in this pool. It must support the
    requested transport. Otherwise Twilio selects a fallback sender.
 2. If useful, enable **Allow RCS typing indicators** separately. This
@@ -274,6 +282,10 @@ A mixed service requires a fixed or selected sender for ordinary SMS.
 4. Verify one RCS device and one fallback device with the carrier before
    rollout. Compare the sender and the status for the same Message SID.
    Check inbound button replies in the original document.
+
+![Reply via RCS showing a pickup template, order number A142 and separate RCS and SMS previews](../images/rcs-template.png)
+
+*Check both previews with a sample order number. The fallback text should make sense even without the RCS button.*
 
 This flow is for immediate individual messages. Clear scheduling,
 shortening and Feedback before choosing RCS. Availability, transport,

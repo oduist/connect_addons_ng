@@ -1,7 +1,8 @@
 # S3 Recording Storage
 
-Store Twilio call recordings in your own AWS S3 bucket instead of Twilio's
-cloud. You own the retention policy, and Twilio stops billing you for storage.
+Store new Twilio call recordings in your own AWS S3 bucket and set the
+retention policy there. Review your AWS storage and access charges before
+switching.
 
 ## How it works
 
@@ -26,11 +27,7 @@ Two consequences worth knowing before you start:
 | Recording player | Audio streams from your bucket. Once a lifecycle rule deletes a file, the player says **Recording expired** and the transcript and summary are kept. |
 | Transcription | OpenAI transcription reads the audio from S3, so summaries keep working after the switch. |
 
-S3 storage is part of the **Twilio** module (`connect_twilio`); there is no
-separate module to install. It adds no models of its own: it extends
-`connect.settings` and `connect.recording`, and subclasses the core media
-controller. The `boto3` Python package is needed on the Odoo server only once
-S3 storage is used.
-
-See [S3 Storage Setup](s3-recording-storage-setup.md) for the step-by-step, and
-ADR-060 for the design.
+S3 support is included in `connect_twilio`. Install `boto3` on the Odoo
+server if you use it. Follow [S3 storage setup](s3-recording-storage-setup.md)
+for the AWS policy, Twilio credentials and playback checks. For audio tracks,
+redaction or transcripts, see [Recordings](admin/recordings.md).

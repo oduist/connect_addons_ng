@@ -1,14 +1,15 @@
 # Messaging (SMS, MMS, WhatsApp and RCS)
 
-Twilio provides the SMS, MMS, WhatsApp and RCS implementation of the core
-`connect.message` ledger. When a user's **message provider** is `twilio`,
-`connect.message.send()` dispatches to the Twilio API; otherwise it falls through
-to another installed messaging provider.
+Open **Connect → Twilio → Messages** to review delivery, configure inbound
+routing and manage senders. With several providers installed, choose
+Twilio as the user's messaging provider under **Connect → Users**.
 
-Messaging screens live under **Connect ▸ Twilio ▸ Messages**.
-
-For RCS, see [service configuration](admin/messaging-services.md#rcs-for-this-company)
-and [sending with automatic fallback](user/messages.md#rcs-and-automatic-fallback).
+- Use [Messaging Services](admin/messaging-services.md) for sender pools,
+  scheduled delivery and RCS with SMS or MMS fallback.
+- Review [messaging consent](admin/messaging-consent.md) when a recipient
+  opts out. For US carrier requirements, check [registrations](admin/us-registrations.md).
+- See [Content templates](admin/content.md) for rich messages and
+  [Sending and checking messages](user/messages.md) for the operator workflow.
 
 ## Sending SMS
 
@@ -57,6 +58,10 @@ the same account, SID and service. A mask alone never authorizes matching,
 deletion or another remote modification. Review an unconfirmed submission
 at Twilio. The manual SID matching action is unavailable for these sends.
 
+![Messaging Service with the Offer SMS redaction option and the delivery callback settings](images/sms-redaction.png)
+
+*Enable this option on the appropriate service before asking operators to request redaction.*
+
 ### Odoo phone exclusions
 
 Connect checks active entries in Odoo's phone blacklist for SMS, MMS and
@@ -77,14 +82,14 @@ list to WhatsApp identities.
 ### WhatsApp senders
 
 Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Senders**
-(`connect.whatsapp_sender`). Administrators can use **Settings → Import →
-WhatsApp senders** to review and import senders. Use **Settings → Routing**
+(`connect.whatsapp_sender`). Administrators can use **Twilio → Configuration → Settings → Import →
+WhatsApp senders** to review and import senders. Use **Twilio → Configuration → Settings → Routing**
 to publish the messaging callbacks or voice application independently.
 The sender must be online and available in the active Twilio account.
 
-![WhatsApp sender form](images/whatsapp-sender-form.png)
+![Online WhatsApp sender with its linked phone number, quality rating and business profile](images/whatsapp-sender-form.png)
 
-*A WhatsApp sender — number, status, business profile and the default-sender flag.*
+*Check the linked number and sender status before assigning it. The public profile appears on the right.*
 
 | Field | Description |
 |-------|-------------|
@@ -108,7 +113,7 @@ Business Account (WABA) for later numbers. For the [Senders API](https://www.twi
 configure the active account Auth Token. The sender response omits the
 account SID. Connect checks ownership using the authenticated account.
 
-1. Enable **Manage WhatsApp senders** under **Twilio Settings → WhatsApp**.
+1. Enable **Manage WhatsApp senders** under **Twilio → Configuration → Settings → WhatsApp**.
 2. Open **WhatsApp Senders → New**. Enter the phone in international
    format, the existing WABA ID, the display name and SMS or voice verification.
    Check the phone is available for registration and can receive the code.
@@ -143,7 +148,7 @@ XE is known.
 
 ### Typing and estimates
 
-Under **Twilio Settings → WhatsApp**, select v3 or v2 only if available on
+Under **Twilio → Configuration → Settings → WhatsApp**, select v3 or v2 only if available on
 your account. The default is disabled. [WhatsApp typing](https://www.twilio.com/docs/whatsapp/api/typing-indicators-resource)
 marks the message as read. Operators must explicitly choose the action.
 Automatic fallback to another API version is disabled.
@@ -158,7 +163,7 @@ This lookup does not submit a bid or send a campaign.
 
 Manage under **Connect ▸ Twilio ▸ Messages ▸ Content Templates**
 (`connect.message_content_template`). For existing templates choose
-**Settings → Import → Content templates**. Import refreshes approval metadata
+**Twilio → Configuration → Settings → Import → Content templates**. Import refreshes approval metadata
 and leaves local content and drafts in place. Activate the corresponding
 Odoo language before importing an unavailable language.
 
@@ -222,7 +227,7 @@ never recorded here. Availability also depends on Twilio and the country.
 See [WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling).
 Use **Call via WhatsApp** on the incoming message to retain the sender.
 The **WhatsApp Call** action next to a phone number uses the employee's
-preferred or default sender (see [Making and Receiving Calls](../Core/user/calls.md)).
+preferred or default sender (see [Calling on WhatsApp](user/messages.md#replying-and-calling-on-whatsapp)).
 
 For direct WebRTC calls, enable **WhatsApp calls from the dial pad** on the
 **Messages** tab of Twilio settings. Enable request verification, use a public
@@ -281,7 +286,7 @@ and its default values before resuming message delivery.
 
 ## WhatsApp locations
 
-For a US1 company, open **Twilio Settings → WhatsApp**. Enable request
+For a US1 company, open **Twilio → Configuration → Settings → WhatsApp**. Enable request
 verification, then opt into **WhatsApp location sharing** only if the
 company may receive, store and send precise coordinates. It is off by
 default. Other companies retain their own choice. Disabling it stops new
@@ -302,7 +307,7 @@ Manual reconciliation of an uncertain send using a name alone is disabled.
 
 ## Message tools and retention
 
-Open **Twilio Settings → Messages** as administrator. Search by sender,
+Open **Twilio → Configuration → Settings → Messages** as administrator. Search by sender,
 destination, or send date. Choose one UTC date or an inclusive range.
 Either end can be left open. **Search messages** shows at most 50 SIDs
 with the UTC send time, direction and status. Narrow the filters to find
@@ -328,6 +333,10 @@ enter its **Candidate Message SID** on the Odoo receipt and choose
 pending delivery events. It sends nothing. Check scheduled sends, templates
 and Feedback enrollment separately in Twilio. A fetched message alone
 cannot establish those options.
+
+![Unconfirmed SMS with a Candidate Message SID field and Match existing send button](images/unconfirmed-send.png)
+
+*Match an existing send only when you can identify one Twilio message for this receipt. Matching sends no new message.*
 
 During an automatic database retry, Connect reuses the acknowledgment
 of a matching synchronous request. A changed request stops for review.
