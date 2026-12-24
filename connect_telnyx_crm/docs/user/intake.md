@@ -28,3 +28,6 @@ The tab appears only for eligible calls and recordings you can open.
 Changing the contact's company can remove the intake from this tab.
 It uses the latest eligible call, even if an earlier call finished
 processing later. A private conversation stays on its recording.
+
+If a customer calls from a mobile, the assistant records that number
+on the new lead and keeps the contact's main phone unchanged.

@@ -1750,8 +1750,24 @@ class TelnyxAIAssistant(models.Model):
                 return {"ok": False, "error": "crm_not_available"}
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
-            if company and lead and lead.company_id != company:
+            # Unscoped calls also use the newest open phone match. A later
+            # lead must not receive notes from a different case or contact.
+            if ((company and lead and lead.company_id != company)
+                    or (call and call.lead and call.lead != lead)
+                    or (lead and lead.partner_id and (
+                        (partner and lead.partner_id != partner)
+                        or (call and call.partner and lead.partner_id != call.partner)))):
                 return {"ok": False, "error": "company_record_required"}
+            # The CRM bridge only binds routed calls. Without a binding,
+            # both phone columns and both international formats must agree.
+            if not company and lead and call and not call.lead:
+                numbers = [phone, phone.lstrip('+')]
+                if Lead.search_count([
+                    ('company_id', 'in', [False, Lead.env.company.id]), ('active', '=', True),
+                    '|', ('stage_id', '=', False), ('stage_id.is_won', '=', False),
+                    '|', ('phone_normalized', 'in', numbers), ('mobile_normalized', 'in', numbers),
+                ], limit=2) > 1:
+                    return {"ok": False, "error": "company_record_required"}
             if not lead:
                 lead = Lead.create({
                     "name": title,
@@ -1787,6 +1803,10 @@ class TelnyxAIAssistant(models.Model):
                 "partner_id": partner.id if partner else False,
                 "partner_phone": phone,
             })
+        # Pin the first successful result before another case can become
+        # the newest phone match on a retry of the same tool.
+        if call and not call.ticket:
+            call.ticket = ticket
         if note:
             call._post_voice_note(tool_name, ticket, escape(note))
         return {"ok": True, "ticket_id": ticket.id}

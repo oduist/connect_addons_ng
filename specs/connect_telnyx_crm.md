@@ -22,7 +22,9 @@ the same response. Calendar is optional and contributes its own relation.
 Before a routed voice upsert can post a note, reject ambiguous contacts
 or open leads in the route company, a different existing call lead, and
 conflicts between the matched contact, call and lead. Include phone and
-mobile matches. Leave unscoped calls on the existing lookup path.
+mobile matches. For unscoped calls, the Telnyx assistant checks the
+standard lookup against any linked lead and contact. Multiple open
+matches without a linked lead stop the write.
 
 For a routed incoming call, reject a conflicting root SID and a connected
 child Dial before passing the upsert to CRM. A missed Dial remains eligible.
@@ -32,3 +34,8 @@ unassigned company-scoped call only when the assistant, remote phone
 and company match. Apply the same exact international digits with or
 without the leading plus sign to phone and mobile at both lookup and
 link time. Keep other provider and CRM matching rules unchanged.
+
+During `upsert_crm_lead` only, suppress the standard `crm.lead._inverse_phone`
+write to the contact. The lead keeps the calling number even when the
+match came from the contact's mobile. Preserve the normal inverse on
+subsequent manual edits.

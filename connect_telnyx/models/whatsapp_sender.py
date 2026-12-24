@@ -10,6 +10,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .ai_results import IDENTIFIER
 from .flow_graph import E164
 from .message import sdk_receipt
 from .settings import format_connect_response
@@ -31,6 +32,8 @@ class TelnyxWhatsappSender(models.Model):
     # Core identifiers
     number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
     phone_number_id = fields.Char(string='Phone Number ID', index=True, readonly=True)
+    messaging_profile_id = fields.Char('Messaging Profile ID', readonly=True, copy=False,
+                                       groups='connect.group_admin')
     waba_id = fields.Char(string='Business Account ID', readonly=True)
     status = fields.Char(readonly=True)
 
@@ -100,11 +103,18 @@ class TelnyxWhatsappSender(models.Model):
             profile = response.get('data') if isinstance(response, dict) and not response.get('errors') else None
             if not isinstance(profile, dict):
                 raise ValidationError('Invalid WhatsApp profile response.')
+            if self.phone_number_id and profile.get('phone_number_id', self.phone_number_id) != self.phone_number_id:
+                raise ValidationError('Unexpected WhatsApp phone number ID.')
             # Omitted fields are unknown. Only an explicit empty value clears one.
             values = {'profile_' + key: profile[key] for key in
                       ('about', 'address', 'description', 'email', 'website') if key in profile}
             if any(value is not None and not isinstance(value, str) for value in values.values()):
                 raise ValidationError('Invalid WhatsApp profile values.')
+            if 'profile_id' in profile:
+                sid = profile['profile_id']
+                if sid is not None and (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid)):
+                    raise ValidationError('Invalid WhatsApp messaging profile ID.')
+                values['messaging_profile_id'] = sid or False
             if values:
                 self.with_context(skip_telnyx_sync=True).write(values)
         except Exception as e:
@@ -148,6 +158,9 @@ class TelnyxWhatsappSender(models.Model):
                 # Respect local no_sync flag: skip updating this record
                 if rec.no_sync:
                     continue
+                if (rec.phone_number_id != (vals['phone_number_id'] or False)
+                        or rec.waba_id != (vals['waba_id'] or False)):
+                    vals['messaging_profile_id'] = False
                 rec.with_context(skip_telnyx_sync=True).write(vals)
                 debug(self, 'Updated a WhatsApp sender {}'.format(rec.number))
             else:
@@ -263,12 +276,15 @@ class TelnyxWhatsappSender(models.Model):
                 'type': 'text',
                 'text': {'body': body or ''},
             }
+        # Telnyx requires the sender's messaging profile for numbers without SMS.
+        profile = self.sudo().messaging_profile_id
         try:
             response = client.messages.whatsapp(
                 from_=self.number,
                 to=recipient,
                 whatsapp_message=whatsapp_message,
                 type='WHATSAPP',
+                **({'messaging_profile_id': profile} if profile else {}),
             )
             message = response.data
         except Exception as e:
@@ -287,7 +303,7 @@ class TelnyxWhatsappSender(models.Model):
 
         # Create connect.message record mirroring ConnectMessage.send
         try:
-            receipt = sdk_receipt(message, 'WHATSAPP', self.number, recipient)
+            receipt = sdk_receipt(message, 'WHATSAPP', self.number, recipient, profile)
         except ValidationError:
             if raise_on_error:
                 raise

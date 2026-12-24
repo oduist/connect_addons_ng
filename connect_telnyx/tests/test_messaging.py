@@ -818,6 +818,45 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             self.wa.write({'profile_about': False})
             self.assertEqual(api.call_args.kwargs['payload'], {'about': ''})
 
+    def test_whatsapp_without_sms_uses_synced_sender_profile_for_replies(self):
+        from telnyx.types.message_whatsapp_response import Data
+
+        customer = '+12025550147'
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'ordinary-sms')
+        line = {'phone_number': self.wa.number, 'phone_number_id': 'wa-line', 'waba_id': 'business'}
+        profile = {'phone_number_id': 'wa-line', 'profile_id': 'wa-profile'}
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self._page(line), {'data': profile}]):
+            self.senders.sync()
+        self.assertFalse(self.wa.number_id)
+        self.assertEqual(self.wa.messaging_profile_id, 'wa-profile')
+        self.env['connect.message']._create_telnyx_inbound({
+            'message_type': 'WhatsApp', 'from_number': customer, 'status': 'received',
+            'to_number': self.wa.number, 'message_sid': 'wa-external-inbound'})
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            send = api.return_value.with_options.return_value.messages.whatsapp
+            send.return_value.data = Data(id='wa-external-outbound')
+            receipt = self.wa.send_whatsapp(customer, 'Reply')
+            self.assertEqual(send.call_args.kwargs['messaging_profile_id'], 'wa-profile')
+            self.assertEqual(receipt.telnyx_sms_profile_sid, 'wa-profile')
+            send.return_value.data = Data(id='wa-conflict', messaging_profile_id='ordinary-sms')
+            self.assertFalse(self.wa.send_whatsapp(customer, 'Another reply', raise_on_error=False))
+        with patch.object(Settings, '_telnyx_api_request') as api:
+            api.return_value = {'data': dict(profile, phone_number_id='other', profile_id='other-profile')}
+            self.wa._fetch_profile()
+            self.assertEqual(self.wa.messaging_profile_id, 'wa-profile')
+            api.return_value = {'data': dict(profile, profile_id='new-profile')}
+            self.wa._fetch_profile()
+            self.assertEqual(self.wa.messaging_profile_id, 'new-profile')
+            api.return_value = {'data': dict(profile, profile_id=None)}
+            self.wa._fetch_profile()
+            self.assertFalse(self.wa.messaging_profile_id)
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                {'data': profile}, self._page(dict(line, waba_id='other-business')), {'data': {}}]):
+            self.wa._fetch_profile()
+            self.assertEqual(self.wa.messaging_profile_id, 'wa-profile')
+            self.senders.sync()
+            self.assertFalse(self.wa.messaging_profile_id)
+
     def test_template_submission_needs_a_matching_receipt(self):
         self.draft.waba_id = 'business'
         with patch.object(Settings, '_telnyx_api_request') as api:

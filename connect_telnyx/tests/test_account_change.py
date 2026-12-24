@@ -248,8 +248,9 @@ class TestAccountChange(TelnyxTestCommon):
 
     def test_wizard_sync_archives_a_ported_number_even_for_key_rotation(self):
         numbers = self.env['connect.telnyx.number'].with_context(telnyx_switch_account=True)
+        app = self.env.ref('connect_telnyx.texml_reject')
         ported = numbers.create({'phone_number': '+15550000003', 'sid': 'old-ported',
-                                 'destination': 'texml', 'texml': self.domain.application.id})
+                                 'destination': 'texml', 'texml': app.id})
         self.inventory.clear()
         self.env['ir.config_parameter'].sudo().set_param(
             'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
@@ -257,7 +258,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertTrue(ported.exists())
         self.assertFalse(ported.active)
         self.assertFalse(ported.sid)
-        self.assertEqual(ported.texml, self.domain.application)
+        self.assertEqual(ported.texml, app)
 
     def test_only_settled_partial_orders_allow_switching(self):
         order = self.env[ORDER]._new_order('purchase', 'US', 'local', 2, {})

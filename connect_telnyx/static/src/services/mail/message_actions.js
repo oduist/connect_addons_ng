@@ -48,6 +48,6 @@ messageActionsRegistry
     .add("telnyx-sms-reply", replyAction(
         _t("SMS Reply"), "fa fa-mail-reply", 120, "sms.composer", _t("Send Message")))
     .add("telnyx-whatsapp-reply", replyAction(
-        _t("WhatsApp Reply"), "fa fa-whatsapp", 121, "connect.telnyx.whatsapp_composer", _t("Send WhatsApp Message")))
+        _t("WhatsApp Reply via Telnyx"), "fa fa-whatsapp", 121, "connect.telnyx.whatsapp_composer", _t("Send WhatsApp Message via Telnyx")))
     .add("telnyx-rcs-reply", replyAction(
         _t("RCS Reply"), "fa fa-commenting-o", 122, "connect.telnyx.rcs_composer", _t("Send RCS Message")))

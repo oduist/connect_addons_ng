@@ -258,14 +258,13 @@ class OrderLifecycle(models.Model):
         progress = dict(self.child_progress or {})
         existing = {line.phone: line for line in self.line_ids}
         items = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}
-        pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
-        if not pending and len(existing) < self.quantity:
-            # More children may appear after the first fulfillment.
-            if not self._apply_result(self._lookup(settings)):
+        # A child waiting for documents must not hide a later delivery.
+        # Check each known child once before rereading an incomplete parent.
+        if (len(existing) < self.quantity and len(self.child_refs) < self.quantity
+                and all(ref in progress for ref in self.child_refs)):
+            if not self._apply_result(self._lookup(settings), collecting=True):
                 raise UserError('Recheck the original special request in the carrier portal.')
-            pending = [ref for ref in self.child_refs if ref not in progress]
-        if not pending:
-            return
+        pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
         pending.sort(key=lambda ref: progress.get(ref, {}).get('checks', 0))
         changes = {}
         for ref in pending[:4]:
@@ -428,8 +427,7 @@ class OrderNumber(models.Model):
         if (not self.preview_at or self.preview_at < fields.Datetime.now() - timedelta(minutes=10)
                 or any(self[k] != v for k, v in plan.items())):
             raise UserError('Review the current routing again before applying changes.')
-        if voice and (not number.destination or not number[number.destination]
-                      or (number.destination == 'user' and not number.user._telnyx_can_ring(self.company_id))):
+        if voice and not number._voice_destination_ready(self.company_id):
             raise UserError('Set an available inbound destination on this number first.')
         target = self.voice_target if voice else self.profile_target
         if not target or target == (self.voice_before if voice else self.profile_before):

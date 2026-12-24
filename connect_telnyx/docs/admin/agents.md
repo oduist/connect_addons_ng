@@ -305,11 +305,13 @@ are stored in Odoo and published by automatic sync and **Push to Telnyx**.
 - **Register Call Request** is always available to save the qualified reason,
   context, and agreed next step as an internal note on the current call.
 - **Enable CRM Tools** allows creation/update of an open CRM lead when CRM is
-  installed. For calls routed to a company, Odoo checks the number before
-  adding a note. If several contacts or open leads match, or the records
-  disagree, check the lead manually.
+  installed. Check the lead manually if another open lead now matches the
+  number or if the contact has changed. A call without a routing company
+  does not automatically link a new lead through this tool.
 - **Enable Helpdesk Tools** allows creation/update of a ticket when Helpdesk is
-  installed.
+  installed. The first successful request links the ticket to the call.
+  If a newer ticket takes its place in phone lookup, Odoo stops the
+  update. Check the linked ticket before following up.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
   `connect_hindsight` module. Shared assistants skip history on all calls.

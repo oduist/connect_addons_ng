@@ -50,6 +50,10 @@ Sync button on the list views):
   back to Telnyx. Only edited fields are sent. Clearing a field also
   clears it in Telnyx. Mark one sender as **Default**. Users may have a
   personal sender (Connect > Users > Telnyx WhatsApp Sender).
+  After upgrading, sync **WhatsApp Senders** again to import each
+  number's messaging profile. Numbers without SMS capability need this
+  profile for WhatsApp. If the business account or phone number ID
+  changes, sync again before sending.
 - **WhatsApp Templates** are synced with their Meta approval status.
   New templates (body text with `{{1}}`-style variables) can be created
   in Odoo and submitted for approval with one click.
@@ -58,8 +62,8 @@ Sync button on the list views):
   identify exactly one draft. Review duplicates before syncing.
   If submission is unconfirmed, sync templates and check the account
   before submitting again.
-- Sending: the WhatsApp **Message** button on phone fields, the
-  *WhatsApp Reply* action on chatter messages, or the composer wizard.
+- Send with the **Telnyx** WhatsApp button on phone fields, the
+  **WhatsApp Reply via Telnyx** action on chatter messages, or the composer.
   Freeform messages require an inbound receipt on the same WhatsApp sender
   within 24 hours. An entry created by an employee cannot open a window.
   Outside the window, select an approved template for that sender's account.
