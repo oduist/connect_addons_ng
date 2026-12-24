@@ -13,6 +13,7 @@ from odoo import fields, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_telnyx.models.number_order import INTERNAL
 from odoo.addons.connect_telnyx.tests.common import TelnyxTestCommon
 from odoo.addons.connect_telnyx.wizard.account_change import TelnyxAccountChange
@@ -34,9 +35,8 @@ def configure(env, public_key):
     settings.set_param('telnyx_account_sid', ACCOUNT)
     settings.set_param('telnyx_verify_requests', True)
     settings.set_param('telnyx_website_connection', CONNECTION)
-    config = env['ir.config_parameter'].sudo()
-    config.set_param('connect.api_url', 'https://odoo.example.test/')
-    config.set_param('connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
+    set_system_param(env, 'connect.api_url', 'https://odoo.example.test/')
+    set_system_param(env, 'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
     numbers = env['connect.telnyx.number'].sudo()
     app = numbers.get_number_app(create_if_missing=False)
     if not app:
