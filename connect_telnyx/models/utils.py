@@ -16,6 +16,20 @@ REGISTRATION_BUDGET = 0.8
 DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
 
 
+def complete_page(response, items):
+    """Accept unpaginated lists and a single complete page of results."""
+    if not isinstance(response, dict) or 'meta' not in response:
+        return True
+    meta = response['meta']
+    if not isinstance(meta, dict):
+        return False
+    page = meta.get('page_number', 1)
+    pages = meta.get('total_pages', 1)
+    total = meta.get('total_results', len(items))
+    return (all(type(v) is int for v in (page, pages, total)) and page == 1
+            and (pages == 1 or pages == 0 and not items) and total == len(items))
+
+
 def dial_outcome(request):
     """Only explicit child failures can continue a live call."""
     parent = request.get('CallStatus')

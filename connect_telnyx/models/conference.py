@@ -6,6 +6,8 @@ from urllib.parse import quote
 from odoo import api, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .consultation import complete_participants
+
 
 LEG = re.compile(r'[a-zA-Z0-9_:=+-]{1,512}')
 GUESTS = 4
@@ -51,8 +53,8 @@ class HostedConference(models.Model):
             result = settings._telnyx_api_request('GET', self._participant_path(), timeout=5)
         except UserError:
             raise UserError('Could not verify the conference. Refresh participants.') from None
-        members = result.get('participants') if isinstance(result, dict) else None
-        if not isinstance(members, list) or result.get('next_page_uri') or len(members) > GUESTS + 2:
+        members = complete_participants(result)
+        if members is None or len(members) > GUESTS + 2:
             raise UserError('The conference participant list is incomplete.')
         parties = {}
         for member in members:

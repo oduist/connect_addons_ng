@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from odoo import fields
@@ -56,6 +57,8 @@ class TestNumberPort(TelnyxTestCommon):
             return {'data': [self.check]}
         if method == 'GET' and path in ('porting_orders', 'phone_numbers'):
             rows = ([self.order] if self.exists else []) if path == 'porting_orders' else self.inventory
+            if path == 'porting_orders' and params['params'].get('include_phone_numbers') != 'true':
+                rows = [dict(row, phone_numbers=None) for row in rows]
             return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
         if (method, path) == ('GET', 'porting_orders/case-120'):
             return {'data': deepcopy(self.order)}
@@ -219,6 +222,17 @@ class TestNumberPort(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.reviewed().action_submit_port()
         self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
+
+    def test_neutralization_removes_unsubmitted_port_documents(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('loa')
+        wizard.document = b'JVBERi0xLjQ='
+        self.env.flush_all()
+        self.env.cr.execute((Path(__file__).parents[1] / 'data' / 'neutralize.sql').read_text())
+        self.env.invalidate_all()
+        self.assertFalse(wizard.exists())
+        self.assertTrue(self.port.exists())
 
     def test_documents_and_windows(self):
         self.enable()

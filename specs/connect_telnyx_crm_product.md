@@ -8,13 +8,17 @@ Refresh the lead’s cached list when a receipt is queued. Only the server creat
 
 The wizard binds the reviewed product, normalized phone, lead, company, seller, price, media, message,
 sender, agent, profile and API URL together. Five minutes after Check Device, or after a change, require
-review again. Explicit channel permission and a locked, single-use wizard precede a committed receipt.
+review again. Editing the offer clears the stored review, so a plain
+RCS device check cannot renew it. Explicit channel permission and a locked, single-use wizard precede a committed receipt.
 The post-commit callback checks permissions, dispatch conditions and current catalog values again.
 It sends one [RCS message](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
 or the explicitly chosen SMS. No cross-channel retry. An uncertain receipt needs manual reconciliation.
 Reject explicit addressing conflicts on submission and signed delivery updates.
 Do not bind a reused provider ID or a failed submission. On small screens the
 same access-filtered receipts appear as cards in the lead's embedded kanban.
+
+Recognize ASCII RCS channel names case-insensitively for both replies
+and delivery callbacks. Keep the profile and address checks unchanged.
 
 On signed message.received the bridge accepts a bounded base64-encoded or decoded suggestion containing
 a server-generated choice signature. Only the first matching answer from the same subscriber and

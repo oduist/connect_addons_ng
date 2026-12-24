@@ -180,7 +180,9 @@ class Message(models.Model):
     def _telnyx_receive(self, event):
         data = event.get('data') if isinstance(event, dict) else None
         payload = data.get('payload') if isinstance(data, dict) else None
-        if isinstance(payload, dict) and data.get('event_type') == 'message.received' and payload.get('type') == 'RCS':
+        channel = payload.get('type') if isinstance(payload, dict) else None
+        is_rcs = isinstance(channel, str) and channel.isascii() and channel.upper() == 'RCS'
+        if is_rcs and data.get('event_type') == 'message.received':
             body = payload.get('body')
             suggestion = body.get('suggestion_response') if isinstance(body, dict) else None
             value = suggestion.get('postback_data') if isinstance(suggestion, dict) else None
@@ -202,7 +204,8 @@ class Message(models.Model):
                         or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
                     return ''
                 try:
-                    check_message_destination(payload, offer.message_type.upper(), offer.from_number,
+                    receipt = dict(payload, type='RCS') if is_rcs else payload
+                    check_message_destination(receipt, offer.message_type.upper(), offer.from_number,
                                               offer.to_number, delivery=True)
                 except ValidationError:
                     return ''

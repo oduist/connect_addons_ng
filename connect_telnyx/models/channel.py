@@ -146,6 +146,14 @@ class Channel(models.Model):
                 status not in CALL_END_STATUSES or (status == before and generic['duration'] <= current.duration)
                 or (before == 'completed' and status != 'completed')))
             or (status in progress and progress.get(before, -1) > progress[status])))
+        if (not replay and status == before and status in CALL_END_STATUSES and current.call
+                and all(leg.status in CALL_END_STATUSES for leg in current.call.channels)):
+            # A longer final duration corrects the ledger without registering
+            # the same outcome again. Only the root measures the whole call.
+            current.duration = generic['duration']
+            if not current.parent_channel and not current.parent_sid:
+                current.call.duration = current.duration
+            replay = True
         leg = current if replay else self.process_channel_event(generic)
         if (not replay and not leg.parent_sid and not leg.call and not leg.sudo().telnyx_origin_company_id
                 and generic['caller_pbx_user_id'] and generic['technical_direction'] == 'inbound'):

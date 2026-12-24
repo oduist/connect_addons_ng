@@ -11,6 +11,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect.models.settings import debug
 from .flow_graph import E164
+from .message import sdk_receipt
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -288,10 +289,15 @@ class TelnyxWhatsappSender(models.Model):
             return False
 
         # Create connect.message record mirroring ConnectMessage.send
+        try:
+            receipt = sdk_receipt(message, 'WHATSAPP', self.number, recipient)
+        except ValidationError:
+            if raise_on_error:
+                raise
+            return False
+
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
-        errors = getattr(message, 'errors', None) or []
-        error = errors[0] if errors else None
         msg_vals = {
             'message_type': 'WhatsApp',
             'to_number': recipient,
@@ -301,9 +307,7 @@ class TelnyxWhatsappSender(models.Model):
             'partner': partner.id if partner else False,
             'res_model': res_model,
             'res_id': res_id,
-            'status': 'sent',
-            'error_code': getattr(error, 'code', None) if error else False,
-            'error_message': getattr(error, 'title', None) if error else False,
+            **receipt,
             'message_sid': message.id,
         }
         msg = messages.with_context({}).sudo().create(msg_vals)

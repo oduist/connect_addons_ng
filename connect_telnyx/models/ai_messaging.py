@@ -26,7 +26,7 @@ def identifier(value):
 
 def resource(response, sid):
     data = response.get('data', response) if isinstance(response, dict) else None
-    if not isinstance(data, dict) or data.get('id') != sid:
+    if not isinstance(data, dict) or response.get('errors') or data.get('errors') or data.get('id') != sid:
         raise ValidationError('Telnyx returned an unexpected resource. Review the connection.')
     return data
 

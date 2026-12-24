@@ -86,6 +86,9 @@ setting. It has its own schedule, time limits and exits.
   remembers the last offer between calls. **Longest idle** and **Fewest
   answered** use answered queue calls in the retained history. **Random**
   shuffles eligible agents.
+- An offline employee does not prevent another attempt with a reachable
+  employee. If Telnyx repeats an offer, Odoo rings only phones selected
+  for that attempt that are still eligible.
 - **Paused agents** excludes those employees from future offers. An existing
   offer can still be answered. Do Not Disturb also skips the employee.
 - Capacity includes ringing callers. Overflow and timeout can use different

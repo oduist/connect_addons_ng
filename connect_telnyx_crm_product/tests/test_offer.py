@@ -194,6 +194,17 @@ class TestTelnyxOffers(TransactionCase):
             wizard._submit_offer(receipt.id)
         self.assertFalse(self.requests)
 
+    def test_plain_device_check_cannot_refresh_an_old_offer_review(self):
+        wizard = self.composer()
+        wizard.action_check_device()
+        wizard.telnyx_offer = False
+        wizard.action_check_device()
+        wizard.telnyx_offer = True
+        wizard.offer_consent = True
+        with self.assertRaises(ValidationError):
+            wizard._queue_offer()
+        self.assertFalse(self.requests)
+
     def test_selection_bounds_and_review_are_enforced(self):
         self.features = {'features': ['RICHCARD_CAROUSEL']}
         extras = [self._variant('Item %s' % index).id for index in range(10)]
@@ -238,6 +249,7 @@ class TestTelnyxOffers(TransactionCase):
                              'postback_data': base64.b64decode(token).decode().replace('details', 'yes')}}}]:
             self.signed._telnyx_receive({'data': dict(event['data'], payload=dict(payload, **override))})
         self.assertFalse(receipt.telnyx_offer_reply)
+        payload['type'] = 'rcs'
         self.signed._telnyx_receive(event)
         self.assertEqual(receipt.telnyx_offer_reply, 'details')
         payload['body']['suggestion_response']['postback_data'] = answers[2]['reply']['postback_data']
@@ -309,7 +321,7 @@ class TestTelnyxOffers(TransactionCase):
         finish(self.signed, messaging_profile_id='other')
         finish(self.signed, type='SMS')
         self.assertEqual(receipt.status, 'queued')
-        finish(self.signed)
+        finish(self.signed, type='rCs')
         self.assertEqual(receipt.status, 'delivered')
         finish(self.signed, to=[{'phone_number': self.phone, 'status': 'delivery_failed'}])
         self.assertEqual(receipt.status, 'delivered')

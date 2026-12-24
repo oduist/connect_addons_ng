@@ -58,6 +58,21 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             self.assistant.action_push_to_telnyx()
         self.assertEqual(paths, ['ai/assistants', 'ai/assistants/new-assistant'])
 
+    def test_publish_requires_confirmation_for_the_expected_assistant(self):
+        for response in ({}, {'data': []}, {'id': 'another'},
+                         {'data': {'id': self.assistant.sid}, 'errors': ['partial']},
+                         {'data': {'version_id': 'next', 'errors': ['partial']}}):
+            with self.subTest(response=response), patch.object(Settings, '_telnyx_api_request', return_value=response):
+                with self.assertRaises(ValidationError):
+                    self.assistant.action_push_to_telnyx()
+                self.assertEqual(self.assistant.sid, 'assistant-test')
+                self.assertFalse(self.assistant.last_sync_at)
+        self.assistant.sid = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'version_id': 'new'}):
+            with self.assertRaises(ValidationError):
+                self.assistant.action_push_to_telnyx()
+        self.assertFalse(self.assistant.sid)
+
     def test_sync_restores_number_app_without_phone_numbers(self):
         self.number_app.unlink()
         numbers = self.env['connect.telnyx.number']

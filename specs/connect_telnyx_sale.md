@@ -12,7 +12,9 @@ The [assistant endpoint](connect_telnyx.md) authenticates the per-assistant
 tool token and supplies the Telnyx call control header. `_sales_leg` requires
 a bound installation, signature verification, one live signed inbound parent
 channel, a live Telnyx call, the expected assistant, an explicit matching
-route company and consistent caller. Protected, forwarded and employee calls
+route company and consistent caller. If the call has a recorded root SID,
+it must match the signed leg. A conflicting root invalidates pending and
+approved requests even if the old leg remains live. Protected, forwarded and employee calls
 are excluded. A closed assistant conversation or employee takeover
 blocks an outstanding approval even while the parent leg is still live.
 No caller-supplied company or language is accepted.

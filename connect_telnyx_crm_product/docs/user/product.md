@@ -16,7 +16,8 @@ every photo, label and price. Your note applies to the whole selection.
   variants travel together. The complete text can contain up to 1,600 characters.
 - **SMS Fallback** is optional. Only enable it with permission for SMS and a verified sender.
   If the check explicitly finds no RCS, the wizard offers SMS only. An inconclusive result blocks sending.
-- Review the channel, confirm permission and send within five minutes. Check again after edits.
+- Review the channel, confirm permission and send within five minutes. Check again after edits,
+  even if you restore the original product or note.
   Carrier charges may apply, especially for multi-part SMS.
 
 Moving a lead to another company hides the previous company's receipts.

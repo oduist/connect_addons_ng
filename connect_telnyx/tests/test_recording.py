@@ -103,6 +103,18 @@ class TestTelnyxRecording(TelnyxTestCommon):
                       debug_record.message)
         self.assertNotIn('X-Amz-Signature', debug_record.message)
 
+    def test_voicemail_retries_preserve_duration_only_for_same_recording(self):
+        event = {'CallSid': self.channel.sid, 'RecordingSid': 'vm-first', 'RecordingStatus': 'completed'}
+        deliver = self.call.on_telnyx_vm_recording_status
+        deliver(dict(event, RecordingDuration='17'))
+        for retry in (event, dict(event, RecordingDuration='0')):
+            deliver(retry)
+            self.assertEqual(self.call.voicemail_duration, 17)
+        deliver(dict(event, RecordingSid='vm-second'))
+        self.assertEqual(self.call.voicemail_duration, 0)
+        deliver(dict(event, RecordingSid='vm-second', RecordingDuration='9'))
+        self.assertEqual(self.call.voicemail_duration, 9)
+
     def test_call_status_debug_redacts_recording_url(self):
         signed_url = (
             'https://example.test/call.mp3?X-Amz-Signature=call-secret'

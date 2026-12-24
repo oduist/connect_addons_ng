@@ -389,6 +389,35 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.call_ids)
         self.assertTrue(all(c.args[0] == 'GET' for c in self.provider.call_args_list))
 
+    def test_failed_conversation_poll_preserves_due_event_refresh(self):
+        self.submit(self.event)
+        self.provider.side_effect = [dict(self.pending, status='failed'), ValidationError('Unavailable')]
+        with patch.object(fields.Datetime, 'now', return_value=self.when + timedelta(minutes=5)), \
+                patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'):
+            self.assertFalse(self.env['connect.call'].telnyx_sync_ai_conversations_batch())
+        self.assertEqual(self.event.state, 'failed')
+        self.assertEqual(self.provider.call_args.args[1], 'ai/conversations')
+
+    def test_partial_conversation_and_message_lists_are_rejected(self):
+        calls = self.env['connect.call']
+        self.provider.return_value = {'data': [{'id': 'partial'}], 'errors': ['pending']}
+        with patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
+                patch.object(type(self.Events), '_sync_due'), \
+                patch.object(type(calls), '_telnyx_sync_ai_conversation') as sync:
+            self.assertFalse(calls.telnyx_sync_ai_conversations_batch())
+            sync.assert_not_called()
+        self.provider.return_value = {'data': [{'role': 'user', 'content': 'Partial'}], 'errors': ['pending']}
+        self.assertIsNone(calls._telnyx_ai_messages('partial'))
+
+    def test_malformed_conversation_does_not_skip_later_rows(self):
+        calls = self.env['connect.call']
+        self.provider.return_value = {'data': [None, {'id': 'valid'}]}
+        with patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
+                patch.object(type(self.Events), '_sync_due'), \
+                patch.object(type(calls), '_telnyx_sync_ai_conversation', return_value=False) as sync:
+            self.assertTrue(calls.telnyx_sync_ai_conversations_batch())
+            sync.assert_called_once_with({'id': 'valid'})
+
     def test_opt_out_list_marks_existing_sms_for_normal_cancellation(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_messaging_profile_id', 'sms-default')

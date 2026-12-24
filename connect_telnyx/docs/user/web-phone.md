@@ -5,6 +5,12 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+In **Contacts**, press Enter to call the single matching contact or dial
+a number you entered. If several names match, select the person first.
+When the phone is hidden, **Hang up** beside the phone icon ends the
+active line. If another tab controls the call, the button opens the phone
+panel so you can check which tab has control.
+
 If you change **Dialing country** while Odoo checks the number, the phone
 discards the previous result. Check the country and press **Call** again.
 

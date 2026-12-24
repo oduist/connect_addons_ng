@@ -98,6 +98,17 @@ class TestTelnyxInventory(TelnyxTestCommon):
                     self.settings.telnyx_confirm_sync(when, signature, 'apply')
             sync.assert_not_called()
 
+    def test_route_changed_after_confirmation_stops_did_updates(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            plan = self.settings._telnyx_sync_snapshot()
+            numbers = self.settings._telnyx_reviewed_settings(plan).env['connect.telnyx.number']
+            for field in ('connection_id', 'messaging_profile_id'):
+                with patch.dict(self.remote['phone_numbers'][0], {field: 'another-service'}):
+                    with self.assertRaisesRegex(ValidationError, 'routing changed'):
+                        numbers.sync()
+            update.assert_not_called()
+
     def test_incomplete_inventory_never_applied(self):
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'data': [], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 10}}):

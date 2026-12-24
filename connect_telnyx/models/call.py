@@ -468,6 +468,9 @@ class Call(models.Model):
                 duration = max(0, int(params.get('RecordingDuration') or 0))
             except (TypeError, ValueError):
                 return True
+            if rid == channel.call.telnyx_voicemail_recording_id:
+                # Retries may omit the duration or report a provisional zero.
+                duration = max(duration, channel.call.voicemail_duration)
             channel.call.write({
                 'voicemail_url': '/connect/voicemail/%d' % channel.call.id,
                 'voicemail_duration': duration,
@@ -544,6 +547,8 @@ class Call(models.Model):
         for number in range(1, 11):
             response = settings._telnyx_api_request(
                 'GET', path, params={'page[number]': number, 'page[size]': 100}, timeout=8)
+            if isinstance(response, dict) and response.get('errors'):
+                return None
             rows = response.get('data') if isinstance(response, dict) else response
             if not isinstance(rows, list) or len(rows) > 100 or not all(isinstance(m, dict) for m in rows):
                 return None
@@ -782,16 +787,26 @@ class Call(models.Model):
         if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False
         self.env['connect.telnyx.scheduled_call']._sync_due()
-        response = settings._telnyx_api_request(
-            'GET', 'ai/conversations', params={
-                'metadata->telnyx_conversation_channel': 'eq.phone_call',
-                'limit': limit,
-                'order': 'last_message_at.desc',
-            })
-        conversations = response.get('data', response)
+        # A failed conversation poll must not roll back scheduled events
+        # already refreshed or canceled remotely in this cron transaction.
+        try:
+            response = settings._telnyx_api_request(
+                'GET', 'ai/conversations', params={
+                    'metadata->telnyx_conversation_channel': 'eq.phone_call',
+                    'limit': limit,
+                    'order': 'last_message_at.desc',
+                })
+        except ValidationError:
+            logger.warning('Could not fetch Telnyx conversations')
+            return False
+        if isinstance(response, dict) and response.get('errors'):
+            return False
+        conversations = response.get('data') if isinstance(response, dict) else response
         if not isinstance(conversations, list):
             return False
         for conversation in conversations:
+            if not isinstance(conversation, dict):
+                continue
             try:
                 with self.env.cr.savepoint():
                     recording = self._telnyx_sync_ai_conversation(conversation)

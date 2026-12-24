@@ -53,6 +53,16 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertEqual(self.check(), DENIED)
         self.assertFalse(self.lookup()['ok'])
 
+    def test_replaced_root_leg_revokes_approval(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'v3:replacement'
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.lookup()['ok'])
+        self.assertEqual(self.check(), DENIED)
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.check(), DENIED)
+
     def test_decline_revoke_and_no_retry(self):
         self.assertEqual(self.approve(), 'approved')
         self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')

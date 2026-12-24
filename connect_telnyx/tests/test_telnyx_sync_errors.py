@@ -38,6 +38,14 @@ class TestTelnyxSyncErrors(TransactionCase):
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect_telnyx.provisioning_binding', cls.Settings._telnyx_installation_key())
 
+    def setUp(self):
+        super().setUp()
+        # The account and outbound profile are resolved before messaging sync.
+        self.startPatcher(patch.object(type(self.Settings), '_ensure_telnyx_account_sid', return_value='test'))
+        self.startPatcher(patch.object(type(self.Settings), '_ensure_telnyx_outbound_voice_profile',
+                                       return_value='test-profile'))
+        self.startPatcher(patch.object(type(self.Settings), '_check_telnyx_outbound_destinations', return_value=True))
+
     def test_not_authorized_maps_to_friendly_error(self):
         # A 403 raised anywhere in the sync (here: the first sub-step) must
         # surface as a clear ValidationError, not a raw Odoo traceback.

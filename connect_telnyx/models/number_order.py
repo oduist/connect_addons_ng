@@ -498,13 +498,20 @@ class NumberOrder(models.Model):
             if status not in ('pending', 'success', 'failure'):
                 return False
             rows = _order_rows(data, self)
+            known = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}
             if (rows is None or not set(rows).issubset(self.line_ids.mapped('phone'))
+                    or any(known.get(item['id'], phone) != phone for phone, item in rows.items())
                     or any(line.carrier_id and line.phone in rows and rows[line.phone]['id'] != line.carrier_id
                            for line in self.line_ids)):
                 return False
             for line in self.line_ids:
-                item = rows.get(line.phone) or {}
-                outcome = item.get('status') or ('failure' if status == 'failure' else 'pending')
+                item = rows.get(line.phone)
+                if not item:
+                    # A batch failure cannot settle an omitted number or release its lock.
+                    if not line.carrier_status:
+                        line.with_context(telnyx_order_internal=INTERNAL).write({'carrier_status': 'pending'})
+                    continue
+                outcome = item['status']
                 if line.carrier_status in ('success', 'failure') and outcome != line.carrier_status:
                     continue
                 values = {'carrier_status': outcome, 'carrier_id': item.get('id') or line.carrier_id,
@@ -611,7 +618,7 @@ class NumberOrder(models.Model):
             return
         if comment:
             order._log('comment_notice', event_id=data['id'])
-        elif order.state in POLL:
+        elif order.state in POLL and (order.state != 'partial' or order.next_check):
             order._log('callback', event_id=data['id'])
             order._change(next_check=fields.Datetime.now(), checks=0)
 

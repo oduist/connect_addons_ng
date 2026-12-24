@@ -228,6 +228,12 @@ class Number(models.Model):
             return settings.action_telnyx_review_sync()
         settings._telnyx_check_binding()
         numbers = settings._telnyx_number_inventory()
+        # Other sync steps can take time. Recheck all assignments before the first DID update.
+        for sid, voice, profile in self.env.context.get('telnyx_reviewed_routes', ()):
+            remote = numbers.get(sid) or {}
+            if (voice != (remote.get('connection_id') or '')
+                    or profile != (remote.get('messaging_profile_id') or '')):
+                raise ValidationError('The Telnyx routing changed during sync. Review the numbers again.')
         client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)
         for sid, number in numbers.items():

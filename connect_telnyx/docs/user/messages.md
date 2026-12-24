@@ -1,5 +1,10 @@
 # Messaging
 
+**Queued** means the carrier is still processing the message. Check the
+message log in Telnyx before retrying an uncertain submission. To retry a
+failed SMS, use its original messaging profile. If part of a batch failed,
+check which recipients already received a message before selecting rows.
+
 ## Your assigned WhatsApp and RCS chats
 
 Ask a Connect administrator to refresh the list of senders or agents and

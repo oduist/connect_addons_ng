@@ -9,6 +9,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .ai_results import IDENTIFIER
+from .utils import complete_page
 
 
 _logger = logging.getLogger(__name__)
@@ -86,11 +87,11 @@ class Assistant(models.Model):
         sid = identifier(self.sid)
         response = settings._telnyx_api_request('GET', 'ai/assistants/%s/versions' % sid)
         versions = _release_data(response)
-        if not isinstance(versions, list):
+        if not isinstance(versions, list) or not complete_page(response, versions):
             raise ValidationError('Unexpected Telnyx version catalog.')
         catalog = {}
         for position, v in enumerate(versions, 1):
-            if not isinstance(v, dict) or v.get('id') != sid:
+            if not isinstance(v, dict) or v.get('errors') or v.get('id') != sid:
                 raise ValidationError('Unexpected assistant in the version catalog.')
             key = identifier(v.get('version_id'))
             if key in catalog:
