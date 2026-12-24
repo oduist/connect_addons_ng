@@ -113,6 +113,9 @@ remote value is clamped into that range on read, because a speed the selected
 voice cannot honor makes Telnyx fail greeting synthesis and end the call after
 one second with `Reason=greeting_error` (ADR-057).
 
+Direct routing to an archived assistant returns Hangup. A fallback that
+builds an existing TeXML response skips the archived assistant instead.
+
 `voice` is chosen through the same catalog-backed `telnyx_voice` widget as
 System Voice, filtered by the non-published `voice_language` /
 `voice_provider` Selections (computed from the selected voice, `store=True`,
@@ -1106,7 +1109,9 @@ the speech service. No synthesis occurs on playback.
 `intro_playlist` is played once on standard flow entry. `prompt_sound`
 replaces `prompt_message` in and outside Gather, including retries. Links
 use GET `/telnyx/media/sound/<id>.<extension>` with a 15-minute HMAC
-bound to the saved audio checksum. Invalid links return 404. Restrict
+bound to the saved audio checksum. Before serving the attachment, compare
+the SHA-256 digest of its decoded bytes with the saved checksum. Return 404
+for an invalid link, a missing attachment or a checksum mismatch. Restrict
 deletion of referenced sounds and playlists. Keep hold controls independent.
 
 ## Bounded IVR (ADR-051)
@@ -1676,6 +1681,8 @@ starts TeXML transcription. Keep at most 12 completed fragments of up to
 outbound `TranscriptionTrack`. Deduplicate by signed timestamp, track and
 normalized text. Completed forms with `TranscriptionSid` and
 `TranscriptionText` use the ID and text instead. Reject ambiguous forms.
+The call status route ignores forms containing either caption field, even
+when they also contain `CallStatus`. Redact both fields in debug payloads.
 No raw event is posted to chatter or the bus.
 
 `connect.channel.telnyx_live_captions(channel_sid)` rechecks the answering
@@ -2320,8 +2327,12 @@ The existing administrator profile implements `list_assistant_chats`,
 List at most 50 recent conversations per selected address. Require matched
 assistant, native channel, agent address, E.164 customer, inactivity window
 and any declared profile. Compare the detail with a fresh filtered list.
-Only one live match can be opened. Expose up to 30 plain customer, assistant
-or operator turns. Skip tools, system prompts and arbitrary metadata.
+Only one live match can be opened. **My Chats** skips assignments for
+archived assistants before fetching their conversations. Expose up to 30
+plain customer, assistant or operator turns. Read at most three pages of
+50 messages. Compare the first and last pages by timestamp, then use the
+two adjacent pages at the most recent end of the history. Skip tools,
+system prompts and arbitrary metadata.
 
 Changes serialize with a transaction advisory lock and a revision bound to
 both endpoints, last activity and mode. PUT the per-conversation AI pause and
@@ -2334,7 +2345,9 @@ with company and admin rules. Reusing the same turn cannot resubmit a reply.
 Direct and delegated operators share one receipt per turn. Check both
 historical keys when reading or reserving a receipt after reassignment.
 Reject partial candidate lists before changing chat ownership and reject
-WhatsApp window responses that include errors.
+WhatsApp window responses that include errors. Reject WhatsApp sender
+verification errors in the response envelope or sender details even when
+all sender identifiers match.
 
 Under the existing operator profile or template wizard lock,
 `_reserve_chat_receipt` checks the key in a fresh transaction and commits an

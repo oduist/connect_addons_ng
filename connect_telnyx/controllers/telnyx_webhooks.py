@@ -113,6 +113,10 @@ class ConnectTelnyxController(Controller):
         params = request.httprequest.form.to_dict()
         if 'DeepfakeResult' in params or 'DeepfakeError' in params:
             return ''
+        # Caption callbacks also carry the current CallStatus. Replaying a
+        # fragment here must not create or advance a phone leg.
+        if 'Transcript' in params or 'TranscriptionText' in params:
+            return ''
         if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
             # Telnyx falls back to StatusCallback when the dedicated URL is absent.
             return ''

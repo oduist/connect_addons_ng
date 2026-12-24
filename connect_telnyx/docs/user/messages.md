@@ -19,7 +19,8 @@ Enter WhatsApp template variables as a JSON object such as
 even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
-   Use **Refresh** to see new messages.
+   Use **Refresh** to see up to 30 recent messages. Chats managed by an
+   archived assistant are hidden.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.

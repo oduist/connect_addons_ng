@@ -215,6 +215,25 @@ class TestTelnyxWebhookSignature(HttpCase):
             'telnyx_mms_data': base64.b64encode(b'PK-truncated')})
         self.assertEqual(self.url_open(row._mms_urls('/')[0]).status_code, 404)
 
+    def test_signed_sound_requires_the_original_attachment(self):
+        from .test_sound import wav_data
+
+        sound = self.env['connect.telnyx.sound'].create({
+            'name': 'Greeting', 'audio': base64.b64encode(wav_data())})
+        url = urlsplit(sound._media_url())
+        path = url.path + '?' + url.query
+        self.assertEqual(self.url_open(path).content, wav_data())
+        attachment = self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', sound._name), ('res_id', '=', sound.id), ('res_field', '=', 'audio')])
+        attachment.ensure_one()
+        # Simulate storage damage without writing through the sound model.
+        attachment.write({'datas': base64.b64encode(wav_data()[:-2])})
+        sound.invalidate_recordset(['audio'])
+        self.assertEqual(self.url_open(path).status_code, 404)
+        attachment.unlink()
+        sound.invalidate_recordset(['audio'])
+        self.assertEqual(self.url_open(path).status_code, 404)
+
     def test_malformed_assistant_envelopes_return_json_errors(self):
         for route in ('1/variables', 'insights'):
             for body in ('{"data":[1]}', '{"data":{"payload":"bad"}}',
@@ -226,8 +245,24 @@ class TestTelnyxWebhookSignature(HttpCase):
                     self.assertEqual(response.status_code, 400)
                     self.assertEqual(response.json(), {'error': 'invalid_json'})
 
+    def test_caption_replay_is_not_call_progress(self):
+        path = '/telnyx/webhook/callstatus'
+        leg = {'CallSid': 'caption-leg', 'CallStatus': 'in-progress'}
+        with patch.object(type(self.env['connect.call']), '_on_telnyx_call_status', return_value=1) as status:
+            for fragment in (
+                {'Transcript': 'Monday', 'TranscriptionTrack': 'inbound', 'IsFinal': 'true'},
+                {'TranscriptionText': 'Tuesday', 'TranscriptionSid': 'frag-1', 'TranscriptionStatus': 'completed'},
+            ):
+                response = self._post_body(path, urlencode(dict(leg, **fragment)))
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.content)
+            status.assert_not_called()
+            self._post_body(path, urlencode(leg))
+            status.assert_called_once_with(leg)
+
     def test_plain_conversation_and_speech_are_redacted(self):
-        for key in ('MessageHistory', 'messages', 'SpeechResult', 'UnstableSpeechResult'):
+        for key in ('MessageHistory', 'messages', 'SpeechResult', 'UnstableSpeechResult',
+                    'Transcript', 'TranscriptionText'):
             with self.subTest(key=key):
                 output = format_telnyx_debug_payload({'nested': [{key: 'private conversation'}]})
                 self.assertNotIn('private conversation', output)

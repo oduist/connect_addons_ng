@@ -174,6 +174,9 @@ Allow HTTPS GET on the Odoo API host under `/telnyx/media/sound/`.
 Telnyx receives a signed link valid for 15 minutes. Keep the public
 endpoint accessible without an interactive login. Avoid logging URL query
 strings at the proxy. Remove references before deleting a sound or playlist.
+If a fresh link returns 404, check that the original file is still available
+in the Odoo filestore. Odoo also returns 404 if the file no longer matches
+the checksum saved with the sound.
 
 ## Limit IVR attempts
 

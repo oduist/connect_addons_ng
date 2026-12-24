@@ -1446,6 +1446,8 @@ class TelnyxAIAssistant(models.Model):
     @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
+        if not self.active:
+            return '<Response><Hangup/></Response>'
         if not self.sid:
             return "<Response><Say>AI assistant is not synchronized.</Say></Response>"
         call = self.env['connect.call']._telnyx_call_for_sid((request or {}).get('CallSid'))
@@ -1462,7 +1464,7 @@ class TelnyxAIAssistant(models.Model):
         return response.to_xml()
 
     def _append_texml_assistant(self, response):
-        if not self.sid:
+        if not self.active or not self.sid:
             return
         connect = Connect()
         connect.ai_assistant(self.sid, **self._briefing_attributes())
