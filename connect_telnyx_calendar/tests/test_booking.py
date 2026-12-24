@@ -182,12 +182,14 @@ class TestTelnyxBooking(TransactionCase):
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({
             'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'failure',
-            'answered_user': self.owner.id, 'called_users': [(4, self.peer.id)],
+            'called_users': [(4, self.owner.id), (4, self.peer.id)],
         })
         owner = self.call.with_user(self.owner)
         peer = self.call.with_user(self.peer)
         self.assertFalse(owner.telnyx_quality_booking)
         appointment = self._book()
+        # The assistant must book before the employee takes over the call.
+        self.call.sudo().answered_user = self.owner
         self.assertEqual(owner.telnyx_quality_booking, 'booked')
         self.assertFalse(owner.telnyx_quality_callback)
         self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
