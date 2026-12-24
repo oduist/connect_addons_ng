@@ -2,7 +2,7 @@
     'name': 'Oduist Connect Sale',
     'version': '19.0.1.0.4',
     'category': 'Phone',
-    'summary': 'Sale integration for Oduist Connect',
+    'summary': 'Find sales orders and start quotations from customer calls',
     'author': 'Oduist',
     'depends': ['connect', 'sale'],
     'data': [
@@ -10,7 +10,7 @@
         'views/sale_order_views.xml',
         'views/call_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

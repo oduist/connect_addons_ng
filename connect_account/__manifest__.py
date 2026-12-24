@@ -2,7 +2,7 @@
     'name': 'Oduist Connect Account',
     'version': '19.0.1.0.3',
     'category': 'Phone',
-    'summary': 'Accounting integration for Oduist Connect',
+    'summary': 'Link calls to open customer invoices in Odoo',
     'author': 'Oduist',
     'depends': ['connect', 'account'],
     'data': [
@@ -10,7 +10,7 @@
         'views/account_move_views.xml',
         'views/call_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

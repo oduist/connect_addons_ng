@@ -3,7 +3,7 @@
     'version': '19.0.1.1.4',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Vonage integration for Oduist Connect',
+    'summary': 'Build Vonage voice menus, answer browser calls and track SMS delivery',
     'depends': ['connect'],
     'external_dependencies': {'python': ['vonage', 'PyJWT']},
     'data': [
@@ -31,7 +31,7 @@
             'connect_vonage/static/src/services/mail/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

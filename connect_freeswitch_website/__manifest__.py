@@ -3,7 +3,7 @@
     'version': '19.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Website widgets for phone schedules',
+    'summary': 'Show live phone hours and a call link on your Odoo website',
     'depends': ['connect_freeswitch', 'website'],
     'data': [
         'security/access_rules.xml',
@@ -19,7 +19,7 @@
             'connect_freeswitch_website/static/src/website_builder/**/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

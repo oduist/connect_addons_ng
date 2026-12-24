@@ -3,7 +3,7 @@
     'version': '19.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': '3CX integration for Oduist Connect',
+    'summary': 'Match callers, journal calls and dial contacts through 3CX V20',
     'depends': ['connect', 'web'],
     'data': [
         'views/menu.xml',
@@ -16,7 +16,7 @@
         ],
     },
     'post_init_hook': 'post_init_hook',
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

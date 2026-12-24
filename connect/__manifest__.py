@@ -3,7 +3,7 @@
     'version': '19.0.4.6.5',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Communication platform for Odoo',
+    'summary': 'Shared call history, contact matching, recordings and messages across providers',
     'depends': ['base', 'mail', 'contacts', 'sms', 'resource'],
     'external_dependencies': {
         'python': ['phonenumbers', 'jinja2', 'httpx', 'openai'],
@@ -39,7 +39,7 @@
             '/connect/static/src/services/active_calls/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': True,
     'license': 'Other proprietary',

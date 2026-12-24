@@ -2,7 +2,7 @@
     'name': 'Oduist Connect CRM',
     'version': '19.0.1.0.7',
     'category': 'Phone',
-    'summary': 'CRM integration for Oduist Connect',
+    'summary': 'Match calls to opportunities, capture new leads and track campaign numbers',
     'author': 'Oduist',
     'depends': ['connect', 'crm', 'utm'],
     'data': [
@@ -12,7 +12,7 @@
         'views/utm_views.xml',
         'views/settings_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

@@ -3,7 +3,7 @@
     'version': '19.0.1.0.4',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': '8x8 CPaaS integration for Oduist Connect',
+    'summary': 'Route 8x8 calls through voice menus and handle SMS replies in Odoo',
     'depends': ['connect'],
     'data': [
         'security/access_rules.xml',
@@ -20,7 +20,7 @@
         'wizard/sms_composer_views.xml',
         'data/ir_cron.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

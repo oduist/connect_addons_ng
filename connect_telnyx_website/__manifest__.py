@@ -3,7 +3,7 @@
     'version': '19.0.1.1.5',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Let website visitors call your Telnyx team from their browser',
+    'summary': 'Let visitors call from an Odoo website using their browser microphone',
     'depends': ['connect_telnyx', 'website'],
     'data': [
         'security/ir.model.access.csv',
@@ -18,7 +18,7 @@
             'connect_telnyx_website/static/src/widget/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

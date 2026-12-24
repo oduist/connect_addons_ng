@@ -3,7 +3,7 @@
     'version': '19.0.1.0.3',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'LiveKit integration for Oduist Connect',
+    'summary': 'Host video rooms, connect SIP trunks and run LiveKit voice agents',
     'depends': ['connect'],
     'external_dependencies': {
         'python': ['livekit-api'],
@@ -33,7 +33,7 @@
             'connect_livekit/static/src/js/main.js',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

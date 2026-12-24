@@ -3,7 +3,7 @@
     'version': '19.0.2.53.1',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'Twilio integration for Oduist Connect',
+    'summary': 'Run Twilio calls, queues, conferences, SMS, WhatsApp and RCS from Odoo',
     'depends': ['connect'],
     'external_dependencies': {
         'python': ['twilio'],
@@ -71,7 +71,7 @@
             'connect_twilio/static/src/**/*.dark.scss',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

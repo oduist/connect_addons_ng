@@ -3,7 +3,7 @@
     'version': '19.0.1.0.1',
     'author': 'Oduist',
     'category': 'Phone',
-    'summary': 'VoiceTel VoiceML (Twilio-compatible) integration for Oduist Connect',
+    'summary': 'Route VoiceML calls, register SIP phones and send SMS from Odoo',
     'depends': ['connect'],
     'external_dependencies': {
         # VoiceTel's SDK handles REST requests and webhook validation (ADR-129).
@@ -37,7 +37,7 @@
             'connect_voicetel/static/src/widgets/phone_field/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'license': 'Other proprietary',
