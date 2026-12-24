@@ -16,6 +16,17 @@ class TestPracticePhone(TelnyxTestCommon):
             originate_provider='telnyx')
         cls.operator = cls.employee.with_user(cls.employee.user)
 
+    def test_web_phone_fields_keep_automatic_labels(self):
+        arch = self.env.ref('connect.view_connect_user_form')._get_combined_arch()
+        for name in ('telnyx_practice', 'telnyx_client_enabled', 'telnyx_client_priority',
+                     'telnyx_voice_mode', 'telnyx_voice_number'):
+            with self.subTest(field=name):
+                field, = arch.xpath("//page[@name='telnyx_phone']//field[@name=$name]", name=name)
+                # Odoo only generates labels in groups without direct child groups.
+                self.assertEqual(field.getparent().tag, 'group')
+                self.assertFalse(field.getparent().xpath('./group'))
+                self.assertNotEqual(field.get('nolabel'), '1')
+
     def test_practice_never_issues_a_token_or_calls_the_network(self):
         settings = self.env['connect.settings'].with_user(self.employee.user)
         with patch.object(type(settings), 'get_telnyx_client') as client, \
