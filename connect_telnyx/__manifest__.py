@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Telnyx',
     'version': '18.0.1.6.19',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Web phone, AI receptionists, call queues, SMS, WhatsApp and RCS',
     'depends': ['connect'],

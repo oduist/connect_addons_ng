@@ -4,6 +4,8 @@
     "category": "Phone",
     "summary": 'Add orders, invoices and payment patterns to customer memory',
     "author": "Oduist",
+    'price': 0,
+    'currency': 'EUR',
     "website": "https://oduist.com",
     "depends": ["connect_hindsight", "sale", "account"],
     "data": ["data/memory_sale_data.xml"],

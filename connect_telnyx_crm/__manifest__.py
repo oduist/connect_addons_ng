@@ -2,6 +2,8 @@
     'name': 'Oduist Connect CRM Telnyx Bridge',
     'version': '18.0.1.1.0',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Capture products, quantities, dates and next steps on Odoo opportunities',
     'depends': ['connect_crm', 'connect_telnyx'],

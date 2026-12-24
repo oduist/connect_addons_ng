@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Dograh',
     'version': '18.0.1.0.2',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Route FreeSWITCH extensions to Dograh workflows and log campaign calls',
     'depends': ['connect', 'connect_freeswitch'],

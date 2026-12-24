@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Infobip',
     'version': '18.0.1.2.6',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Answer calls in the browser and manage Infobip SMS and WhatsApp',
     'depends': ['connect'],

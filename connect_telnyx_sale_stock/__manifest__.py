@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Telnyx Inventory',
     'version': '18.0.1.1.1',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Answer stock and delivery questions through Telnyx Sales',
     'depends': ['connect_telnyx_sale', 'sale_stock'],

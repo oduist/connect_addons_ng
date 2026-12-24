@@ -2,6 +2,8 @@
     'name': 'Oduist Connect FreeSWITCH Website',
     'version': '18.0.1.0.2',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Show live phone hours and a call link on your Odoo website',
     'depends': ['connect_freeswitch', 'website'],
