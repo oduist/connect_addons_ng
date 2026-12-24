@@ -57,7 +57,7 @@ for (const name of readdirSync('..').sort()) {
   if (knowledge && knowledge.pages.length) modules.push(knowledge);
 }
 
-// Translate indented MkDocs blocks, leaving fenced examples alone.
+// Translate indented callouts and tabs, leaving fenced examples alone.
 const kinds = {note: 'info', info: 'info', tip: 'idea', warning: 'warning', danger: 'error'};
 function blocks(lines) {
   const result = [];
