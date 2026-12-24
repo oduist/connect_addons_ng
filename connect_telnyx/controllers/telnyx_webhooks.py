@@ -440,6 +440,10 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'assistant_mismatch'}, status=403)
         calls = self._domain_model('connect.call')
+        # An old initialization URL can outlive the local call. Keep existing
+        # calls on the normal conversation and assistant matching path.
+        if not assistant.active and not calls._telnyx_call_for_sid(payload.get('call_control_id')):
+            return request.make_json_response({'error': 'assistant_not_found'}, status=404)
         if assistant._messaging_profile():
             channel = payload.get('telnyx_conversation_channel')
             if channel and channel != 'phone_call':

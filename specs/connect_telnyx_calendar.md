@@ -27,6 +27,8 @@ the visible intake call, independently of quality collection (ADR-082).
   organizer and attendee events, including private and all-day events.
   Times use the schedule's UTC offset, with arithmetic in UTC.
   Merge adjacent windows across midnight and omit skipped wall times.
+  Clamp nonexistent special-day boundaries to the first valid minute
+  after the gap before merging windows. Discard empty intervals.
   For repeated wall times only, `repeated_times` maps the offered ISO starts
   to `before` or `after`, even if the other occurrence is busy. The booking's
   computed `service_start` and `service_proposal` use the service calendar's

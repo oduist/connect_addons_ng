@@ -241,6 +241,12 @@ Use an international destination outside this account's DID list.
    existing calendar or **Create** to open its Odoo form. Select **Open**
    on the node, then add an **IVR menu**. Configure the prompt, choices
    and attempts. For speech, enter one distinct phrase per key.
+   The menu treats “Support” and “support!” as the same choice. Capitalization
+   and a final period, question mark or exclamation mark do not distinguish keys.
+   Changing a key moves its route to the new key. If the new key already
+   leads elsewhere, choose a free key instead. Removing a duplicate keeps
+   the route on the remaining key. Wait for a draft to finish saving before
+   removing a node.
 3. Click an exit, then click the destination card or add a new node.
    The **Connections** lists do the same thing. Connect the menu choice
    to a **Queue**. Route its **Timeout** exit to a shared **Mailbox**.

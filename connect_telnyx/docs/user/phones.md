@@ -47,7 +47,9 @@ Select **Number details** next to a number or during a call. A contact name
 in search opens the same card. You can open a recent conversation, open
 or create a contact, and prepare email or SMS where available. Review the
 recipient and sender before sending. The card only shows the calls and
-contacts you can access.
+contacts you can access. If an incoming call arrives while the card is
+loading, the phone keeps the answer buttons visible. Close an open card
+to return to the same ringing line.
 
 ## Open a related record during a call
 
@@ -157,4 +159,5 @@ A **Practice** badge means the browser simulates calls locally. Dial any
 number or select **Simulate incoming call** in Phone checks. Practise
 answering, holding, muting, switching lines and ending a call. No carrier
 is contacted and practice calls do not enter history. Odoo edits outside
-the simulated call still save real records.
+the simulated call still save real records. You can cancel before the
+simulated answer without triggering a call failure warning.

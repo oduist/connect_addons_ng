@@ -115,6 +115,9 @@ one second with `Reason=greeting_error` (ADR-057).
 
 Direct routing to an archived assistant returns Hangup. A fallback that
 builds an existing TeXML response skips the archived assistant instead.
+An archived assistant's variables callback returns HTTP 404 before contact
+lookup if there is no corresponding local call. Existing calls still go
+through the conversation and assistant checks.
 
 `voice` is chosen through the same catalog-backed `telnyx_voice` widget as
 System Voice, filtered by the non-published `voice_language` /
@@ -897,7 +900,9 @@ on leg and recording callbacks. Call status events also require a status.
 Validate both conversation ID spellings. After all legs end, a longer
 duration for the same final status updates the leg and, for the root,
 the call without a second chatter entry. Repeated voicemail callbacks
-for one recording SID preserve the longest reported duration.
+for one recording SID preserve the longest reported duration. For a shared
+mailbox or a completed call recording, a matching retry can fill a missing
+duration without repeating notifications, capture or analysis.
 
 | Route | Description |
 |-------|-------------|
@@ -1079,7 +1084,8 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
 - Mail integration: `telnyx-sms-reply` / `telnyx-whatsapp-reply` /
   `telnyx-rcs-reply` chatter actions, the Notification icon patch for
   the `WhatsApp`/`RCS` types, and a WhatsApp *Message* button on the
-  phone field widget (ADR-033).
+  phone field widget (ADR-033). Open the WhatsApp composer only after
+  the record saves successfully.
 - The rest (contacts/favorites/tray components, phone field widget,
   actions service) is the Twilio code with renamed registry keys and the
   `telnyx_exten_number` field. The **Calls history tab** and the
@@ -1399,7 +1405,10 @@ AI and TeXML adapters. The graph version and current cursor live on the call.
 A signed POST to `/telnyx/webhook/flow/<step>` consumes a random step bound
 to the parent SID and version under a row lock. Audio supports key skip.
 Menus support DTMF, exact spoken phrases, 1–10 tries and distinct invalid
-and silent exits. Queue timeout and overflow may continue the graph without
+and silent exits. Menu validation and routing ignore case, surrounding
+whitespace and final periods, question marks and exclamation marks.
+For older menus prefer the original match, then accept only one normalized
+match. Queue timeout and overflow may continue the graph without
 changing the queue's default destinations. External calls require a default
 outbound caller ID and a non-local E.164 number. A missing resource ends
 the branch without substitution.
@@ -1407,7 +1416,11 @@ the branch without substitution.
 The `connect_telnyx.flow_designer` Owl action draws editable nodes and
 SVG connectors, with a synchronized connection inspector and standard
 Odoo record selection and creation dialogs. Client undo/redo snapshots
-include graph, labels and layout. User views receive no resource labels or
+include graph, labels and layout. Disable node removal while saving and
+restore the displayed version in the selector if loading another fails.
+When editing duplicate keys, keep each exit until its last choice moves
+or disappears. Never overwrite another key's distinct destination.
+User views receive no resource labels or
 raw node configuration and render server-provided public ports only.
 
 ### Number management and provisioning (ADR-072)
@@ -1725,7 +1738,11 @@ cooldown on the registered idle phone.
 credentials and additional devices. The token response uses
 `{practice: true, token: false}` and no callback methods are available.
 A local PracticePhone emits normal line notifications without loading the
-SDK. A failed live registration returns a generic error to the browser.
+SDK. Cancelling a simulated call before answer skips the carrier failure
+warning. A failed live registration returns a generic error to the browser.
+Only the requesting PhoneTabs instance can apply a token refresh or clear
+its retry flag. Ignore late number cards when either line or the remote
+call changes. Closing the card restores the same ringing phone.
 
 The phone reports network and SDK states, ignores stale clients and
 does not rebuild the client mid-call. Checks local to the browser include
@@ -1814,7 +1831,9 @@ precondition zero, compares SHA-256 on read-back and pins the generation.
 Failures are sanitized and require an administrator retry. Removal requires
 that generation and explicit administrator intent. The usual unlink is
 blocked until removal. Both deletion settings are required for automatic
-cleanup after a successful transcription.
+cleanup after a successful transcription. Just before automatic removal,
+recheck both settings, the linked call and the transcript. If the transcript
+is missing, failed or pending, retain the archive and the Odoo recording.
 
 GET `/telnyx/recording/<id>/audio` first searches as the employee. The
 private response supports byte ranges and bypasses caches. A failed

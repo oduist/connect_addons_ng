@@ -625,6 +625,24 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.partner, partner)
         self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
+    def test_archived_assistant_variables_without_local_call(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Former receptionist', 'sid': 'former-receptionist', 'memory_enabled': True})
+        path = f'/telnyx/webhook/assistant/{assistant.id}/variables'
+        body = json.dumps({'data': {'payload': {
+            'assistant_id': assistant.sid, 'call_control_id': 'former-call',
+            'telnyx_conversation_id': 'former-conversation', 'telnyx_end_user_target': '+12025550129',
+        }}})
+        response = self._post_body(path, body, content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('dynamic_variables', response.json())
+        assistant.active = False
+        with patch.object(type(assistant), '_strict_partner_match') as lookup:
+            response = self._post_body(path, body, content_type='application/json')
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {'error': 'assistant_not_found'})
+            lookup.assert_not_called()
+
     def test_assistant_variables_do_not_mix_company_contact_or_phone_history(self):
         assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
         assistant = assistants.create({'name': 'Office', 'sid': 'office-ai', 'memory_enabled': True})

@@ -10,6 +10,10 @@ check which recipients already received a message before selecting rows.
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
 
+The WhatsApp button next to a phone number saves the form before opening
+the composer. If the form has errors, correct them and click the button
+again. Your edits stay on the form.
+
 For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission

@@ -31,7 +31,10 @@ of the organizer or attendee also block time. Calendar entries marked
 
 Split an overnight shift into adjacent windows ending at midnight and
 starting at midnight. A visit can span that boundary. During a spring
-clock change, the assistant skips nonexistent local times. In autumn it
+clock change, the assistant skips nonexistent local times. If a special
+opening starts or ends in the skipped hour, that boundary falls at the
+first valid minute after the jump. A shift entirely within the skipped
+hour offers no appointments. In autumn it
 can offer both occurrences of a repeated local time. Each has a different
 UTC offset. Refresh the assistant instructions to have it confirm whether
 the caller means before or after the change, even if only one is free.

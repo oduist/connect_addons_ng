@@ -26,4 +26,6 @@ mobile matches. Leave unscoped calls on the existing lookup path.
 
 After a successful upsert_crm_lead tool result, link the lead to an
 unassigned company-scoped call only when the assistant, remote phone
-and company match. Keep other provider and CRM matching rules unchanged.
+and company match. Apply the same exact international digits with or
+without the leading plus sign to phone and mobile at both lookup and
+link time. Keep other provider and CRM matching rules unchanged.

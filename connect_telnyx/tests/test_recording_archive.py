@@ -196,6 +196,22 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.assertFalse(self.blob.data)
         self.assertEqual(self.call.transcript, 'Retain the transcript on the call.')
 
+    def test_cleanup_rechecks_analysis_before_deleting_archive(self):
+        self.queue()
+        self.rec._cron_telnyx_archive()
+        self.settings.write({'delete_recording_after_transcription': True, 'telnyx_archive_cleanup': True})
+        for change in ({'transcript': False}, {'transcription_error': 'Failed'}, {'transcription_pending': True}):
+            self.rec.write({'transcript': 'First result', 'transcription_error': False,
+                            'transcription_pending': False})
+            self.rec._delete_after_successful_transcription()
+            self.assertEqual(self.rec.telnyx_archive_state, 'removing')
+            self.rec.write(change)
+            self.rec._cron_telnyx_archive()
+            self.assertTrue(self.rec.exists())
+            self.assertEqual(self.rec.telnyx_archive_state, 'stored')
+            self.assertFalse(self.rec.telnyx_archive_purge)
+            self.assertEqual(self.blob.data, self.content)
+
     def test_existing_object_recovered_only_with_same_bytes(self):
         target = {'project': 'example-project', 'bucket': 'co-one-bucket', 'name': 'opaque'}
         original = gcs.put(target, self.content, 'audio/mpeg')

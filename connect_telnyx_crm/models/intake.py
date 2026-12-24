@@ -138,6 +138,6 @@ class Assistant(models.Model):
         if (lead and E164.fullmatch(phone or '') and lead.company_id == call._telnyx_route_company()
                 and (not lead.partner_id.company_id or lead.partner_id.company_id == lead.company_id)
                 and (not call.partner or not lead.partner_id or call.partner == lead.partner_id)
-                and phone in (lead.phone_normalized, lead.mobile_normalized)):
+                and (lead.phone_normalized in (phone, phone[1:]) or lead.mobile_normalized in (phone, phone[1:]))):
             call.lead = lead
         return result

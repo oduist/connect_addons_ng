@@ -109,6 +109,19 @@ class TestTelnyxBooking(TransactionCase):
                 data = dict(self.data, start='2027-03-28T02:30:00' + offset)
                 self.assertEqual(self._act('book_appointment', **data)['error'], 'invalid_date_or_time')
 
+    def test_special_hours_inside_spring_gap_do_not_move_into_open_time(self):
+        self._night_calendar()
+        with patch.object(fields.Datetime, 'now', return_value=datetime(2027, 3, 26)):
+            special = self.env['connect.schedule.special_day'].create({
+                'name': 'Spring opening', 'date': '2027-03-28', 'work_from': 2, 'work_to': 2.5,
+                'schedule_ids': [(4, self.schedule.id)],
+            })
+            start = '2027-03-28T03:00:00+02:00'
+            self.assertFalse(self._act('find_booking_slots', date='2027-03-28')['slots'])
+            self.assertFalse(self._act('book_appointment', **dict(self.data, start=start))['ok'])
+            special.write({'work_from': 2.5, 'work_to': 4})
+            self.assertEqual(self._act('find_booking_slots', date='2027-03-28')['slots'][0], start)
+
     def test_repeated_hour_remains_explicit_when_one_occurrence_is_taken(self):
         self._night_calendar()
         first = '2027-10-31T02:30:00+02:00'

@@ -156,7 +156,9 @@ class Message(models.Model):
             return
         lead = self.env['crm.lead'].sudo().browse(row.res_id).exists()
         if (not lead or not lead.active or lead.company_id != row.telnyx_offer_company
-                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner):
+                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner
+                or (row.telnyx_offer_items and row.telnyx_offer_items[0].get(
+                    'partner_id', row.partner.id) != lead.partner_id.id)):
             return
         # A concurrent write retries under Odoo's transaction isolation.
         row.flush_recordset(['telnyx_offer_reply', 'telnyx_offer_answers'])
