@@ -82,6 +82,27 @@ class TestTelnyxStock(OrderCase):
         with self.assertRaises(AccessError):
             self.assistant.with_user(staff).read(['sales_warehouse_id', 'share_delivery_status'])
 
+    def test_switching_company_clears_catalog_warehouse_and_delivery_permission(self):
+        self.assistant.share_delivery_status = True
+        editor = self.assistant.new({}, origin=self.assistant)
+        self.assertTrue(editor.catalog_product_ids and editor.sales_warehouse_id and editor.share_delivery_status)
+        editor.sales_company_id = self.env['res.company'].create({'name': 'Another sales company'})
+        editor._onchange_sales_company_id()
+        self.assertFalse(editor.catalog_product_ids or editor.sales_warehouse_id or editor.share_delivery_status)
+        self.assertEqual(self.assistant.sales_warehouse_id, self.warehouse)
+
+    def test_stock_tool_description_and_instructions_follow_disclosure_settings(self):
+        def lookup_description():
+            return next(hook['description'] for tool in self.assistant._tool_payload()
+                        if (hook := tool.get('webhook', {})).get('name') == 'lookup_catalog_product')
+
+        self.assertIn('availability', lookup_description())
+        self.assertNotIn('delivery_status', self.assistant._effective_instructions())
+        self.assistant.write({'sales_warehouse_id': False, 'share_delivery_status': True})
+        self.assertNotIn('availability', lookup_description())
+        self.assertIn('delivery_status', self.assistant._effective_instructions())
+        self.assertNotIn('availability', self.lookup())
+
     def test_change_in_disclosure_scope_requires_new_consent(self):
         self.assertEqual(self.approve(), 'approved')
         self.assistant.share_delivery_status = True

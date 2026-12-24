@@ -114,3 +114,69 @@ test('changing country during voice approval or ticket issuance cancels dialing'
     assert.equal(tickets, 1)
     assert.equal(calls, 0)
 })
+
+test('a call arriving during a token refresh keeps its registered client', async () => {
+    const p = phone()
+    const old = {disconnect() { throw Error('active client disconnected') }}
+    p.userAgent = old
+    p.token = 'current'
+    let requests = 0, restarts = 0
+    p.orm = {call: async () => { requests++; return {token: 'replacement'} }}
+    p.initUserAgent = () => restarts++
+    const pending = p.updateToken(true)
+    const concurrent = p.updateToken(true)
+    p.lines.active = {incoming: true}
+    await Promise.all([pending, concurrent])
+    assert.equal(requests, 1)
+    assert.equal(restarts, 0)
+    assert.equal(p.token, 'current')
+    assert.equal(p.userAgent, old)
+    assert.equal(p.sipRegistered, true)
+    assert.equal(p.state.health.retrying, false)
+})
+
+test('late caller lookup is scoped to the original live line', async () => {
+    const p = phone()
+    const first = {number: '101'}
+    const second = {number: '102'}
+    p.lines.active = first
+    p.orm = {call: async () => ({partner: {id: 42, name: 'Customer'}})}
+    const pending = p._resolveCaller(first)
+    p.lines.active = second
+    p.state.callerId = {phoneNumber: second.number}
+    await pending
+    assert.equal(first.callerId.partnerId, 42)
+    assert.equal(p.state.callerId.phoneNumber, second.number)
+    const ending = p._resolveCaller(second)
+    second.ended = true
+    await ending
+    assert.equal(second.callerId, undefined)
+    assert.equal(p.state.callerId.phoneNumber, second.number)
+})
+
+test('a previous consultation cannot enable transfer for its replacement', async () => {
+    const p = phone()
+    const pair = {payload: {code: 'first'}}
+    p.consultation = pair
+    p.state.canComplete = false
+    p.orm = {call: async () => 'ready'}
+    const pending = p._watchConsultation(pair)
+    p.consultation = {payload: {code: 'second'}}
+    await pending
+    assert.equal(p.state.canComplete, false)
+    await p._watchConsultation(p.consultation)
+    assert.equal(p.state.canComplete, true)
+})
+
+test('ending a remote call only sends commands for the current employee', () => {
+    const p = phone()
+    const sent = []
+    p.peers.command = action => sent.push(action)
+    p.state.remote = {mine: false}
+    p._onClickEndCall()
+    assert.equal(p.state.isDisplay, true)
+    assert.deepEqual(sent, [])
+    p.state.remote.mine = true
+    p._onClickEndCall()
+    assert.deepEqual(sent, ['end'])
+})

@@ -29,7 +29,7 @@ class TestTelnyxExtensions(TelnyxTestCommon):
         self.assertFalse(self.menu.exten)
         self.assertFalse(self.line.model or self.line.res_id)
         self.assertIn('Extension not configured', self.line.render())
-        self.line.write({'model': 'connect.user', 'res_id': self.employee.id})
+        self.line.dst = f'connect.user,{self.employee.id}'
         self.assertEqual(self.employee.telnyx_exten, self.line)
         self.line.unlink()
         self.assertFalse(self.employee.telnyx_exten)

@@ -196,6 +196,21 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         self.assertEqual(self._tool().json(), DENIED)
         self.assertNotIn('id="voice-status"', self.url_open(path).text)
 
+    def test_signed_in_non_owner_cannot_reuse_form_for_another_order(self):
+        code = self._tool().json()['pairing_code']
+        stranger = self.env['res.partner'].create({'name': 'Different customer'})
+        other = self.order.copy({'partner_id': stranger.id})
+        other.state = 'sale'
+        self.authenticate(self.portal.login, 'synthetic-order-client')
+        page = self.url_open('/my/orders/%d' % self.order.id)
+        csrf = html.fromstring(page.content).xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
+        result = self.url_open('/my/orders/%d/voice-status' % other.id, allow_redirects=False, data={
+            'csrf_token': csrf, 'allow': 'yes', 'decision': 'approve', 'pairing_code': code,
+            'access_token': other._portal_ensure_token()})
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(self._tool().json()['pairing_code'], code)
+        self.assertEqual(self.own._voice_decide('approve', code), 'approved')
+
     def test_competing_http_request_never_reveals_database_errors(self):
         self.assertEqual(self.approve(), 'approved')
         with patch.object(type(self.leg), '_consult_lock', side_effect=SerializationFailure('internal detail')):
