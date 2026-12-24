@@ -23,7 +23,7 @@ handles their messaging (`message_provider`).
 
 - **Author:** Oduist OÜ
 - **Odoo series:** 19.0 (this branch); the same product ships on 18.0 and 17.0
-- **License:** Business Source License 1.1 (`BUSL-1.1`) with unrestricted production use and a four-year transition to LGPL-3.0-or-later — see [`LICENSE`](connect/LICENSE)
+- **License:** Business Source License 1.1 (`BUSL-1.1`). Free commercial production use with visible Oduist Connect branding and accurate attribution. Each version transitions to LGPL-3.0-or-later after four years. See [`LICENSE`](connect/LICENSE) or [request a Commercial White Label License](https://oduist.com/pricing/#white-label).
 - **Documentation:** <https://connect.docs.oduist.com/>
 
 ---

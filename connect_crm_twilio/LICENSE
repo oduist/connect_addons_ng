@@ -7,8 +7,26 @@ Parameters
 
 Licensor:             Oduist OÜ (https://oduist.com)
 Licensed Work:        Oduist Connect CRM Twilio Bridge (connect_crm_twilio), © 2024–2026 Oduist OÜ
-Additional Use Grant: You may make production use of the Licensed Work for any
-                      purpose, including commercial purposes.
+Additional Use Grant: You may make production use of the Licensed Work,
+                      including for commercial purposes, provided that:
+
+                      1. The original Oduist Connect branding, including
+                         the Oduist logo, product name and attribution
+                         notices, remains visible in the user interface
+                         in substantially the same form and prominence
+                         as provided in the original Licensed Work.
+
+                      2. The origin of the Licensed Work is not
+                         misrepresented, and the Licensed Work is not
+                         presented as being originally developed by
+                         another party.
+
+                      3. Additional branding may be displayed alongside
+                         the original Oduist Connect branding.
+
+                      Production use without complying with these
+                      conditions requires a separate commercial license
+                      from Oduist OÜ.
 Change Date:          The fourth anniversary of the first publicly available
                       distribution of this version under this License.
 Change License:       GNU Lesser General Public License, version 3.0 or later
