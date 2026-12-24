@@ -37,9 +37,10 @@ class CrmCall(models.Model):
                 call.source = self.env['utm.source'].sudo().search(
                     [('phone', '=', call.called)], limit=1,
                 )
-            if not call.lead:
+            number = call._get_contact_number()
+            if number and not call.lead:
                 leads = call._routed_business_model('crm.lead')
-                lead = leads.get_lead_by_number(call.caller if call.direction == 'incoming' else call.called)
+                lead = leads.get_lead_by_number(number)
                 if lead:
                     debug(self, 'Call {} assign <{}> "{}"'.format(call.id, lead.id, lead.name))
                     call.lead = lead
@@ -104,8 +105,6 @@ class CrmCall(models.Model):
                 'partner_id': self.partner.id,
                 'source_id': self.source.id,
             }
-            if not self.partner:
-                data['phone'] = self.caller
         elif self.direction == 'outgoing':
             if not auto_create_leads_for_out_calls:
                 debug(self, 'Autocreate not enabled for outgoing calls')
@@ -128,9 +127,10 @@ class CrmCall(models.Model):
                 'partner_id': self.partner.id,
                 'source_id': self.source.id,
             }
-            if not self.partner:
-                data['phone'] = self.called
         if data:
+            number = self._get_contact_number()
+            if number and not self.partner:
+                data['phone'] = number
             leads = self._routed_business_model('crm.lead')
             if self.sudo().routing_company_id:
                 data.update(company_id=leads.env.company.id, user_id=self._routed_assignee(data['user_id']))
@@ -142,17 +142,18 @@ class CrmCall(models.Model):
 
     def create_lead_button(self):
         self.ensure_one()
-        name_number = self.caller if self.direction == 'incoming' else self.called
+        number = self._get_contact_number()
         context = {
             'connect_call_id': self.id,
-            'default_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        if number:
+            context['default_phone'] = number
         leads = self._routed_business_model('crm.lead')
         if self.sudo().routing_company_id:
             context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
-        if not self.lead:
-            lead = leads.get_lead_by_number(name_number)
+        if number and not self.lead:
+            lead = leads.get_lead_by_number(number)
             if lead:
                 self.lead = lead
         return {

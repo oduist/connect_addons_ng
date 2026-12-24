@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 18.0.1.6.3
+- **Version:** 18.0.1.6.19
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -1669,6 +1669,9 @@ Incoming lookup also accepts the international digits delivered by SIP
 without the leading plus sign. Automatic matching requires exactly one
 visible contact. Caller name and partner headers are suppressed when the
 phone owner cannot read that contact in the primary company.
+The active line preserves a display-only identity. `contactNumber()`
+enables number details and contact phone defaults only for phone numbers
+and extensions, independently of directory availability.
 
 ## Live recording (ADR-077)
 
@@ -2560,3 +2563,24 @@ account, active switches, precise order fingerprint and permitted action before 
 Lost responses are reconciled via GET by customer reference, attached documents, comment digest or
 order state. No job resubmits a pending change. The portal review action applies only to reversible
 subscriber or requested-date edits. Confirmation is separate from document uploads and attachment.
+
+## Employee assistant (ADR-130)
+
+Mode employee publishes only hangup and the employee tool registry. The
+existing tool controller dispatches request_employee_verification,
+verify_employee_code and get_employee_session separately from customer
+tools. Require employee_company_id, employee_profile, employee_ids and
+unique connect.user.telnyx_employee_phone. Keep private telnyx_employee_session
+and admin telnyx_employee_audit on connect.call, bound to its signed root
+channel. Serialize on call before invoking the provider. SMS lifetime 180s,
+three attempts, session 1800s. Each action rebuilds a non-superuser environment.
+Redirect the existing TeXML leg once after closing tools. Skip importing
+employee AI conversation text into ordinary recordings.
+
+The signed variables webhook reads the restricted login mode internally
+and returns only the initial greeting. The webhook user retains no direct
+access to the mode. Employee sign-in defaults to SMS. Telnyx Website extends employee_login
+with a separate preauthenticated mode and resolves _employee_identity
+from a verified guest root. Bind the proof and mode into the session.
+Only phone mode publishes verification tools. Both modes recheck the
+employee's eligibility and operate under that user's Odoo rights.

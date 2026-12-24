@@ -209,6 +209,16 @@ class TestCall(ConnectTestCommon):
         self.assertEqual(result['type'], 'ir.actions.act_window')
         self.assertEqual(result['res_model'], 'res.partner')
 
+    def test_partner_action_uses_only_the_contact_number(self):
+        for direction, number in [('incoming', self.call.caller), ('outgoing', self.call.called)]:
+            self.call.direction = direction
+            self.assertEqual(self.call._get_contact_number(), number)
+            self.assertEqual(self.call.create_partner_button()['context']['default_phone'], number)
+        with patch.object(type(self.call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            self.assertNotIn('default_phone', self.call.create_partner_button()['context'])
+            lookup.assert_not_called()
+
     def test_transfer_button_action(self):
         """Test transfer_button returns an action window."""
         result = self.call.transfer_button()
@@ -276,6 +286,7 @@ class TestCall(ConnectTestCommon):
         result = self.call.with_user(self.basic_user).sudo().get_widget_calls(
             [('id', '=', self.call.id)])
         self.assertEqual(result[0]['called_users'][0], self.basic_user.id)
+        self.assertTrue(result[0]['has_contact_number'])
 
     def test_analysis_uses_one_duration_per_call(self):
         second = self._create_call(duration=20)

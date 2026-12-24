@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_telnyx_website_session_admin,Telnyx website sessions,model_connect_telnyx_website_session,connect.group_admin,1,1,1,1

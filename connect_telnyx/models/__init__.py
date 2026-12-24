@@ -76,3 +76,4 @@ from . import number_reservation
 from . import reputation
 from . import document_verification
 from . import voice_check
+from . import ai_employee
