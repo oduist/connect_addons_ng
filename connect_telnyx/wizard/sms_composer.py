@@ -189,11 +189,17 @@ class SendSMS(models.TransientModel):
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
-        if self.composition_mode == 'mass':
+        comment_batch = self.composition_mode == 'comment' and not self.comment_single_recipient and self.res_ids
+        if self.composition_mode == 'mass' or comment_batch:
             if self.telnyx_uploads:
                 raise UserError('Send MMS attachments to one contact at a time.')
             self.env['connect.message'].check_access('create')
-            return super(SendSMS, self.with_context(telnyx_batch=MASS_SMS))._action_send_sms()
+            batch = self.with_context(telnyx_batch=MASS_SMS)
+            if comment_batch:
+                # Server actions pass res_ids and request a note even when mass_keep_log is off.
+                batch.mass_keep_log = True
+                return batch._action_send_sms_mass().mail_message_id
+            return super(SendSMS, batch)._action_send_sms()
         if self.composition_mode == 'numbers':
             # The shared keypad edits numbers, not the document recipient.
             number = self.sanitized_numbers

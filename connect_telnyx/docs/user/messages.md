@@ -207,3 +207,7 @@ use your usual telephone route.
 Use the **WhatsApp inbound** filter for calls through a dedicated external
 WhatsApp route. These calls use the published flow selected by your administrator.
 An incoming call alone never enables a return call through WhatsApp.
+
+## Messaging routes and reports
+
+SMS with note renders the template for each contact and leaves one note per recipient. Final Telnyx delivery and failure reports also update the SMS Marketing report, even after Odoo clears the queue.

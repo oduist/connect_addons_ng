@@ -28,7 +28,8 @@ POOL_PENDING = 'Awaiting Telnyx sender'
 FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
 
 
-PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id'}
+PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
+                  'telnyx_tracker_id'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
@@ -159,6 +160,8 @@ class ConnectMessage(models.Model):
     telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
     telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
+    telnyx_tracker_id = fields.Many2one('sms.tracker', readonly=True, copy=False, ondelete='set null',
+                                        groups='base.group_no_one')
     telnyx_received_id = fields.Char('Inbound Telnyx ID', readonly=True, copy=False, groups='base.group_no_one')
 
     if release.version_info[0] >= 19:
@@ -181,7 +184,7 @@ class ConnectMessage(models.Model):
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
             self.check_access('write')
             webhook = self.env.ref('connect.user_connect_webhook')
-            if any(row.telnyx_received_id or (
+            if any(row.telnyx_received_id or row.telnyx_tracker_id or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
                    for row in self.sudo()):
                 raise AccessError('The routing of a received message cannot be edited.')
@@ -573,7 +576,7 @@ class ConnectMessage(models.Model):
                 if len(message) != 1 or message.telnyx_received_id:
                     return ''
                 if message.message_type in ('sms', 'mms'):
-                    if ((message.telnyx_pooled or message.telnyx_mms_state)
+                    if ((message.telnyx_pooled or message.telnyx_mms_state or message.telnyx_tracker_id)
                             and not self.env['connect.call']._telnyx_signed_event()):
                         return ''
                     updates = message._text_delivery(event_type, payload, status)
@@ -594,7 +597,14 @@ class ConnectMessage(models.Model):
                             'has_error': True,
                         }
                     )
+                previous = message.status
                 message.write(updates)
+                # Odoo retains the tracker after garbage-collecting the SMS queue row.
+                if message.telnyx_tracker_id and previous != message.status:
+                    if message.status == 'delivered':
+                        message.telnyx_tracker_id._action_update_from_sms_state('sent')
+                    elif message.status == 'failed':
+                        message.telnyx_tracker_id._action_update_from_sms_state('error', failure_type='sms_server')
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.
@@ -684,9 +694,13 @@ class ConnectMessage(models.Model):
                 'message_sid': message.id,
             }
         )
+        if batch:
+            message_data['telnyx_tracker_id'] = self.env.context.get('telnyx_tracker_id')
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
+        if batch:
+            return message.status
         # Add message to chatter
-        if document and not private and not batch:
+        if document and not private:
             mt_note = self.env.ref('mail.mt_note').id
             if hasattr(document, 'message_post'):
                 link = Markup(

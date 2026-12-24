@@ -273,3 +273,7 @@ reserves the next free number with no destination. A published diagram cannot
 enter another published diagram through an extension. Dial queues directly
 from the phone so the carrier has assigned a call ID. The silence mailbox
 is selected only when the caller actually stays silent.
+
+## Messaging routes and reports
+
+Automatic number renames leave messaging assignments unchanged. Order setup checks both messaging profiles for assistant ownership before a transfer.

@@ -2972,3 +2972,7 @@ registered once when the winning leg completes. Preview distinguishes
 key presses from speech. Explicit provider errors invalidate device,
 recording, order and WhatsApp call confirmations. Sync updates existing
 messaging webhooks without changing destination permissions.
+
+## Messaging routes and reports
+
+Server actions with a list of records use the Odoo SMS queue and keep one note per recipient. Persist the native tracker on batch receipts and relay signed final outcomes once. Bind AI WhatsApp starts to their sending profile. Only reviewed changes may reassign messaging on rename or order setup.

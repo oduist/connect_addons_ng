@@ -279,6 +279,16 @@ class TestTelnyxWhatsAppStart(MessagingCase):
                          body['conversation_metadata']['odoo_request'])
         receipt = self.env['connect.message'].search([('message_sid', '=', 'start-id')])
         self.assertEqual(receipt.telnyx_whatsapp_conversation, 'native-chat-id')
+        self.assertEqual(receipt.sudo().telnyx_sms_profile_sid, self.profile.profile_sid)
+        payload = {'id': 'start-id', 'type': 'WHATSAPP', 'messaging_profile_id': 'other',
+                   'to': [{'phone_number': self.wizard.phone, 'status': 'delivered'}]}
+        event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+        self.env['connect.message']._telnyx_receive(event)
+        self.assertEqual(receipt.status, 'sent')
+        payload['messaging_profile_id'] = self.profile.profile_sid
+        payload['to'][0]['status'] = 'delivery_failed'
+        self.env['connect.message']._telnyx_receive(event)
+        self.assertEqual(receipt.status, 'failed')
         self.assertNotIn(self.wizard.body, receipt.body)
         self.assertEqual(receipt.telnyx_whatsapp_company, self.env.company)
         with self.assertRaises(UserError):
