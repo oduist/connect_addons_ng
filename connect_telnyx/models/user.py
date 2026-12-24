@@ -489,6 +489,8 @@ class User(models.Model):
         self.ensure_one()
         old = [self[f'telnyx_{channel}_credential_sid'] for channel in channels]
         enabled = [channel for channel in channels if self[f'telnyx_{channel}_enabled']]
+        if not enabled and len([sid for sid in old if sid]) > 1:
+            raise ValidationError('Disable one phone at a time so each revocation can be confirmed.')
         if not enabled:
             self._clear_telnyx_credentials(channels, revoke=True)
             return
@@ -796,6 +798,10 @@ class User(models.Model):
                     getattr(self, pending.callflow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
+            if done and not reason and all(item.outcome == 'offline' for item in done):
+                action = self.telnyx_unreachable_action
+                if action == 'voicemail' or (action == 'default' and self.telnyx_unavailable_action == 'voicemail'):
+                    return self._telnyx_fallback(response, call, 'unreachable', request)
             if done and not reason:
                 # Forwarding back to an already exhausted employee across webhooks.
                 response.hangup()

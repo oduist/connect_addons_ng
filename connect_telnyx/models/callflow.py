@@ -198,7 +198,8 @@ class CallFlow(models.Model):
         if not silent:
             choices = flow.choices.filtered(
                 lambda c: (digits and c.choice_digits == digits)
-                or (speech and c.speech and c.speech.casefold() in speech.casefold()))
+                or (speech and c.speech and re.search(
+                    r'(?<!\w)' + re.escape(c.speech.strip().casefold()) + r'(?!\w)', speech.casefold())))
             if choices:
                 return choices[0].exten.render(request=request)
             if flow.invalid_exten:
@@ -332,9 +333,9 @@ class CallFlow(models.Model):
                     return fallback
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
-    def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, **attrs):
+    def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, capture_policy=None, **attrs):
         route = self.record_calls if record_calls is None else record_calls
-        attrs.update(self.env['connect.settings']._telnyx_dial_recording(route))
+        attrs.update(self.env['connect.settings']._telnyx_dial_recording(route, policy=capture_policy))
         dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:

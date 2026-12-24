@@ -133,6 +133,25 @@ test("an early unrelated hangup cannot terminate the confirmed invitation", asyn
     assert.equal(track.stop.mock.callCount(), 0);
 });
 
+test("a destroyed unrelated call cannot block the correct call before HTTP confirmation", async (t) => {
+    const { phone, listeners, call, track } = fixture(t);
+    await phone.start(async () => {});
+    const request = listeners["telnyx.ready"]();
+    const other = call("wrong");
+    phone.onCall(other);
+    other.state = "destroy";
+    other.options = {};
+    phone.onCall(other);
+    const guest = call("unique");
+    phone.onCall(guest);
+    assert.equal(guest.answer.mock.callCount(), 0);
+    await request;
+    assert.equal(other.answer.mock.callCount(), 0);
+    assert.equal(guest.answer.mock.callCount(), 1);
+    assert.equal(guest.hangup.mock.callCount(), 0);
+    assert.equal(track.stop.mock.callCount(), 0);
+});
+
 test("unrelated and ambiguous inbound calls are never answered", async (t) => {
     const { phone, listeners, call } = fixture(t);
     await phone.start(async () => {});

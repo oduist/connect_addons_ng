@@ -171,12 +171,11 @@ class SendSMS(models.TransientModel):
         if not self.telnyx_pool and not self.outgoing_callerid:
             default_sender = self.env['connect.message']._telnyx_default_sms_sender()
         for record_id, item in values.items():
-            if item['state'] != 'outgoing':
-                continue
-            if consent._send_blocked(item['number'], sid):
+            if item['state'] == 'outgoing' and consent._send_blocked(item['number'], sid):
                 item.update(state='canceled', failure_type='sms_optout')
-                continue
+            # Native Retry only changes the state. Keep exclusions on this route.
             item['telnyx_route'] = {
+                'excluded': item['state'] != 'outgoing',
                 'company': self.env.company.id, 'sender': self.outgoing_callerid,
                 'default_sender': default_sender, 'pool': self.telnyx_pool,
                 'profile': sid, 'model': records._name, 'id': record_id,

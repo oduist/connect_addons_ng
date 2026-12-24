@@ -164,6 +164,20 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_ai_end_reason, 'timeout')
         self.assertFalse(self.call.with_user(self.peer).has_access('read'))
 
+    def test_background_report_waits_for_matching_conversation_version(self):
+        remote = dict(self.conversation, metadata=dict(self.conversation['metadata'], assistant_version_id='v1'))
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': self.quality}):
+            self.assertFalse(self.call._telnyx_read_quality(remote))
+        self.assertFalse(self.call.telnyx_quality_at)
+        self.assertFalse(self.call.telnyx_ai_version)
+        # Allow the next scheduled attempt to run.
+        self.call.sudo().telnyx_quality_attempt = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': dict(
+                self.quality, assistant_version_id='v1')}):
+            self.assertTrue(self.call._telnyx_read_quality(remote))
+        self.assertTrue(self.call.telnyx_quality_at)
+        self.assertEqual(self.call.telnyx_ai_version, 'v1')
+
     def test_historical_report_needs_unique_finished_call_and_matching_version(self):
         self.call.telnyx_logged = True
         meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])

@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from odoo import SUPERUSER_ID, api
 from odoo.exceptions import ValidationError
 from odoo.tests.common import new_test_user
 from odoo.tests import tagged
@@ -169,7 +170,16 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertFalse(self.messages.search([('to_number', '=', self.contact.phone)]))
         self.assertEqual(self.contact.message_ids, before)
 
-    def _batch(self):
+    def _share_cursor(self):
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+
+    def _batch(self, shared_cursor=True):
+        if shared_cursor:
+            self._share_cursor()
         other = self.contact.copy({'name': 'Second', 'phone': '+12025550132'})
         duplicate = self.contact.copy({'name': 'Duplicate', 'phone': self.contact.phone})
         blocked = self.contact.copy({'name': 'Excluded', 'phone': '+12025550134'})
@@ -190,6 +200,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(receipts.sender_user, self.employee)
 
     def test_server_action_comment_batch_renders_one_note_per_recipient(self):
+        self._share_cursor()
         other = self.contact.copy({'name': 'Second', 'phone': '+12025550132'})
         partners = self.contact | other
         template = self.env['sms.template'].create({
@@ -235,6 +246,87 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 update.assert_called_once()
                 self.assertEqual(update.call_args.args, (tracker, state))
                 self.assertEqual(row.status, 'delivered' if state == 'sent' else 'failed')
+
+    def test_retry_exclusion_never_switches_to_iap(self):
+        number = '+12025550132'
+        with patch.object(type(self.env['connect.telnyx.sms.consent']), '_send_blocked',
+                          side_effect=lambda recipient, profile: recipient == number):
+            self._batch().action_send_sms()
+        row = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('number', '=', number)])
+        self.assertEqual(row.failure_type, 'sms_optout')
+        self.assertTrue(row.telnyx_route['excluded'])
+        row.action_set_outgoing()
+        row.send()
+        self.assertEqual(row.state, 'error')
+        self.sdk.messages.send.assert_not_called()
+
+    def test_fresh_consent_check_between_batch_recipients(self):
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='accepted-first', errors=[], media=[])
+
+        def stopped(consent, recipient, profile):
+            # Only a new transaction sees the STOP received during the first POST.
+            return consent.env.cr is not self.env.cr and bool(send.call_count)
+
+        with patch.object(type(self.env['connect.telnyx.sms.consent']), '_send_blocked',
+                          autospec=True, side_effect=stopped):
+            rows.send()
+        send.assert_called_once()
+        self.assertCountEqual(rows.mapped('state'), ['pending', 'error'])
+
+    def test_rollback_after_acceptance_does_not_resend(self):
+        self._batch(shared_cursor=False).action_send_sms()
+        row = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')], limit=1)
+        uuid = row.uuid
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='accepted-once', errors=[], media=[])
+        try:
+            with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                row.send()
+                self.assertEqual(row.state, 'pending')
+                raise RuntimeError('batch interrupted')
+            self.assertEqual(row.state, 'outgoing')
+            row.send()
+            self.assertEqual(row.state, 'error')
+            send.assert_called_once()
+            self.assertEqual(send.call_args.kwargs['extra_headers']['Idempotency-Key'], uuid)
+        finally:
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search(
+                    [('sms_uuid', '=', uuid)]).unlink()
+
+    def test_signed_early_receipts_apply_once_without_storing_recipient_or_text(self):
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        trackers = self.env['sms.tracker'].sudo().create([{'sms_uuid': row.uuid} for row in rows])
+        pending = self.env['connect.telnyx.delivery'].sudo()
+        self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='early-' + kw['to'][1:], errors=[], media=[]))
+        with self.registry.cursor() as cr:
+            signed = api.Environment(cr, self.env.ref('connect.user_connect_webhook').id, {
+                'telnyx_signed_domain': SIGNED_DOMAIN})['connect.message']
+            for row, status in zip(rows, ('delivered', 'delivery_failed')):
+                payload = {'type': 'SMS', 'id': 'early-' + row.number[1:], 'text': 'private text',
+                           'to': [{'phone_number': row.number, 'status': status}]}
+                event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+                self.messages._telnyx_receive(event)
+                signed._telnyx_receive(event)
+        entries = pending.search([('sid', '=like', 'early-%')])
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            self.assertNotIn('text', entry.payload)
+            self.assertNotIn('phone_number', entry.payload['to'][0])
+        rows.send()
+        with patch.object(type(trackers), '_action_update_from_sms_state', autospec=True) as update:
+            pending._reconcile()
+            pending._reconcile()
+            self.assertEqual(update.call_count, 2)
+            self.assertCountEqual([c.args for c in update.call_args_list],
+                                  [(trackers[0], 'sent'), (trackers[1], 'error')])
+        self.assertFalse(entries.exists())
+        self.assertEqual(self.sdk.messages.send.call_count, 2)
 
     def test_mass_sms_does_not_follow_a_changed_default_sender(self):
         self._batch().action_send_sms()

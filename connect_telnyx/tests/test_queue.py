@@ -195,6 +195,32 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.second.user.write({'company_ids': [(3, company.id)]})
         self.assertNotIn('<Dial', str(self.queue.render(request)))
 
+    def _check_recording_change_while_waiting(self, initial, changed):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_recording_policy', initial)
+        self.queue.paused = self.first | self.second
+        call, wait = self.enter()
+        self.assertIn('<Redirect', wait)
+        parent = call.channels.ensure_one()
+        parent._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertEqual(parent.telnyx_capture_policy, initial)
+        settings.set_param('telnyx_recording_policy', changed)
+        self.queue.paused = False
+        dial = ET.fromstring(self.advance(0)).find('Dial')
+        self.assertIsNotNone(dial)
+        self.assertEqual(bool(dial.get('record')), initial == 'mandatory')
+        leg = self.env['connect.channel'].create({
+            'call': call.id, 'parent_channel': parent.id, 'sid': 'queue-answer',
+            'status': 'in-progress', 'called_pbx_user': self.first.id, 'called_user': self.first.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if dial.get('record') else 'off')
+
+    def test_mandatory_recording_survives_policy_change_in_queue(self):
+        self._check_recording_change_while_waiting('mandatory', 'off')
+
+    def test_recording_stays_off_for_existing_queued_caller(self):
+        self._check_recording_change_while_waiting('off', 'mandatory')
+
     def test_retry_replay_and_reloaded_state(self):
         call, xml = self.enter()
         self.assertIn(self.first.telnyx_client_username, xml)

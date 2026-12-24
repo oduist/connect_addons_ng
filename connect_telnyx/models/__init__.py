@@ -7,6 +7,7 @@ from . import channel
 from . import mail
 from . import message
 from . import sms_batch
+from . import pending_delivery
 from . import recording
 from . import user
 from . import user_callflow

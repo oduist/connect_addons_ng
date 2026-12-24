@@ -136,3 +136,5 @@ original link or to staff. Native portal list filters remain unchanged.
 ## Quotation expiry
 
 Use the Sales server date for the quotation list and recheck it before acting on a selection.
+
+Withdrawing access to an order takes effect even when another call is active.

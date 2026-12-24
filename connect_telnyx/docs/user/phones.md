@@ -165,3 +165,6 @@ answering, holding, muting, switching lines and ending a call. No carrier
 is contacted and practice calls do not enter history. Odoo edits outside
 the simulated call still save real records. You can cancel before the
 simulated answer without triggering a call failure warning.
+
+When Auto Sync is enabled, disable one registered phone at a time.
+Confirm each removal before disabling the next phone.

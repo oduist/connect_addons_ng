@@ -8,6 +8,7 @@ from odoo.tests.common import new_test_user
 
 from odoo.addons.connect_telnyx.models.settings import Settings
 
+from ..models.whatsapp_template import TEMPLATE_SYNC
 from .common import TelnyxTestCommon
 
 
@@ -710,6 +711,20 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             'total_results': len(rows) if total is None else total,
         }}
 
+    def test_new_rcs_composer_skips_disabled_default_after_sync(self):
+        self.rcs.write({'enabled': True, 'is_default': True})
+        composer = self.env['connect.telnyx.rcs_composer']
+        rows = [{'agent_id': self.rcs.agent_id, 'enabled': False},
+                {'agent_id': 'alternative', 'enabled': True}]
+        with patch.object(Settings, '_telnyx_api_request', return_value=self._page(*rows)) as api:
+            self.agents.sync()
+            other = self.agents.search([('agent_id', '=', 'alternative')]).ensure_one()
+            self.assertEqual(composer.default_get(['rcs_agent_id'])['rcs_agent_id'], other.id)
+            rows[1]['enabled'] = False
+            api.return_value = self._page(*rows)
+            self.agents.sync()
+            self.assertFalse(composer.default_get(['rcs_agent_id']).get('rcs_agent_id'))
+
     def test_two_pages_preserve_local_references_and_remove_stale_mirrors(self):
         stale = self.senders.create({'number': '+12025550145'})
         stale_template = self.templates.create({'name': 'gone', 'telnyx_id': 'old'})
@@ -931,6 +946,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             self.wa._check_conversation_window(customer)
 
     def test_approval_business_account_and_record_access_precede_delivery(self):
+        self.template = self.template.with_context(telnyx_template_sync=TEMPLATE_SYNC)
         user = new_test_user(self.env, login='wa-writer', groups='base.group_user,connect.group_user')
         self.wa.waba_id = 'main-business'
         self.template.waba_id = self.wa.waba_id
@@ -1065,6 +1081,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             post.assert_not_called()
 
     def test_whatsapp_preview_and_positional_parameters(self):
+        self.template = self.template.with_context(telnyx_template_sync=TEMPLATE_SYNC)
         self.template.body = '{{2}} for {{1}} and {{2}}'
         wizard = self.env['connect.telnyx.whatsapp_composer']
         data = '{"2": "Order", "1": "Alex"}'

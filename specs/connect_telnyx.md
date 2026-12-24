@@ -2978,3 +2978,39 @@ messaging webhooks without changing destination permissions.
 Server actions with a list of records use the Odoo SMS queue and keep one note per recipient. Persist the native tracker on batch receipts and relay signed final outcomes once. Bind AI WhatsApp starts to their sending profile. Only reviewed changes may reassign messaging on rename or order setup.
 
 Use browser storage events to keep the active ringtone and desktop alerts in sync. Keep native tel links for staff without Connect. In Odoo 19 expose a reply flag for incoming Connect posts without including numbers in the mail store.
+
+## Synchronization and web phone checks
+
+Check reservation and DID errors before purchase or release. Restore only
+the fixed Number Calls route under elevated rights. Mirror the outbound
+country list. Block edits to submitted WhatsApp content outside sync.
+Suspend missing BYON routes even with an AI profile. Reject employee
+assistants on customer profiles and conflicting quality report versions.
+
+Use the payment country for national numbers and require a confirmed
+call SID. Poll delayed recording state while connected, use the silent
+ORM service for quality, and gate reply actions on messaging access.
+
+## Voice event ordering
+
+Defer registration on ambiguous parallel completion and use queue expiry
+to resolve missing Dial events. Keep the parent recording policy for queue
+offers and accept loss of a new recording segment after completion.
+Reject error-bearing supervision and transfer replies. Validate conference
+anchor charges across both lookups. Replay offline voicemail without
+rechecking device registration. Normalize only the SIP scheme for captions.
+
+### Bulk SMS and early delivery results
+
+Keep the Telnyx route on all native queue rows including exclusions.
+Before each billable bulk request, recheck consent in a new cursor and
+commit a unique reservation for the native SMS UUID. Use the same UUID
+as the request idempotency key. Retain the reservation while the queue
+row exists. Vacuum orphan reservations after one day.
+
+Signed final results without a visible SID wait in a private model.
+Store only routing metadata, recipient digests, status and error code.
+The Odoo scheduler reconciles results with the original installation,
+recipient and normal channel checks, including calendar reminders and CRM
+offers. Expire unmatched receipts after an hour. Never submit a new SMS
+from reconciliation.

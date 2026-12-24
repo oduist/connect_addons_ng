@@ -118,6 +118,11 @@ def _conference_parties(settings, control):
             or len({_identifier(p.get('call_leg_id')) for p in parties}) != len(parties)
             or _party_id(anchor) not in {_party_id(p) for p in parties if _matches_participant(p, control)}):
         raise IncompleteDetail()
+    host = _single([p for p in parties if _party_id(p) == _party_id(anchor)])
+    first, second = _participant_fee(anchor, 0), _participant_fee(host, 0)
+    if (first.get('currency') != second.get('currency') or first.get('exempt') != second.get('exempt')
+            or Decimal(first.get('amount', 0)) != Decimal(second.get('amount', 0))):
+        raise IncompleteDetail()
     return parties
 
 

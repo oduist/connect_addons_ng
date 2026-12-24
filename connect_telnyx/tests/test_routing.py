@@ -269,9 +269,12 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
     def test_confirmed_offline_device_uses_unreachable_action_without_ringing(self):
         self.owner.write({'telnyx_unreachable_action': 'voicemail', 'telnyx_no_answer_action': 'hangup'})
         self.registration.return_value = {'registered': False}
-        result = self.owner.telnyx_render(self._request())
-        self.assertIn('<Record', result)
-        self.assertNotIn('<Dial', result)
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id})
+        for _ in range(2):
+            result = str(number.render(self._request()))
+            self.assertIn('<Record', result)
+            self.assertNotIn('<Dial', result)
         self.registration.assert_called_once()
         self.assertLessEqual(self.registration.call_args.kwargs['timeout'], 0.8)
 

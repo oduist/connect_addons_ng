@@ -9,7 +9,7 @@ from uuid import uuid4
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import Dial, VoiceResponse
@@ -322,9 +322,11 @@ class ConsultChannel(models.Model):
         if not account or not leg.sid:
             raise UserError('Configure the Telnyx account first.')
         response = leg._stop_captions(response)
-        settings._telnyx_api_request(
+        result = settings._telnyx_api_request(
             'POST', f'texml/Accounts/{quote(account, safe="")}/Calls/{quote(leg.sid, safe="")}',
             payload={'Texml': str(response)}, timeout=6)
+        if has_errors(result):
+            raise UserError('Check the call before attempting another transfer.')
 
     def _conference_texml(self, recipient):
         self.ensure_one()

@@ -98,3 +98,7 @@ rolling day also pause access. Regular visitor calls retain their own route.
 ## Callback paths and cleanup
 
 Include any public path prefix in the API URL. Both website callbacks preserve it. Unresolved guest credentials stay linked for later verification while cleanup continues with other guests.
+
+Guest tokens require confirmation of the requested ten-minute expiry.
+Check unresolved credentials with the provider if cleanup cannot confirm
+the identifier returned by a deletion.

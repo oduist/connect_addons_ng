@@ -212,6 +212,31 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(order.line_ids[0].reserved_phone, self.numbers[0])
 
+    def _check_conflicting_reservation_before_purchase(self, nested):
+        order = self.hold()
+        self.settings.set_param('telnyx_allow_orders', True)
+        order.confirmation = order.challenge
+        order.action_confirm()
+        self.assertTrue(order._claim())
+
+        def conflicting(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == 'number_reservations/reserved-12':
+                target = result['data'] if nested else result
+                target['errors'] = [{'code': 'stale'}]
+            return result
+
+        self.api.side_effect = conflicting
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertEqual([path for path, _payload in self.requests], ['number_reservations'])
+
+    def test_reservation_envelope_error_stops_purchase(self):
+        self._check_conflicting_reservation_before_purchase(False)
+
+    def test_reservation_resource_error_stops_purchase(self):
+        self._check_conflicting_reservation_before_purchase(True)
+
     def test_quote_expires_during_final_reservation_read(self):
         order = self.hold()
         self.settings.set_param('telnyx_allow_orders', True)

@@ -214,8 +214,8 @@ class CaptionChannel(models.Model):
             leg.parent_channel == self and leg.status == 'in-progress' and leg.telnyx_capture_verified
             and not leg.telnyx_forward_status and leg.called_pbx_user == number.user
             and leg.called_user == number.user.user
-            and (leg.called or '').partition('?')[0] == number.user._telnyx_credential_uri(
-                number.user.telnyx_client_username)))
+            and (leg.called or '').partition('?')[0].removeprefix('sip:') ==
+            number.user._telnyx_credential_uri(number.user.telnyx_client_username).removeprefix('sip:')))
         return candidates if len(candidates) == 1 else self.browse()
 
     @api.model

@@ -85,10 +85,10 @@ class TelnyxRcsAgent(models.Model):
 
     @api.model
     def get_default_agent(self):
-        default = self.search([('is_default', '=', True)], limit=1)
+        default = self.search([('is_default', '=', True), ('enabled', '=', True)], limit=1)
         if default:
             return default
-        return self.search([('enabled', '=', True)], limit=1) or self.search([], limit=1)
+        return self.search([('enabled', '=', True)], limit=1)
 
     def _checked_route(self, recipient):
         self.ensure_one()

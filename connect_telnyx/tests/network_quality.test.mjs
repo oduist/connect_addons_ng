@@ -47,7 +47,7 @@ test("missing metrics stay unknown, genuine zero is displayed and high loss neve
 function fixture() {
     const sent = []
     const line = {incoming: true, sid: "leg-a", call: {id: "uuid", peer: {instance: {getStats: async () => stats(audio())}}}}
-    const phone = {session: line, orm: {call: async (...args) => sent.push(args)}, state: {health: {}},
+    const phone = {session: line, orm: {silent: {call: async (...args) => sent.push(args)}}, state: {health: {}},
         props: {token_data: {saveQuality: true}}}
     return {phone, line, sent}
 }
@@ -63,7 +63,7 @@ test("an audio line reports only approved scalar fields and never persists twice
     await finishQuality(phone, line)
     await finishQuality(phone, line)
     assert.equal(sent.length, 1)
-    assert.deepEqual(sent[0].slice(0, 3), ['connect.channel', 'telnyx_save_quality', [
+    assert.deepEqual(sent[0], ['connect.channel', 'telnyx_save_quality', [
         {channel_sid: 'leg-a'}, {received: 99, lost: 1, samples: 1, jitter: 12, rtt: null}]])
 })
 

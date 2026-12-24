@@ -45,6 +45,20 @@ class TestTelnyxIVR(TelnyxTestCommon):
         self.flow.invalid_exten = self.ext
         self.assertEqual(self.gather(Digits='5').findtext('Say'), 'Destination')
 
+    def test_speech_matches_words_instead_of_inside_another_department(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Credit test', 'code_type': 'texml', 'texml': '<Response><Say>Credit team</Say></Response>'})
+        credit = self.env['connect.telnyx.exten'].create({
+            'number': '8302', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        options = [('IT', self.ext), ('Credit', credit)]
+        for order in (options, options[::-1]):
+            self.flow.choices = [(5, 0, 0)] + [
+                (0, 0, {'choice_digits': str(i), 'speech': speech, 'exten': ext.id})
+                for i, (speech, ext) in enumerate(order, 1)]
+            for phrase in ('Credit', 'Credit please'):
+                self.assertEqual(self.gather(SpeechResult=phrase).findtext('Say'), 'Credit team')
+            self.assertEqual(self.gather(SpeechResult='IT').findtext('Say'), 'Destination')
+
     def test_distinct_silence_and_final_destinations(self):
         self.flow.write({'silence_action': 'extension', 'silence_exten': self.ext.id,
                          'exhausted_action': 'extension', 'exhausted_exten': self.ext.id})

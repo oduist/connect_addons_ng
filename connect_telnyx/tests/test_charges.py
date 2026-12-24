@@ -308,6 +308,25 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
         self.assertEqual(len(host.telnyx_fee_items), 10)
 
+    def test_hosted_cost_waits_for_leg_and_conference_amounts_to_agree(self):
+        host = self.hosted()
+
+        def conflicting(method, path, params=None, **kw):
+            result = self.carrier(method, path, params, **kw)
+            if params.get('filter[call_leg_id]') == 'leg-host':
+                result['data'] = [dict(row, cost='0.009') for row in result['data']]
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=conflicting):
+            self.refresh()
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.assertFalse(host.telnyx_fee_complete)
+        self.assertTrue(host.telnyx_fee_next)
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'complete')
+        self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
+
     def test_hosted_incomplete_guest_does_not_relabel_the_caller(self):
         host = self.hosted()
         late = self.rows.pop()

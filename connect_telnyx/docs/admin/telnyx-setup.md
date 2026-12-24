@@ -174,3 +174,8 @@ on that sender stay in Odoo even when automatic sync is enabled. A partial
 profile response leaves omitted fields unchanged. Local template drafts
 remain available. Review the warning and retry the affected
 catalog once Telnyx returns the complete list.
+
+Account sync refreshes allowed voice destinations without changing them.
+Connect administrators can restore the built-in Number Calls application.
+Keep employee voice assistants separate from customer messaging profiles.
+Review any paused incoming WhatsApp route after a sender disappears.

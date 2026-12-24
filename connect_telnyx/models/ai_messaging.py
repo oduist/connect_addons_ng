@@ -92,6 +92,8 @@ class Messaging(models.Model):
     @api.constrains(*ROUTING)
     def _check_routing(self):
         for rec in self:
+            if rec.assistant_id.receptionist_mode == 'employee':
+                raise ValidationError('Choose a customer assistant. Employee assistants require a dedicated voice route.')
             identifier(rec.profile_sid)
             if not (rec.whatsapp_id or rec.rcs_id or rec.mms_number_id):
                 raise ValidationError('Choose a WhatsApp sender, RCS agent or MMS number.')

@@ -68,3 +68,5 @@ the browser. Email requires a separate phone call with SMS verification.
 ## Quotation expiry
 
 The phone assistant uses the same expiry date as Sales, including when employees travel across time zones.
+
+Withdrawing access to an order takes effect even when another call is active.

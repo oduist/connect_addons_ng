@@ -8,7 +8,7 @@
                 <group>
                     <field name="assistant"/>
                     <field name="caller_id"/>
-                    <field name="to_number" widget="phone"/>
+                    <field name="to_number"/>
                     <field name="partner"/>
                 </group>
                 <footer>

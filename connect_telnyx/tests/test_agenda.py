@@ -167,13 +167,32 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             with self.assertRaises(UserError):
                 self.agenda.telnyx_agenda_task(self.row.id, revision, 1)
 
-    def test_callback_pins_origin_and_activity_on_channel(self):
+    def _callback_settings(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_account_sid', 'account')
         self.env['connect.telnyx.number'].get_number_app().with_context(
             skip_telnyx_sync=True).write({'sid': 'app'})
         self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+15550001356', 'friendly_name': 'Agenda', 'is_default': True})
+        return settings
+
+    def test_unconfirmed_callback_neither_creates_a_channel_nor_retries(self):
+        settings = self._callback_settings()
+        self.employee.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'agenda-sip'})
+        plan = self.plan()
+        channels = self.env['connect.channel']
+        for method in ('client', 'sip'):
+            for response in ({}, {'errors': ['unknown']}, {'sid': 'conflict', 'errors': ['unknown']}):
+                with self.subTest(method=method, response=response), patch.object(
+                        type(settings), '_telnyx_api_request', return_value=response) as api:
+                    with self.assertRaises(UserError):
+                        self.agenda.telnyx_agenda_call(self.row.id, plan['revision'], method)
+                    api.assert_called_once()
+                    self.assertFalse(channels.search([('caller_user', '=', self.user.id)]))
+
+    def test_callback_pins_origin_and_activity_on_channel(self):
+        settings = self._callback_settings()
         plan = self.plan()
         with patch.object(type(settings), '_telnyx_api_request', return_value={'sid': 'agenda-test'}) as api:
             self.agenda.telnyx_agenda_call(self.row.id, plan['revision'], 'client')

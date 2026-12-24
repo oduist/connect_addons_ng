@@ -165,6 +165,32 @@ test("a network interruption on a held recording keeps polling that line until c
     assert.deepEqual(requests, Array(2).fill(["get_softphone_recording_state", "leg-a"]))
 })
 
+test("a delayed channel match restores recording controls without another active event", async t => {
+    t.mock.timers.enable({apis: ["setTimeout"]})
+    for (const state of ["off", "automatic"]) {
+        const p = phone(false), line = p.session
+        p.state.capture = line.capture = null
+        let count = 0
+        p.orm.call = async (_, method, [payload]) => {
+            assert.equal(method, "get_softphone_recording_state")
+            assert.equal(payload.rtc_id, "uuid-a")
+            return ++count <= 6 ? {state: "unavailable"} : {state, supported: state === "off"}
+        }
+        await watchRecording(p, line)
+        for (let i = 0; i < 6; i++) {
+            t.mock.timers.tick(20000)
+            await Promise.resolve()
+        }
+        assert.equal(count, 7)
+        assert.equal(p.state.capture.state, state)
+        assert.equal(p.state.capture.supported, state === "off")
+        line.ended = true
+        t.mock.timers.tick(30000)
+        await Promise.resolve()
+        assert.equal(count, 7)
+    }
+})
+
 test("automatic recording stays observable after the short polling window", async () => {
     for (const state of ["on", "error"]) {
         const p = phone()

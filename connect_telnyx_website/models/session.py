@@ -1,5 +1,5 @@
 """Short-lived correlation between a website, a browser and one TeXML leg."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 import secrets
@@ -81,7 +81,9 @@ class GuestSession(models.Model):
                             or not isinstance(data.get('name'), str)
                             or not re.fullmatch(r'Website call [a-f0-9]{16}', data.get('name') or '')):
                         continue
-                    if has_errors(settings._telnyx_api_request('DELETE', path, timeout=4)):
+                    result = settings._telnyx_api_request('DELETE', path, timeout=4)
+                    deleted = result.get('data', result) if not has_errors(result) else None
+                    if result != {} and (not isinstance(deleted, dict) or deleted.get('id') != guest.credential_id):
                         continue
                 guest.credential_id = False
                 removed += 1
@@ -133,6 +135,8 @@ class GuestSession(models.Model):
         with self.env.registry.cursor() as cr:
             guest = self.with_env(self.env(cr=cr)).browse(guest_id)
             credential = guest._issue()
+        if not credential:
+            return {'error': 'unavailable'}
         # A failed login must not strand the remote credential without a reference.
         client = self.env['connect.settings'].get_telnyx_client()
         token = client.telephony_credentials.create_token(credential, timeout=6)
@@ -145,14 +149,22 @@ class GuestSession(models.Model):
         settings = self.env['connect.settings']
         connection = settings._check_guest_connection()
         expires = fields.Datetime.now() + timedelta(minutes=10)
-        data = settings._telnyx_api_request('POST', 'telephony_credentials', payload={
+        result = settings._telnyx_api_request('POST', 'telephony_credentials', payload={
             'connection_id': connection, 'expires_at': expires.isoformat() + 'Z',
             'name': 'Website call ' + secrets.token_hex(8),
-        }, timeout=6)['data']
+        }, timeout=6)
+        data = result.get('data') or {}
         if (not GUEST_ID.fullmatch(data.get('id') or '') or not SIP_USER.fullmatch(data.get('sip_username') or '')
-                or data.get('resource_id') != 'connection:' + connection or not data.get('expires_at')):
+                or data.get('resource_id') != 'connection:' + connection):
             raise UserError(self.env._('Telnyx returned an invalid guest address.'))
         self.write({'connection': connection, 'credential_id': data['id'], 'sip_username': data['sip_username']})
+        # Preserve the reference for cleanup even if no token can safely be issued.
+        try:
+            expiry = datetime.fromisoformat(data.get('expires_at', '').replace('Z', '+00:00'))
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if has_errors(result) or not expiry.tzinfo or expiry.astimezone(timezone.utc).replace(tzinfo=None) != expires:
+            return False
         return data['id']
 
     @api.model

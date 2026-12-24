@@ -46,6 +46,20 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self.env['connect.settings'].originate_call(
                 number, user=self.caller.user, **kwargs)
 
+    def test_payment_local_number_uses_payment_country(self):
+        if 'payment.transaction' not in self.env:
+            self.skipTest('Payments are optional')
+        partner = self.env['res.partner'].create({
+            'name': 'London buyer', 'country_id': self.env.ref('base.uk').id, 'phone': '020 7946 0001'})
+        tx = self.env['payment.transaction'].create({
+            'partner_id': partner.id, 'amount': 12, 'currency_id': self.env.company.currency_id.id,
+            'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
+            'payment_method_id': self.env['payment.method'].with_context(active_test=False).search([], limit=1).id,
+            'reference': 'telnyx-payment-test'})
+        captured = {}
+        self._originate(captured, number=tx.partner_phone, res_model=tx._name, res_id=tx.id)
+        self.assertIn('+442079460001', str(captured))
+
     def test_contact_national_number_uses_contact_country(self):
         partner = self.env['res.partner'].create({'name': 'London', 'country_id': self.env.ref('base.uk').id})
         captured = {}

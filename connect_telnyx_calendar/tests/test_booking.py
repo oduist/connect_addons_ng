@@ -614,13 +614,19 @@ class TestTelnyxBooking(TransactionCase):
     def test_reminder_cron_checks_access_and_binding_before_claiming_and_sends_once(self):
         api = self._mock_sms()
         row = self._sms_booking()
-        # Both worker cursors must see the uncommitted fixture and roll back with it.
+        self._enable_sms_workers()
+        self._check_worker_dispatch(api, row)
+
+    def _enable_sms_workers(self):
+        # Worker cursors must see the uncommitted fixture and roll back with it.
         self.env.flush_all()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
             self.registry.enter_test_mode(self.env.cr)
             self.addCleanup(self.registry.leave_test_mode)
+
+    def _check_worker_dispatch(self, api, row):
         with patch.object(fields.Datetime, 'now', return_value=row.sms_due), patch.object(
                 type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready') as binding:
             self.Booking.with_user(self.owner)._cron_booking_sms()
@@ -693,6 +699,32 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
 
+    def test_stop_after_dispatch_commit_cannot_be_reversed_by_start(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        _, token = self.Booking.sudo()._claim_sms(due)
+        self.assertTrue(row._begin_sms_dispatch(token))
+        self._keyword()
+        self._keyword('START', '2026-03-10T12:16:00Z')
+        row._submit_sms(token, due)
+        self.assertEqual((row.state, row.sms_state), ('booked', 'canceled'))
+        self.assertFalse(self.Booking.sudo()._claim_sms(due))
+        api.assert_not_called()
+
+    def test_cron_reports_backlog_for_immediate_continuation(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        self._enable_sms_workers()
+        cron = type(self.env['ir.cron'])
+        with patch.object(fields.Datetime, 'now', return_value=row.sms_due), \
+                patch.object(cron, '_commit_progress', create=True) as progress, \
+                patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
+                patch.object(type(self.Booking), 'search_count', return_value=88):
+            self.Booking.sudo().with_context(ir_cron_progress_id=1)._cron_booking_sms(limit=1)
+        progress.assert_called_once_with(1, remaining=88)
+        api.assert_called_once()
+
     def test_send_once_local_time_no_service_reference_or_shared_ledger(self):
         from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
 
@@ -758,6 +790,15 @@ class TestTelnyxBooking(TransactionCase):
         api.assert_called_once()
         self.assertEqual(row.sms_state, 'submitted')
 
+    def test_submission_with_extra_recipient_stays_in_review(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        _, token = self.Booking.sudo()._claim_sms(row.sms_due)
+        api.return_value = {'data': {'id': 'ambiguous', 'cc': [{'phone_number': '+12025550142'}]}}
+        self._dispatch_sms(row, token, row.sms_due)
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(row.sms_sid)
+
     def test_submission_with_top_level_errors_stays_in_review(self):
         api = self._mock_sms()
         row = self._sms_booking()
@@ -797,6 +838,19 @@ class TestTelnyxBooking(TransactionCase):
                    'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
         return api, row, webhook, payload
 
+    def test_early_delivery_reconciles_after_submission(self):
+        from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
+
+        signed = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+            'id': 'calendar-message', 'type': 'SMS', 'messaging_profile_id': 'ordinary-booking',
+            'to': [{'phone_number': self.call.caller, 'status': 'delivered'}]}}})
+        api, row, _, _ = self._submitted_reminder()
+        self.env['connect.telnyx.delivery']._reconcile()
+        self.assertEqual(row.sms_state, 'delivered')
+        api.assert_called_once()
+
     def test_contradictory_delivery_does_not_prevent_later_expiry(self):
         api, row, webhook, payload = self._submitted_reminder()
         target = payload['to'][0]
@@ -825,7 +879,8 @@ class TestTelnyxBooking(TransactionCase):
         due = row.sms_due
         for wrong in ({'from': {'phone_number': '+12025550142'}}, {'type': 'MMS'},
                       {'direction': 'inbound'}, {'messaging_profile_id': 'other'},
-                      {'to': [dict(target, phone_number='+12025550142')]}, {'to': [target, target]}):
+                      {'to': [dict(target, phone_number='+12025550142')]}, {'to': [target, target]},
+                      {'cc': [{'phone_number': '+12025550142'}]}):
             webhook._delivery_event({'event_type': 'message.finalized', 'payload': dict(payload, **wrong)})
             self.assertEqual(row.sms_state, 'submitted')
         event = {'event_type': 'message.finalized', 'payload': payload}

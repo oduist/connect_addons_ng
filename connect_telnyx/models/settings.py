@@ -451,13 +451,13 @@ class Settings(models.Model):
         return Telnyx(api_key=api_key, public_key=public_key or None)
 
     @api.model
-    def _telnyx_auto_record(self, route):
-        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+    def _telnyx_auto_record(self, route, policy=None):
+        policy = policy or self.sudo().get_param('telnyx_recording_policy') or 'legacy'
         return bool(route) if policy == 'legacy' else policy == 'mandatory'
 
     @api.model
-    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual'):
-        if not self._telnyx_auto_record(route):
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None):
+        if not self._telnyx_auto_record(route, policy):
             return {}
         attrs = {
             'record': mode,
@@ -817,13 +817,19 @@ class Settings(models.Model):
         if not profile_id:
             return True
         try:
-            profile = (self._telnyx_api_request(
-                'GET', 'outbound_voice_profiles/{}'.format(profile_id)
-            ).get('data') or {})
+            response = self._telnyx_api_request('GET', 'outbound_voice_profiles/{}'.format(profile_id))
+            if has_errors(response):
+                return True
+            profile = response.get('data') or {}
         except Exception as e:
             logger.warning('Cannot read the outbound voice profile: %s', e)
             return True
         allowed = profile.get('whitelisted_destinations')
+        if (not isinstance(allowed, list) or not all(isinstance(code, str) for code in allowed)
+                or str(profile.get('id', profile_id)) != str(profile_id)):
+            return True
+        self.sudo().with_context(skip_protected_fields=True).set_param(
+            'telnyx_outbound_destinations', ', '.join(allowed))
         if not allowed:
             return True
         missing = [r for r in self._telnyx_local_regions() if r not in allowed]
@@ -930,6 +936,8 @@ class Settings(models.Model):
         if exten:
             if exten.model == 'connect.telnyx.queue':
                 raise ValidationError('Dial the queue extension directly from your phone instead of click-to-call.')
+            if exten.model == 'connect.telnyx.ring_group':
+                raise ValidationError('Dial the ring group extension directly from your phone.')
             if exten.model == 'connect.telnyx.mailbox':
                 raise ValidationError('Dial the mailbox extension directly from your phone.')
             if exten.model == 'connect.telnyx.callflow':
@@ -955,11 +963,14 @@ class Settings(models.Model):
                 if company and company != obj.company_id:
                     raise ValidationError('Choose a phone that belongs to the company of this document.')
                 company = obj.company_id
-        if (obj and res_model in ('res.partner', 'crm.lead') and not exten and not voice
-                and not digits.startswith(('+', '00')) and len(digits) > MAX_EXTEN_LEN and obj.country_id):
-            number = obj._phone_format(number=digits, country=obj.country_id)
-            if not number:
-                raise ValidationError('Check the phone number and country before calling.')
+        if (obj and not exten and not voice and not digits.startswith(('+', '00'))
+                and len(digits) > MAX_EXTEN_LEN):
+            country = (obj.partner_country_id if res_model == 'payment.transaction'
+                       else obj.country_id if res_model in ('res.partner', 'crm.lead') else False)
+            if country:
+                number = obj._phone_format(number=digits, country=country)
+                if not number:
+                    raise ValidationError('Check the phone number and country before calling.')
         if voice:
             company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):
@@ -1069,8 +1080,10 @@ class Settings(models.Model):
             response = self._telnyx_api_request(
                 'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
                 payload=payload, **request_options) or {}
-            if voice and has_errors(response):
-                return False
+            if has_errors(response):
+                if voice:
+                    return False
+                raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
             channel_sid = (response.get('sid')
                            or (response.get('data') or {}).get('sid'))
         except (UserError, requests.RequestException, AttributeError, ValueError):
@@ -1079,39 +1092,33 @@ class Settings(models.Model):
             raise
         if voice and (not isinstance(channel_sid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', channel_sid)):
             return False
-        if channel_sid:
-            activity = kwargs.get('telnyx_activity')
-            agenda = False
-            if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
-                    and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
-                agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
-            self.env["connect.channel"].sudo().create(
-                {
-                    "sid": channel_sid,
-                    "technical_direction": "outbound-api",
-                    "telnyx_origin_company_id": company.id,
-                    "telnyx_wa_kind": 'outbound' if voice else False,
-                    "call_type": 'whatsapp' if voice else 'phone',
-                    "telnyx_agenda_source": agenda,
-                    "telnyx_capture_policy": policy,
-                    "telnyx_redaction_scope": redaction,
-                    "telnyx_browser_callback": method == 'client',
-                    "caller_user": user.id,
-                    "caller_pbx_user": connect_user.id,
-                    "partner": partner_id,
-                    "called": number,
-                    "caller": callerId,
-                }
-            )
-            if voice:
-                return True
-        else:
-            debug(
-                self,
-                'Telnyx originate response has no call SID; status callbacks '
-                'will create the channel record.',
-                level='warning',
-            )
+        if not isinstance(channel_sid, str) or not re.fullmatch(r'[A-Za-z0-9._+/:=-]{1,256}', channel_sid):
+            raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
+        activity = kwargs.get('telnyx_activity')
+        agenda = False
+        if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
+                and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
+            agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
+        self.env["connect.channel"].sudo().create(
+            {
+                "sid": channel_sid,
+                "technical_direction": "outbound-api",
+                "telnyx_origin_company_id": company.id,
+                "telnyx_wa_kind": 'outbound' if voice else False,
+                "call_type": 'whatsapp' if voice else 'phone',
+                "telnyx_agenda_source": agenda,
+                "telnyx_capture_policy": policy,
+                "telnyx_redaction_scope": redaction,
+                "telnyx_browser_callback": method == 'client',
+                "caller_user": user.id,
+                "caller_pbx_user": connect_user.id,
+                "partner": partner_id,
+                "called": number,
+                "caller": callerId,
+            }
+        )
+        if voice:
+            return True
 
     @api.model
     def telnyx_check_call_failure(self, cause=None, sip_code=None):

@@ -297,6 +297,15 @@ class TestTelnyxDesigner(TelnyxTestCommon):
             with self.assertRaisesRegex(ValidationError, 'directly'):
                 self.settings._originate_telnyx(number, None, None, self.employee.user, {})
 
+    def test_sequential_group_requires_direct_dial_before_origination(self):
+        other = self._create_web_phone_user('designer_second')
+        self.group.write({'strategy': 'ordered', 'members': [(0, 0, {'employee': other.id})]})
+        self.env['connect.telnyx.exten'].create({'number': '8353', 'dst': f'{self.group._name},{self.group.id}'})
+        with patch.object(type(self.settings), '_telnyx_api_request') as send:
+            with self.assertRaisesRegex(ValidationError, 'directly'):
+                self.settings._originate_telnyx('8353', None, None, self.employee.user, {})
+            send.assert_not_called()
+
     def test_queue_uses_graph_exits_and_keeps_standalone_settings(self):
         graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
                        'exits': {'timeout': 'box', 'overflow': 'end'}}, self.box(), END)

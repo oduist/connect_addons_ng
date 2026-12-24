@@ -87,6 +87,29 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'apply')
             sync.assert_called_once()
 
+    def test_reviewed_sync_restores_number_calls_for_connect_admin_only(self):
+        admin = self.employee.user
+        self._grant_group(admin, 'connect.group_admin')
+        self.assertFalse(admin.has_group('base.group_system'))
+        self.numbers.get_number_app(create_if_missing=False).unlink()
+        self.remote.update(phone_numbers=[], texml_applications=[])
+        self.settings.set_param('telnyx_outbound_voice_profile_id', 'existing-profile')
+        settings = self.settings.with_user(admin)
+        client = Mock()
+        client.texml_applications.create.return_value.data.id = 'restored-app'
+        with patch.object(type(settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(settings), 'get_telnyx_client', return_value=client):
+            plan = settings._telnyx_sync_snapshot()
+            self.assertIn('Number Calls', [service['name'] for service in plan['services']])
+            apps = settings._telnyx_reviewed_settings(plan).env['connect.telnyx.texml']
+            apps.sync()
+            restored = self.numbers.get_number_app(create_if_missing=False)
+            self.assertEqual(restored.sid, 'restored-app')
+            self.assertFalse(restored.texpy)
+            with self.assertRaises(AccessError):
+                apps.create({'name': 'Manual handler', 'code_type': 'model_method',
+                             'model': 'connect.telnyx.number', 'method': 'route_call'})
+
     def test_changed_inventory_and_expired_signature(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
                 patch.object(type(self.settings), 'telnyx_sync') as sync:

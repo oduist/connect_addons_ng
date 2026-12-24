@@ -221,6 +221,18 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
                 service.list.assert_not_called()
         self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'sms-existing')
 
+    def test_known_voice_profile_refreshes_countries_without_patching_carrier(self):
+        self.settings.with_context(skip_protected_fields=True).set_param('telnyx_outbound_destinations', 'GB')
+        remote = {'id': 'voice-profile', 'whitelisted_destinations': ['GB', 'DE']}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': remote}) as request:
+            self.assertEqual(self.settings._ensure_telnyx_outbound_voice_profile(), 'voice-profile')
+            self.settings._check_telnyx_outbound_destinations()
+        self.assertTrue(request.called)
+        for operation in request.call_args_list:
+            self.assertEqual(operation.args[:2], ('GET', 'outbound_voice_profiles/voice-profile'))
+        countries = self.settings.get_param('telnyx_outbound_destinations')
+        self.assertCountEqual([country.strip() for country in countries.split(',')], ['GB', 'DE'])
+
     def test_existing_profile_keeps_destination_restrictions(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'sms-existing')
         for _ in range(2):

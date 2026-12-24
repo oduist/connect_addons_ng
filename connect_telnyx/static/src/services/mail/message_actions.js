@@ -1,5 +1,6 @@
 /** @odoo-module */
 
+import {session} from "@web/session"
 import {_t} from "@web/core/l10n/translation"
 import {registry} from "@web/core/registry"
 
@@ -27,7 +28,7 @@ function replyAction(title, icon, sequence, model, name) {
                 default_number_field_name: message.record_name,
                 default_recipient_single_number_itf: numbers.from_number,
                 default_recipient_single_number: numbers.from_number,
-                default_outgoing_callerid: numbers.to_number,
+                ...(message.message_type?.toLowerCase() === "rcs" ? {} : {default_outgoing_callerid: numbers.to_number}),
                 default_composition_mode: "comment",
             })
         } else {
@@ -42,6 +43,7 @@ function replyAction(title, icon, sequence, model, name) {
         condition: params => {
             const message = record(params)
             // Odoo 18 passes component props instead of the Odoo 19 store flag.
+            if (!session.connect_telnyx_shortcuts?.whatsapp) return false
             return ["sms", "mms", "whatsapp", "rcs"].includes(message?.message_type?.toLowerCase()) &&
                 (message.telnyx_can_reply ?? Boolean(params.props?.message))
         },

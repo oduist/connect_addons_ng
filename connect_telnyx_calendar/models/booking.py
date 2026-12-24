@@ -196,6 +196,7 @@ class Booking(models.Model):
     sms_sender = fields.Char('Reminder number', readonly=True, copy=False, groups=ADMIN)
     sms_profile = fields.Char('Messaging profile', readonly=True, copy=False, groups=ADMIN)
     sms_minutes = fields.Integer(readonly=True, copy=False, groups=ADMIN)
+    sms_revoked = fields.Boolean(readonly=True, copy=False, groups='base.group_no_one')
     sms_token = fields.Char(readonly=True, copy=False, groups='base.group_no_one')
     sms_sid = fields.Char('Message ID', readonly=True, copy=False, groups=ADMIN, index=True)
 
@@ -435,6 +436,11 @@ class Booking(models.Model):
     def _withdraw_sms(self):
         active = self.filtered(lambda rec: rec.sms_state == 'scheduled' or (
             rec.sms_state == 'review' and rec._pending_sms()))
+        # An interrupted dispatch remains uncertain. Retain a STOP even when
+        # a later START has already superseded it in the consent ledger.
+        uncertain = (self - active).filtered(lambda rec: rec.sms_state == 'review')
+        if uncertain:
+            super(Booking, uncertain.sudo()).write({'sms_revoked': True})
         if active:
             super(Booking, active).write({'sms_state': 'canceled', 'sms_due': False, 'sms_token': False})
 
@@ -482,7 +488,8 @@ class Booking(models.Model):
         row.invalidate_recordset()
         reason = row._sms_check(now)
         token = secrets.token_hex(16) if not reason else False
-        super(Booking, row).write({'sms_state': reason or 'review', 'sms_token': 'pending:' + token if token else False})
+        super(Booking, row).write({'sms_state': reason or 'review', 'sms_revoked': False,
+                                   'sms_token': 'pending:' + token if token else False})
         return row.id, token
 
     def _sms_text(self):
@@ -510,7 +517,7 @@ class Booking(models.Model):
     def _submit_sms(self, token, now):
         if not token or not self._lock_sms_review() or self.sms_token:
             return
-        reason = self._sms_check(now)
+        reason = 'canceled' if self.sudo().sms_revoked else self._sms_check(now)
         if reason:
             super().write({'sms_state': reason})
             return
@@ -536,6 +543,7 @@ class Booking(models.Model):
             return
         if self.env['connect.settings'].sudo()._telnyx_binding_state() != 'ready':
             return
+        processed = 0
         for _i in range(limit):
             # A committed review state prevents a second worker or retry from sending twice.
             with self.env.registry.cursor() as cr:
@@ -543,6 +551,7 @@ class Booking(models.Model):
                 claim = worker._claim_sms(fields.Datetime.now())
             if not claim:
                 break
+            processed += 1
             if claim[1]:
                 with self.env.registry.cursor() as cr:
                     worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
@@ -551,6 +560,17 @@ class Booking(models.Model):
                     with self.env.registry.cursor() as cr:
                         worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
                         worker.browse(claim[0])._submit_sms(claim[1], fields.Datetime.now())
+
+        if processed and self.env.context.get('ir_cron_progress_id'):
+            # The scheduler's original transaction cannot see committed worker progress.
+            with self.env.registry.cursor() as cr:
+                worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
+                remaining = worker.search_count([
+                    ('sms_state', '=', 'scheduled'), ('sms_due', '<=', fields.Datetime.now())])
+            if release.version_info[0] >= 19:
+                self.env['ir.cron']._commit_progress(processed, remaining=remaining)
+            else:
+                self.env['ir.cron']._notify_progress(done=processed, remaining=remaining)
 
     @api.model
     def _delivery_event(self, data):
@@ -608,6 +628,13 @@ class SmsConsent(models.Model):
 
 class Message(models.Model):
     _inherit = 'connect.message'
+
+    @api.model
+    def _pending_delivery_target(self, sid):
+        rows = self.env[BOOKING].sudo().search([('sms_sid', '=', sid)], limit=2)
+        if len(rows) == 1:
+            return rows.phone, False
+        return super()._pending_delivery_target(sid)
 
     @api.model
     def _telnyx_receive(self, event):

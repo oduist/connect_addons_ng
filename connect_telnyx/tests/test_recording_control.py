@@ -299,6 +299,20 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         recordings._on_telnyx_recording_status(dict(event, RecordingStatus='in-progress', RecordingSid=str(uuid4())))
         self.assertEqual(self.parent.recording_state, 'on')
 
+    def test_absent_second_mandatory_segment_stays_visible_after_late_progress(self):
+        self.parent.telnyx_capture_policy = self.leg.telnyx_capture_policy = 'mandatory'
+        recordings = self.env['connect.recording']
+        event = {'CallSid': self.parent.sid, 'RecordingSid': self.rid}
+        with patch.object(type(recordings), '_queue_telnyx_archive'):
+            for status in ('in-progress', 'completed'):
+                recordings._on_telnyx_recording_status(dict(event, RecordingStatus=status))
+        self.assertEqual(self.parent.recording_state, 'off')
+        event['RecordingSid'] = str(uuid4())
+        for status in ('absent', 'in-progress'):
+            recordings._on_telnyx_recording_status(dict(event, RecordingStatus=status))
+            self.assertEqual(self.parent.telnyx_capture_sid, event['RecordingSid'])
+            self.assertEqual(self.rpc.get_softphone_recording_state(self.payload)['state'], 'error')
+
     def test_automatic_parent_and_ringing_sibling(self):
         self.parent.telnyx_capture_policy = self.leg.telnyx_capture_policy = 'mandatory'
         self.channels.create({

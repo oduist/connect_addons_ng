@@ -643,6 +643,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         def api_response(_settings, method, path, **kwargs):
             self.assertEqual(method, 'POST')
             self.assertEqual(path, 'texml/ai_calls/texml-connection-test')
+            self.assertEqual(kwargs['payload']['From'], caller_id.number)
             self.assertEqual(kwargs['payload']['To'], '+15550008888')
             self.assertEqual(
                 kwargs['payload']['AIAssistantId'], self.assistant.sid)

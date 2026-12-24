@@ -5,6 +5,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .number_catalog import NUMBER, TYPES
+from .utils import has_errors
 from .number_order import INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
 
 DID = 'connect.telnyx.number'
@@ -18,8 +19,9 @@ PROTECTED = {'inbound_paused', 'released_at'}
 def _get_number(settings, sid, phone):
     if not sid or not REF.fullmatch(sid) or not NUMBER.fullmatch(phone or ''):
         raise UserError('Check the number and its carrier ID before continuing.')
-    remote = settings._telnyx_api_request('GET', 'phone_numbers/' + sid).get('data') or {}
-    if (remote.get('phone_number') != phone or remote.get('id') != sid
+    response = settings._telnyx_api_request('GET', 'phone_numbers/' + sid)
+    remote = response.get('data') if not has_errors(response) else None
+    if (not isinstance(remote, dict) or remote.get('phone_number') != phone or remote.get('id') != sid
             or remote.get('status') != 'active'):
         raise UserError('The active carrier record does not match this number.')
     return remote

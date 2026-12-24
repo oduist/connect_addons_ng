@@ -83,3 +83,5 @@ again. Odoo will not send a second reminder.
 Moving a visit reschedules its reminder until sending starts. Once sending
 starts, moving the visit cannot trigger a second SMS. If you see
 **Check in Telnyx**, verify delivery before arranging another reminder.
+
+A STOP cancels pending reminders even if the customer opts back in before dispatch.

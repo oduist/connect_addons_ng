@@ -131,6 +131,31 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertFalse(self.user.telnyx_sip_password)
         self.assertFalse(self.user.telnyx_sip_credential_sid)
 
+    def test_disabling_two_credentials_requires_separate_confirmed_steps(self):
+        self.user.write({'telnyx_client_enabled': True, 'telnyx_client_username': 'old-web',
+                         'telnyx_client_credential_sid': 'old-browser'})
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        deleted = []
+        client = self._client(deleted)
+        with patch.object(Settings, 'get_telnyx_client', autospec=True, return_value=client):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.user.write({'telnyx_sip_enabled': False, 'telnyx_client_enabled': False})
+            self.assertFalse(deleted)
+            self.user.telnyx_sip_enabled = False
+            self.assertEqual(deleted, ['old-credential'])
+            denied = Exception('Forbidden')
+            denied.status_code = 403
+            with patch.object(client.telephony_credentials, 'delete', side_effect=denied) as revoke:
+                with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                    self.user.telnyx_client_enabled = False
+                revoke.assert_called_once_with('old-browser')
+            self.assertFalse(self.user.telnyx_sip_enabled)
+            self.assertFalse(self.user.telnyx_sip_credential_sid)
+            self.assertTrue(self.user.telnyx_client_enabled)
+            self.assertEqual(self.user.telnyx_client_credential_sid, 'old-browser')
+            self.user.telnyx_sip_enabled = True
+            self.assertEqual(self.user.telnyx_sip_credential_sid, 'new-credential')
+
     def test_disabled_credentials_do_not_route_with_sync_off(self):
         self.user.write({'telnyx_sip_enabled': False})
         self.assertFalse(self.user.get_user_by_telnyx_uri(

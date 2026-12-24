@@ -272,7 +272,9 @@ class AIReport(models.Model):
         if not isinstance(data, dict) or response.get('errors') or data.get('errors'):
             return False
         values = quality_values(data, conversation, target.sid if target else assistant.sid)
-        if not values or (target and data.get('assistant_version_id') != target.version_id):
+        metadata = (remote or {}).get('metadata') or {}
+        expected = target.version_id if target else metadata.get('assistant_version_id')
+        if not values or (expected is not None and data.get('assistant_version_id') != expected):
             return False
         call.write(values)
         return True
