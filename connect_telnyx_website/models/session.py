@@ -212,7 +212,8 @@ class GuestSession(models.Model):
         except UserError as error:
             _logger.warning('Website call invitation failed (%s)', type(error).__name__)
             return {'error': 'unavailable'}
-        sid = (result.get('data') or result).get('sid')
+        receipt = result.get('data', result) if not has_errors(result) else None
+        sid = receipt.get('sid') if isinstance(receipt, dict) else None
         if not isinstance(sid, str) or not SID.fullmatch(sid):
             return {'error': 'unavailable'}
         self.sid = sid

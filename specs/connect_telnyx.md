@@ -3014,3 +3014,5 @@ The Odoo scheduler reconciles results with the original installation,
 recipient and normal channel checks, including calendar reminders and CRM
 offers. Expire unmatched receipts after an hour. Never submit a new SMS
 from reconciliation.
+
+The phone resolves exact and pattern extensions before international conversion. Device selection checks the provider in the originating RPC. Agenda keeps manual actions available without a provider. Supervision actions are bound to the displayed mode and request. Deferred receipts retain their event type, including sent and read. WhatsApp uses the carrier receipt time for the reply window.

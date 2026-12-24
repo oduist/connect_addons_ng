@@ -261,6 +261,21 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         self.webhook._telnyx_receive({'data': {'event_type': 'message.sent', 'payload': payload}})
         self.assertEqual((row.status, row.from_number), ('delivered', self.number.phone_number))
 
+    def test_early_sent_event_restores_pool_number_after_delivery(self):
+        profile = self.ready()
+        phone = '+12025550137'
+        self.receipt.pop('from')
+        payload = {'id': self.receipt['id'], 'messaging_profile_id': profile.profile_sid,
+                   'from': {'phone_number': self.number.phone_number}, 'to': [{'phone_number': phone, 'status': 'sent'}]}
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.sent', 'payload': payload}})
+        self.Messages.send(phone, 'Test', telnyx_pool=True)
+        row = self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')])
+        payload.pop('from')
+        payload['to'][0]['status'] = 'delivered'
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.env['connect.telnyx.delivery']._reconcile()
+        self.assertEqual((row.status, row.from_number), ('delivered', self.number.phone_number))
+
     def test_pool_rejects_foreign_or_conflicting_sender_and_late_receipts(self):
         profile = self.ready()
         customer = '+12025550137'

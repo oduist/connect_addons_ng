@@ -85,3 +85,7 @@ starts, moving the visit cannot trigger a second SMS. If you see
 **Check in Telnyx**, verify delivery before arranging another reminder.
 
 A STOP cancels pending reminders even if the customer opts back in before dispatch.
+
+If the carrier returns a message ID already assigned to another message
+or reminder, the new reminder remains under review. Check it before
+sending a replacement.

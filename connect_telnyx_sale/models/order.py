@@ -73,7 +73,7 @@ class OrderChannel(models.Model):
         signature = tools.hmac(self.sudo().env, 'connect.telnyx.sales.pair', (data['nonce'], data['binding']))
         return str(int(signature, 16) % 1000000).zfill(6)
 
-    def _order_eligible(self, assistant):
+    def _order_eligible(self, assistant, *, withdrawal=False):
         """Use one unambiguous active conversation, even with repeated calls or shared numbers."""
         call = self.call
         if (not call or not call.partner or not assistant or not assistant.order_status_enabled
@@ -84,6 +84,9 @@ class OrderChannel(models.Model):
         partner, count = source._strict_partner_match(self.caller, company)
         if count != 1 or partner != call.partner:
             return False
+        if withdrawal:
+            # An overlapping call suspends disclosure but must not hide revocation.
+            return True
         # A failed child Dial can also hide a second live call for this buyer.
         others = self.env['connect.call'].sudo().search([
             ('id', '!=', call.id), ('telnyx_logged', '=', True), ('direction', '=', 'incoming'),
@@ -93,11 +96,11 @@ class OrderChannel(models.Model):
         ])
         return not any(other._telnyx_ai_line_active() for other in others)
 
-    def _order_current(self, assistant, now):
+    def _order_current(self, assistant, now, *, withdrawal=False):
         data = self.telnyx_order_check
         return (data and data.get('state') in ('waiting', 'approved')
                 and self.telnyx_order_until and now < self.telnyx_order_until
-                and self._order_eligible(assistant)
+                and self._order_eligible(assistant, withdrawal=withdrawal)
                 and data.get('binding') == self._order_binding(assistant))
 
     def _order_tool(self, assistant):
@@ -191,6 +194,17 @@ class SaleOrder(models.Model):
         return leg
 
     def _voice_panel(self):
+        if not self._voice_owner():
+            return {}
+        for candidate in self.env['connect.channel'].sudo().search([
+                ('call.partner', '=', self.partner_id.id), ('status', '=', 'in-progress'),
+                ('telnyx_order_until', '>', fields.Datetime.now())]):
+            approval = candidate.telnyx_order_check or {}
+            assistant = candidate.call.telnyx_ai_assistant
+            if (approval.get('state') == 'approved' and approval.get('order') == self.id
+                    and approval.get('user') == self.env.uid and assistant
+                    and candidate._order_current(assistant, fields.Datetime.now(), withdrawal=True)):
+                return {'state': 'approved', 'delivery': assistant._order_delivery_enabled()}
         leg = self._voice_channel()
         if not leg:
             return {}

@@ -70,3 +70,7 @@ the browser. Email requires a separate phone call with SMS verification.
 The phone assistant uses the same expiry date as Sales, including when employees travel across time zones.
 
 Withdrawing access to an order takes effect even when another call is active.
+
+If another call overlaps your approved call, you can still select
+**Withdraw permission** on the order page. The assistant cannot disclose
+the order while the two calls overlap.

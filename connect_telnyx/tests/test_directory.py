@@ -52,6 +52,20 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertEqual(result['normalized'], self.number)
         self.assertIn(self.contact.id, [item['id'] for item in result['partners']])
 
+    def test_long_destination_uses_exact_then_pattern_then_international(self):
+        dial = self.directory.telnyx_dial_destination
+        extensions = self.env['connect.telnyx.exten']
+        self.assertEqual(dial('0012025550144'), '+12025550144')
+        extensions.create({'number': '0012025550144'})
+        self.assertEqual(dial('0012025550144'), '0012025550144')
+        extensions.create({'number': '120255501[0-9]{2}'})
+        self.assertEqual(dial('12025550144'), '12025550144')
+        self.assertEqual(self.directory.telnyx_normal_number('12025550144', 'GB'), '12025550144')
+        extensions.create({'number': '1202555014[0-9]'})
+        with self.assertRaises(ValidationError):
+            dial('12025550144')
+        self.assertEqual(self.directory.telnyx_normal_number('+12025550144'), '+12025550144')
+
     def test_internal_contact_requires_a_visible_extension(self):
         office, invalid = self.env['res.partner'].create([
             {'name': 'Lab desk', 'phone': '8296'}, {'name': 'Lab desk unknown', 'phone': 'not dialable'}])

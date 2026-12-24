@@ -1,4 +1,4 @@
-"""Reconcile signed final receipts that arrived before the sending transaction committed."""
+"""Reconcile signed delivery receipts that arrived before the sending transaction committed."""
 from datetime import timedelta
 
 from odoo import api, fields, models, tools
@@ -12,6 +12,8 @@ class PendingDelivery(models.Model):
     _description = 'Pending Telnyx final delivery receipt'
     _rec_name = 'sid'
 
+    event_type = fields.Selection([('message.sent', 'Sent'), ('message.finalized', 'Finalized'),
+                                   ('message.read', 'Read')], required=True, default='message.finalized')
     sid = fields.Char(required=True, index=True)
     installation = fields.Char(required=True)
     payload = fields.Json(required=True)
@@ -24,15 +26,15 @@ class PendingDelivery(models.Model):
         return tools.hmac(self.sudo().env, 'connect.telnyx.delivery', phone)
 
     @api.model
-    def _defer(self, payload):
-        if not self.env['connect.call']._telnyx_signed_event():
+    def _defer(self, event_type, payload):
+        if self.env.context.get('telnyx_replay') or not self.env['connect.call']._telnyx_signed_event():
             return
         target = text_target(payload)
         sid = payload.get('id')
         if (not IDENTIFIER.fullmatch(sid) or payload.get('cc')
                 or payload.get('direction', 'outbound') != 'outbound'
                 or payload.get('record_type', 'message') != 'message'
-                or target.get('status') not in ('delivered', 'delivery_unconfirmed', 'read', *FAILED_STATUSES)):
+                or target.get('status') not in ('sent', 'delivered', 'delivery_unconfirmed', 'read', *FAILED_STATUSES)):
             return
         # Never retain message contents, raw webhooks or recipient numbers.
         receipt = {k: payload[k] for k in ('id', 'type', 'messaging_profile_id') if k in payload}
@@ -50,7 +52,7 @@ class PendingDelivery(models.Model):
             code = errors[0].get('code')
             if isinstance(code, (str, int)) and str(code).isdigit() and len(str(code)) <= 10:
                 receipt['errors'] = [{'code': str(code)}]
-        vals = {'sid': sid, 'payload': receipt,
+        vals = {'sid': sid, 'event_type': event_type, 'payload': receipt,
                 'installation': self.env['connect.settings']._telnyx_installation_key()}
         if 'phone_number' in target:
             phone = target['phone_number']
@@ -69,7 +71,7 @@ class PendingDelivery(models.Model):
             return
         installation = self.env['connect.settings']._telnyx_installation_key()
         messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook')).with_context(
-            {}, telnyx_signed_domain=SIGNED_DOMAIN)
+            {}, telnyx_signed_domain=SIGNED_DOMAIN, telnyx_replay=True)
         for row in rows:
             if row.installation != installation:
                 row.unlink()
@@ -84,7 +86,7 @@ class PendingDelivery(models.Model):
                 digest = row.masked_recipient if private else row.recipient
                 if not digest or (phone and self._digest(phone) == digest):
                     # Reuse all normal profile, sender, channel and terminal-state checks.
-                    messages._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': row.payload}})
+                    messages._telnyx_receive({'data': {'event_type': row.event_type, 'payload': row.payload}})
             row.unlink()
 
     @api.autovacuum

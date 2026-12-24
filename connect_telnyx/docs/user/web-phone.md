@@ -332,3 +332,12 @@ Mute Sound and Desktop alerts follow changes in other tabs and the phone popup. 
 Use direct dialing for ring groups. If Odoo cannot confirm a call, check
 the call log before dialing again. The assistant wizard has one Call
 button using your selected assistant and outgoing number.
+
+When dialing a long number, Connect checks exact extensions first, then
+extension patterns, before converting an international prefix such as
+**00**. If several patterns match, ask your administrator to check the dial
+plan. A leading **+** explicitly requests the international format.
+
+After a phone provider change, reopen the phone selector. With no provider
+selected you can still reschedule Agenda tasks. When a supervisor changes
+the requested mode, review the new request before approving it.

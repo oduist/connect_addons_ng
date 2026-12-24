@@ -907,6 +907,13 @@ class Settings(models.Model):
         return texml
 
     @api.model
+    def telnyx_originate_selected(self, number, res_model=None, res_id=None, *, telnyx_method):
+        # A provider-specific selection must never fall through to another adapter.
+        if self._get_originate_provider() != 'telnyx':
+            raise ValidationError('Your calling provider changed. Choose the phone again.')
+        return self._originate_telnyx(number, res_model, res_id, self.env.user, {'telnyx_method': telnyx_method})
+
+    @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):
         # Dispatch by the user's click-to-call provider; fall through to
         # other installed telephony modules when it is not Telnyx.
@@ -930,7 +937,7 @@ class Settings(models.Model):
         if not isinstance(number, str) or not re.fullmatch(r'[+0-9(). *#-]{1,48}', number):
             raise ValidationError('Enter an extension or a phone number.')
         digits = re.sub(r'[(). -]', '', number)
-        exten = self.env['connect.telnyx.exten'].search([('number', '=', digits)], limit=1)
+        exten = self.env['connect.user']._dial_extension(digits)
         if voice and (exten or method != 'client' or user != self.env.user or voice.phone != number):
             raise ValidationError('Use the confirmed WhatsApp contact and web phone.')
         if exten:
@@ -944,7 +951,7 @@ class Settings(models.Model):
                 version = exten._stored_dst().sudo().published_version_id
                 if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
                     raise ValidationError('Dial the call flow extension directly from your phone.')
-            number = exten.number
+            number = digits
         else:
             number = strip_number(digits)
             if not re.fullmatch(r'(?:\+|00)?[0-9]+', digits) or not re.fullmatch(r'[1-9][0-9]{0,14}', number):

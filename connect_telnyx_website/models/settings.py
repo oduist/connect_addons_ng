@@ -4,6 +4,7 @@ import secrets
 
 from odoo import fields, models
 from odoo.exceptions import UserError
+from odoo.addons.connect_telnyx.models.utils import has_errors
 
 ADMIN = 'connect.group_admin'
 
@@ -35,7 +36,10 @@ class Settings(models.Model):
                 or self.env['connect.telnyx.domain'].with_context(active_test=False).search_count(
                     [('sid', '=', connection)], limit=1)):
             raise UserError(self.env._('Check your Telnyx account, webhook verification and guest connection.'))
-        data = self._telnyx_api_request('GET', 'credential_connections/' + connection, timeout=5)['data']
+        result = self._telnyx_api_request('GET', 'credential_connections/' + connection, timeout=5)
+        if has_errors(result) or not isinstance(result.get('data'), dict):
+            raise UserError(self.env._('Could not verify the guest connection.'))
+        data = result['data']
         outbound = data.get('outbound') or {}
         if (data.get('id') != connection or data.get('active') is not True
                 or data.get('sip_uri_calling_preference') != 'unrestricted'
@@ -56,13 +60,16 @@ class Settings(models.Model):
             # One connection per installation. Never adopt or patch an employee connection.
             settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', [self.id])
             name = 'Odoo website ' + secrets.token_hex(6)
-            data = settings._telnyx_api_request('POST', 'credential_connections', payload={
+            result = settings._telnyx_api_request('POST', 'credential_connections', payload={
                 'connection_name': name,
                 'user_name': 'web' + secrets.token_hex(8),
                 'password': 'Aa7' + secrets.token_hex(10),
                 'sip_uri_calling_preference': 'unrestricted',
                 'outbound': {'call_parking_enabled': True},
-            }, timeout=10)['data']
+            }, timeout=10)
+            data = result.get('data') if not has_errors(result) else None
+            if not isinstance(data, dict) or not re.fullmatch(r'[0-9]{1,32}', str(data.get('id'))):
+                raise UserError(self.env._('Check the guest connection in Telnyx before trying again.'))
             self.telnyx_website_connection = data['id']
         settings._check_guest_connection()
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {

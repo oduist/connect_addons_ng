@@ -225,3 +225,6 @@ uses your normal phone app. Internal notes have no Telnyx reply menu.
 To change an approved WhatsApp message, submit a new template or sync
 the updated provider version. Sample variables remain editable. SMS
 replies to RCS use your SMS sender. Disabled RCS agents are skipped.
+
+WhatsApp counts the 24-hour reply window from the carrier's receipt time
+when available. A delayed notification does not extend that period.

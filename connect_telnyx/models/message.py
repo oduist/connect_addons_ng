@@ -17,7 +17,7 @@ if release.version_info[0] >= 19:
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
 from .settings import format_connect_response
-from .sms_consent import BLOCKED
+from .sms_consent import BLOCKED, event_time
 from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'i
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
-                  'telnyx_tracker_id'}
+                  'telnyx_tracker_id', 'telnyx_received_at'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
@@ -37,7 +37,7 @@ REPEAT = 'This inbound Telnyx message is already in the ledger.'
 
 def check_message_destination(data, channel, sender, customer, *, delivery=False):
     """Some accounts omit addressing fields. Reject an explicit mismatch or failed submission."""
-    if (data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message'
+    if (data.get('cc') or data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message'
             or data.get('type', channel) != channel):
         raise ValidationError('Unexpected message type or direction.')
     if 'from' in data:
@@ -162,6 +162,7 @@ class ConnectMessage(models.Model):
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
     telnyx_tracker_id = fields.Many2one('sms.tracker', readonly=True, copy=False, ondelete='set null',
                                         groups='base.group_no_one')
+    telnyx_received_at = fields.Datetime(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_received_id = fields.Char('Inbound Telnyx ID', readonly=True, copy=False, groups='base.group_no_one')
 
     if release.version_info[0] >= 19:
@@ -436,6 +437,10 @@ class ConnectMessage(models.Model):
                 logger.info("Received Telnyx inbound message")
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
+                if values['message_type'] == 'WhatsApp':
+                    received = event_time(payload.get('received_at')) or event_time(data.get('occurred_at'))
+                    if received:
+                        values['telnyx_received_at'] = min(received, fields.Datetime.now())
                 if not all(isinstance(values[k], str) and values[k] for k in ('from_number', 'to_number')):
                     return ''
                 if self._masked_receipt(values, payload):
@@ -581,8 +586,8 @@ class ConnectMessage(models.Model):
                     return ''
                 if status not in FAILED_STATUSES and (payload.get('errors') or text_target(payload).get('errors')):
                     return ''
-                if not message and event_type == 'message.finalized':
-                    self.env['connect.telnyx.delivery']._defer(payload)
+                if not message:
+                    self.env['connect.telnyx.delivery']._defer(event_type, payload)
                     return ''
                 if len(message) != 1 or message.telnyx_received_id:
                     return ''

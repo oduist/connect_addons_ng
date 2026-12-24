@@ -85,3 +85,5 @@ Rotate limited cleanup batches by last check, including skipped sessions. Only c
 Match pending invitations by nonce after the HTTP response. Validate the
 credential expiry as a UTC instant. Keep the credential ID on ambiguous
 deletion or expiry so the next cleanup can reconcile it.
+
+Reject conflicting connection and invitation responses. Recheck the terminal state after a provisional queue outcome.

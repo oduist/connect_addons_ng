@@ -397,6 +397,21 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'failed')
         self.assertEqual(len(self.requests), 1)
 
+    def test_early_read_is_not_downgraded_on_offer_delivery(self):
+        payload = {'id': 'rcs-order-1', 'type': 'RCS', 'messaging_profile_id': self.agent.profile_id,
+                   'to': [{'phone_number': self.phone, 'status': 'read'}]}
+        self.signed._telnyx_receive({'data': {'event_type': 'message.read', 'payload': payload}})
+        _, receipt = self.send()
+        self.env['connect.telnyx.delivery']._reconcile()
+        payload['to'][0]['status'] = 'delivered'
+        self.signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(receipt.status, 'read')
+
+    def test_offer_with_extra_recipient_is_unconfirmed(self):
+        self.receipt_data = {'cc': [{'phone_number': '+12025550049'}]}
+        with self.assertRaises(ValidationError):
+            self.send()
+
     def test_delivery_matches_the_checked_recipient(self):
         _, receipt = self.send()
         payload = {'from': {'agent_id': self.agent.agent_id}, 'type': 'RCS',
@@ -408,6 +423,7 @@ class TestTelnyxOffers(TransactionCase):
                                                'payload': dict(payload, **changes)}})
 
         finish(self.messages)
+        finish(self.signed, cc=[{'phone_number': '+12025550049'}])
         finish(self.signed, to=[{'phone_number': '+12025550049', 'status': 'delivered'}])
         finish(self.signed, **{'from': {'agent_id': 'another'}})
         finish(self.signed, messaging_profile_id='other')

@@ -189,6 +189,23 @@ class TestWebsiteCalls(TelnyxTestCommon):
                     self.guest._issue()
                 api.assert_called_once_with('GET', 'credential_connections/' + CONNECTION, timeout=5)
 
+    def test_connection_and_invite_reject_contradictory_success(self):
+        safe = {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
+                'outbound': {'call_parking_enabled': True}}
+        for index, nested in enumerate((False, True)):
+            def failed(data):
+                errors = {'errors': [{'code': 'invalid'}]}
+                return {'data': dict(data, **errors)} if nested else {'data': data, **errors}
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value=failed(safe)) as api:
+                with self.assertRaises(UserError):
+                    self.guest._issue()
+                api.assert_called_once()
+                guest = self.guest.copy({'ticket': 'error-%d' % index, 'connection': CONNECTION,
+                                         'sip_username': 'guest-A'})
+                api.return_value = failed({'sid': 'v3:guest'})
+                self.assertEqual(guest._invite(), {'error': 'unavailable'})
+                self.assertFalse(guest.sid)
+
     def test_guest_expiry_must_match_requested_instant(self):
         now = self.guest.create_date
         valid = {'id': 'guest-1', 'sip_username': 'visitor', 'resource_id': 'connection:' + CONNECTION}

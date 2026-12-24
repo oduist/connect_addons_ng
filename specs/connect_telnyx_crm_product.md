@@ -57,3 +57,5 @@ over the queued default.
 ## SMS delivery
 
 Use the standard SMS receipt validation on explicit SMS fallback. Keep deferred and delivery_unconfirmed linked to the provider message ID.
+
+Reject additional recipients at offer submission and delivery. A reconciled early read is terminal.

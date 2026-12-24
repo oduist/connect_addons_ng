@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {PhoneLines, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
+import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
@@ -17,7 +18,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     chooseCallingDevice: dialog => dialog.pick(),
     microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
-    isCoachInvite: () => false,
+    isCoachInvite: () => false, respondToSupervision,
 })
 
 function phone() {
@@ -28,6 +29,19 @@ function phone() {
         destroyCallCounter() {}, createCallCounter() {}, bus: {trigger() {}}, _forgetConsultation() {},
     })
 }
+
+test('voice checks are unavailable on first render and require a registered owner', () => {
+    const p = phone()
+    delete p.peers
+    p.sipRegistered = false
+    assert.equal(p.canCheckVoice, false)
+    p.peers = {owner: true}
+    assert.equal(p.canCheckVoice, false)
+    p.sipRegistered = true
+    assert.equal(p.canCheckVoice, true)
+    p.peers.owner = false
+    assert.equal(p.canCheckVoice, false)
+})
 
 test('another tab or popup updates ringing and desktop alerts without re-registering', () => {
     const p = phone()
@@ -523,6 +537,7 @@ test('a Telnyx SIP choice cannot originate a callback through another provider',
     p.dialog = {pick: () => device}
     p.orm = {async call(_, method, args, kwargs) {
         if (method === 'telnyx_call_methods') return args?.[0] && !telnyx ? [] : [device]
+        if (method === 'telnyx_originate_selected' && !telnyx) throw Error('provider changed')
         calls.push([method, args[0], kwargs.telnyx_method])
     }}
     p.notifyError = message => errors.push(message)
@@ -532,7 +547,7 @@ test('a Telnyx SIP choice cannot originate a callback through another provider',
     assert.equal(errors.length, 1)
     telnyx = true
     await p.prepareCall({phone: '501', choose: true})
-    assert.deepEqual(calls, [['originate_call', '501', 'sip']])
+    assert.deepEqual(calls, [['telnyx_originate_selected', '501', 'sip']])
 })
 
 test('reconnect after another tab switches employees retires the idle SDK and rejects the new identity', async () => {
@@ -690,6 +705,34 @@ test('a stale decline cannot reject the replacement caller before Owl repaints',
     assert.deepEqual(dismissed, ['300'])
 })
 
+test('Allow only approves the supervision request and mode shown on the same line', async () => {
+    const p = phone()
+    const approvals = []
+    const line = p.lines.active = {sid: 'v3:agent', incoming: true, accepted: true, headers: new Map()}
+    p.orm = {async call(_, method, args) {
+        if (method === 'answer_supervision') approvals.push([...args])
+        return false
+    }}
+    const show = (id, mode) => {
+        line.assistance = p.state.assistance = {id, mode, state: 'asking'}
+    }
+    const allow = async guard => {
+        const event = new Event('click', {cancelable: true})
+        guard(event)
+        if (!event.cancelBubble) await p._respondToSupervisor('allow')
+    }
+    show(1, 'monitor')
+    const initial = p.guardLineAction
+    show(2, 'monitor')
+    await allow(initial)
+    const listen = p.guardLineAction
+    show(2, 'barge')
+    await allow(listen)
+    assert.deepEqual(approvals, [])
+    await allow(p.guardLineAction)
+    assert.deepEqual(approvals, [[2, 'v3:agent', 'barge', true]])
+})
+
 test('remote controls ignore a replacement line but survive identical heartbeats', () => {
     const p = phone()
     p.state.remote = {id: 'first', otherId: 'second'}
@@ -780,9 +823,27 @@ for (const twilioLast of [true, false]) {
     test('mobile call uses the nested contact and chosen device, Twilio last = ' + twilioLast, async () => {
         const widget = formWidget(twilioLast)
         await widget._onClickCallButton({preventDefault() {}})
-        assert.deepEqual(widget.requests, [['originate_call', '501', 'res.partner', 42, 'client']])
+        assert.deepEqual(widget.requests, [['telnyx_originate_selected', '501', 'res.partner', 42, 'client']])
     })
 }
+
+test('a rejected mobile SIP selection never falls back to the shared provider dispatcher', async () => {
+    const widget = formWidget()
+    const device = {id: 'sip', name: 'Desk'}
+    const changed = Error('provider changed')
+    let telnyx = true
+    widget.telnyxDialog.pick = () => {
+        telnyx = false
+        return device
+    }
+    widget.env.model.orm.call = async (model, method, args, kwargs) => {
+        if (method === 'telnyx_call_methods') return telnyx ? [device] : []
+        widget.requests.push([model, method, ...args, kwargs.telnyx_method])
+        if (method === 'telnyx_originate_selected' && !telnyx) throw changed
+    }
+    await widget._onClickCallButton({preventDefault() {}}).catch(error => assert.equal(error, changed))
+    assert.deepEqual(widget.requests, [['connect.settings', 'telnyx_originate_selected', '501', 'res.partner', 42, 'sip']])
+})
 
 test('closing or replacing the source form cancels a pending call and WhatsApp composer', async () => {
     for (const close of [true, false]) {
@@ -866,19 +927,24 @@ for (const mobile of [false, true]) {
         record.data.phone = '502'
         finish()
         await pending
-        assert.deepEqual(widget.requests, [['originate_call', '502', 'res.partner', 42, mobile ? 'client' : undefined]])
+        const method = mobile ? 'telnyx_originate_selected' : 'originate_call'
+        assert.deepEqual(widget.requests, [[method, '502', 'res.partner', 42, mobile ? 'client' : undefined]])
     })
 }
 
-test('long internal numbers stay internal on the audio tab and on a second line', async () => {
-    for (const internal of [true, false]) {
+test('Contacts and second lines use the resolved extension or international destination', async () => {
+    const Contacts = component('phone/contacts/contacts', 'Contacts')
+    for (const [number, expected] of [
+        ['12025550144', '12025550144'],
+        ['12025550144', '+12025550144'],
+        ['0012025550144', '0012025550144'],
+        ['0012025550144', '+12025550144'],
+    ]) {
         const p = phone()
-        const number = '12025550144'
-        const expected = internal ? number : '+' + number
-        p.orm = {async searchCount(model, domain) {
-            assert.equal(model, 'connect.telnyx.exten')
-            assert.equal(domain[0][2], number)
-            return Number(internal)
+        const lookups = []
+        p.orm = {async call(model, method, args) {
+            lookups.push([model, method, ...args])
+            return expected
         }}
         const destinations = []
         p.userAgent = {newCall(options) {
@@ -887,13 +953,34 @@ test('long internal numbers stay internal on the audio tab and on a second line'
         }}
         p._resolveCaller = () => {}
         global.document = {getElementById: id => ({id})}
-        await p.prepareCall({phone: number})
+        let dialing
+        const contacts = Object.assign(Object.create(Contacts.prototype), {
+            isContact: true, searchQuery: number,
+            bus: {trigger(event, props) {
+                if (event === 'busPhoneMakeCall') dialing = p.prepareCall(props)
+            }},
+        })
+        contacts._onSearchContact({key: 'Enter', target: {value: number}})
+        await dialing
         assert.deepEqual(destinations, [expected])
         Object.assign(p.session, {accepted: true, held: true, mute() {}})
         Object.assign(p.state, {showSecondDial: true, secondNumber: number, isHeld: true})
         await p._dialSecond()
         assert.deepEqual(destinations, [expected, expected])
+        const lookup = ['connect.user', 'telnyx_dial_destination', number]
+        assert.deepEqual(lookups, [lookup, lookup])
     }
+})
+
+test('ambiguous extensions stop dialing while an explicit plus stays external', async () => {
+    const p = phone()
+    const actions = []
+    p.makeCall = ({phone}) => actions.push(phone)
+    p.notifyError = () => actions.push('warning')
+    p.orm = {async call() { throw Error('ambiguous extension') }}
+    await p.prepareCall({phone: '12025550144'})
+    await p.prepareCall({phone: '+12025550144'})
+    assert.deepEqual(actions, ['warning', '+12025550144'])
 })
 
 test('a failed or cleared phone edit cannot dial the previous value', async () => {
@@ -916,10 +1003,10 @@ test('an unverified long number cannot reach the local or remote dialer', async 
         p.state.health.status = 'ready'
         p.makeCall = () => actions.push('local')
         p.notifyError = () => actions.push('warning')
-        p.orm = {async searchCount() { throw Error('offline') }}
+        p.orm = {async call() { throw Error('offline') }}
         await p.prepareCall({phone: '12025550144'})
         assert.deepEqual(actions, ['warning'])
-        p.orm.searchCount = async () => true
+        p.orm.call = async () => '12025550144'
         const pending = p.prepareCall({phone: '12025550144'})
         p.state.phoneNumber = '102'
         await pending

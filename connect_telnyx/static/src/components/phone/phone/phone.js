@@ -191,8 +191,10 @@ export class Phone extends Component {
         const active = this.session
         const other = this.lines.other
         const remote = this.state.remote
+        const {id, mode} = this.state.assistance || {}
         return event => {
             if (active !== this.session || other !== this.lines.other ||
+                id !== this.state.assistance?.id || mode !== this.state.assistance?.mode ||
                 remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -425,10 +427,9 @@ export class Phone extends Component {
         // A PBX extension may have as many digits as an international number.
         // Resolve it before passing the destination to the tab with audio.
         try {
-            const internal = await this.orm.searchCount("connect.telnyx.exten", [["number", "=", number]])
-            return internal ? number : "+" + number
-        } catch {
-            this.notifyError(_t("Could not check the extension. Try again."))
+            return await this.orm.call("connect.user", "telnyx_dial_destination", [number])
+        } catch (error) {
+            this.notifyError(error.data?.message || _t("Could not check the extension. Try again."))
             return null
         }
     }
@@ -453,7 +454,7 @@ export class Phone extends Component {
                         this.notifyError(_t("Check the selected phone and choose Telnyx as your click-to-call provider."))
                         return
                     }
-                    await this.orm.call('connect.settings', 'originate_call', [
+                    await this.orm.call('connect.settings', 'telnyx_originate_selected', [
                         props.phone, props.model || false, props.resId || false,
                     ], {telnyx_method: method.id})
                     this.notification.add(_t("Answer %s to connect the call.", method.name), {type: 'info'})
@@ -1383,7 +1384,7 @@ export class Phone extends Component {
     }
 
     get canCheckVoice() {
-        return Boolean(this.props.token_data.voiceCheck && this.peers.owner && !this.practice &&
+        return Boolean(this.props.token_data.voiceCheck && this.peers?.owner && !this.practice &&
             !this.session && !this.state.remote && !this.state.switchPending && !this.state.handoff &&
             !this.choosingDevice && !this.state.inIncoming && this.sipRegistered)
     }

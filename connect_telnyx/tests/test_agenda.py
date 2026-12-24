@@ -32,6 +32,26 @@ class TestTelnyxAgenda(TelnyxTestCommon):
     def plan(self):
         return self.agenda.telnyx_agenda()['rows'][0]
 
+    def test_unselected_provider_allows_reschedule_but_not_call(self):
+        settings = type(self.env['connect.settings'])
+        with patch.object(settings, '_get_originate_provider', side_effect=UserError('Choose provider')):
+            self.assertEqual(self.agenda.telnyx_agenda()['methods'], [])
+            self.agenda.telnyx_agenda_reschedule(self.row.id, self.plan()['revision'], str(self.tomorrow))
+            self.assertEqual(self.plan()['period'], 'later')
+            with self.assertRaises(UserError):
+                self.agenda.telnyx_agenda_call(self.row.id, self.plan()['revision'], 'client')
+
+    def test_device_selection_cannot_fall_through_to_another_provider(self):
+        settings = self.env['connect.settings'].with_user(self.user)
+        with patch.object(type(settings), '_get_originate_provider', return_value='infobip') as provider, \
+                patch.object(type(settings), '_originate_telnyx') as send:
+            with self.assertRaises(ValidationError):
+                settings.telnyx_originate_selected(self.number, telnyx_method='sip')
+            send.assert_not_called()
+            provider.return_value = 'telnyx'
+            settings.telnyx_originate_selected(self.number, telnyx_method='sip')
+            self.assertEqual(send.call_args.args[-1], {'telnyx_method': 'sip'})
+
     def test_only_own_phone_activities_and_search(self):
         agenda = self.agenda.telnyx_agenda()
         self.assertEqual(agenda['counts'], {'all': 1, 'overdue': 1, 'today': 0, 'later': 0})
