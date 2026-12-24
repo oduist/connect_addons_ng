@@ -5,11 +5,18 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
-In **Contacts**, press Enter to call the single matching contact or dial
-a number you entered. If several names match, select the person first.
+In **Contacts**, Enter dials the number or extension you typed. For example,
+typing 501 and pressing Enter calls 501 even if a single contact has 501
+inside a longer number. Click the contact's call button to use that number.
+When searching by name, Enter calls a single match. If several names match,
+select the person first.
 When the phone is hidden, **Hang up** beside the phone icon ends the
 active line. If another tab controls the call, the button opens the phone
 panel so you can check which tab has control.
+
+If you sign in as another employee, reload the phone tab before reconnecting.
+When you open several number cards in quick succession, the last selection
+determines which card opens.
 
 If you change **Dialing country** while Odoo checks the number, the phone
 discards the previous result. Check the country and press **Call** again.

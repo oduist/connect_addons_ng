@@ -19,6 +19,12 @@ are excluded. A closed assistant conversation or employee takeover
 blocks an outstanding approval even while the parent leg is still live.
 No caller-supplied company or language is accepted.
 
+The verified parent must be in progress. A terminal aggregate status
+can represent a failed employee Dial only when `_telnyx_ai_line_active`
+confirms a matching failed child on that live root. Include such calls
+in the buyer's concurrent call check. Repeated child status updates
+must preserve the pairing, including a used or revoked marker.
+
 ## Public price lookup
 
 `lookup_catalog_product` takes only `reference`. Normalize ASCII case and

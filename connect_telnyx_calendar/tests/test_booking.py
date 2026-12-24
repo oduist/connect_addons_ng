@@ -46,7 +46,7 @@ class TestTelnyxBooking(TransactionCase):
             'direction': 'incoming', 'status': 'in-progress',
         })
         cls.sid = 'calendar-test-call'
-        cls.env['connect.channel'].create({'sid': cls.sid, 'call': cls.call.id})
+        cls.env['connect.channel'].create({'sid': cls.sid, 'call': cls.call.id, 'status': 'in-progress'})
         cls.Booking = cls.env['connect.telnyx.booking']
         cls.start = datetime.combine(cls.day, time(3, 30))
         cls.stamp = cls.day.isoformat() + 'T09:00:00+05:30'
@@ -281,6 +281,27 @@ class TestTelnyxBooking(TransactionCase):
         self.call.status = 'completed'
         self.assertFalse(self._act('book_appointment', **self.data)['ok'])
 
+    def test_booking_after_unanswered_dial_requires_live_original_line(self):
+        self.call.telnyx_call_sid = self.sid
+        root = self.call.channels
+        root.write({'technical_direction': 'inbound', 'caller': self.call.caller, 'called': self.call.called})
+        self.call._on_telnyx_call_status({
+            'CallSid': 'calendar-unanswered', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.assertEqual(self.call.status, 'no-answer')
+        self.assertIn(self.stamp, self._slots())
+        row = self._book()
+        data = {'reference': row.reference, 'confirmed': True}
+        other = self.env['connect.channel'].create({
+            'sid': 'calendar-other', 'call': self.call.id, 'status': 'in-progress'})
+        for sid in (other.sid, 'calendar-unanswered'):
+            self.assertFalse(self.assistant._execute_tool('cancel_appointment', data, sid)['ok'])
+        root.status = 'completed'
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.assertTrue(row.event_id.active)
+
     def test_move_cancel_same_phone_reference_and_confirmation(self):
         row = self._book()
         parameters = {'reference': row.reference, 'confirmed': True}
@@ -509,6 +530,24 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.event_id.start, self.start)
         self.assertEqual(row.sms_due, due)
         staff.action_cancel()
+        self.assertFalse(row.event_id.active)
+        self.assertEqual(row.sms_state, 'canceled')
+
+    def test_caller_can_cancel_after_employee_archived(self):
+        row = self._sms_booking()
+        self.staff.active = False
+        data = {'reference': row.reference, 'confirmed': True}
+        self.assertFalse(self._act('move_appointment', start=self.day.isoformat() + 'T10:00:00+05:30', **data)['ok'])
+        self.assertFalse(self._act('cancel_appointment', reference=row.reference, confirmed=False)['ok'])
+        self.call.caller = '+12025550189'
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.call.caller = row.phone
+        result = self._act('cancel_appointment', **data)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(self._act('cancel_appointment', **data), result)
+        self.assertEqual(row.cancel_call_id, self.call)
+        self.assertEqual(row.state, 'canceled')
         self.assertFalse(row.event_id.active)
         self.assertEqual(row.sms_state, 'canceled')
 

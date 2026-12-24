@@ -5,6 +5,12 @@
         <field name="model">sms.composer</field>
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//field[@name='numbers']" position="attributes">
+                <attribute name="invisible">not telnyx_can_attach or composition_mode != 'numbers'</attribute>
+                <attribute name="string">To</attribute>
+                <attribute name="placeholder">One phone number, e.g. +1 202 555 0144</attribute>
+                <attribute name="onchange_on_keydown">True</attribute>
+            </xpath>
             <xpath expr="//field[@name='body'][@invisible='not comment_single_recipient']" position="attributes">
                 <attribute name="invisible" add="telnyx_uploads" separator=" or "/>
             </xpath>

@@ -62,6 +62,29 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         self.article.action_withdraw()
         self.assertFalse(self._find('rotor')['answers'])
 
+    def test_unanswered_employee_does_not_end_the_callers_knowledge_search(self):
+        self.article.action_publish()
+        employee = self._create_web_phone_user('kb_fallback')
+        self.assistant.write({'manager': employee.id, 'record_calls': True})
+        employee.write({'telnyx_no_answer_action': 'ai_assistant', 'telnyx_fallback_assistant': self.assistant.id})
+        self.call.write({'telnyx_call_sid': self.sid, 'telnyx_ai_assistant': False})
+        root = self.call.channels
+        root.write({'status': 'in-progress', 'technical_direction': 'inbound',
+                    'caller': self.call.caller, 'called': self.call.called})
+        self.call._on_telnyx_call_status({
+            'CallSid': 'unanswered-employee', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        response = employee.telnyx_on_call_action(employee.id, {
+            'CallSid': self.sid, 'CallStatus': 'in-progress', 'Caller': self.call.caller,
+            'DialCallSid': 'unanswered-employee', 'DialCallStatus': 'no-answer'})
+        self.assertIn('<AIAssistant', response)
+        self.assertEqual(root.status, 'in-progress')
+        self.assertEqual(self.assistant._voice_tool_call(self.sid), self.call)
+        self.assertEqual(self._find()['answers'][0]['answer'], self.article.answer)
+        root.status = 'completed'
+        self.assertFalse(self._find()['ok'])
+
     def test_expiry_duplicate_and_draft_default(self):
         self.article.action_publish()
         copy = self.article.with_context(default_state='published').copy()

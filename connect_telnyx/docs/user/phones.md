@@ -1,5 +1,9 @@
 # Phones and contacts
 
+To call from a SIP device in the Telnyx web phone, select Telnyx as your
+click-to-call provider. If the device or provider changes while you choose
+a phone, check the selection before trying again.
+
 ## Your additional SIP phones
 
 Open **Connect → Telnyx → SIP Devices** to see your devices, their setup

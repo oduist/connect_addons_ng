@@ -8,6 +8,9 @@ The assistant checks Odoo during the call. It can read the product name,
 unit, list price and currency. A variant surcharge is included. Ask a
 salesperson for a quotation, discounts, taxes and delivery charges.
 
+If a salesperson does not answer and the assistant takes over, you can
+still ask about prices or approve an order status on the same call.
+
 If a reference is missing, private or no longer on sale, ask for a
 salesperson. The assistant cannot look through the catalog for a similar
 description. Checking a price never creates an order or reserves a product.

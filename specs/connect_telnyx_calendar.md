@@ -15,6 +15,11 @@ Extend `_local_voice_writes` to serialize create, move and cancel on the
 matched call before any mutation (ADR-035). Searches do not take a write
 lock. Conflict checks on the booking still govern different calls.
 
+Resolve the active tool channel with `_voice_tool_call` and match the
+recorded root SID when present. Use `_telnyx_ai_line_active` so a failed
+employee Dial can leave the caller on the original line with the assistant.
+Reject ended lines, closed conversations and stale SIDs.
+
 The bridge extends the AI quality list and form with non-stored
 `connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
 reader and company checks for the protected inverse of `source_call_id`.
@@ -51,6 +56,8 @@ the visible intake call, independently of quality collection (ADR-082).
   keeps the meeting, proposal and reminder intact. A canceled appointment
   can be confirmed again only on its recorded `cancel_call_id`. Staff
   cancellations leave this admin-only link empty.
+  Voice cancellation requires the enabled assistant and active routed
+  company, but does not depend on current staff or schedule availability.
 - `_lock_staff_time` serializes insert and move on the organizer's
   unique Connect employee row without changing its values. For confirmed
   voice requests, take this lock before dispatch so a concurrent write

@@ -315,7 +315,8 @@ class Port(models.Model):
                     ('phone_number', '=', self.phone)], limit=2)
                 if (len(lines) == 1 and lines.routing_company_id == self.company_id
                         and lines.sid == item.get('id') and not lines.inbound_paused and not lines.released_at
-                        and not lines.is_ignored and lines.destination and lines[lines.destination]):
+                        and not lines.is_ignored and lines.destination and lines[lines.destination]
+                        and (lines.destination != 'user' or lines.user._telnyx_can_ring(self.company_id))):
                     result = 'ready'
                 else:
                     result = 'local'

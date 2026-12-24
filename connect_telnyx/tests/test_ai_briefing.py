@@ -97,6 +97,19 @@ class TestTelnyxBriefing(TelnyxAssistantCommon):
         self.assertFalse(self.read(ref))
         self.assertFalse(self.history())
 
+    def test_failed_dial_keeps_briefing_until_caller_hangs_up(self):
+        root = self.call.channels
+        root.write({'status': 'in-progress', 'technical_direction': 'inbound'})
+        ref = self.offer()
+        self.assertTrue(self.history())
+        self.call._on_telnyx_call_status({
+            'CallSid': 'brief-failed', 'ParentCallSid': root.sid, 'Direction': 'outbound-dial',
+            'CallStatus': 'failed', 'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.assertTrue(self.read(ref))
+        self.call._on_telnyx_call_status({'CallSid': root.sid, 'CallStatus': 'completed'})
+        self.assertFalse(self.call.telnyx_briefing_data)
+        self.assertFalse(self.read(ref))
+
     def test_privacy_and_verification_gates(self):
         xml = ElementTree.fromstring(self.assistant.render({'CallSid': 'brief-sid'}))
         attrs = xml.find('Connect/AIAssistant').attrib

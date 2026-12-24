@@ -418,6 +418,13 @@ export class Phone extends Component {
                 const method = await chooseCallingDevice(this.dialog, props.phone, methods)
                 if (!method || this.session || this.state.remote) return
                 if (method.id !== 'client') {
+                    // The shared dispatcher may route callbacks to a different provider.
+                    const available = await this.orm.call('connect.user', 'telnyx_call_methods', [true])
+                    if (this.session || this.state.remote) return
+                    if (!available.some(device => device.id === method.id)) {
+                        this.notifyError(_t("Check the selected phone and choose Telnyx as your click-to-call provider."))
+                        return
+                    }
                     await this.orm.call('connect.settings', 'originate_call', [
                         props.phone, props.model || false, props.resId || false,
                     ], {telnyx_method: method.id})
@@ -526,6 +533,18 @@ export class Phone extends Component {
         this.lastTokenRefresh = now
         this.state.health.retrying = true
         try {
+            // Another tab can change the Odoo login while this tab still owns the old lock.
+            const {scope} = await this.orm.call('connect.user', 'telnyx_phone_context')
+            if (this.session || this.peers !== peers || !peers.owner) return
+            if (!scope || scope !== this.props.token_data.scope) {
+                const old = this.userAgent
+                this.userAgent = null
+                this.sipRegistered = false
+                this.token = null
+                this._health("error", _t("The phone account changed. Reload this tab before calling."))
+                await old?.disconnect()
+                return
+            }
             const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
             if (this.session || this.peers !== peers || !peers.owner) return
             if (!token) {
@@ -1276,10 +1295,11 @@ export class Phone extends Component {
         if (!number || String(number).startsWith('*')) return
         const line = this.session
         const other = this.lines.other
+        const request = this.cardRequest = Symbol()
         const remote = this.state.remote?.id
         const current = () => this.session === line && this.lines.other === other && this.state.remote?.id === remote
         const card = await this.orm.call('connect.user', 'telnyx_number_card', [number, partner, country])
-        if (!current()) return
+        if (this.cardRequest !== request || !current()) return
         const displayed = this.state.isDisplay
         this.state.isDisplay = false
         this.dialog.add(NumberCard, {card, busy: Boolean(this.session),

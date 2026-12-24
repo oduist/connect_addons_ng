@@ -71,6 +71,20 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertFalse(self.user.get_user_by_telnyx_uri(
             'sip:old-username@sip.telnyx.com'))
 
+    def test_archived_login_cannot_call_or_receive_unscoped_calls(self):
+        uri = 'sip:old-username@sip.telnyx.com'
+        self.assertEqual(self.user.get_user_by_telnyx_uri(uri), self.user)
+        self.user.user.active = False
+        self.assertFalse(self.user.get_user_by_telnyx_uri(uri))
+        self.assertFalse(self.user._telnyx_transfer_target(check_registration=False))
+        self.assertIn('<Hangup', self.user.telnyx_render({'From': '+12025550038'}))
+
+    def test_archived_employee_cannot_receive_unscoped_calls(self):
+        self.user.active = False
+        self.assertIn('<Hangup', self.user.telnyx_render({'From': '+12025550038'}))
+        self.assertFalse(self.user.with_context(active_test=False).get_user_by_telnyx_uri(
+            'sip:old-username@sip.telnyx.com'))
+
     def test_missing_application_does_not_replace_or_preserve_connection(self):
         client = Mock()
         missing = Exception('Application not found')

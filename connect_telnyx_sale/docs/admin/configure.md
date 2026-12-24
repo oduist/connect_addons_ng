@@ -24,6 +24,10 @@ The product's currency applies even for a shared item. Customer pricelists,
 order details and cost prices stay private. The assistant uses its initial
 language or the language of a uniquely matched contact when configured.
 Protected calls and calls answered by staff are excluded.
+An unanswered employee connection can leave the call history showing
+**No answer** while the customer is still speaking to the assistant.
+Price and order checks remain available on the original verified line.
+Another live call from the same buyer still blocks order approval.
 
 ## Authorize one spoken order status
 

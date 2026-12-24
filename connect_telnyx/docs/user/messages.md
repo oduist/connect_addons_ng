@@ -1,5 +1,10 @@
 # Messaging
 
+If you use the Twilio keypad with Telnyx as your messaging provider,
+check **To** in the SMS window. You can edit the number before sending.
+Enter one valid phone number. Clearing it or entering several numbers
+disables **Send**.
+
 **Queued** means the carrier is still processing the message. Check the
 message log in Telnyx before retrying an uncertain submission. To retry a
 failed SMS, use its original messaging profile. If part of a batch failed,

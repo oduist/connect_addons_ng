@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from odoo import fields
 from odoo.tests import tagged
+from odoo.addons.connect.models.call import Call as CoreCall
 
 from .common import TelnyxTestCommon
 
@@ -105,6 +106,40 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertEqual(call.telnyx_queue_state, expected['queue'])
             self.assertEqual(call.telnyx_queue_agent, call.answered_pbx_user)
             self.assertFalse(queue._roster().telnyx_reserved_call)
+
+    def test_abandoned_queue_notifies_each_missed_recipient_once(self):
+        for index in (1, 2):
+            self.agents[index].missed_calls_notify = True
+        trace = next(case for case in self.traces if case['name'] == 'abandoned_queue')
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post, \
+                patch.object(type(self.agents[1]), '_telnyx_registration_status',
+                             return_value={'registered': True}):
+            self.replay(trace, parent_first=True)
+        recipients = [partner for message in post.call_args_list
+                      for partner in message.kwargs.get('partner_ids', [])]
+        self.assertCountEqual(recipients, [self.agents[i].user.partner_id.id for i in (1, 2)])
+
+    def test_incoming_alert_only_for_a_new_live_offer(self):
+        root = {'CallSid': 'v3:alerts', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        child = dict(root, CallSid='v3:first', ParentCallSid=root['CallSid'],
+                     To=self.address(self.agents[1]), CallStatus='initiated')
+        send = self.calls._on_telnyx_call_status
+        with patch.object(type(self.env['connect.channel']), 'telnyx_connect_notify') as alert, \
+                patch.object(type(self.calls), 'register_call'):
+            send(root)
+            send(child)
+            send(child)
+            parallel = dict(child, CallSid='v3:parallel')
+            send(parallel)
+            alert.assert_called_once()
+            send(dict(child, CallStatus='busy'))
+            send(dict(parallel, CallStatus='no-answer'))
+            send(dict(child, CallSid='v3:retry'))
+            self.assertEqual(alert.call_count, 2)
+            send(dict(root, CallStatus='completed'))
+            send(dict(child, CallSid='v3:late', To=self.address(self.agents[2])))
+            self.assertEqual(alert.call_count, 2)
 
     def test_outgoing_completed_duration_correction_registers_once(self):
         event = {'CallSid': 'v3:duration-root', 'Direction': 'outbound-api',

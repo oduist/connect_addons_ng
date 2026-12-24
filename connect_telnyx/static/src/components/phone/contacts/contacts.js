@@ -113,10 +113,11 @@ export class Contacts extends Component {
 
     _contactCall() {
         let phoneNumber
-        // Forward searches by substring, including chargeable external contacts.
+        // Both directories match substrings, including chargeable external contacts.
         const input = this.searchQuery.replace(/[().\s-]/g, "")
         const numeric = /^\+?\d{1,15}$/.test(input)
         if (this.isForward && numeric) return this._onClickMakeForward(input)
+        if (this.isContact && numeric) return this._onClickMakeCall(input)
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]

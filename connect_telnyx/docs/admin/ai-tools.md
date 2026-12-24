@@ -1,5 +1,10 @@
 # AI tools and workflows
 
+If an employee does not answer a transfer and the caller continues with
+the assistant, knowledge search, the handoff briefing and photo intake
+remain available on the original call. A failed transfer alone does
+not end the conversation.
+
 Before archiving an assistant, update the numbers and extensions that
 route calls to it. A direct call to an archived assistant ends immediately.
 Fallback routes skip the archived assistant. Its conversations disappear

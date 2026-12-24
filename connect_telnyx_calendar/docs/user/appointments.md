@@ -24,6 +24,8 @@ If the assistant receives the same booking confirmation twice on one
 call, it returns the original reference only for the same caller number,
 service, assistant, company and time.
 If two customers confirm the same time, only one gets the appointment.
+If an employee does not answer and the assistant takes over, callers
+can still book, move or cancel a visit during the same call.
 The other caller can choose a different time. Repeating the same move
 leaves any newer staff proposal intact. Repeating a cancellation during
 the same call confirms that the visit is already canceled.
@@ -36,6 +38,9 @@ the visit created from that particular call.
   If the original Connect employee or company is archived, you can
   cancel the visit but cannot reserve another time for it.
 - To release a slot, choose **Cancel Appointment** before it begins.
+  If the employee has been archived, the caller can still cancel through
+  the same enabled assistant with the original phone number and reference.
+  The appointment company must still be active.
 - After the scheduled end, enter any staff notes and choose **Mark Completed**.
 
 Use the appointment form for these actions. Changes do not send invitations
