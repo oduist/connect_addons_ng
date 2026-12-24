@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from .number_catalog import NUMBER
 from .order_requirement import _identifier, _request
+from .utils import has_errors
 
 PORT = 'connect.telnyx.port'
 EVENT = PORT + '.event'
@@ -218,7 +219,7 @@ class Port(models.Model):
         if self.carrier_id:
             raise UserError('Refresh the linked order instead.')
         rows = _request(settings, 'POST', 'portability_checks', {'phone_numbers': [self.phone]})
-        if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
+        if (not isinstance(rows, list) or len(rows) != 1 or has_errors(rows[0])
                 or not _matches(self.phone, rows[0].get('phone_number')) or type(rows[0].get('portable')) is not bool):
             raise UserError('The carrier did not verify portability for this number.')
         row = rows[0]
@@ -229,14 +230,14 @@ class Port(models.Model):
         return True
 
     def _validated(self, data, expected=False):
-        if not isinstance(data, dict):
+        if has_errors(data):
             raise UserError(INVALID)
         ident = _identifier(data.get('id'))
         numbers = data.get('phone_numbers')
         status = data.get('status')
         if ((expected and ident != expected) or (self.carrier_id and self.carrier_id != ident)
                 or not isinstance(numbers, list) or len(numbers) != 1 or data.get('porting_phone_numbers_count', 1) != 1
-                or not isinstance(numbers[0], dict) or not _matches(self.phone, numbers[0].get('phone_number'))
+                or has_errors(numbers[0]) or not _matches(self.phone, numbers[0].get('phone_number'))
                 or numbers[0].get('porting_order_id', ident) != ident
                 or not isinstance(status, dict) or not isinstance(status.get('value'), str)
                 or status['value'] not in dict(REMOTE_STATES)):

@@ -19,6 +19,7 @@ from .ai_results import IDENTIFIER
 from .flow_graph import E164
 from .settings import format_connect_response
 from .sms_consent import BLOCKED, event_time
+from .utils import has_errors
 from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ POOL_PENDING = 'Awaiting Telnyx sender'
 FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
 
 
-PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
+PROFILE_FIELDS = {'telnyx_sent', 'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
                   'telnyx_tracker_id', 'telnyx_exclusions', 'telnyx_received_at', 'telnyx_mailing_ref'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
@@ -51,7 +52,7 @@ def check_message_destination(data, channel, sender, customer, *, delivery=False
         if (not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict)
                 or targets[0].get('phone_number') != customer):
             raise ValidationError('Unexpected recipient in the message receipt.')
-        if not delivery and (targets[0].get('errors') or targets[0].get(
+        if not delivery and (has_errors(targets[0]) or targets[0].get(
                 'status', 'queued') not in ('queued', 'sending', 'sent', 'delivered', 'read')):
             raise ValidationError('Unconfirmed recipient in the message receipt.')
 
@@ -121,7 +122,7 @@ def matches_text_receipt(data, channel, sender, recipient, profile, *, private=F
     if 'to' not in data:
         return not delivery
     target = text_target(data)
-    if not target or (not delivery and (target.get('errors') or target.get(
+    if not target or (not delivery and (has_errors(target) or target.get(
             'status', 'queued') not in ('queued', 'deferred', 'sending', 'sent', 'delivered', 'delivery_unconfirmed'))):
         return False
     if 'phone_number' not in target:
@@ -137,7 +138,7 @@ def sdk_receipt(message, channel, sender, recipient, profile=None):
     data = message.to_dict() if hasattr(type(message), 'to_dict') else vars(message)
     sid = message.id
     reported = data.get('messaging_profile_id')
-    if (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid) or data.get('errors')
+    if (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid) or has_errors(data)
             or (reported is not None and (not isinstance(reported, str) or not IDENTIFIER.fullmatch(reported)))
             or data.get('cc') or (profile and data.get('messaging_profile_id', profile) != profile)):
         raise ValidationError('Unconfirmed message. Check the Telnyx message log before retrying.')
@@ -158,6 +159,7 @@ def sdk_receipt(message, channel, sender, recipient, profile=None):
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
+    telnyx_sent = fields.Boolean(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
     telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
@@ -201,7 +203,7 @@ class ConnectMessage(models.Model):
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
             self.check_access('write')
             webhook = self.env.ref('connect.user_connect_webhook')
-            if any(row.telnyx_received_id or row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
+            if any(row.telnyx_sent or row.telnyx_received_id or row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
                    for row in self.sudo()):
                 raise AccessError('The routing of a received message cannot be edited.')
@@ -524,6 +526,13 @@ class ConnectMessage(models.Model):
                     order='create_date desc, id desc',
                     limit=1,
                 )
+                # Vonage and 8x8 also store plain SMS IDs without an adapter
+                # field. An unmarked SMS cannot establish a document thread.
+                # Fall back to the receiving line, never an older document.
+                if (last_message.message_type == 'sms' and not (
+                        last_message.telnyx_sent or last_message.telnyx_sms_profile_sid
+                        or last_message.telnyx_tracker_id or last_message.telnyx_exclusions)):
+                    last_message = self.browse()
                 # A keypad send has no document. Never skip it to find an older thread.
                 target_msg = last_message if last_message and last_message._telnyx_document_exists() else False
                 if target_msg:
@@ -740,7 +749,7 @@ class ConnectMessage(models.Model):
         batch = self.env.context.get('telnyx_batch') is MASS_SMS
         document = self._telnyx_message_document(res_model, res_id, post=not private and not batch)
         message_data = {
-            'message_type': 'sms',
+            'telnyx_sent': True, 'message_type': 'sms',
             'to_number': recipient,
             'body': body,
             'sender_user': sender_user.id,
@@ -896,7 +905,11 @@ class ConnectMessage(models.Model):
                 raise ValidationError('Start a new message using the SMS composer.')
             if rec.telnyx_operator_request or rec.telnyx_service_call_id:
                 raise ValidationError('Review the original conversation before sending another message.')
-            if provider and provider != 'telnyx' and rec.telnyx_sms_profile_sid:
+            if (provider and rec.status in ['failed'] + FAILED_STATUSES
+                    and rec.message_type in ('WhatsApp', 'RCS')
+                    and not any(rec[name] for name in FOREIGN_RECEIPTS if name in rec._fields)):
+                raise ValidationError('Resend this message from its original channel composer.')
+            if provider and provider != 'telnyx' and (rec.telnyx_sent or rec.telnyx_sms_profile_sid):
                 raise ValidationError('Select the original messaging provider before retrying.')
             if provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES:
                 if any(getattr(rec, field) for field in FOREIGN_RECEIPTS if field in rec._fields):

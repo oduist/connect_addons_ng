@@ -1,7 +1,9 @@
+import ast
 import base64
 from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
+from lxml import etree
 from psycopg2.errors import DeadlockDetected, SerializationFailure
 
 from odoo import fields
@@ -857,6 +859,36 @@ class TestTelnyxBooking(TransactionCase):
         self._dispatch_sms(row, token, row.sms_due)
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
+
+    def test_reminder_with_singular_error_needs_review(self):
+        self._check_reminder_error({'data': {'id': 'ambiguous'}, 'error': 'refused'})
+
+    def test_reminder_with_nested_error_needs_review(self):
+        self._check_reminder_error({'data': {'id': 'ambiguous', 'error': 'refused'}})
+
+    def _check_reminder_error(self, response):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        _, token = self.Booking.sudo()._claim_sms(row.sms_due)
+        api.return_value = response
+        self._dispatch_sms(row, token, row.sms_due)
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(row.sms_sid)
+
+    def test_late_reminder_and_started_appointment_controls(self):
+        row = self._sms_booking()
+        self.Booking.sudo()._claim_sms(row.sms_due + timedelta(minutes=11))
+        self.assertEqual(row.sms_state, 'missed')
+        view = self.env.ref('connect_telnyx_calendar.view_telnyx_booking_search')
+        domain = ast.literal_eval(etree.fromstring(view.arch).xpath("//filter[@name='sms_review']/@domain")[0])
+        self.assertTrue(row.filtered_domain(domain))
+        self.assertNotIn('delivered', domain[0][2])
+        form = etree.fromstring(self.env.ref('connect_telnyx_calendar.view_telnyx_booking_form').arch)
+        for element in ("button[@name='action_move']", "field[@name='proposed_at']"):
+            self.assertIn('start_at <= now', form.xpath('//' + element + '/@invisible')[0])
+        row.proposed_at = row.start_at + timedelta(minutes=30)
+        with patch.object(fields.Datetime, 'now', return_value=row.start_at), self.assertRaises(ValidationError):
+            row.action_move()
 
     def test_submission_with_top_level_errors_stays_in_review(self):
         api = self._mock_sms()

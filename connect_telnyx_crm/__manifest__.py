@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM Telnyx Bridge',
-    'version': '19.0.1.1.6',
+    'version': '19.0.1.1.7',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Confirmed Telnyx AI conversation details on matching CRM leads',

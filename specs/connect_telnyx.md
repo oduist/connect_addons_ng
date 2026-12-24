@@ -3062,3 +3062,23 @@ so native SMS Marketing Retry can re-evaluate the recipient.
 - SMS Marketing restores the campaign employee for system-created rows. A late or recovered STOP revokes previously confirmed assistant texts. Chat notifications use native SMS trackers and the actual recipient. Message IDs must identify a single receipt.
 - Missed queue calls register once. Archived device routes preserve outcomes. Repeated events can recover the last eligible fallback. Routes requiring a live parent use direct dialing. Browser callbacks use a separate second line. Only resolved extensions may exceed 15 digits.
 - Account checks, number mappings, recording IDs, voice destinations and monitoring reports reject contradictory carrier responses. Conference reconciliation includes both durations. Unknown participant IDs disable controls.
+
+## Campaign and conversation ownership
+
+Odoo SMS Marketing creates scheduled Telnyx composers under the campaign owner.
+Queue rows reject copies and changes to the destination. The ledger marks new
+outgoing Telnyx SMS explicitly. An unmarked SMS without a profile, tracker or
+exclusion record cannot identify an old conversation. A failed chat requires
+its own composer, including after provider changes. Singular and plural carrier
+errors both prevent confirmation of messaging responses.
+
+### Routing and reconciliation
+
+- Preserve the caller's source card after device selection and number normalisation.
+  Internal calls cannot select unrelated contacts. Include unambiguous extension patterns in directory results.
+- Keep the parent recording scope across retries and accept confirmed recording downloads only.
+  Replaying an exit must preserve the fallback without duplicating missed attempts.
+  Never offer a queue call back to its originator or route archived local numbers externally.
+- Keep assistant assignments during inventory sync. Pending ports block account changes.
+  Reconcile a missing rollout against the verified account. Reject ambiguous provider
+  responses and reused message identifiers before recording success.

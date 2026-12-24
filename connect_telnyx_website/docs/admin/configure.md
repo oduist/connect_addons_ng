@@ -116,3 +116,7 @@ Wait until the guest phone cleanup has completed before deleting the site. Chang
 ## Removing a number
 
 Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.
+
+## Keeping Sales Desk access
+
+Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.

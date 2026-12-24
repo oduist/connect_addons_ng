@@ -46,6 +46,12 @@ class Channel(models.Model):
                 raise ConcurrencyError('Concurrent Telnyx call status') from exc
             raise UserError('Check the Telnyx call in history before dialing again.') from exc
 
+    def _telnyx_dialed_extension(self):
+        self.ensure_one()
+        digits = (self.called or '').removeprefix('sip:').partition('@')[0]
+        return bool(self.caller_pbx_user and digits.isdigit()
+                    and self.env['connect.user']._dial_extension(digits, strict=False))
+
     @api.model
     def _telnyx_bind_originate(self, target, values):
         sid = values['sid']
@@ -55,7 +61,8 @@ class Channel(models.Model):
                 return self.create(dict(values, telnyx_api_sid=sid))
         if (len(leg) != 1 or leg.telnyx_api_sid != sid or leg.telnyx_origin_company_id
                 or leg.parent_sid or leg.parent_channel or leg.technical_direction != 'outbound-api'
-                or leg.caller != values['caller'] or (leg.to or '').partition('?')[0] != target.partition('?')[0]
+                or leg.caller != values['caller']
+                or (leg.to or '').partition('?')[0].removeprefix('sip:') != target.partition('?')[0].removeprefix('sip:')
                 or leg.call.routing_company_id or leg.caller_pbx_user):
             raise UserError('Conflicting Telnyx call ID. Check the call log before dialing again.')
         # The first callback describes the transport to the employee. Keep
@@ -63,8 +70,9 @@ class Channel(models.Model):
         device, user = leg.called_pbx_user, leg.called_user
         leg.write(dict(values, called_pbx_user=False, called_user=False))
         if leg.call:
-            partner = leg.partner or self.env['connect.call']._telnyx_scoped_partner(
-                leg.called, leg.telnyx_origin_company_id)
+            partner = leg.partner
+            if not partner and not leg._telnyx_dialed_extension():
+                partner = self.env['connect.call']._telnyx_scoped_partner(leg.called, leg.telnyx_origin_company_id)
             leg.partner = partner
             leg.call.write({
                 'caller_user': leg.caller_user.id, 'caller_pbx_user': leg.caller_pbx_user.id,
@@ -143,7 +151,7 @@ class Channel(models.Model):
         caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
         response.append(adapter._build_dial(
             api_url, caller or parent.caller, uris, action, timeout=timeout,
-            record_calls=employee.record_calls, capture_policy=parent.telnyx_capture_policy))
+            record_calls=employee.record_calls, parent=parent))
         return response
 
     @api.model

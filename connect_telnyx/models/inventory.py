@@ -105,6 +105,21 @@ def _location(value):
     return scheme + parsed.hostname + port + parsed.path
 
 
+def _messaging_profile_id(number, messaging):
+    # Some accounts report the assignment only in phone_numbers/messaging.
+    # Never guess which profile owns a number if the two lists disagree.
+    assignment = number.get('messaging_profile_id') or ''
+    if messaging:
+        other = messaging.get('messaging_profile_id') or ''
+        if (messaging.get('phone_number') != number.get('phone_number')
+                or (assignment and other and assignment != other)):
+            raise ValidationError('Conflicting Telnyx messaging routes. Review the numbers again.')
+        assignment = assignment or other
+    if not isinstance(assignment, str):
+        raise ValidationError('Unknown Telnyx messaging route. Review the numbers again.')
+    return assignment
+
+
 def _messaging_capability(item, phone):
     """Only propose a profile where the carrier lists a usable product."""
     if not item or item.get('phone_number') != phone:
@@ -266,6 +281,14 @@ class InventorySettings(models.Model):
         return inventory
 
     @api.model
+    def _telnyx_messaging_inventory(self, **options):
+        try:
+            return self._telnyx_inventory('phone_numbers/messaging', **options)
+        except UserError:
+            # Missing SMS permissions must not lead to unreviewed changes.
+            return {}
+
+    @api.model
     def _telnyx_sync_snapshot(self, *, candidate=None, reset=False):
         self._telnyx_require_admin()
         url = self.env['ir.config_parameter'].sudo().get_param('connect.api_url') or ''
@@ -284,11 +307,7 @@ class InventorySettings(models.Model):
             account = self._telnyx_identity()
             inventory = self._telnyx_number_inventory()
             options = {}
-        try:
-            capabilities = self._telnyx_inventory('phone_numbers/messaging', **options) if inventory else {}
-        except UserError:
-            # Missing SMS permissions must not lead to unreviewed changes.
-            capabilities = {}
+        capabilities = self._telnyx_messaging_inventory(**options) if inventory else {}
         applications = self._telnyx_inventory('texml_applications', **options)
         profiles = self._telnyx_inventory('messaging_profiles', **options)
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
@@ -336,10 +355,12 @@ class InventorySettings(models.Model):
             current = matches[sid]
             skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
-            messaging = remote.get('messaging_profile_id') or ''
+            messaging = _messaging_profile_id(remote, capabilities.get(sid))
             capability = _messaging_capability(capabilities.get(sid), phone)
             if phone in dedicated or messaging in dedicated_profiles:
                 capability = 'assistant'
+            elif messaging and messaging not in profiles:
+                capability = 'unknown'
             update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
                          'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),

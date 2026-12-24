@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {PhoneLines, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
+import {PhoneLines, contactNumber, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
@@ -17,7 +17,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false, respondToSupervision,
 })
@@ -641,6 +641,50 @@ test('Forward Enter never substitutes a partial directory match for an extension
     ])
 })
 
+test('mobile device picker keeps exact and pattern extensions off the cellular network', async () => {
+    const script = readFileSync(new URL('../static/src/widgets/device/call_method.js', import.meta.url), 'utf8')
+    const choose = runInNewContext(script.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\nchooseCallingDevice', {
+        Component: class {}, Dialog: {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
+    })
+    const seen = []
+    const dialog = {add(_, props, {onClose}) { seen.push(props.native); onClose() }}
+    const orm = {async call(model, method, [number]) {
+        assert.equal(model, 'connect.user')
+        assert.equal(method, 'telnyx_mobile_dial_allowed')
+        return number !== '2025550144' && !/^120255501[0-9]{2}$/.test(number)
+    }}
+    for (const number of ['2025550144', '12025550144', '+12025550144', '2025550123']) {
+        await choose(dialog, number, [], orm)
+    }
+    assert.deepEqual(seen, ['', '', 'tel:+12025550144', 'tel:2025550123'])
+})
+
+test('Customer pins the original accepted line before a switch during lookup', async () => {
+    global.document = {getElementById: id => ({id})}
+    const p = phone()
+    const attach = id => p.lines.attach({id, options: {}, direction: 'inbound', muteAudio() {},
+        telnyxIDs: {telnyxCallControlId: id}}, '+1202555014' + id)
+    const first = attach('1')
+    const second = attach('2')
+    first.accepted = true
+    p.lines.select(first)
+    p.state.callerId = first.callerId
+    p.orm = {async call(model, method, [identity]) {
+        assert.equal(method, 'telnyx_contact_call')
+        assert.equal(identity.channel_sid, '1')
+        return 123
+    }}
+    let form
+    p.action = {doAction: action => { form = action }}
+    const opening = p._createPartner()
+    first.held = true
+    assert.ok(p.lines.select(second))
+    p.state.callerId = second.callerId
+    await opening
+    assert.equal(form.context.connect_call_id, 123)
+    assert.equal(form.context.default_phone, '+12025550141')
+})
+
 test('returning to Contacts after Forward invalidates pending transfer results and restores calling', async () => {
     const Contacts = component('phone/contacts/contacts', 'Contacts', {setFocus() {}})
     const p = phone()
@@ -660,6 +704,12 @@ test('returning to Contacts after Forward invalidates pending transfer results a
     assert.equal(c.searchQuery, 'Alice')
     p.startCall()
     p._onClickForward()
+    p._onClickContacts()
+    assert.equal(p.state.isForward, false)
+    assert.equal(c.isForward, false)
+    p._onClickForward()
+    assert.equal(p.state.isForward, true)
+    assert.equal(c.isForward, true)
     const loading = c._contactSearchQuery({searchQuery: 'Ali'})
     await p.endCall()
     await loading

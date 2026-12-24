@@ -5,6 +5,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -84,6 +85,35 @@ class TestRingGroup(TelnyxTestCommon):
             'status': 'in-progress', 'called_pbx_user': self.second.id, 'called_user': self.second.user.id})
         leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
         self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if dial.get('record') else 'off')
+
+    def _check_redaction_while_ringing(self, changed):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_verify_requests', True)
+        settings.set_param('telnyx_recording_policy', 'mandatory')
+        settings.set_param('telnyx_recording_redaction', 'pci')
+        self.channel._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertIn('recordingRedaction="pci"', str(self.ext.render(self.request)))
+        settings.set_param('telnyx_recording_redaction', changed)
+        dial = ElementTree.fromstring(self.action(0, 'no-answer')).find('Dial')
+        self.assertEqual(dial.get('recordingRedaction'), 'pci')
+        leg = self.env['connect.channel'].create({
+            'call': self.call.id, 'parent_channel': self.channel.id, 'sid': 'group-answer',
+            'status': 'in-progress', 'called_pbx_user': self.second.id, 'called_user': self.second.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        receipts = self.env['connect.recording']
+        signed = receipts.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        signed._on_telnyx_recording_status({
+            'CallSid': leg.sid, 'RecordingSid': 'protected-receipt',
+            'RecordingStatus': 'completed', 'RecordingDuration': '8'})
+        rec = receipts.search([('telnyx_recording_id', '=', 'protected-receipt')])
+        self.assertEqual(rec.telnyx_redaction_scope, dial.get('recordingRedaction'))
+
+    def test_second_member_keeps_redaction_after_disable(self):
+        self._check_redaction_while_ringing('off')
+
+    def test_second_member_keeps_original_redaction_categories(self):
+        self._check_redaction_while_ringing('pii')
 
     def test_second_member_keeps_mandatory_recording(self):
         self._check_recording_change_while_ringing('mandatory', 'off')

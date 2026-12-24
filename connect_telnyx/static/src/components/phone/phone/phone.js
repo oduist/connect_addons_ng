@@ -162,7 +162,6 @@ export class Phone extends Component {
         this.lastActiveTab = this.tabs.phone
         this.lines = new PhoneLines()
         this.userAgent = null
-        this.call_id = null
         this.call_popup_is_enabled = false
         this.call_popup_is_sticky = false
         this.phone_ring_volume = 70
@@ -448,7 +447,7 @@ export class Phone extends Component {
                 const methods = await this.orm.call('connect.user', 'telnyx_call_methods')
                 if (this.session || this.state.remote) return
                 this.state.isDisplay = false
-                const method = await chooseCallingDevice(this.dialog, props.phone, methods)
+                const method = await chooseCallingDevice(this.dialog, props.phone, methods, this.orm)
                 if (!method || this.session || this.state.remote) return
                 if (method.id !== 'client') {
                     // The shared dispatcher may route callbacks to a different provider.
@@ -1496,6 +1495,8 @@ export class Phone extends Component {
     }
 
     _onClickContacts(ev) {
+        this.state.isForward = false
+        this.state.isTransfer = false
         this.state.activeTab = this.tabs.contacts
         this.setLastActiveTab()
         this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true})
@@ -1712,11 +1713,19 @@ export class Phone extends Component {
         return contactNumber(this.state.callerId.phoneNumber)
     }
 
-    _createPartner() {
-        const context = {call_id: this.call_id}
-        if (this.callerContactNumber) {
-            context.default_phone = this.callerContactNumber
-            context.default_name = `Partner ${this.callerContactNumber}`
+    async _createPartner() {
+        // Snapshot both the line and its number before any async work.
+        const line = this.session
+        const phone = this.callerContactNumber
+        const context = {}
+        if (phone) {
+            context.default_phone = phone
+            context.default_name = `Partner ${phone}`
+        }
+        if (line?.accepted && !this.practice) {
+            const identity = line.incoming ? {channel_sid: line.sid} : {rtc_id: line.call.id}
+            const id = await this.orm.call('connect.user', 'telnyx_contact_call', [identity])
+            if (id) context.connect_call_id = id
         }
         this.action.doAction({
             context,

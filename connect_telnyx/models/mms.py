@@ -13,6 +13,7 @@ from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .utils import has_errors
 from .utils import callback_url
 from .ai_results import IDENTIFIER
 from .ai_service_photos import MAX_BYTES, MAX_FILES, IMAGE_FORMATS, image_url
@@ -292,7 +293,7 @@ class Message(models.Model):
             'POST', 'messages/number_pool' if row.telnyx_pooled else 'messages', payload=data,
             idempotency_key=tools.hmac(row.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
         item = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(item, dict) or result.get('errors') or item.get('errors') or not isinstance(item.get('id'), str)
+        if (not isinstance(item, dict) or has_errors(result) or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])):
             raise UserError(CHECK)
         row._check_new_receipt(item['id'])

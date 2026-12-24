@@ -204,3 +204,10 @@ queue checks the employee's company, sender and current permissions when sending
 A delayed or recovered STOP cancels earlier assistant SMS permissions, including
 drafts. START allows new consent but does not reactivate old work. Check the
 scheduled event for confirmation of cancellation at the carrier.
+
+## Multiple providers
+
+Select Telnyx for the campaign owner. The scheduled SMS composer uses that
+employee's provider and permissions before choosing the adapter. After a number
+moves between providers, a plain SMS receipt without evidence of its source
+cannot route a reply to its old document. The receiving line's rules apply.

@@ -12,6 +12,7 @@ from ..models.ai_release import PENDING
 from ..models.device import LINKED
 from ..models.inventory import confirmed_account_id
 from ..models.number_order import FINAL, INTERNAL, LINE, ORDER
+from ..models.port import PORT, TERMINAL
 from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
 
 
@@ -114,6 +115,11 @@ class TelnyxAccountChange(models.Model):
                     ('state', 'not in', FINAL), '|', ('state', '!=', 'partial'),
                     ('next_check', '!=', False)], limit=1):
                 raise ValidationError(self.env._('Finish or cancel outstanding number orders before switching.'))
+            # A pending draft can already exist remotely without a local carrier ID.
+            if env[PORT].search_count([
+                    '|', ('pending', '!=', False), '&', ('carrier_id', '!=', False),
+                    ('state', 'not in', tuple(TERMINAL))], limit=1):
+                raise ValidationError(self.env._('Resolve outstanding number ports before switching accounts.'))
             if env['connect.telnyx.ai.messaging'].search_count([('state', '=', 'active')], limit=1):
                 raise ValidationError(self.env._('Disconnect active assistant messaging profiles before switching.'))
             if env['connect.telnyx.ai.test'].search_count([

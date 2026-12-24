@@ -488,9 +488,16 @@ class AITest(models.Model):
             raise UserError('This test has no active rollout.')
         self.assistant_id._lock_release()
         path = self._traffic_path()
-        current = self._owned_deployment(settings._telnyx_api_request('GET', path))
-        if current != self.deployment:
-            raise UserError('The rollout was changed outside this test. Review the Telnyx portal.')
-        _release_data(settings._telnyx_api_request('DELETE', path))
+        current = settings._telnyx_api_request('GET', path, allow_missing=True)
+        if current is None:
+            # A previous DELETE may have succeeded before its response was lost.
+            # Confirm account ownership before accepting a missing deployment.
+            if not settings.sudo().get_param('telnyx_account_sid'):
+                raise UserError('Review the Telnyx account before closing this rollout.')
+            settings._telnyx_identity()
+        else:
+            if self._owned_deployment(current) != self.deployment:
+                raise UserError('The rollout was changed outside this test. Review the Telnyx portal.')
+            _release_data(settings._telnyx_api_request('DELETE', path))
         self.with_context(telnyx_release=INTERNAL).write({'deployment': False, 'request_key': uuid.uuid4().hex})
         return True

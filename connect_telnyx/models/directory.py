@@ -67,15 +67,24 @@ class Directory(models.Model):
                 for row in countries if row.code in phonenumbers.SUPPORTED_REGIONS]
 
     @api.model
-    def _dial_extension(self, digits):
+    def _dial_extension(self, digits, *, routes=None, strict=True):
         extensions = self.env['connect.telnyx.exten']
-        exact = extensions.search([('number', '=', digits)], limit=1)
+        exact = (extensions.search([('number', '=', digits)], limit=1) if routes is None
+                 else routes.filtered(lambda line: line.number == digits))
         if exact or not re.fullmatch('[0-9]{1,18}', digits):
             return exact
-        matches = extensions.search([]).filtered(lambda line: line._matches_number(digits))
-        if len(matches) > 1:
+        if routes is None:
+            routes = extensions.search([])
+        matches = routes.filtered(lambda line: line._matches_number(digits))
+        if strict and len(matches) > 1:
             raise ValidationError('Several extensions match this number. Check the dial plan.')
         return matches
+
+    @api.model
+    def telnyx_mobile_dial_allowed(self, digits):
+        self._telnyx_operator()
+        return bool(isinstance(digits, str) and re.fullmatch(r'[0-9]{6,15}', digits)
+                    and not self._dial_extension(digits))
 
     @api.model
     def telnyx_dial_destination(self, digits):
@@ -169,12 +178,15 @@ class Directory(models.Model):
                 local = partners.search([
                     ('phone_sanitized', '=', False), ('phone', '!=', False),
                 ] + _match_name_or_number(query, 'phone'), order='name, id', limit=32)
-                extensions = self.env['connect.telnyx.exten'].search([
-                    ('number', 'in', [p.phone for p in local if re.fullmatch(r'[0-9]{1,15}', p.phone or '')]),
-                ])
-                numbers = set(extensions.mapped('number'))
+                routes = self.env['connect.telnyx.exten'].search([]) if local else None
                 for person in local:
-                    if person.phone in numbers:
+                    if not re.fullmatch(r'[0-9]{1,18}', person.phone or ''):
+                        continue
+                    try:
+                        extension = self._dial_extension(person.phone, routes=routes)
+                    except ValidationError:
+                        continue
+                    if extension:
                         result['partners'].append({
                             'id': person.id, 'name': person.name, 'phone_sanitized': person.phone})
                         if len(result['partners']) == 10:
@@ -185,6 +197,12 @@ class Directory(models.Model):
     def _telnyx_visible_contact(self, number, partner_id=None):
         partners = self.env['res.partner']
         if not partners.has_access('read'):
+            return partners
+        if number and number.isdigit() and self._dial_extension(number):
+            # Only an explicitly selected internal directory entry may be
+            # linked. A matching international subscriber is unrelated.
+            if partner_id:
+                return partners.search([('id', '=', int(partner_id)), ('phone', '=', number)], limit=1)
             return partners
         if partner_id:
             return partners.search([('id', '=', int(partner_id))], limit=1)
@@ -200,15 +218,25 @@ class Directory(models.Model):
     def telnyx_caller(self, number):
         self._telnyx_operator()
         number = self._telnyx_normal_number(number)
-        partner = self._telnyx_visible_contact(number)
-        if partner:
-            return {'partner': {'id': partner.id, 'name': partner.display_name}}
+        extension = number.isdigit() and self._dial_extension(number)
+        if not extension:
+            partner = self._telnyx_visible_contact(number)
+            return {'partner': {'id': partner.id, 'name': partner.display_name}} if partner else {}
         employee = self.sudo().search([
-            ('telnyx_exten_number', '=', number), ('user.active', '=', True),
+            ('telnyx_exten', '=', extension.id), ('user.active', '=', True),
             ('user.share', '=', False), ('user.company_id', 'in', self.env.companies.ids)], limit=1)
         if employee:
             return {'employee': {'id': employee.id, 'user': [employee.user.id], 'name': employee.name}}
         return {}
+
+    @api.model
+    def telnyx_contact_call(self, identity):
+        """Pin the verified operator leg before opening a contact form."""
+        self._telnyx_operator()
+        if not isinstance(identity, dict):
+            return False
+        leg = self.env['connect.channel']._telnyx_browser_leg(identity, report=True)
+        return leg.call.id if leg.call and not leg.call.partner else False
 
     @api.model
     def telnyx_number_card(self, number, partner_id=None, country=None):
@@ -222,17 +250,20 @@ class Directory(models.Model):
         partner = self._telnyx_visible_contact(number, partner_id)
         calls = self.env['connect.call']
         variants = [number]
-        if number.startswith('+'):
-            variants.append(number[1:])
-        elif len(number) >= 9:
-            variants.append('+' + number)
+        digits = number.lstrip('+')
+        routes = self._dial_extension(digits, strict=False)
+        if not routes:
+            if number.startswith('+'):
+                variants.append(digits)
+            elif len(number) >= 9:
+                variants.append('+' + number)
         recent = calls.search([
             ('is_call_attempt', '=', False), '|', ('caller', 'in', variants), ('called', 'in', variants),
         ], order='create_date desc, id desc', limit=12)
         return {
             'number': number,
             'partner': {'id': partner.id, 'name': partner.display_name} if partner else False,
-            'create': not partner and partners.has_access('create'),
+            'create': not (routes and number.isdigit()) and not partner and partners.has_access('create'),
             'practice': practice,
             'verifyDocuments': verify,
             'verifyChannels': settings._verification_channels() if verify else [],

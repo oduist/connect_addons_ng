@@ -59,7 +59,7 @@ class TestTelnyxOffers(TransactionCase):
         raise AssertionError((method, path))
 
     def composer(self, **kw):
-        default = self.lead.action_telnyx_offer()['context']
+        default = dict(self.lead.action_telnyx_offer()['context'], allowed_company_ids=[self.lead.env.company.id])
         wizard = self.env['connect.telnyx.rcs_composer'].with_user(self.user).with_context(**default).create({
             'product_id': self.product.id, 'body': 'For your next trip.', 'rcs_agent_id': self.agent.id, **kw})
         self.assertEqual(wizard.phone, self.phone)
@@ -73,6 +73,24 @@ class TestTelnyxOffers(TransactionCase):
         wizard._submit_offer(receipt.id)
         return wizard, receipt
 
+    def test_import_without_country_uses_lead_company_for_both_numbers(self):
+        company = self.env.company
+        company.country_id = self.env.ref('base.be')
+        france = self.env['res.company'].create({'name': 'French office', 'country_id': self.env.ref('base.fr').id})
+        self.user.write({'company_ids': [(4, france.id)], 'company_id': france.id})
+        self.lead = self.lead.with_company(company)
+        self.lead.write({'country_id': False, 'phone': '0456998877', 'mobile': '0456998876'})
+        self.phone = '+32456998877'
+        self.assertEqual(self.lead.phone_normalized, self.phone)
+        self.assertEqual(self.lead.mobile_normalized, '+32456998876')
+        for number in (self.phone, self.lead.mobile_normalized):
+            self.assertEqual(self.lead.get_lead_by_number(number), self.lead)
+            self.assertFalse(self.lead.get_lead_by_number('+33' + number[3:]))
+        self.assertEqual(self.send()[1].to_number, self.phone)
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
+        with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+            self.assertEqual(self.send(sms_fallback=True, sms_fallback_from='+12025550055')[1].to_number, self.phone)
+
     def test_offer_for_imported_foreign_lead(self):
         self.env.company.country_id = self.env.ref('base.fr')
         self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877'})
@@ -82,6 +100,13 @@ class TestTelnyxOffers(TransactionCase):
         self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
         with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
             self.assertEqual(self.send(sms_fallback=True, sms_fallback_from='+12025550055')[1].to_number, self.phone)
+
+    def test_capability_with_singular_error_is_unknown(self):
+        with patch.object(type(self.settings), '_telnyx_api_request') as carrier:
+            for response in ({'data': self.features, 'error': 'failed'},
+                             {'data': dict(self.features, error='failed')}):
+                carrier.return_value = response
+                self.assertEqual(self.agent._device_mode(self.phone), 'unknown')
 
     def test_conflicting_capabilities_cannot_authorize_an_offer(self):
         self.features['errors'] = [{'code': 'invalid'}]
@@ -450,7 +475,8 @@ class TestTelnyxOffers(TransactionCase):
             {'to': [dict(target, errors=[{'code': '40300'}])]}, {'errors': [{'code': '40300'}]},
         ]
         results = [{'data': dict(good, **item)} for item in conflicts]
-        results.append({'data': good, 'errors': [{'code': '40300'}]})
+        results.extend([{'data': good, 'errors': [{'code': '40300'}]},
+                        {'data': good, 'error': 'unconfirmed'}, {'data': dict(good, error='unconfirmed')}])
         with patch.object(type(self.settings), '_telnyx_api_request') as carrier:
             for result in results:
                 carrier.return_value = result

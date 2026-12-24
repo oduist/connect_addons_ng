@@ -189,6 +189,30 @@ class TestNumberPort(TelnyxTestCommon):
         action = self.reviewed(task).action_change()
         return self.env[action['res_model']].with_user(self.admin).browse(action['res_id'])
 
+    def test_portability_and_draft_reject_errors_inside_rows(self):
+        self.exists = False
+        for error in ({'error': 'uncertain'}, {'errors': ['uncertain']}):
+            with patch.dict(self.check, error), self.assertRaises(UserError):
+                self.port.action_portability()
+            self.assertFalse(self.port.available)
+        self.port.action_portability()
+        self.enable()
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+        data = {'phone_numbers': [self.phone], 'customer_reference': reference}
+        self.order['errors'] = ['uncertain']
+        with self.assertRaises(UserError):
+            self.port._send_once(reference, 'draft', data)
+        self.assertEqual(self.port.pending, 'draft')
+        self.assertFalse(self.port.carrier_id)
+        with self.assertRaises(UserError):
+            self.port.action_refresh()
+        self.order.pop('errors')
+        self.port.action_refresh()
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+
     def test_create_once_and_recover_missing_draft_response(self):
         self.exists = False
         self.port.action_portability()

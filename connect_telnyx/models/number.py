@@ -74,6 +74,12 @@ class Number(models.Model):
     closed_message = fields.Text(
         help='A holiday message takes priority. Leave empty to hang up silently.')
 
+    @api.model
+    def _is_local_destination(self, phone):
+        # Archiving in Odoo does not disconnect the number at the carrier.
+        return bool(self.sudo().with_context(active_test=False).search_count(
+            [('phone_number', '=', phone)], limit=1))
+
     @api.constrains('phone_number', 'active')
     def _check_active_number(self):
         for number in self.sudo().filtered('active'):
@@ -263,7 +269,7 @@ class Number(models.Model):
 
     @api.model
     def sync(self):
-        from .inventory import CONFIRMED_SYNC, _matching_routes
+        from .inventory import CONFIRMED_SYNC, _matching_routes, _messaging_capability, _messaging_profile_id
         settings = self.env['connect.settings']
         settings._telnyx_require_admin()
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
@@ -271,10 +277,20 @@ class Number(models.Model):
         settings._telnyx_check_binding()
         numbers = settings._telnyx_number_inventory()
         # Other sync steps can take time. Recheck all assignments before the first DID update.
-        for sid, voice, profile in self.env.context.get('telnyx_reviewed_routes', ()):
+        routes = self.env.context.get('telnyx_reviewed_routes', ())
+        eligible = set(self.env.context.get('telnyx_reviewed_messaging', ()))
+        capabilities = settings._telnyx_messaging_inventory() if routes else {}
+        profiles = settings._telnyx_inventory('messaging_profiles') if eligible else {}
+        for sid, voice, profile in routes:
             remote = numbers.get(sid) or {}
-            if (voice != (remote.get('connection_id') or '')
-                    or profile != (remote.get('messaging_profile_id') or '')):
+            line = capabilities.get(sid)
+            changed = (voice != (remote.get('connection_id') or '')
+                       or profile != _messaging_profile_id(remote, line))
+            if sid in eligible:
+                changed |= _messaging_capability(line, remote.get('phone_number')) != 'available'
+                if profile:
+                    changed |= profile not in profiles or bool(profiles[profile].get('ai_assistant_id'))
+            if changed:
                 raise ValidationError('The Telnyx routing changed during sync. Review the numbers again.')
         client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)

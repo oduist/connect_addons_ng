@@ -205,6 +205,22 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(self.request.call_args.kwargs['params'], {'destination_number': self.customer})
         self.assertEqual(len(self.writes), 1)
 
+    def test_operator_cannot_claim_calendar_receipt(self):
+        chat = self.take()
+        messages = self.env['connect.message'].sudo()
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.customer, False)):
+            result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday')
+        self.assertEqual(result, {'status': 'unconfirmed'})
+        self.assertFalse(messages.search([('message_sid', '=', 'whatsapp-receipt')]))
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
+    def test_single_carrier_error_cannot_confirm_operator_reply(self):
+        chat = self.take()
+        self.provider['messages/whatsapp']['error'] = 'rejected'
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday'),
+                         {'status': 'unconfirmed'})
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
     def test_operator_reply_sent_once_and_appended_without_inference(self):
         chat = self.take()
         text = 'Friday at 10 works.'

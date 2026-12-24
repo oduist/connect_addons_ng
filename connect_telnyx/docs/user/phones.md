@@ -181,3 +181,11 @@ phone for extensions that need a live call to reach personal voicemail or
 ring several devices in sequence. A browser callback from Agenda can use a
 second line. Transfer and conference controls require a suitable incoming call.
 If the conference roster cannot be verified, refresh before inviting or muting.
+
+## Calling from a card
+
+When you select a Connect device, the call stays linked to the record you called from.
+Agenda also recognises calls from leads without linked contacts. Bare extensions stay in
+Connect on mobile. For an external number that matches an extension, use the full
+international number with a plus sign. Use **Customer** on the connected line to
+link the caller. Returning to Contacts clears the pending forward selection.

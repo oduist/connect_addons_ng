@@ -32,13 +32,13 @@ class Lead(models.Model):
     telnyx_intake_callback = fields.Char('Callback', **FOLLOWUP)
     telnyx_intake_booking = fields.Char('Appointment', **FOLLOWUP)
 
-    @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id')
+    @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id', 'company_id.country_id')
     def _get_phone_normalized(self):
         super()._get_phone_normalized()
         if self.env['connect.settings'].sudo().get_param('disable_phone_format'):
             return
         for lead in self:
-            country = lead.country_id or lead.partner_id.country_id
+            country = lead.country_id or lead.partner_id.country_id or lead.company_id.country_id
             if country:
                 # Never reinterpret an invalid local number in the company's country.
                 for name in ('phone', 'mobile'):

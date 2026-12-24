@@ -1030,6 +1030,22 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertIn('The caller requested help.', recording.summary)
         self.assertFalse(recording.transcription_pending)
 
+    def test_telnyx_ai_audio_rejects_unconfirmed_recordings(self):
+        receipt = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'source': 'telnyx-ai', 'sid': 'ai-audio-retry'})
+        item = {'status': 'completed', 'id': 'test-rec', 'call_control_id': 'v3:audio-call',
+                'download_urls': {'mp3': 'https://example.test/audio.mp3'}}
+        with patch.object(Settings, '_telnyx_api_request') as api, \
+                patch.object(type(receipt), '_telnyx_store_audio') as store:
+            for reply in ({'errors': ['unconfirmed'], 'data': [item]},
+                          {'data': [dict(item, error='unconfirmed')]}, {'data': [dict(item, id=False)]}):
+                api.return_value = reply
+                receipt.telnyx_attach_ai_audio('v3:audio-call')
+                store.assert_not_called()
+            api.return_value = {'data': [item]}
+            receipt.telnyx_attach_ai_audio('v3:audio-call')
+            store.assert_called_once()
+
     def test_telnyx_ai_audio_is_attached_without_openai_transcription(self):
         self.env['connect.settings'].sudo().set_param(
             'transcript_calls', True)

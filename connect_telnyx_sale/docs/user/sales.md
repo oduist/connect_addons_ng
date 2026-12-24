@@ -80,3 +80,7 @@ Refresh the order page for each new call. A code for another call cannot approve
 ## Reviewing permission and dates
 
 The buyer can still withdraw an approval from the order while the contact phone is temporarily missing. Speaking order details requires a current phone match. The employee assistant uses the salesperson's time zone for quotation dates and reads the validity date as saved.
+
+## Renewing a quotation code
+
+If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.

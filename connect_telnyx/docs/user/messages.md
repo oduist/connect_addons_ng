@@ -254,3 +254,9 @@ If a WhatsApp template disappears during a sync, reopen the composer and select 
 WhatsApp and RCS notes track the recipient and final result on the original
 document. Start a new message to send again. Receipts cannot be duplicated.
 If Telnyx returns an ID already in use, check the carrier log before retrying.
+
+## Correcting the destination
+
+Create a new message to change the recipient of a queued Telnyx SMS. You cannot
+duplicate queue entries, including excluded recipients. Retry a failed chat from
+its WhatsApp or RCS composer. Switching providers cannot turn it into an SMS.

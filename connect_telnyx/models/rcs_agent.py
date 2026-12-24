@@ -13,6 +13,7 @@ if release.version_info[0] >= 19:
 from odoo.addons.connect.models.settings import debug
 from .flow_graph import E164
 from .message import sdk_receipt
+from .utils import has_errors
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ class TelnyxRcsAgent(models.Model):
         except UserError:
             return 'unknown'
         data = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(data, dict) or result.get('errors') or data.get('errors')
+        if (not isinstance(data, dict) or has_errors(result)
                 or data.get('phone_number', recipient) != recipient
                 or data.get('agent_id', self.agent_id) != self.agent_id):
             return 'unknown'

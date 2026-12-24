@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Website',
-    'version': '19.0.1.1.6',
+    'version': '19.0.1.1.7',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Let website visitors call your Telnyx team from their browser',

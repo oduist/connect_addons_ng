@@ -46,3 +46,7 @@ Replies follow the original customer, phone and company. If the lead changes, th
 ## Changing the recipient
 
 Product offers shows only offers matching the current customer and phone number. Previous replies stay on the original receipt in Connect. Receipts cannot be duplicated. Review a new offer in CRM before resending.
+
+## Recipient and delivery checks
+
+A lead without a country uses the contact country, then the company on the lead. The product card and SMS fallback share that destination. If the device check reports an error, review it before sending. A receipt with an error requires reconciliation even when it contains a message ID.

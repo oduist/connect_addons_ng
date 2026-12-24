@@ -623,8 +623,10 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
         contact = self.env['res.partner'].create({'name': 'Transfer Contact 42', 'phone': '+12025550148'})
         self.assertIn(contact.id, [p['id'] for p in user.telnyx_transfer_contacts('Transfer Contact 42')])
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': '+12025550166', 'active': False})
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send:
-            for number in (cid.number, '+1800invalid', '+1202&s=3'):
+            for number in (cid.number, '+1800invalid', '+1202&s=3', '+12025550166'):
                 with self.assertRaises(UserError):
                     self.transfer(number)
             self.transfer('+12025550148')

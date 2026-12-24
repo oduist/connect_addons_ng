@@ -304,6 +304,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
         row = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('number', '=', number)])
         self.assertEqual(row.failure_type, 'sms_optout')
         self.assertTrue(row.telnyx_route['excluded'])
+        with self.assertRaisesRegex(UserError, 'cannot be duplicated'):
+            row.copy()
         row.action_set_outgoing()
         row.send()
         self.assertEqual(row.state, 'error')
@@ -394,6 +396,9 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 self.assertEqual(notification.sms_number, self.contact.phone)
                 signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
                     'id': sid, 'type': channel, 'to': [{'phone_number': self.contact.phone, 'status': status}]}}})
+                if status == 'delivery_failed':
+                    with self.assertRaisesRegex(ValidationError, 'original channel composer'):
+                        receipt.with_user(self.employee)._check_retry_provider('8x8')
                 self.assertEqual(notification.notification_status, expected)
 
     def test_single_sms_tracks_recipient_and_final_delivery(self):
@@ -472,10 +477,19 @@ class TestTelnyxComposers(TelnyxTestCommon):
         cron = self.env.ref('mass_mailing.ir_cron_mass_mailing_queue')
         self.sdk.messages.send.return_value = SimpleNamespace(data=SimpleNamespace(
             id='cron-receipt', errors=[], media=[]))
-        with patch.object(type(cron), '_commit_progress', create=True):
+        provider = self.env['connect.user']._fields['message_provider']
+        get_values = type(provider).get_values
+
+        def choices(field, env):
+            return ['twilio', 'telnyx'] if field is provider else get_values(field, env)
+
+        with patch.object(type(cron), '_commit_progress', create=True), \
+                patch.object(type(provider), 'get_values', choices):
+            with self.assertRaisesRegex(UserError, 'Several messaging modules'):
+                self.env['connect.settings'].with_user(cron.user_id)._get_message_provider()
             mailing.with_user(cron.user_id)._process_mass_mailing_queue()
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
-        self.assertEqual(row.create_uid, cron.user_id)
+        self.assertEqual(row.create_uid, self.employee)
         self.assertEqual(row.telnyx_route['sender_user'], self.employee.id)
         row.send()
         self.sdk.messages.send.assert_called_once()
@@ -509,6 +523,13 @@ class TestTelnyxComposers(TelnyxTestCommon):
         mailing.action_send_sms(res_ids=contact.ids)
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
         self.assertEqual(row.state, 'outgoing')
+        other = self.env['mailing.contact'].create({
+            'name': 'Unsubscribed', 'mobile': '+12025550136', 'list_ids': [(4, audience.id)]})
+        other.subscription_ids.opt_out = True
+        with self.assertRaisesRegex(UserError, 'change the recipient'):
+            row.number = other.mobile
+        self.assertEqual(row.number, self.contact.phone)
+        self.sdk.messages.send.assert_not_called()
         contact.subscription_ids.opt_out = True
         row.send()
         self.sdk.messages.send.assert_not_called()

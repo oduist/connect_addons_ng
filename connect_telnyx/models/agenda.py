@@ -161,9 +161,15 @@ class Agenda(models.Model):
                     # The request identifies the caller by number alone, even
                     # if the provider subsequently matched a contact.
                     partner = self.env['res.partner']
-                elif not call.telnyx_manual and not partner:
+                elif not call.telnyx_manual:
                     parent = call.sudo().channels.filtered('telnyx_agenda_source')[:1]
-                    partner = parent.partner
+                    source = parent.telnyx_agenda_source or {}
+                    if 'partner' in source and not source['partner']:
+                        # A lead with no contact may later match a customer
+                        # in the call ledger. Its activity was number-only.
+                        partner = self.env['res.partner']
+                    elif not partner:
+                        partner = parent.partner
                 key = (call.sudo().telnyx_agenda_ref, partner.id, call._get_contact_number())
                 result.setdefault(key, call)
         return result

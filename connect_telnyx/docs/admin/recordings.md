@@ -136,3 +136,9 @@ the retention policy for the original at Telnyx configured separately.
 After transcript cleanup, Odoo keeps the Telnyx recording identifier
 without the audio. A repeated delivery notice cannot restore that audio or
 request another transcript. Private transcripts stay on the recording.
+
+## Multiple attempts
+
+Subsequent attempts inherit the saved redaction scope of the parent leg. Archive
+and assistant attachments require a successful audio response. An error response
+cannot be used as a recording.

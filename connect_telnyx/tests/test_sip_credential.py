@@ -157,6 +157,9 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         deleted = []
         client = self._client(deleted)
         with patch.object(Settings, 'get_telnyx_client', autospec=True, return_value=client):
+            with self.assertRaisesRegex(ValidationError, 'Disable one Telnyx phone'), self.env.cr.savepoint():
+                self.user.unlink()
+            self.assertFalse(deleted)
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.user.write({'telnyx_sip_enabled': False, 'telnyx_client_enabled': False})
             self.assertFalse(deleted)

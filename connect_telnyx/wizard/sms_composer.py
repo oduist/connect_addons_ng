@@ -158,6 +158,22 @@ class SendSMS(models.TransientModel):
             raise UserError('This draft requires Telnyx. Check your messaging provider before sending.')
         return super().action_send_sms()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        # SMS Marketing creates one transient per campaign as the system
+        # user. Bind it before any installed adapter selects its provider.
+        if self.env.uid == SUPERUSER_ID and len(vals_list) == 1 and 'mailing_id' in self._fields:
+            vals = vals_list[0]
+            if vals.get('mailing_id') and vals.get('composition_mode') == 'mass':
+                campaign = self.env['mailing.mailing'].browse(vals['mailing_id'])
+                owner = campaign.user_id or campaign.create_uid
+                if self.env['connect.settings']._get_message_provider(user=owner) == 'telnyx':
+                    if not owner.active or owner.id == SUPERUSER_ID:
+                        raise UserError('Assign the campaign to an active employee before sending.')
+                    self = self.with_user(owner).with_context(allowed_company_ids=[owner.company_id.id])
+                    campaign.with_env(self.env).check_access('read')
+        return super().create(vals_list)
+
     def _prepare_mass_sms_values(self, records):
         values = super()._prepare_mass_sms_values(records)
         if self.env.context.get('telnyx_batch') is not MASS_SMS:
@@ -168,15 +184,6 @@ class SendSMS(models.TransientModel):
         consent = self.env['connect.telnyx.sms.consent']
         sid = profile._sid()
         messages = self.env['connect.message']
-        # Marketing's cron keeps the inactive superuser as creator even when
-        # it copies the responsible employee's language and timezone.
-        if self.env.uid == SUPERUSER_ID and 'mailing_id' in self._fields and self.mailing_id:
-            owner = self.mailing_id.user_id or self.mailing_id.create_uid
-            if not owner.active or owner.id == SUPERUSER_ID:
-                raise UserError('Assign the campaign to an active employee before sending.')
-            messages = messages.with_user(owner).with_context({}, allowed_company_ids=[owner.company_id.id])
-            self.mailing_id.with_env(messages.env).check_access('read')
-            messages.check_access('create')
         default_sender = False
         if not self.telnyx_pool and not self.outgoing_callerid:
             default_sender = messages._telnyx_default_sms_sender()

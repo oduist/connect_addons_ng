@@ -262,6 +262,21 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertIn('<Dial', self.advance(0, sid='queue-b'))
         self.assertEqual(self.first.telnyx_reserved_call, second)
 
+    def test_queue_does_not_offer_the_originator_their_own_call(self):
+        call = self.env['connect.call'].create({
+            'status': 'in-progress', 'caller_pbx_user': self.first.id, 'caller': '+12025550129'})
+        self.env['connect.channel'].create({
+            'sid': 'queue-a', 'call': call.id, 'status': 'in-progress',
+            'caller_pbx_user': self.first.id, 'caller': call.caller})
+        xml = str(self.ext.render({'CallSid': 'queue-a', 'From': call.caller}))
+        self.assertIn(self.second.telnyx_client_username, xml)
+        self.assertFalse(self.first.telnyx_reserved_call)
+        self.assertEqual(self.second.telnyx_reserved_call, call)
+        self.advance(0, 'busy')
+        self.queue.paused = self.second
+        self.assertIn('<Pause', self.advance(1))
+        self.assertFalse(self.first.telnyx_reserved_call)
+
     def test_music_and_deadline(self):
         sound = self.env['connect.telnyx.sound'].create({
             'name': 'Short', 'audio': base64.b64encode(wav_data())})
@@ -271,9 +286,18 @@ class TestTelnyxQueue(TelnyxTestCommon):
         call, xml = self.enter()
         self.assertIn('<Play', xml)
         self.assertIn('step=0', xml)
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'code_type': 'texml', 'texml': '<Response><Say>Outside</Say></Response>'})
+        self.queue.timeout_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
         call.telnyx_queue_deadline = fields.Datetime.now()
-        self.assertIn('<Hangup', self.advance(0))
+        result = self.advance(0)
+        self.assertIn('Outside', result)
+        self.assertEqual(self.advance(0), result)
+        self.assertIn('<Hangup', self.advance(0, 'busy'))
         self.assertEqual(call.telnyx_queue_state, 'timeout')
+        call.channels.status = 'completed'
+        self.assertIn('<Hangup', self.advance(0))
 
     def test_answer_wins_once_and_stats(self):
         self.queue.strategy = 'all'

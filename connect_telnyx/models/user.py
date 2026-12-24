@@ -183,8 +183,8 @@ class User(models.Model):
     def _telnyx_valid_backup(self):
         self.ensure_one()
         number = self.telnyx_backup_number
-        return bool(re.fullmatch(r'\+[1-9][0-9]{1,14}', number or '') and not self.env[
-            'connect.telnyx.number'].sudo().search_count([('phone_number', '=', number)]))
+        return bool(re.fullmatch(r'\+[1-9][0-9]{1,14}', number or '')
+                    and not self.env['connect.telnyx.number']._is_local_destination(number))
 
     @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant', 'telnyx_backup_number',
                     'telnyx_busy_action', 'telnyx_busy_exten',
@@ -584,6 +584,8 @@ class User(models.Model):
         if settings.get_param('telnyx_auto_sync'):
             sids = [sid for channel in ('sip', 'client')
                     for sid in self.mapped(f'telnyx_{channel}_credential_sid') if sid]
+            if len(sids) > 1:
+                raise ValidationError('Disable one Telnyx phone at a time before deleting employees.')
             if sids:
                 settings._telnyx_check_binding()
                 client = settings.get_telnyx_client()
@@ -620,7 +622,7 @@ class User(models.Model):
                 uris.extend(self._telnyx_credential_uri(username) for username in phones)
         attrs = self.env['connect.settings']._telnyx_dial_recording(
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
-            policy=call._telnyx_prepare_offer(request.get('CallSid'), uris))
+            parent=call._telnyx_prepare_offer(request.get('CallSid'), uris))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or callback_url(
@@ -653,7 +655,7 @@ class User(models.Model):
         api_url = settings.get_param('api_url')
         parent = call.channels.filtered(lambda leg: leg.sid == request.get('CallSid'))[:1]
         attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer',
-                                                 policy=parent.telnyx_capture_policy)
+                                                 parent=parent)
         dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
                     timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
         dial.number(number, statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'),
@@ -740,11 +742,15 @@ class User(models.Model):
                     return None
                 response.hangup()
         elif action == 'backup':
+            if not call and self.env.context.get('telnyx_inline_dial'):
+                raise ValidationError('Dial this employee directly from your phone to reach the backup number.')
             self._telnyx_dial_backup(response, call, request)
         elif action == 'extension':
             exten = self[f'telnyx_{reason}_exten']
             path = self.env.context.get('telnyx_forward_path', ())
             if exten and exten._stored_dst() and self.id not in path and len(path) < 32:
+                if not call and self.env.context.get('telnyx_inline_dial'):
+                    exten._check_inline_dial(fallback=True)
                 # The destination starts its own Dial sequence on the same parent.
                 parent = {k: v for k, v in request.items()
                           if not k.startswith('Dial') and k != 'attempt_id'}

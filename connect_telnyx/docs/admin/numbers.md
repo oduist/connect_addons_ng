@@ -316,3 +316,9 @@ If a response contains errors, check the price, balance, port documents or routi
 Keep one active entry per phone number. Archive an obsolete entry before activating its replacement. If older data contains conflicting entries, reconcile them before routing calls. Editing the friendly name with Auto Sync updates only the label. Review and apply the routing change separately. Reassign SIP domains before deleting an application.
 
 For order documents, addresses and comments, an error in a success response still requires review. Check the order in Telnyx before submitting again. Keep the original file until registration is confirmed.
+
+## Synchronisation and account changes
+
+Refreshing inventory preserves the number's existing assistant assignment. Resolve
+pending port orders before switching accounts. If a port response contains an error,
+verify the order with the carrier before treating the number as transferred.

@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
+from odoo.addons.connect_telnyx.models.utils import has_errors
 from odoo.addons.connect_telnyx.models.message import FAILED_STATUSES, matches_text_receipt, text_target
 
 
@@ -532,7 +533,7 @@ class Booking(models.Model):
         except UserError:
             return
         item = result.get('data') if isinstance(result, dict) else None
-        if (isinstance(item, dict) and not result.get('errors') and not item.get('errors')
+        if (isinstance(item, dict) and not has_errors(result)
                 and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
                 and not self.env['connect.message'].sudo().search_count([('message_sid', '=', item['id'])], limit=1)

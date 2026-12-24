@@ -253,20 +253,44 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
 
+    def test_diagrams_cannot_claim_an_existing_delivery_receipt(self):
+        sid = 'previous-images'
+        self.provider['messages'] = {
+            'id': sid, 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+            'from': {'phone_number': self.call.called},
+            'to': [{'phone_number': self.call.caller, 'status': 'queued'}],
+        }
+        messages = self.env['connect.message'].sudo()
+        receipt = self.call._photo_ledger(sid, 2, incoming=False, profile=self.profile.profile_sid)
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
+        self.assertEqual(messages.search([('message_sid', '=', sid)]), receipt)
+        payload = dict(self.provider['messages'], to=[{'phone_number': self.call.caller, 'status': 'delivered'}])
+        self.signed.env['connect.message']._telnyx_receive({
+            'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(receipt.status, 'delivered')
+        self.provider['messages']['id'] = 'calendar-reserved'
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.call.caller, False)):
+            self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
+        self.assertFalse(messages.search([('message_sid', '=', 'calendar-reserved')]))
+
     def test_diagram_error_envelope_cannot_confirm_delivery(self):
         original = self.request.side_effect
 
         def carrier(method, path, **kwargs):
             if path == 'messages':
-                return {'errors': ['rejected'], 'data': {
-                    'id': 'rejected-images', 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
-                    'from': {'phone_number': self.call.called},
-                    'to': [{'phone_number': self.call.caller, 'status': 'queued'}]}}
+                data = {'id': 'rejected-images', 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+                        'from': {'phone_number': self.call.called},
+                        'to': [{'phone_number': self.call.caller, 'status': 'queued'}]}
+                return {'data': dict(data, **issue)} if nested else dict(issue, data=data)
             return original(method, path, **kwargs)
 
         self.request.side_effect = carrier
-        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
-        self.assertFalse(self.call.telnyx_diagrams_sid)
+        for issue in ({'errors': ['rejected']}, {'error': 'rejected'}):
+            for nested in (True, False):
+                self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+                self.assertFalse(self.call.telnyx_diagrams_sid)
 
     def test_diagram_receipt_for_another_caller_does_not_confirm_delivery(self):
         self.provider['messages'] = {'id': 'wrong-recipient', 'to': [{'phone_number': '+12025550094'}]}

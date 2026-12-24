@@ -349,6 +349,9 @@ class TestTelnyxDesigner(TelnyxTestCommon):
             self.publish(route(dict(node, id='dest', exits={})))
             xml = self.enter('external-%d' % i)[2]
             self.assertEqual(ElementTree.fromstring(xml).findtext('Dial/Number'), target)
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': target, 'active': False})
+        self.assertIn('<Hangup', self.enter('archived-did')[2])
         contact.phone = False
         self.assertIn('<Hangup', self.enter('removed')[2])
         self.assertIn('international', str(self.flow.designer_validate(
