@@ -1,0 +1,6 @@
+site_name: Telnyx Website
+nav:
+  - User Guide:
+      - Call from a website: user/calling.md
+  - Admin Guide:
+      - Website calls: admin/configure.md

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Sales',
-    'version': '20.0.1.1.0',
+    'version': '20.0.1.1.7',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Current Odoo sales information on verified Telnyx assistant calls',
