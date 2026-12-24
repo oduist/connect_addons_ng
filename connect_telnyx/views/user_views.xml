@@ -37,6 +37,7 @@
                 <field name="telnyx_exten" readonly="1"/>
                 <field name="telnyx_outgoing_callerid"/>
                 <field name="telnyx_external_transfer"/>
+                <field name="telnyx_employee_phone" placeholder="+12025550144"/>
                 <field name="telnyx_host_conference" invisible="not telnyx_client_enabled or telnyx_practice"/>
                 <field name="telnyx_whatsapp_sender_id"/>
             </xpath>

@@ -8,7 +8,8 @@ from .flow_graph import E164
 
 _INTERNAL = object()
 _NOTES = 'telnyx_ai_note_keys'
-_PROTECTED = {_NOTES, 'telnyx_ai_ended_at', 'telnyx_keypad_data', 'telnyx_keypad_state', 'telnyx_keypad_charge_ref',
+_PROTECTED = {_NOTES, 'telnyx_employee_session', 'telnyx_employee_audit',
+              'telnyx_ai_ended_at', 'telnyx_keypad_data', 'telnyx_keypad_state', 'telnyx_keypad_charge_ref',
               'telnyx_keypad_employee_id', 'telnyx_keypad_deadline'}
 _CUSTOMER = {'lookup_contact', 'add_contact_note', 'upsert_crm_lead', 'upsert_helpdesk_ticket'}
 _MUTATIONS = (_CUSTOMER - {'lookup_contact'}) | {'register_call_request'}
