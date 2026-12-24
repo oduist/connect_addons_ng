@@ -58,6 +58,10 @@ ringing, Connect asks Twilio to cancel your call. A late answer hangs up
 without picking up the next caller.
 Operators have read-only access to the queues they belong to and their journals.
 
+![Queue history for Customer care showing a bridged call, a hangup and a wait timeout](../images/queue-history.png)
+
+*The middle caller reached Service Desk after 18 seconds. The bottom caller reached the 90-second wait limit.*
+
 ## Consult a colleague and transfer
 
 The call history keeps the original conversation and start time when a
@@ -84,6 +88,10 @@ usual history according to your access rights.
 - The supervisor's name and mode appear when supervision is in use.
   Wait for the supervisor to leave before starting a consultation.
 
+![Connected conference with Hold Customer, Mute Me and a field for the extension to consult](../images/hold-and-consult.png)
+
+*Check the recording warning before you enter the extension and choose Hold and Consult.*
+
 If **Hold unconfirmed** appears, stop discussing private information.
 Connect checks the customer line again, attempts to restore hold and
 cancels the consultation if it cannot confirm the hold. Check the
@@ -109,6 +117,11 @@ recordings, conferences and other features are separate.
 - **Incomplete charges** or **Different currencies** means Connect cannot
   give one reliable total. Ask an administrator to review the individual legs.
 - **Legacy pricing** shows the amount previously saved for a single leg.
+
+Ask your administrator for a current rate if you need an estimate before
+a call. A rate is a unit price. The call's final cost can include several
+legs. Give the administrator the call time and reference when a charge
+needs checking.
 
 ## Pause, resume and review audio
 
@@ -149,6 +162,10 @@ own connection's audio measurements if the administrator retrieved them.
 The closed conference and other participants' actions remain private. Detailed diagnostics, changes to
 Twilio and account-wide reports are managed by an administrator.
 
+![Twilio tab of a completed call with Voice quality and the available recordings](../images/call-quality.png)
+
+*Read the measurements for the affected connection and tell your administrator which part of the call was hard to hear.*
+
 ## When a destination is blocked
 
 A country can allow ordinary calls while blocking some special service or
@@ -161,13 +178,6 @@ confirm permission to call the same destination.
 If a phone registers but cannot place calls, tell the administrator which
 phone and network you used and when the call failed. Registration and
 calling permissions are checked separately. Do not send your SIP password.
-
-### Checking call charges
-
-Ask your administrator for a current rate if you need an estimate before
-a call. A rate is a unit price. The call's final cost can include several
-legs. Give the administrator the call time and reference when a charge
-needs checking.
 
 If calls fail immediately after switching offices or VPNs, mention the
 network change when reporting the issue. Your administrator can check
@@ -203,6 +213,10 @@ audio leaving it. The labels can refer to different speakers depending
 on which side Twilio called first. The card keeps a short rolling window
 and clears it after processing stops. It does not write these words to
 your notes or to a permanent transcript.
+
+![Live captions showing the two sides of an order number confirmation during a call](../images/live-captions.png)
+
+*Read the number back while the call is open. Stop live processing ends the captions and keeps the call connected.*
 
 If the button says **Start media stream** or **Start SIPREC**, audio will
 go to an external system approved by your administrator. Use it only
