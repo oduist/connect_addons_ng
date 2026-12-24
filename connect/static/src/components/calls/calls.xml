@@ -103,7 +103,9 @@
                                 </div>
                             </td>
                             <td class="o_history_info w-100 d-flex flex-row">
-                                <div class="d-flex flex-column info-card" t-on-click="() =&gt; this._onClickContactCall(caller)" t-attf-title="Call to {{caller}}">
+                                <div class="d-flex flex-column info-card"
+                                     t-on-click="() => call.has_contact_number ? this._onClickContactCall(caller) : this._open_detail(call)"
+                                     t-att-title="call.has_contact_number ? 'Call to ' + caller : ''">
                                     <div>
                                         <div class="card-identifier">
                                             <t t-out="caller_id"/>
@@ -123,8 +125,9 @@
                                         <t t-out="caller"/>
                                     </div>
                                 </div>
-                                <div class="o_favorite">
-                                    <button aria-label="Favorite" t-attf-title="Add {{caller_id}} to Favorites" t-on-click="() =&gt; this._onClickFavorite(call)">
+                                <div class="o_favorite" t-if="call.has_contact_number">
+                                    <button aria-label="Favorite" t-attf-title="Add {{caller_id}} to Favorites"
+                                            t-on-click="() => this._onClickFavorite(call)">
                                         <i t-attf-class="fa {{call.favorite ? 'fa-star' : 'fa-star-o'}}"/>
                                     </button>
                                 </div>

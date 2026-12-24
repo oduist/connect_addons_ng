@@ -1,0 +1,3 @@
+id,name,model_id/id,group_id/id,operation,domain
+access_telnyx_website_session_admin,Telnyx website sessions,model_connect_telnyx_website_session,connect.group_admin,crud,
+session_company_rule,Guest calls in active companies,model_connect_telnyx_website_session,,crud,"[('company_id', 'in', company_ids)]"

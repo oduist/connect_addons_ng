@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx_website.CallWidget">
+        <div t-if="this.config || this.preview" class="o_tnx_call" t-att-style="this.style"
+             t-att-class="{'is-inline': this.props.inline, 'is-left': this.config?.position === 'left', 'is-open': this.state.open}">
+            <audio t-ref="this.audio" autoplay="autoplay" playsinline="playsinline"/>
+            <div t-if="this.state.open" t-ref="this.panel" class="o_tnx_panel" tabindex="-1"
+                 t-att-role="this.props.inline ? 'region' : 'dialog'" aria-label="Browser call"
+                 t-on-keydown="this.onKeydown">
+                <div class="o_tnx_identity">
+                    <img t-if="this.config?.logo" t-att-src="this.config.logo" alt="" class="o_tnx_logo"/>
+                    <i t-else="" class="fa fa-headphones" aria-hidden="true"/>
+                    <strong t-if="this.props.desk">Sales assistant</strong>
+                    <strong t-elif="this.config" t-out="this.config.team"/>
+                    <strong t-else="">Call us</strong>
+                    <button t-if="!this.props.inline" type="button" class="o_tnx_close" t-on-click="this.toggle"
+                            t-att-aria-label="this.closeLabel" t-att-title="this.closeLabel">
+                        <i t-att-class="this.inCall ? 'fa fa-minus' : 'fa fa-times'" aria-hidden="true"/>
+                    </button>
+                </div>
+                <div class="o_tnx_status" aria-live="polite" role="status" t-out="this.message"/>
+                <t t-if="this.inCall">
+                    <div class="o_tnx_time" t-if="this.connected">
+                        <span class="o_tnx_wave" aria-hidden="true" t-att-class="{'is-muted': this.state.muted}">
+                            <i/><i/><i/><i/><i/>
+                        </span>
+                        <span t-out="this.state.elapsed"/>
+                    </div>
+                    <div t-if="this.connected and this.state.keypad" class="o_tnx_pad">
+                        <output t-out="this.state.digits"/>
+                        <button t-foreach="this.keys" t-as="key" t-key="key" type="button"
+                                t-on-click="() => this.digit(key)" t-out="key"/>
+                    </div>
+                    <div class="o_tnx_controls">
+                        <button t-if="this.connected" type="button" class="o_tnx_action" t-on-click="this.mute"
+                                t-att-aria-pressed="this.state.muted.toString()">
+                            <i t-att-class="this.state.muted ? 'fa fa-microphone-slash' : 'fa fa-microphone'" aria-hidden="true"/>
+                            <t t-if="this.state.muted">Unmute</t><t t-else="">Mute</t>
+                        </button>
+                        <button type="button" class="o_tnx_action o_tnx_end" t-on-click="() => this.phone.stop()">
+                            <i class="fa fa-phone" aria-hidden="true"/>
+                            <t t-if="this.connected">End call</t><t t-else="">Cancel</t>
+                        </button>
+                        <button t-if="this.connected" type="button" class="o_tnx_action"
+                                t-att-aria-pressed="this.state.keypad.toString()"
+                                t-on-click="() => this.state.keypad = !this.state.keypad">
+                            <i class="fa fa-th" aria-hidden="true"/>Keypad
+                        </button>
+                    </div>
+                </t>
+                <t t-else="">
+                    <form t-if="this.props.desk" t-on-submit.prevent="this.start" autocomplete="off">
+                        <label class="fw-semibold mb-2" for="desk-pin">Personal PIN</label>
+                        <input id="desk-pin" type="password" inputmode="numeric" pattern="[0-9]{8}"
+                               required="required" maxlength="8" t-ref="this.pin" placeholder="8 digits"
+                               class="form-control mb-3" autocomplete="off" dir="ltr"/>
+                        <button class="o_tnx_start" type="submit">
+                            <i class="fa fa-phone" aria-hidden="true"/>Start call
+                        </button>
+                    </form>
+                    <button t-elif="this.state.phase !== 'unsupported'" type="button" class="o_tnx_start"
+                            t-on-click="this.start" t-att-disabled="this.preview">
+                        <i class="fa fa-phone" aria-hidden="true"/>
+                        <t t-if="this.state.phase === 'idle'">Start call</t>
+                        <t t-elif="this.state.phase === 'ended'">Call again</t>
+                        <t t-else="">Try again</t>
+                    </button>
+                    <a t-if="this.config and !this.props.desk" class="o_tnx_number" t-att="this.preview ? {} : {href: 'tel:' + this.config.number}">
+                        <span>Dial by phone</span>
+                        <bdi dir="ltr" t-out="this.config.number"/>
+                    </a>
+                </t>
+            </div>
+            <button type="button" t-if="!this.props.inline and !this.state.open" class="o_tnx_launcher"
+                    t-ref="this.button" t-on-click="this.toggle" aria-haspopup="dialog">
+                <i class="fa fa-phone" aria-hidden="true"/>
+                <t t-if="this.connected" t-out="this.state.elapsed"/>
+                <t t-elif="this.inCall">Connecting…</t>
+                <t t-elif="this.config?.label" t-out="this.config.label"/>
+                <t t-else="">Call us</t>
+            </button>
+        </div>
+    </t>
+</templates>
