@@ -360,8 +360,12 @@ class InventorySettings(models.Model):
         expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
         messaging = tuple(row['id'] for row in plan['rows']
                           if row.get('messaging') == 'available' and not row['ignored'])
+        routes = tuple((row['id'], row['before'], row['profile']) for row in plan['rows']
+                       if 'before' in row and not row['ignored'])
+        # The final service is the messaging profile, after all TeXML applications.
         return self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
-                                 telnyx_reviewed_messaging=messaging)
+                                 telnyx_reviewed_profile=plan['services'][-1]['id'],
+                                 telnyx_reviewed_messaging=messaging, telnyx_reviewed_routes=routes)
 
     def action_telnyx_review_sync(self):
         self._telnyx_require_admin()

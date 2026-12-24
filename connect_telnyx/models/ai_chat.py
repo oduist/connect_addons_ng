@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
 from .ai_results import IDENTIFIER, timestamp
 from .message import check_message_destination
+from .utils import complete_page
 
 
 CHANNELS = {'whatsapp': 'WhatsApp', 'whatsapp_chat': 'WhatsApp', 'rcs': 'RCS', 'rcs_chat': 'RCS'}
@@ -19,7 +20,7 @@ STALE = 'The chat has changed or expired. Refresh the conversation before contin
 
 
 def rows(response):
-    if not isinstance(response, dict) or not isinstance(response.get('data'), list):
+    if not isinstance(response, dict) or response.get('errors') or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
 
@@ -93,7 +94,11 @@ class Chat(models.Model):
         if customer:
             params['metadata->telnyx_end_user_target'] = 'eq.' + customer
         reply = settings._telnyx_api_request('GET', 'ai/conversations', params=params, timeout=8)
-        return [chat for item in rows(reply)[:50] if (chat := self._chat_info(item, plan))
+        items = rows(reply)
+        if customer and (len(items) >= params['limit'] or not complete_page(reply, items)
+                         or any(not isinstance(item, dict) or item.get('errors') for item in items)):
+            raise UserError('Cannot verify a unique conversation from a partial chat list.')
+        return [chat for item in items[:50] if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
 
     def _lock_chat_profile(self):
@@ -148,7 +153,20 @@ class Chat(models.Model):
         if type(count) is not int or not 0 <= count <= 100000:
             raise UserError('Chat history is incomplete. Check this conversation in Telnyx.')
         if count > 1:
-            messages += rows(page(count))[:50]
+            last = rows(page(count))[:50]
+            # Read adjacent pages at the recent end. Combining the two extremes
+            # can hide the customer's previous turns when the final page is short.
+            if count > 2:
+                def newest(items):
+                    times = (timestamp(item.get('sent_at')) or timestamp(item.get('created_at'))
+                             for item in items if isinstance(item, dict))
+                    return max(filter(None, times), default=datetime.min.replace(tzinfo=timezone.utc))
+
+                if newest(messages) > newest(last):
+                    last = rows(page(2))[:50]
+                else:
+                    messages = rows(page(count - 1))[:50]
+            messages += last
         turns = []
         for turn in messages:
             if not isinstance(turn, dict) or turn.get('role') not in ('user', 'assistant') or turn.get('tool_calls'):
@@ -217,7 +235,8 @@ class Chat(models.Model):
                 'GET', 'whatsapp/phone_numbers/%s/conversation_window' % sender,
                 params={'destination_number': customer}, timeout=8)
             window = result.get('data') if isinstance(result, dict) else None
-            if not isinstance(window, dict) or window.get('window_active') is not True:
+            if (not isinstance(window, dict) or result.get('errors') or window.get('errors')
+                    or window.get('window_active') is not True):
                 raise UserError('There is no open WhatsApp service window. Wait for a new customer message.')
             return 'messages/whatsapp', {
                 'type': 'WHATSAPP', 'from': sender, 'to': customer,

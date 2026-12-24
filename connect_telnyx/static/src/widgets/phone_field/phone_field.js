@@ -37,7 +37,7 @@ patch(PhoneField.prototype, {
 
     async _onClickTelnyxWhatsappMessageButton(e) {
         e.preventDefault()
-        await this.props.record.save()
+        if (!await this.props.record.save()) return
         this.action.doAction(
             {
                 type: "ir.actions.act_window",

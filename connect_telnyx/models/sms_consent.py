@@ -175,7 +175,9 @@ class SmsConsent(models.Model):
         recipient, sender = source.get('phone_number'), target.get('phone_number')
         sid, profile = payload.get('id'), payload.get('messaging_profile_id')
         at = event_time(data.get('occurred_at') or payload.get('received_at'))
-        if (not at or not all(isinstance(s, str) and E164.fullmatch(s) for s in (recipient, sender))
+        # A future opt-in would also outrank subsequent, correctly dated STOPs.
+        if (not at or (not blocked and at > fields.Datetime.now().replace(microsecond=999999))
+                or not all(isinstance(s, str) and E164.fullmatch(s) for s in (recipient, sender))
                 or not all(isinstance(s, str) and IDENTIFIER.fullmatch(s) for s in (profile, sid))
                 or profile != self._profile_for(sender)):
             return True

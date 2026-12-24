@@ -1,5 +1,10 @@
 # AI tools and workflows
 
+Before archiving an assistant, update the numbers and extensions that
+route calls to it. A direct call to an archived assistant ends immediately.
+Fallback routes skip the archived assistant. Its conversations disappear
+from **My Chats** without affecting assignments for other assistants.
+
 ## Book appointments during a call
 
 With Calendar installed, **AI Assistants → Appointments** lets an
@@ -115,7 +120,9 @@ represent the same service. This option can add provider charges.
    Messages → Assistant Messaging**. Choose the routing company, profile,
    senders and the idle time after which a new chat starts. Sync retains
    linked senders if Telnyx omits them and disables missing RCS agents.
-   Review checks that your WhatsApp business account still owns the number. For MMS choose a
+   Review checks that your WhatsApp business account still owns the number.
+   If Telnyx reports a sender error, resolve it before sending, even if the
+   phone number and account still match. For MMS choose a
    number routed to this company and verify image support on your model.
 3. **Review profile** reads Telnyx. Check the version and every sender. The
    assistant must allow conversation history without PII redaction. If your
@@ -165,6 +172,9 @@ customer agrees. Carrier MMS charges apply.
 
 ### Start WhatsApp with the assistant
 
+Changing the customer number, sender or profile clears the permission
+checkbox. Confirm permission again for the selected combination.
+
 From a connected profile choose **Start WhatsApp**. Enter the customer's
 international phone number and a short instruction containing the values
 the approved template needs. Confirm the customer's permission. **Send
@@ -193,8 +203,9 @@ Open **Active chats** on a connected messaging profile and choose a customer.
 Use **Refresh** for new messages. **Take over chat** pauses AI for this
 customer. When **AI paused** appears, write the reply and choose **Send reply**.
 After checking the history, clear any unsent draft and select **Return to AI**.
-The screen shows up to 30 recent text messages. Closing the page does not
-resume the assistant.
+The screen shows up to 30 recent text messages. For long chats, Odoo can
+request up to three pages to locate the latest messages. Closing the page
+does not resume the assistant.
 
 Select **Assign chat** and choose an active Connect user in the profile’s
 company. The list includes supervisors who inherit Connect User access.

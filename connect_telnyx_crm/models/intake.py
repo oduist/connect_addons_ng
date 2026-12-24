@@ -104,6 +104,29 @@ class Assistant(models.Model):
     _inherit = 'connect.telnyx.ai_assistant'
 
     def _execute_tool(self, tool_name, payload, call_control_id=None):
+        # The generic CRM lookup takes the newest match and may post a note
+        # immediately. Resolve ambiguity before giving it a voice request.
+        if tool_name == 'upsert_crm_lead' and self._crm_tool_available():
+            call = self.env['connect.call'].sudo()._telnyx_call_for_sid(call_control_id)
+            company = call._telnyx_route_company()
+            if call and company and call.telnyx_ai_assistant == self:
+                phone = call.caller if call.direction == 'incoming' else call.called
+                if not E164.fullmatch(phone or '') or payload.get('phone') not in (None, '', phone):
+                    return {'ok': False, 'error': 'call_not_found'}
+                source = self.sudo().with_context({}, allowed_company_ids=[company.id])
+                partner, count = source._strict_partner_match(phone, company)
+                leads = source.env['crm.lead'].search([
+                    ('company_id', '=', company.id), ('active', '=', True),
+                    '|', ('stage_id', '=', False), ('stage_id.is_won', '=', False),
+                    '|', ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, company.id]),
+                    '|', ('phone_normalized', 'in', [phone, phone[1:]]),
+                         ('mobile_normalized', 'in', [phone, phone[1:]]),
+                ], limit=2)
+                if (count > 1 or len(leads) > 1 or (call.lead and call.lead != leads)
+                        or (partner and call.partner and partner != call.partner)
+                        or (leads.partner_id and (partner or call.partner)
+                            and leads.partner_id != (partner or call.partner))):
+                    return {'ok': False, 'error': 'company_record_required'}
         result = super()._execute_tool(tool_name, payload, call_control_id=call_control_id)
         if tool_name != 'upsert_crm_lead' or not result.get('ok') or not result.get('lead_id'):
             return result
@@ -115,6 +138,6 @@ class Assistant(models.Model):
         if (lead and E164.fullmatch(phone or '') and lead.company_id == call._telnyx_route_company()
                 and (not lead.partner_id.company_id or lead.partner_id.company_id == lead.company_id)
                 and (not call.partner or not lead.partner_id or call.partner == lead.partner_id)
-                and phone in (lead.phone_normalized, lead.mobile_normalized)):
+                and (lead.phone_normalized in (phone, phone[1:]) or lead.mobile_normalized in (phone, phone[1:]))):
             call.lead = lead
         return result

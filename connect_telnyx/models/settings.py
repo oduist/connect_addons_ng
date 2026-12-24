@@ -15,9 +15,6 @@ from telnyx import Telnyx
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
-from .texml_response import pretty_xml
-
-
 logger = logging.getLogger(__name__)
 
 MAX_EXTEN_LEN = 4
@@ -835,19 +832,25 @@ class Settings(models.Model):
         client = self.get_telnyx_client()
         api_url = self.sudo().get_param('api_url')
         webhook_url = urljoin(api_url, 'telnyx/webhook/message')
-        profile_id = self.sudo().get_param('telnyx_messaging_profile_id')
+        from .inventory import CONFIRMED_SYNC
+        reviewed = self.env.context.get('telnyx_confirmed_sync') is CONFIRMED_SYNC
+        profile_id = (self.env.context['telnyx_reviewed_profile'] if reviewed
+                      else self.sudo().get_param('telnyx_messaging_profile_id'))
         if profile_id:
             try:
                 client.messaging_profiles.update(
                     profile_id, webhook_url=webhook_url,
                     whitelisted_destinations=['*'])
+                if reviewed:
+                    self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
             except Exception as e:
-                if 'not found' not in str(e).lower() and '404' not in str(e):
+                if reviewed or ('not found' not in str(e).lower() and '404' not in str(e)):
                     raise
                 debug(self, 'Messaging profile {} not found, recreating.'.format(
                     profile_id))
-        for profile in client.messaging_profiles.list():
+        # A reviewed plan either selected an exact ID or authorized creation.
+        for profile in (() if reviewed else client.messaging_profiles.list()):
             if profile.name == 'Odoo Connect':
                 self.sudo().set_param(
                     'telnyx_messaging_profile_id', profile.id)

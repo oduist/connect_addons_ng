@@ -12,7 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
-from odoo.addons.connect_telnyx.models.message import matches_text_receipt, text_target
+from odoo.addons.connect_telnyx.models.message import FAILED_STATUSES, matches_text_receipt, text_target
 
 
 BOOKING = 'connect.telnyx.booking'
@@ -61,6 +61,17 @@ def service_time(env, dt, tz):
     return label
 
 
+def window_boundary(instant, tz):
+    """Clamp a nonexistent working-hour boundary to the end of the clock gap."""
+    wall = instant.replace(tzinfo=None)
+    candidate = utc(instant)
+    # Special opening hours have minute precision. Keep valid repeated times intact.
+    while local(candidate, tz).replace(tzinfo=None) != wall:
+        wall += timedelta(minutes=1)
+        candidate = utc(tz.localize(wall))
+    return candidate
+
+
 def free_times(env, schedule, user, minutes, day, exclude=None):
     """Use UTC for interval arithmetic, with the schedule's local date as the search key."""
     tz = schedule._get_tz()
@@ -71,7 +82,9 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     windows = []
     for row in schedule.sudo().get_day_data(day, 2):
         for start, stop in row['windows']:
-            start, stop = utc(start), utc(stop)
+            start, stop = window_boundary(start, tz), window_boundary(stop, tz)
+            if start >= stop:
+                continue
             if windows and windows[-1][1] + timedelta(microseconds=1) >= start:
                 windows[-1][1] = max(stop, windows[-1][1])
             else:
@@ -310,7 +323,9 @@ class Booking(models.Model):
                 self.proposed_at = False
             return True
         day = local(start, row.schedule_id._get_tz()).date()
-        if (not row.user_id.active or row.company_id not in row.user_id.company_ids or
+        calendar_company = row.schedule_id.calendar_id.company_id
+        if ((calendar_company and calendar_company != row.company_id)
+                or not row.user_id.active or row.company_id not in row.user_id.company_ids or
                 start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
             raise ValidationError(CONFLICT)
         stop = start + timedelta(minutes=row.minutes)
@@ -386,7 +401,9 @@ class Booking(models.Model):
 
     def _matches_service(self):
         assistant = self.assistant_id
+        calendar_company = self.schedule_id.calendar_id.company_id
         return (self.company_id.active and assistant.booking_company == self.company_id
+                and (not calendar_company or calendar_company == self.company_id)
                 and assistant.booking_employee.active and assistant.booking_employee.user == self.user_id
                 and self.user_id.active and self.company_id in self.user_id.company_ids
                 and assistant.booking_schedule == self.schedule_id and assistant.booking_minutes == self.minutes)
@@ -522,9 +539,14 @@ class Booking(models.Model):
         if (rows.sms_state not in ('submitted', 'unconfirmed') or not matches_text_receipt(
                 payload, 'SMS', rows.sms_sender, rows.phone, rows.sms_profile, delivery=True)):
             return True
-        status = text_target(payload).get('status')
-        if status in ('delivered', 'delivery_failed', 'sending_failed'):
-            super(Booking, rows).write({'sms_state': 'delivered' if status == 'delivered' else 'failed'})
+        target = text_target(payload)
+        status = target.get('status')
+        if status in FAILED_STATUSES:
+            super(Booking, rows).write({'sms_state': 'failed'})
+        elif payload.get('errors') or target.get('errors'):
+            return True
+        elif status == 'delivered':
+            super(Booking, rows).write({'sms_state': 'delivered'})
         elif status == 'delivery_unconfirmed' and rows.sms_state == 'submitted':
             super(Booking, rows).write({'sms_state': 'unconfirmed'})
         return True

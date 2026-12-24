@@ -165,6 +165,49 @@ class TestTelnyxCRMIntake(TransactionCase):
         self.assertEqual(lead.telnyx_intake_booking, 'Canceled')
         self.assertFalse(self.lead.with_user(self.peer).telnyx_intake_booking)
 
+    def test_ambiguous_lead_does_not_receive_a_note(self):
+        call = self.call('shared')
+        other = self.env['crm.lead'].create({
+            'name': 'Different request', 'mobile': self.lead.phone, 'company_id': self.env.company.id})
+        leads = self.lead | other
+        before = leads.message_ids
+        result = self.assistant._execute_tool(
+            'upsert_crm_lead', {'title': 'Request', 'note': 'Private details'}, 'leg-shared')
+        self.assertFalse(result['ok'])
+        self.assertFalse(call.lead)
+        self.assertEqual(leads.message_ids, before)
+        other.active = False
+        for _ in range(2):
+            result = self.assistant._execute_tool(
+                'upsert_crm_lead', {'title': 'Request', 'note': 'Private details'}, 'leg-shared')
+            self.assertEqual(result['lead_id'], self.lead.id)
+        self.assertEqual(len(self.lead.message_ids - before), 1)
+
+    def test_duplicate_contacts_block_voice_update(self):
+        call = self.call('shared-contacts')
+        self.env['res.partner'].create([
+            {'name': name, 'phone': call.caller} for name in ('Customer A', 'Customer B')])
+        before = self.lead.message_ids
+        result = self.assistant._execute_tool(
+            'upsert_crm_lead', {'title': 'Request', 'note': 'Private details'}, 'leg-shared-contacts')
+        self.assertFalse(result['ok'])
+        self.assertFalse(call.lead)
+        self.assertEqual(self.lead.message_ids, before)
+
+    def test_digits_only_mobile_match_links_the_updated_lead(self):
+        call = self.call('digits')
+        self.lead.write({'phone': False, 'mobile': call.caller[1:]})
+        self.lead.flush_recordset(['phone_normalized', 'mobile_normalized'])
+        # Simulate a stored international number from an unformatted import.
+        self.lead.mobile_normalized = call.caller[1:]
+        before = self.lead.message_ids
+        for _ in range(2):
+            result = self.assistant._execute_tool(
+                'upsert_crm_lead', {'title': 'Request', 'note': 'One request'}, 'leg-digits')
+            self.assertEqual(result['lead_id'], self.lead.id)
+            self.assertEqual(call.lead, self.lead)
+        self.assertEqual(len(self.lead.message_ids - before), 1)
+
     def test_tool_link_comes_from_call_party(self):
         call = self.call('quoted')
         result = self.assistant._execute_tool('upsert_crm_lead', {'title': 'Request'}, 'leg-quoted')

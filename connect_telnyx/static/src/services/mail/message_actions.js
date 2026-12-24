@@ -65,6 +65,7 @@ messageActionsRegistry
                         default_res_model: component.message.model,
                         default_res_id: component.message.res_id,
                         default_phone: numbers.from_number,
+                        telnyx_reply_mail_id: component.message.id,
                     },
                 },
             )
@@ -94,6 +95,7 @@ messageActionsRegistry
                         default_res_model: component.message.model,
                         default_res_id: component.message.res_id,
                         default_phone: numbers.from_number,
+                        telnyx_reply_mail_id: component.message.id,
                     },
                 },
             )

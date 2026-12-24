@@ -99,6 +99,10 @@ def ports(node):
     return []
 
 
+def spoken_choice(value):
+    return value.strip().casefold().rstrip('.!?').rstrip()
+
+
 def graph_errors(graph):
     """Check all components. Converging branches are allowed."""
     nodes = {node['id']: node for node in graph}
@@ -127,7 +131,7 @@ def graph_errors(graph):
             keys, phrases = set(), set()
             for choice in choices:
                 key = choice.get('key', '')
-                phrase = choice.get('speech', '').strip().casefold()
+                phrase = spoken_choice(choice.get('speech', ''))
                 if not DIGITS.fullmatch(key) or len(key) != digits or key in keys:
                     issue(node, 'Use unique choice keys that match the digit count.')
                 if 'speech' in node.get('input', 'dtmf') and (not phrase or phrase in phrases):

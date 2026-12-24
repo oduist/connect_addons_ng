@@ -186,7 +186,9 @@ class ArchiveRecording(models.Model):
         settings._telnyx_check_binding()
         if self.telnyx_archive_state == 'removing':
             if self.telnyx_archive_purge and not (
-                    settings.delete_recording_after_transcription and settings.telnyx_archive_cleanup):
+                    self.call and self.transcript and not self.transcription_error
+                    and not self.transcription_pending
+                    and settings.delete_recording_after_transcription and settings.telnyx_archive_cleanup):
                 self.with_context(telnyx_archive_internal=INTERNAL).telnyx_archive_purge = False
                 self._archive_write('stored')
                 return

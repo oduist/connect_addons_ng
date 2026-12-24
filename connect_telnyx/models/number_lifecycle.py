@@ -238,8 +238,7 @@ class OrderLifecycle(models.Model):
         existing = {line.phone: line for line in self.line_ids}
         items = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}
         pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
-        if not pending and len(existing) < self.quantity and all(
-                progress[ref]['state'] == 'success' for ref in self.child_refs):
+        if not pending and len(existing) < self.quantity:
             # More children may appear after the first fulfillment.
             if not self._apply_result(self._lookup(settings)):
                 raise UserError('Recheck the original special request in the carrier portal.')
@@ -290,8 +289,9 @@ class OrderLifecycle(models.Model):
             (1, existing[phone].id, values) if phone in existing else (0, 0, values)
             for phone, values in changes.items()])
         statuses = {progress.get(ref, {}).get('state') for ref in self.child_refs}
+        # A failed child settles only its own numbers. More children can still appear.
         complete = statuses <= {'success', 'failure'} and (
-            'failure' in statuses or len(self.line_ids) == self.quantity)
+            len(self.line_ids) == self.quantity or len(self.child_refs) == self.quantity and 'failure' in statuses)
         delivered = len(self.line_ids.filtered(lambda line: line.carrier_status == 'success'))
         if complete and delivered == self.quantity and statuses == {'success'}:
             state = 'succeeded'

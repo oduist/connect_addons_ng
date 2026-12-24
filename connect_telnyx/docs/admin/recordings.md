@@ -122,5 +122,8 @@ already provided by the assistant takes precedence.
 
 After successful processing, **Delete Recording After Transcription**
 can remove the Odoo audio and preserve private text on the recording.
-An archived copy requires the additional archive cleanup setting. Keep
+An archived copy requires the additional archive cleanup setting. Before
+deleting the copy, Odoo checks the call and transcript again. If the call
+or transcript is missing, or transcription is pending or failed, Odoo keeps
+both the recording and the archive. Keep
 the retention policy for the original at Telnyx configured separately.

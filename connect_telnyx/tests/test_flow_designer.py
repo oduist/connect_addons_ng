@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from ..models.flow_graph import DEFAULT_GRAPH
+from ..models.flow_router import menu_port
 from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 from .test_sound import wav_data
@@ -181,6 +182,21 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                 result = self.flow.designer_preview(graph, {}, {'menu': answer}, at)
                 self.assertEqual(result['issues'], [])
                 self.assertEqual([item['node'] for item in result['path']], expected)
+
+    def test_spoken_choice_uses_same_punctuation_rules_at_publication_and_dispatch(self):
+        menu = self.menu(choices=[{'key': '1', 'speech': 'Support!'}])
+        graph = route(menu, self.box(), END)
+        preview = self.flow.designer_preview(graph, {}, {'menu': 'support'})
+        self.assertEqual(preview['path'][-1]['node'], 'box')
+        self.publish(graph)
+        call, request, _xml = self.enter()
+        result = self.signed(call)._flow_step(call.telnyx_flow_cursor['token'],
+                                              dict(request, SpeechResult='Support.'))
+        self.assertIn('<Record', str(result))
+        legacy = self.menu(choices=[{'key': '1', 'speech': 'Support!'}, {'key': '2', 'speech': 'support'}])
+        legacy['exits']['key:2'] = 'end'
+        self.assertEqual(menu_port(legacy, {'SpeechResult': 'Support.'}), 'key:2')
+        self.assertIn('different phrase', str(self.flow.designer_validate(route(legacy, self.box(), END), {})))
 
     def test_published_schedule_preserves_the_first_closed_gate(self):
         self.publish(route(

@@ -322,6 +322,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.request.assert_not_called()
         for result in [{'participants': []}, {'participants': self.roster * 2},
                        {'participants': self.roster, 'next_page_uri': 'another'},
+                       {'participants': self.roster, 'previous_page_uri': 'earlier'},
+                       {'participants': self.roster, 'errors': ['partial']},
                        {'participants': [dict(self.roster[0], account_sid='another'), self.roster[1]]},
                        {'participants': [dict(self.roster[0], conference_sid='foreign'), self.roster[1]]},
                        {'participants': [self.guest] + self.roster}]:
@@ -572,6 +574,30 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             self.assertEqual(send.call_args.args[0], 'GET')
             self.assertIn('/Conferences/conf-19/Participants', send.call_args.args[1])
             self.assertEqual(self.child.telnyx_forward_status, 'answered')
+
+    def test_partial_roster_cannot_disconnect_consultation_peer(self):
+        service, webhook, payload, peer, event = self._waiting_for_caller()
+        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        for result in ({'participants': [member], 'next_page_uri': '/page2'},
+                       {'participants': [member], 'previous_page_uri': '/page1'},
+                       {'participants': [member], 'errors': ['partial']}):
+            self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value=result) as send:
+                self.channels._expire_telnyx_consultations()
+                self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'])
+        self.assertEqual(service.telnyx_consultation_status(payload), 'uncertain')
+        webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
+        self.assertEqual(service.telnyx_consultation_status(payload), 'connected')
+
+    def test_malformed_conference_participants_retry_without_disconnect(self):
+        service, _, payload, peer, _ = self._waiting_for_caller()
+        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        for members in ([None], [dict(member, call_sid=['invalid'])]):
+            self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value={'participants': members}) as send:
+                self.channels._expire_telnyx_consultations()
+                self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'])
+        self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
 
     def test_incomplete_room_releases_only_confirmed_lone_participant(self):
         service, webhook, payload, peer, event = self._waiting_for_caller()

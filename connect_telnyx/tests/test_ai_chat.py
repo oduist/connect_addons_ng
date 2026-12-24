@@ -94,6 +94,24 @@ class TestTelnyxOperatorChat(MessagingCase):
         with self.assertRaises(UserError):
             self.profile.read_assistant_chat('../conversation-a')
 
+    def test_recent_history_spans_a_short_last_page_in_either_order(self):
+        turns = [{'role': 'user', 'text': str(i), 'sent_at': (self.now - timedelta(seconds=100 - i)).isoformat()}
+                 for i in range(101)]
+
+        def history(method, path, **kwargs):
+            if path != self.path + '/messages':
+                return self.carrier(method, path, **kwargs)
+            start = (kwargs['params']['page[number]'] - 1) * 50
+            return {'data': turns[start:start + 50], 'meta': {'total_pages': 3}}
+
+        self.request.side_effect = history
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                if reverse:
+                    turns.reverse()
+                chat = self.profile.read_assistant_chat('conversation-a')
+                self.assertEqual([m['text'] for m in chat['messages']], list(map(str, range(71, 101))))
+
     def test_foreign_detail_or_second_live_chat_blocks_handover(self):
         self.provider['ai/conversations'].append(dict(self.wa_chat, id='second-chat'))
         with self.assertRaises(UserError):
@@ -103,6 +121,44 @@ class TestTelnyxOperatorChat(MessagingCase):
         with self.assertRaises(UserError):
             self.take()
         self.assertFalse(self.writes)
+
+    def test_partial_address_search_blocks_takeover(self):
+        info = self.profile.read_assistant_chat('conversation-a')
+
+        def partial(method, path, **kwargs):
+            if path == 'ai/conversations':
+                return {'data': [self.wa_chat], 'meta': {'total_pages': 2, 'total_results': 2}}
+            return self.carrier(method, path, **kwargs)
+
+        self.request.side_effect = partial
+        with self.assertRaises(UserError):
+            self.profile.set_assistant_chat_mode(info['id'], info['revision'], 'mine')
+        self.assertFalse(self.writes)
+
+    def test_error_in_chat_or_window_blocks_delivery(self):
+        info = self.take()
+        for item in (self.wa_chat, self.provider[self.window]):
+            item['errors'] = ['unavailable']
+            with self.assertRaises(UserError):
+                self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+            item.pop('errors')
+        self.assertEqual(len(self.writes), 1)
+
+    def test_sender_errors_prevent_operator_delivery(self):
+        chat = self.take()
+        sender = 'whatsapp/phone_numbers/' + self.wa.number
+
+        def carrier(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == sender:
+                (result['data'] if nested else result)['errors'] = ['unavailable']
+            return result
+
+        self.request.side_effect = carrier
+        for nested in (False, True):
+            with self.assertRaisesRegex(UserError, 'WhatsApp sender'):
+                self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Reply')
+        self.assertEqual(len(self.writes), 1)
 
     def test_provider_must_confirm_local_operator(self):
         self.noop = True
@@ -480,6 +536,16 @@ class TestTelnyxOperatorChat(MessagingCase):
             self._assign(outsider)
         self.assertEqual(assignment.user_id, employee)
         self.assertFalse(self.writes)
+
+    def test_archived_assistant_skipped_without_breaking_my_chats(self):
+        employee = self._chat_employee('archived_chat')
+        assignment = self._assign(employee).with_user(employee)
+        self.assistant.active = False
+        count = self.request.call_count
+        self.assertEqual(assignment.list_assistant_chats(), [])
+        self.assertEqual(self.request.call_count, count)
+        self.assistant.active = True
+        self.assertEqual([row['id'] for row in assignment.list_assistant_chats()], [assignment.id])
 
     def test_disconnect_clears_grants_without_touching_chat_history(self):
         staff = self._chat_employee('disconnect_chat')

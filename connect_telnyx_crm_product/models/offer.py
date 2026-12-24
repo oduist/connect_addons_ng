@@ -152,6 +152,10 @@ class Offer(models.TransientModel):
         if {'res_id', 'res_model', 'product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',
                 'sms_fallback_from', 'sms_fallback', 'telnyx_offer'}.intersection(vals):
             vals = dict(vals, offer_consent=False)
+            reviewed = self.filtered('telnyx_offer').sudo().filtered('telnyx_offer_review')
+            if reviewed:
+                self.check_access('write')
+                super(Offer, reviewed).write({'telnyx_offer_review': False})
         return super().write(vals)
 
     @api.onchange('product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',
@@ -175,6 +179,8 @@ class Offer(models.TransientModel):
         if not lead or lead._offer_phone() != self.phone:
             raise ValidationError('Reopen the offer from the matching CRM record.')
         items = self._catalog()
+        # Both live partner links can be cleared or reassigned together.
+        items[0]['partner_id'] = lead.partner_id.id
         title, price = items[0]['title'], items[0]['price']
         if len(items) > 1:
             title = '%s + %d' % (title, len(items) - 1)

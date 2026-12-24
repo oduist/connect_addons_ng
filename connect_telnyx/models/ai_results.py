@@ -140,7 +140,9 @@ def quality_values(record, conversation, assistant):
             if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
                 return {}
             values[field] = value
-    if not values:
+    # A version alone is not a report. Marking it complete would stop all retries.
+    if (not values.keys() - {'telnyx_ai_version'}
+            and all(record.get(k) is None for k in (*FAILURES, 'loop_detected', 'task_success'))):
         return {}
     values.update(
         telnyx_ai_task={True: 'success', False: 'failure'}.get(record.get('task_success'), 'unknown'),

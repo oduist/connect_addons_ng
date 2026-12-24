@@ -181,6 +181,23 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 ['sip:separate@sip.telnyx.com'])
             self.assertEqual(selected, [flow.id])
 
+    def test_queue_replays_only_the_online_phone_of_one_sip_flow(self):
+        self._activate(self.phone)
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'One reachable phone', 'direct_agents': [(4, self.first.id)]})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'paired-queue', 'status': 'in-progress', 'caller': call.caller})
+        request = {'CallSid': 'paired-queue', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}) as check:
+            xml = str(queue.render(request))
+            self.assertIn('sip:separate@', xml)
+            self.assertNotIn('sip:primary@', xml)
+            check.reset_mock()
+            self.assertEqual(str(queue.render(request)), xml)
+            check.assert_not_called()
+
     def _second_office(self):
         office = self.env['res.company'].create({'name': 'Second office for paired phones'})
         self.second.user.write({'company_ids': [(4, office.id)]})

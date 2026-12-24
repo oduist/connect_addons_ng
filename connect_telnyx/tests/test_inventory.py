@@ -98,6 +98,34 @@ class TestTelnyxInventory(TelnyxTestCommon):
                     self.settings.telnyx_confirm_sync(when, signature, 'apply')
             sync.assert_not_called()
 
+    def test_sync_uses_only_the_reviewed_messaging_profile(self):
+        client = Mock()
+        client.messaging_profiles.list.return_value = [SimpleNamespace(id='other', name='Odoo Connect')]
+        self.remote['messaging_profiles'].append({'id': 'other', 'name': 'Odoo Connect'})
+        self.settings.set_param('telnyx_messaging_profile_id', False)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            reviewed = self.settings._telnyx_reviewed_settings(self.settings._telnyx_sync_snapshot())
+            self.assertEqual(reviewed._ensure_telnyx_messaging_profile(), 'profile')
+            self.assertEqual(client.messaging_profiles.update.call_args.args[0], 'profile')
+            self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'profile')
+            client.messaging_profiles.update.side_effect = ValidationError('404 not found')
+            with self.assertRaises(ValidationError):
+                reviewed._ensure_telnyx_messaging_profile()
+            client.messaging_profiles.list.assert_not_called()
+            client.messaging_profiles.create.assert_not_called()
+
+    def test_route_changed_after_confirmation_stops_did_updates(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            plan = self.settings._telnyx_sync_snapshot()
+            numbers = self.settings._telnyx_reviewed_settings(plan).env['connect.telnyx.number']
+            for field in ('connection_id', 'messaging_profile_id'):
+                with patch.dict(self.remote['phone_numbers'][0], {field: 'another-service'}):
+                    with self.assertRaisesRegex(ValidationError, 'routing changed'):
+                        numbers.sync()
+            update.assert_not_called()
+
     def test_incomplete_inventory_never_applied(self):
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'data': [], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 10}}):

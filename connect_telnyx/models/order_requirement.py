@@ -1,8 +1,7 @@
 """Country-specific, short-lived responses to Telnyx number requirements."""
 import base64
 import binascii
-from datetime import timedelta
-import re
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -10,6 +9,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .number_order import FINAL, INTERNAL, ORDER, REF, _internal
+from .utils import complete_page
 
 REQUIREMENT = ORDER + '.requirement'
 KINDS = [('textual', 'Text'), ('document', 'Document'), ('address', 'Address'),
@@ -29,6 +29,8 @@ def _request(settings, method, path, values=None, params=None, *, envelope=False
     """No carrier-provided error text or submitted values in exception chains."""
     try:
         data = settings._telnyx_api_request(method, path, payload=values, params=params, timeout=16)
+        if not isinstance(data, dict) or data.get('errors'):
+            raise ValueError()
         return data if envelope else data.get('data', data)
     except (UserError, KeyError, TypeError, AttributeError, ValueError):
         raise UserError('Telnyx could not verify this item. Check the carrier portal before retrying.') from None
@@ -59,12 +61,12 @@ def _previous(settings, path, reference):
     key = 'filter[customer_reference]'
     if path in ('documents', 'addresses'):
         key += '[eq]'
-    response = _request(settings, 'GET', path, params={key: reference}, envelope=True)
-    matches = response.get('data') if isinstance(response, dict) else None
-    meta = response.get('meta', {}) if isinstance(response, dict) else None
-    if (not isinstance(matches, list) or not isinstance(meta, dict)
-            or meta.get('total_pages', 1) not in (0, 1)
-            or meta.get('total_results', len(matches)) != len(matches)
+    params = {key: reference}
+    if path == 'porting_orders':
+        params['include_phone_numbers'] = 'true'
+    response = _request(settings, 'GET', path, params=params, envelope=True)
+    matches = response.get('data')
+    if (not isinstance(matches, list) or not complete_page(response, matches)
             or any(not isinstance(row, dict) or row.get('customer_reference') != reference for row in matches)):
         raise UserError('Unable to verify previous submissions.')
     if len(matches) > 1:
@@ -287,20 +289,24 @@ class OrderRequirements(models.Model):
         return settings
 
     def _requirements(self, settings):
-        groups = _request(settings, 'GET', 'regulatory_requirements', params={
+        response = _request(settings, 'GET', 'regulatory_requirements', params={
             'filter[country_code]': self.country, 'filter[phone_number_type]': self.kind,
             'filter[action]': 'ordering',
-        })
-        if not isinstance(groups, list):
+        }, envelope=True)
+        groups = response.get('data')
+        if not isinstance(groups, list) or not complete_page(response, groups):
             raise UserError('Incomplete carrier response. Check requirements in the Telnyx portal.')
         result = {}
         for group in groups:
-            if (group.get('country_code') != self.country or group.get('phone_number_type') != self.kind
+            if (not isinstance(group, dict) or group.get('country_code') != self.country
+                    or group.get('phone_number_type') != self.kind
                     or group.get('action', 'ordering') != 'ordering'
                     or not isinstance(group.get('regulatory_requirements'), list)):
                 raise UserError('The carrier requirements do not match this order.')
             for row in group['regulatory_requirements']:
-                ref = _identifier(row.get('id'))
+                ref = _identifier(row.get('id') if isinstance(row, dict) else None)
+                if ref in result:
+                    raise UserError('Duplicate carrier requirement. Check the carrier portal.')
                 kind = row.get('field_type')
                 result[ref] = {'name': (row.get('name') or 'Telnyx requirement')[:255],
                                'description': (row.get('description') or '')[:4000],
@@ -369,7 +375,7 @@ class OrderRequirements(models.Model):
             raise UserError('The returned group does not match this order.')
         _identifier(data.get('id'))
 
-    def _review_group(self, data, sent=False):
+    def _review_group(self, data, sent=None):
         self._validate_group(data)
         previous = self.group_review
         self._change(group_ref=data['id'], group_review=data['status'])
@@ -378,7 +384,17 @@ class OrderRequirements(models.Model):
             entry = details.get(row.requirement_ref) or {}
             status = entry.get('status')
             vals = {'review': status if status in REVIEW else False}
-            if sent and entry.get('field_value'):
+            # A stale PATCH response may still contain the previous answer.
+            received = entry.get('field_value')
+            expected = sent and sent[row.requirement_ref]
+            if expected and row.kind == 'datetime' and received != expected:
+                try:
+                    if (datetime.fromisoformat(received.replace('Z', '+00:00'))
+                            == datetime.fromisoformat(expected.replace('Z', '+00:00'))):
+                        received = expected
+                except (AttributeError, ValueError):
+                    pass
+            if expected and received == expected:
                 vals['dirty'] = False
                 row._purge()
             row._update(**vals)
@@ -415,7 +431,7 @@ class OrderRequirements(models.Model):
         else:
             result = _request(settings, 'POST', 'requirement_groups', dict(
                 payload, country_code=self.country, phone_number_type=self.kind, action='ordering'))
-        self._review_group(result, sent=True)
+        self._review_group(result, sent={v['requirement_id']: v['field_value'] for v in values})
         self._log('group', user=self.env.uid)
         return self._open()
 
@@ -451,8 +467,9 @@ class OrderRequirements(models.Model):
             lines = self.line_ids.filtered(lambda r: r.carrier_status == 'pending')
             if not lines:
                 raise UserError('No pending number to update.')
-            for line in lines:
-                path = 'number_order_phone_numbers/%s/requirement_group' % _identifier(line.carrier_id)
+            items = [_identifier(line.carrier_id) for line in lines]
+            for item in items:
+                path = 'number_order_phone_numbers/%s/requirement_group' % item
                 _request(settings, 'POST', path, {'requirement_group_id': self.group_ref})
         self._log('attached', user=self.env.uid)
         self._change(next_check=fields.Datetime.now(), checks=0)

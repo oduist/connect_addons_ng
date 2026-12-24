@@ -474,6 +474,15 @@ class TestTelnyxQueue(TelnyxTestCommon):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.queue.write(vals)
 
+    def test_offline_untried_agent_does_not_block_next_round(self):
+        call, xml = self.enter()
+        self.assertIn(self.first.telnyx_client_username, xml)
+        self.assertIn('<Redirect', self.advance(0, 'no-answer'))
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        self.assertIn(self.first.telnyx_client_username, self.advance(1))
+        self.assertEqual(call.telnyx_queue_step['agents'], [self.first.id])
+        self.assertFalse(self.second.telnyx_reserved_call)
+
     def test_skip_offline_without_group_writes(self):
         self.queue.strategy = 'all'
         self.registration.side_effect = [{'registered': False}, {'registered': True}]

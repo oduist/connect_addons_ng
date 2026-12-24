@@ -9,7 +9,9 @@ import {syncHold, toggleHold} from '../static/src/components/phone/phone/hold.js
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
-    syncHold, toggleHold, _t: text => text, ConfirmationDialog: {},
+    clearTimeout, clearInterval, mobileDialer: () => false,
+    chooseCallingDevice: dialog => dialog.pick(),
+    syncHold, toggleHold, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false,
 })
@@ -172,6 +174,7 @@ test('ending a remote call only sends commands for the current employee', () => 
     const p = phone()
     const sent = []
     p.peers.command = action => sent.push(action)
+    p.mini = {}
     p.state.remote = {mine: false}
     p._onClickEndCall()
     assert.equal(p.state.isDisplay, true)
@@ -179,4 +182,216 @@ test('ending a remote call only sends commands for the current employee', () => 
     p.state.remote.mine = true
     p._onClickEndCall()
     assert.deepEqual(sent, ['end'])
+})
+
+test('leaving the page never resumes a held line while disconnecting both calls', () => {
+    const p = phone()
+    global.document = {getElementById: id => ({id})}
+    const events = []
+    const attach = id => p.lines.attach({
+        id, options: {}, muteAudio() {}, unhold() { events.push('resume') }, hangup() { events.push(id) },
+    })
+    const active = attach(1)
+    p.lines.select(active)
+    const held = attach(2)
+    Object.assign(held, {accepted: true, held: true})
+    p.lines.select(held)
+    p.lines.select(active)
+    p.state.inCall = true
+    p.mini = p.peers = {close() {}}
+    p.endCall = () => {}
+    p._leavePhone()
+    assert.deepEqual(events, [2, 1])
+    assert.equal(p.lines.lines.size, 0)
+})
+
+test('an incoming call in another tab cancels an open device selection', async () => {
+    const p = phone()
+    const requests = []
+    p.orm = {async call(_, method) { requests.push(method); return [] }}
+    p.dialog = {pick() {
+        p.state.remote = {incoming: true}
+        p.state.isDisplay = true
+        return {id: 'sip'}
+    }}
+    await p.prepareCall({phone: '123', choose: true})
+    assert.deepEqual(requests, ['telnyx_call_methods'])
+    assert.equal(p.state.isDisplay, true)
+    assert.equal(p.choosingDevice, false)
+})
+
+test('device errors are reported and release the chooser without redialing', async () => {
+    const p = phone()
+    p.orm = {async call() { throw {data: {message: 'Unavailable'}} }}
+    const errors = []
+    p.notifyError = message => errors.push(message)
+    await p.prepareCall({phone: '123', choose: true})
+    assert.deepEqual(errors, ['Unavailable'])
+    assert.equal(p.choosingDevice, false)
+})
+
+function component(path, name, globals = {}) {
+    const source = readFileSync(new URL('../static/src/components/' + path + '.js', import.meta.url), 'utf8')
+    return runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\n' + name, {
+        Component: class {}, _t: text => text, ...globals,
+    })
+}
+
+test('replacing a waiting caller invalidates the snapshot used by remote switch', () => {
+    let key = 0
+    const start = component('phone/phone/tab_controls', 'startPhoneTabs', {
+        URL, location: {href: 'https://example.test'}, crypto: {randomUUID: () => String(++key)},
+        PhoneTabs: class {
+            constructor(scope, handler) { this.handler = handler }
+            start() {}
+        },
+    })
+    const p = phone()
+    p.lines.active = {number: '123'}
+    const peer = start(p)
+    p.lines.lines.set(2, {number: '456'})
+    const before = JSON.stringify(peer.handler.snapshot())
+    assert.equal(JSON.stringify(peer.handler.snapshot()), before)
+    assert.ok(!before.includes('456'))
+    p.lines.lines.set(2, {number: '789'})
+    assert.notEqual(JSON.stringify(peer.handler.snapshot()), before)
+})
+
+test('pasting in Contacts invalidates the previous match and Enter never dials a name', async () => {
+    const Contacts = component('phone/contacts/contacts', 'Contacts')
+    const dialed = [], warnings = []
+    const c = Object.assign(Object.create(Contacts.prototype), {
+        state: {partners: [], users: [{exten_number: '111'}]}, isContact: true, searchQuery: 'Ann',
+        _onClickMakeCall: number => dialed.push(number),
+        notification: {add: message => warnings.push(message)},
+        orm: {async call() { throw Error('offline') }},
+    })
+    const enter = value => c._onSearchContact({key: 'Enter', target: {value}})
+    enter('Bob')
+    const stale = c._onSearchContact({type: 'input', target: {value: 'Bob'}})
+    enter('Bob')
+    await c._onSearchContact({type: 'input', target: {value: '222'}})
+    await stale
+    enter('222')
+    assert.deepEqual(dialed, ['222'])
+    assert.equal(warnings.length, 2)
+})
+
+test('failed coverage lookup restores the country shown for the existing cart', async () => {
+    const Catalog = component('inventory/catalog', 'NumberCatalog', {
+        registry: {category: () => ({add() {}})},
+    })
+    const catalog = Object.assign(Object.create(Catalog.prototype), {
+        state: {country: 'US', cart: [{phone: '+12025550100'}]},
+        orm: {async call() { throw Error('offline') }},
+    })
+    const target = {value: 'GB'}
+    await catalog.changeCountry({target})
+    assert.equal(target.value, 'US')
+    assert.equal(catalog.state.cart.length, 1)
+    assert.ok(catalog.state.error)
+    assert.equal(catalog.state.busy, false)
+})
+
+test('tray hangup reflects the surviving call or opens controls on a non-controlling tab', () => {
+    const Tray = component('phone/tray/tray', 'PhoneSysTray')
+    const p = phone()
+    const tray = Object.assign(Object.create(Tray.prototype), {
+        state: {inCall: true, isDisplay: false},
+        bus: {trigger: () => p._onClickEndCall()},
+    })
+    p.bus.trigger = (_, state) => Object.assign(tray.state, state)
+    p.state.remote = {mine: false}
+    p.mini = {}
+    tray._onClickHangUp()
+    assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
+    p.state.remote = null
+    p._disconnect = () => p.bus.trigger('busTraySetState', {inCall: true, isDisplay: true})
+    p.lines.active = {}
+    tray._onClickHangUp()
+    assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
+})
+
+test('WhatsApp stays closed on an invalid form and opens after a successful save', async () => {
+    const field = component('../widgets/phone_field/phone_field', 'PhoneField.prototype', {
+        PhoneField: class {}, patch: Object.assign,
+    })
+    let valid = false
+    const actions = []
+    const widget = Object.assign(Object.create(field), {
+        props: {name: 'phone', record: {data: {phone: '123'}, save: async () => valid}},
+        action: {doAction: action => actions.push(action)},
+    })
+    const click = () => widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+    await click()
+    assert.equal(actions.length, 0)
+    valid = true
+    await click()
+    assert.equal(actions[0].context.default_phone, '123')
+})
+
+test('restoring the page starts a fresh registration independent of the old token request', async () => {
+    const p = phone()
+    const requests = [], starts = []
+    p.orm = {call: () => new Promise(resolve => requests.push(resolve))}
+    p.initUserAgent = () => starts.push(p.token)
+    p.mini = {close() {}}
+    p.peers.close = function () { this.owner = false }
+    const previous = p.updateToken(true)
+    p._leavePhone()
+    p.peers = {owner: true}
+    const current = p.updateToken(true)
+    requests[0]({token: 'old'})
+    await previous
+    assert.deepEqual(starts, [])
+    assert.equal(p.state.health.retrying, true)
+    requests[1]({token: 'new'})
+    await current
+    assert.deepEqual(starts, ['new'])
+    assert.equal(p.state.health.retrying, false)
+})
+
+test('a late number card never hides an incoming or replacement line', async () => {
+    const p = phone()
+    const cards = []
+    p.dialog = {add: (_, props, options) => cards.push(options)}
+    p.orm = {call: async () => ({})}
+    for (const before of [null, {number: '123'}]) {
+        p.lines.active = before
+        const loading = p._showNumberCard('123')
+        p.lines.active = {number: '456'}
+        p.state.inIncoming = p.state.isDisplay = true
+        await loading
+        assert.equal(p.state.isDisplay, true)
+        assert.equal(cards.length, 0)
+    }
+    p.state.inIncoming = false
+    await p._showNumberCard('456')
+    assert.equal(p.state.isDisplay, false)
+    p.lines.active = {number: '789'}
+    cards[0].onClose()
+    assert.equal(p.state.isDisplay, false)
+})
+
+test('cancelling an outgoing practice call before answer is not a call failure', () => {
+    const p = phone()
+    const warnings = []
+    p.practice = true
+    p.notification = {add: message => warnings.push(message)}
+    p._finishLine = () => {}
+    p.lines.lines.set('practice-1', {incoming: false, accepted: false})
+    p._onTelnyxNotification({type: 'callUpdate', call: {id: 'practice-1', state: 'hangup'}})
+    assert.deepEqual(warnings, [])
+})
+
+test('closing number details while the same line rings restores the answer buttons', async () => {
+    const p = phone()
+    p.lines.active = {number: '456'}
+    p.state.inIncoming = p.state.isDisplay = true
+    let close
+    p.dialog = {add: (_, props, options) => { close = options.onClose }}
+    p.orm = {call: async () => ({})}
+    await p._showNumberCard('456')
+    close()
+    assert.equal(p.state.isDisplay, true)
 })

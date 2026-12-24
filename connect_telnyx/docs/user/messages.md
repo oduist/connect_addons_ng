@@ -1,9 +1,26 @@
 # Messaging
 
+**Queued** means the carrier is still processing the message. Check the
+message log in Telnyx before retrying an uncertain submission. To retry a
+failed SMS, use its original messaging profile. If part of a batch failed,
+check which recipients already received a message before selecting rows.
+**Delivery unconfirmed** can still change when Telnyx reports the result.
+If the original document or app was removed, incoming replies follow the
+usual routing rules. A later delivery failure remains in the message log.
+
 ## Your assigned WhatsApp and RCS chats
 
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
+
+The WhatsApp button next to a phone number saves the form before opening
+the composer. If the form has errors, correct them and click the button
+again. Your edits stay on the form.
+
+When you reply in the same channel from a document, Odoo selects the
+WhatsApp number or RCS agent that received the message. If that line is
+unavailable, choose a sender explicitly. Older messages without a Telnyx
+receipt use your usual defaults.
 
 For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
@@ -14,7 +31,8 @@ Enter WhatsApp template variables as a JSON object such as
 even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
-   Use **Refresh** to see new messages.
+   Use **Refresh** to see up to 30 recent messages. Chats managed by an
+   archived assistant are hidden.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.

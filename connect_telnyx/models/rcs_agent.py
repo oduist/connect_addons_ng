@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect.models.settings import debug
 from .flow_graph import E164
+from .message import sdk_receipt
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,13 @@ class TelnyxRcsAgent(models.Model):
             logger.error('RCS API did not return a message ID for recipient %s', recipient)
             return False
 
+        try:
+            receipt = sdk_receipt(message, 'RCS', self.agent_id, recipient, profile_id)
+        except ValidationError:
+            if raise_on_error:
+                raise
+            return False
+
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         msg_vals = {
@@ -200,7 +208,7 @@ class TelnyxRcsAgent(models.Model):
             'partner': partner.id if partner else False,
             'res_model': res_model,
             'res_id': res_id,
-            'status': 'sent',
+            **receipt,
             'message_sid': message_sid,
         }
         msg = self.env['connect.message'].with_context({}).sudo().create(msg_vals)

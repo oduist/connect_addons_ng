@@ -244,6 +244,23 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             receipt.write({'from_number': '+12025550139'})
 
+    def test_deferred_pool_submission_can_learn_sender_after_finalization(self):
+        profile = self.ready()
+        phone = '+12025550137'
+        self.receipt.pop('from')
+        self.receipt['to'] = [{'phone_number': phone, 'status': 'deferred'}]
+        self.Messages.send(phone, 'Test', telnyx_pool=True)
+        row = self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')])
+        self.assertEqual(row.status, 'deferred')
+        payload = {'id': row.message_sid, 'messaging_profile_id': profile.profile_sid,
+                   'to': [{'phone_number': phone, 'status': 'delivered'}]}
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(row.status, 'delivered')
+        payload['to'][0]['status'] = 'sent'
+        payload['from'] = {'phone_number': self.number.phone_number}
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.sent', 'payload': payload}})
+        self.assertEqual((row.status, row.from_number), ('delivered', self.number.phone_number))
+
     def test_pool_rejects_foreign_or_conflicting_sender_and_late_receipts(self):
         profile = self.ready()
         customer = '+12025550137'
