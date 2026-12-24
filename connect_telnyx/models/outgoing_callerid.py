@@ -8,6 +8,7 @@ from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 
 logger = logging.getLogger(__name__)
+_INVENTORY = object()
 
 
 class OutgoingCallerID(models.Model):
@@ -22,6 +23,7 @@ class OutgoingCallerID(models.Model):
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
+    active = fields.Boolean(default=True, readonly=True, copy=False)
     name = fields.Char(compute='_get_name')
     friendly_name = fields.Char(required=True)
     number = fields.Char(required=True)
@@ -60,8 +62,34 @@ class OutgoingCallerID(models.Model):
         # default.
         for rec in self:
             if rec.is_default:
-                self.with_context(skip_reset_default=True).search(
+                # The inventory may have found this row with archives visible.
+                self.with_context(skip_reset_default=True, active_test=True, telnyx_caller_inventory=None).search(
                     [('id', '!=', rec.id)]).write({'is_default': False})
+
+    def write(self, vals):
+        if self.env.context.get('telnyx_caller_inventory') is not _INVENTORY and (
+                'active' in vals or any(not row.active for row in self)):
+            raise ValidationError('Refresh the Telnyx inventory to restore an archived caller ID.')
+        return super().write(vals)
+
+    def _bind_number(self, values):
+        self.ensure_one()
+        record = self.with_context(telnyx_caller_inventory=_INVENTORY, active_test=True)
+        if not self.active or (self.sid and self.sid != values['sid']):
+            record._clear_inventory_reputation()
+        record.write(dict(values, active=True))
+
+    def _remove_missing(self):
+        # Even a completed event retains its sender. Search across companies
+        # and retire its assignments, including those on archived employees.
+        events = self.env['connect.telnyx.scheduled_call'].sudo().search([('caller_id', 'in', self.ids)])
+        retained = self & events.with_context(active_test=False).mapped('caller_id')
+        (self - retained).unlink()
+        retiring = retained.filtered('active')
+        if retiring:
+            retiring.sudo().with_context(active_test=False).callerid_users.write({'telnyx_outgoing_callerid': False})
+            retiring._clear_inventory_reputation()
+            retiring.with_context(telnyx_caller_inventory=_INVENTORY).write({'active': False, 'is_default': False})
 
     @api.model
     def sync(self):
@@ -69,27 +97,27 @@ class OutgoingCallerID(models.Model):
         settings._telnyx_require_admin()
         settings._telnyx_check_binding()
         numbers = settings._telnyx_number_inventory()
+        inventory = self.with_context(active_test=False)
         for sid, number in numbers.items():
             phone = number['phone_number']
-            existing_number = self.search([('sid', '=', sid)])
+            existing_number = inventory.search([('sid', '=', sid), ('active', '=', True)])
             if not existing_number:
-                existing_number = self.search([('number', '=', phone)])
+                existing_number = inventory.search([('number', '=', phone)])
             data = {
                 'sid': sid,
                 'number': phone,
                 'friendly_name': number.get('customer_reference') or phone,
             }
-            callerid_count = self.search_count([])
-            if callerid_count == 0:
-                data['is_default'] = True
             if not existing_number:
-                self.create(data)
+                if not self.with_context(active_test=True).search_count([], limit=1):
+                    data['is_default'] = True
+                self.with_context(active_test=True).create(data)
                 debug(self, 'CallerID {} ({}) created in Odoo.'.format(
                     phone, data['friendly_name']))
             else:
-                existing_number.write(data)
-        recs_to_remove = self.search([('sid', 'not in', list(numbers))])
+                existing_number._bind_number(data)
+        recs_to_remove = inventory.search([('sid', 'not in', list(numbers))])
         if recs_to_remove:
             debug(self, 'Removing CallerIds: {}'.format(
                 [k.number for k in recs_to_remove]))
-            recs_to_remove.unlink()
+            recs_to_remove._remove_missing()

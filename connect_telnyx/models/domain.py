@@ -379,8 +379,12 @@ class Domain(models.Model):
             # still attached to this domain application, so an inbound
             # PSTN leg lands here. Route it as a number call instead of
             # treating the dialled DID as an outgoing destination.
-            number = self.env["connect.telnyx.number"].sudo().search(
-                [("phone_number", "=", found_num)], limit=1)
+            # A paused DID can be archived while an E.164 extension remains.
+            # Let the number router enforce the pause before extension fallback.
+            number = self.env["connect.telnyx.number"].sudo().with_context(active_test=False).search([
+                ("phone_number", "=", found_num), "|", ("active", "=", True),
+                ("inbound_paused", "=", True),
+            ], limit=1)
             if number:
                 return self.env["connect.telnyx.number"].sudo().render_inbound(
                     request, params=params)
@@ -407,9 +411,10 @@ class Domain(models.Model):
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])
-            # Handle case of extension number is defined as E1.64 (with +).
+            # Literal star codes already had their exact lookup. A leading
+            # star is not a regex and would abort every other outbound call.
             matching_extensions = all_extensions.filtered(
-                lambda x: re.match(
+                lambda x: not x.number.startswith('*') and re.match(
                     r"^{}$".format(
                         "\\" + x.number if x.number.startswith("+") else x.number
                     ),

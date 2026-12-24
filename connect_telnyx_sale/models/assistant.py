@@ -130,6 +130,8 @@ class Assistant(models.Model):
                     call.status not in CALL_END_STATUSES or not call._telnyx_ai_line_active()))
                 or (call.telnyx_call_sid and call.telnyx_call_sid != leg.sid)
                 or call.caller_user or call.answered_user or call._telnyx_ai_closed()
+                # A child answers before the ledger records the employee on completion.
+                or call.channels.filtered(lambda child: child.parent_channel == leg and child.status == 'in-progress')
                 or call.caller != leg.caller or call.telnyx_ai_assistant != self
                 or call._telnyx_route_company() != self.sales_company_id or call._redaction_scope()
                 or not self._messaging_call_allowed(call)):

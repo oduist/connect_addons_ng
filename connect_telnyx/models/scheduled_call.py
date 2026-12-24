@@ -348,8 +348,8 @@ class ScheduledCall(models.Model):
             raise ValidationError('Confirm permission and choose a future date and time.')
         if not self.assistant_id.active:
             raise ValidationError('Choose an active assistant.')
-        if not E164.fullmatch(self.caller_id.number or ''):
-            raise ValidationError('Choose a valid outgoing number.')
+        if not self.caller_id.active or not E164.fullmatch(self.caller_id.number or ''):
+            raise ValidationError('Choose a valid active outgoing number.')
         number = self.env['connect.telnyx.number'].search(
             [('phone_number', '=', self.caller_id.number)], limit=2)
         if len(number) > 1 or (number and (number.is_ignored or number.released_at or number._release_pending())):

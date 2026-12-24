@@ -65,6 +65,21 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertFalse(self.lookup()['ok'])
         self.assertFalse(self.own._voice_panel())
 
+    def test_answered_child_revokes_approval_before_conversation_end(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        event = {'CallSid': 'sales-transfer', 'ParentCallSid': self.leg.sid,
+                 'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+                 'From': self.call.caller, 'To': 'sip:employee@example.test'}
+        for _ in range(2):
+            self.call._on_telnyx_call_status(event)
+            self.assertEqual(self.leg.status, 'in-progress')
+            self.assertFalse(self.call.telnyx_ai_ended_at)
+            self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+            self.assertFalse(self.own._voice_panel())
+            self.assertEqual(self.check(), DENIED)
+            self.assertFalse(self.lookup()['ok'])
+
     def test_customer_selects_one_order_and_one_read(self):
         self.assertFalse(self.own._voice_panel())
         first = self.check()

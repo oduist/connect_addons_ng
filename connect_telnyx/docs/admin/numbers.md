@@ -218,6 +218,14 @@ An archived employee or login cannot receive calls even on an unscoped route.
 
 ### Companies and transfers
 
+If a number leaves the account outside Odoo, sync keeps its caller ID
+in the archive when scheduled events still reference it. Sync removes
+employee assignments, default status and reputation data across companies.
+If the number returns, review the caller ID and assign it again.
+
+A paused number stays paused even when calls arrive through an older SIP
+application with a matching extension. Dial star codes such as `*55` exactly.
+
 A mailbox, published flow or AI fallback company scopes its call to that
 company. A consultation inherits the original routing company. Standard
 contact and ownership restrictions still apply to the call, channels and

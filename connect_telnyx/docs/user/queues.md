@@ -9,6 +9,10 @@ your devices when the group is called.
 
 ## My queues
 
+If Telnyx confirms an answer, a late missed ring on a different phone
+does not turn the call into a missed call. A notification already sent
+before confirmation may still be visible.
+
 Open **Telnyx → Queues** to see queues that use your ring groups.
 You can read their extension, schedule, strategy and time limits. Answer
 offers like other calls. Do Not Disturb skips new offers. An administrator

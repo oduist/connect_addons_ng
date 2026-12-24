@@ -25,6 +25,10 @@ confirms a matching failed child on that live root. Include such calls
 in the buyer's concurrent call check. Repeated child status updates
 must preserve the pairing, including a used or revoked marker.
 
+A child Dial in progress on the parent line blocks catalog and portal
+access and revokes pending or approved pairing on the aggregate status
+update. This can precede both employee attribution and conversation end.
+
 ## Public price lookup
 
 `lookup_catalog_product` takes only `reference`. Normalize ASCII case and

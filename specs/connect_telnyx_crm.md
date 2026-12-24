@@ -24,6 +24,9 @@ or open leads in the route company, a different existing call lead, and
 conflicts between the matched contact, call and lead. Include phone and
 mobile matches. Leave unscoped calls on the existing lookup path.
 
+For a routed incoming call, reject a conflicting root SID and a connected
+child Dial before passing the upsert to CRM. A missed Dial remains eligible.
+
 After a successful upsert_crm_lead tool result, link the lead to an
 unassigned company-scoped call only when the assistant, remote phone
 and company match. Apply the same exact international digits with or

@@ -119,6 +119,61 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
                       for partner in message.kwargs.get('partner_ids', [])]
         self.assertCountEqual(recipients, [self.agents[i].user.partner_id.id for i in (1, 2)])
 
+    def test_answered_queue_does_not_report_losing_phone_as_missed(self):
+        first, second = self.agents[1], self.agents[2]
+        second.missed_calls_notify = True
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Parallel call', 'direct_agents': [(6, 0, (first | second).ids)], 'strategy': 'all'})
+        send = self.calls._on_telnyx_call_status
+        root = {'CallSid': 'v3:parallel-root', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        call = self.calls.browse(send(root))
+        with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
+            self.assertIn('<Dial', str(queue.render(root)))
+        queue.on_call_action(queue.id, dict(root, step='0', DialCallStatus='completed',
+                                            DialCallSid='v3:winner'))
+        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            send(dict(root, CallStatus='completed', CallDuration='13'))
+            send(dict(root, CallSid='v3:loser', ParentCallSid=root['CallSid'],
+                      To=self.address(second), CallStatus='no-answer'))
+            self.assertEqual(call.status, 'completed')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
+            send(dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
+                      To=self.address(first), CallStatus='completed', CallDuration='8'))
+        self.assertEqual(call.answered_user, first.user)
+        self.assertEqual(call.telnyx_queue_agent, first)
+        self.assertEqual(call.duration, 13)
+
+    def test_parent_recording_before_answer_on_two_live_calls(self):
+        first, second = self.agents[1], self.agents[2]
+        send = self.calls._on_telnyx_call_status
+        recordings = self.env['connect.recording']
+        roots = [{'CallSid': f'v3:line-{i}', 'Direction': 'inbound', 'From': '+12025550101',
+                  'To': '+12025550102', 'CallStatus': 'in-progress'} for i in (1, 2)]
+        calls = [self.calls.browse(send(root)) for root in roots]
+        with patch.object(type(self.calls), 'register_call'), \
+                patch.object(type(recordings), '_queue_telnyx_archive') as archive:
+            for root, call in zip(roots, calls):
+                sid = root['CallSid']
+                send(dict(root, CallSid=sid + '-miss', ParentCallSid=sid,
+                          To=self.address(second), CallStatus='no-answer'))
+                recordings._on_telnyx_recording_status({
+                    'CallSid': sid, 'RecordingSid': sid + '-rec', 'RecordingStatus': 'completed'})
+                self.assertFalse(call.recording_ids.called_user)
+            for root, call in zip(reversed(roots), reversed(calls)):
+                sid = root['CallSid']
+                send(dict(root, CallStatus='completed'))
+                send(dict(root, CallSid=sid + '-answer', ParentCallSid=sid,
+                          To=self.address(first), CallStatus='completed'))
+                self.assertEqual(call.recording_ids.called_user, first.user)
+                self.assertTrue(call.recording_ids.with_user(first.user).has_access('read'))
+                self.assertFalse(call.recording_ids.with_user(second.user).has_access('read'))
+                self.assertEqual(call.recording_ids.call_sid, sid)
+                if call == calls[1]:
+                    self.assertFalse(calls[0].recording_ids.called_user)
+            self.assertEqual(archive.call_count, 2)
+
     def test_incoming_alert_only_for_a_new_live_offer(self):
         root = {'CallSid': 'v3:alerts', 'Direction': 'inbound', 'From': '+12025550101',
                 'To': '+12025550102', 'CallStatus': 'in-progress'}

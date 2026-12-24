@@ -33,6 +33,8 @@ your password or a login code. Only approve calls that you initiated.
 The request expires three minutes after the assistant first reads the digits.
 Three failed attempts close the request. Permission expires when the
 assistant conversation ends, even if you keep talking to an employee.
+A connected transfer ends approval immediately, even while the original
+line stays open.
 If the phone system replaces the original call connection, approval
 does not carry over to the new connection.
 

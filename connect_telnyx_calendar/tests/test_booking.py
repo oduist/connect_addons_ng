@@ -182,12 +182,14 @@ class TestTelnyxBooking(TransactionCase):
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({
             'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'failure',
-            'answered_user': self.owner.id, 'called_users': [(4, self.peer.id)],
+            'called_users': [(4, self.owner.id), (4, self.peer.id)],
         })
         owner = self.call.with_user(self.owner)
         peer = self.call.with_user(self.peer)
         self.assertFalse(owner.telnyx_quality_booking)
         appointment = self._book()
+        # The assistant must book before the employee takes over the call.
+        self.call.sudo().answered_user = self.owner
         self.assertEqual(owner.telnyx_quality_booking, 'booked')
         self.assertFalse(owner.telnyx_quality_callback)
         self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
@@ -300,6 +302,21 @@ class TestTelnyxBooking(TransactionCase):
         root.status = 'completed'
         self.assertFalse(self._act('cancel_appointment', **data)['ok'])
         self.assertEqual(row.state, 'booked')
+        self.assertTrue(row.event_id.active)
+
+    def test_answered_child_blocks_late_move_and_cancel(self):
+        self.call.telnyx_call_sid = self.sid
+        row = self._book()
+        self.call._on_telnyx_call_status({
+            'CallSid': 'calendar-transfer', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        data = {'reference': row.reference, 'confirmed': True}
+        later = self.day.isoformat() + 'T11:00:00+05:30'
+        self.assertFalse(self._act('move_appointment', start=later, **data)['ok'])
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.assertEqual(row.event_id.start, self.start)
         self.assertTrue(row.event_id.active)
 
     def test_move_cancel_same_phone_reference_and_confirmation(self):

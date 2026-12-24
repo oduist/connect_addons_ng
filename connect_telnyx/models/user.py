@@ -289,6 +289,11 @@ class User(models.Model):
                 raise ValidationError('Use a training employee without enabled phones or carrier credentials.')
             employee._check_linked_telnyx_devices()
 
+    @api.constrains('telnyx_outgoing_callerid')
+    def _check_telnyx_caller_id(self):
+        if any(not caller.active for caller in self.mapped('telnyx_outgoing_callerid')):
+            raise ValidationError('Choose an active Telnyx caller ID.')
+
     @api.constrains('telnyx_sip_enabled', 'telnyx_client_enabled', 'telnyx_domain')
     def _check_telnyx_account(self):
         for rec in self:

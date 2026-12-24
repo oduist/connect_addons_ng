@@ -387,6 +387,12 @@ class ConnectMessage(models.Model):
                 and self.env[self.res_model].browse(self.res_id).exists())
 
     @api.model
+    def _telnyx_history_domain(self):
+        # A ported number can retain Twilio history under the same address.
+        # Legacy Telnyx messages have neither a profile nor an inbound key.
+        return [('account_sid', '=', False)] if 'account_sid' in self._fields else []
+
+    @api.model
     def _telnyx_receive(self, event):
         """Process a Telnyx messaging webhook (v2 JSON envelope)."""
         try:
@@ -432,7 +438,7 @@ class ConnectMessage(models.Model):
                         ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
                          else (values['message_type'],)),
                         ('res_model', '!=', False), ('res_id', '!=', False),
-                    ] + ([('telnyx_sms_profile_sid', '=', profile)] if profile else []),
+                    ] + self._telnyx_history_domain() + ([('telnyx_sms_profile_sid', '=', profile)] if profile else []),
                     order='create_date desc, id desc',
                     limit=1,
                 )

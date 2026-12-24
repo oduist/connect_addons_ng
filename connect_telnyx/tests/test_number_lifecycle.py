@@ -104,6 +104,16 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(self.number.texml.id, self.domain.application.id)
         self.assertFalse(self.updated or self.deleted)
 
+    def test_legacy_domain_respects_archived_pause_before_extension(self):
+        self.env['connect.telnyx.exten'].create({
+            'number': self.phone, 'dst': f'connect.telnyx.texml,{self.domain.application.id}'})
+        self.number.action_pause_inbound()
+        self.number.active = False
+        with patch.object(type(self.env['connect.call']), '_telnyx_route_active', return_value=True), \
+                patch.object(type(self.env['connect.telnyx.exten']), 'render', return_value='extension') as render:
+            self.assertIn('<Reject', self.domain.route_call({'To': self.phone, 'Called': self.phone}))
+            render.assert_not_called()
+
     def test_dependencies_and_carrier_lock(self):
         with self.assertRaises(UserError):
             self.number.action_review_release()
@@ -126,6 +136,63 @@ class TestNumberLifecycle(TelnyxTestCommon):
         with self.assertRaisesRegex(UserError, 'active calls'):
             self.number.action_review_release()
         self.assertFalse(self.deleted)
+
+    def _scheduled_sender(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Former sender', 'number': self.phone, 'sid': 'previous-did', 'is_default': True})
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Outreach assistant', 'instructions': 'Confirm the appointment.'})
+        return self.env['connect.telnyx.scheduled_call'].create({
+            'name': 'Appointment reminder', 'user_id': self.staff.id, 'assistant_id': assistant.id,
+            'caller_id': caller.id, 'scheduled_at': fields.Datetime.now() + timedelta(days=2),
+            'to_number': '+12025550039'})
+
+    def test_departed_sender_retains_history_without_assignments_on_return(self):
+        event = self._scheduled_sender()
+        caller = event.caller_id
+        employee = self._create_web_phone_user('former_sender', telnyx_outgoing_callerid=caller.id)
+        archived = self._create_web_phone_user('former_sender_archived', telnyx_outgoing_callerid=caller.id)
+        archived.active = False
+        other = self.env['res.company'].create({'name': 'Previous owner'})
+        caller.with_company(other).reputation_request = 'b7c1f1c0-7a9d-4f0a-9d3e-2f6a1c4b8e21'
+        stale = self.env[CALLER].create({'friendly_name': 'Unused', 'number': '+12025550037', 'sid': 'unused'})
+        callers = self.env[CALLER].with_user(self.admin)
+        self.inventory = []
+        callers.sync()
+        callers.sync()
+        self.assertFalse(stale.exists())
+        self.assertTrue(caller.exists())
+        self.assertEqual(event.caller_id, caller)
+        self.assertFalse(caller.active or caller.is_default or caller.with_company(other).reputation_request)
+        self.assertFalse(employee.telnyx_outgoing_callerid or archived.telnyx_outgoing_callerid)
+        self.assertFalse(callers.search([('number', '=', self.phone)]))
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            employee.telnyx_outgoing_callerid = caller
+        with self.assertRaises(UserError):
+            caller.active = True
+        replacement = callers.create({'friendly_name': 'New default', 'number': '+12025550036', 'sid': 'other'})
+        replacement.with_context(active_test=False).write({'is_default': True})
+        self.assertFalse(caller.active or caller.is_default)
+        self.inventory = [self.remote, dict(self.remote, id='other', phone_number=replacement.number)]
+        callers.sync()
+        self.assertTrue(replacement.is_default)
+        self.assertEqual(callers.search([('number', '=', self.phone)]).id, caller.id)
+        self.assertEqual(caller.sid, self.remote['id'])
+        self.assertFalse(caller.is_default or caller.with_context(active_test=False).callerid_users)
+        self.assertFalse(caller.with_company(other).reputation_request)
+        self.assertEqual(event.caller_id, caller)
+
+    def test_explicit_caller_selection_reuses_departed_sender(self):
+        event = self._scheduled_sender()
+        self.inventory = []
+        self.env[CALLER].with_user(self.admin).sync()
+        self.assertFalse(event.caller_id.active)
+        self.inventory = [self.remote]
+        order = self.purchase()
+        order.line_ids.action_setup()
+        order.line_ids.action_default_caller()
+        self.assertTrue(event.caller_id.active and event.caller_id.is_default)
+        self.assertEqual(event.caller_id.sid, self.remote['id'])
 
     def test_scheduled_caller_blocks_release_before_delete(self):
         caller = self.env[CALLER].create({

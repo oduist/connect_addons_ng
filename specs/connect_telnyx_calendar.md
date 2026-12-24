@@ -20,6 +20,9 @@ recorded root SID when present. Use `_telnyx_ai_line_active` so a failed
 employee Dial can leave the caller on the original line with the assistant.
 Reject ended lines, closed conversations and stale SIDs.
 
+An answered employee or a connected child Dial blocks appointment tools
+even before the conversation end event reaches the original line.
+
 The bridge extends the AI quality list and form with non-stored
 `connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
 reader and company checks for the protected inverse of `source_call_id`.

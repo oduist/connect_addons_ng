@@ -28,6 +28,12 @@ class Assistant(models.Model):
                 or leg.call._telnyx_ai_closed()
                 or not self._messaging_call_allowed(leg.call)):
             return calls
+        # The inbound leg can stay live after Dial answers. The ledger only
+        # records answered_user on completion. Private keypad invitations
+        # and consultation calls are separate from this call's Dial legs.
+        if leg.call.direction == 'incoming' and (leg.call.answered_user or leg.call.channels.filtered(
+                lambda child: child.parent_channel and child.status == 'in-progress')):
+            return calls
         return leg.call
 
     def _local_voice_writes(self):

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {PhoneLines} from '../static/src/components/phone/phone/lines.js'
-import {syncHold, toggleHold} from '../static/src/components/phone/phone/hold.js'
+import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
@@ -11,7 +11,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    syncHold, toggleHold, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false,
 })
@@ -517,4 +517,57 @@ test('a delayed first contact cannot open over the last selected number card', a
     resolve({number: '101'})
     await first
     assert.deepEqual(cards, ['102'])
+})
+
+test('SMS from a number card retains the displayed number after editing the contact', () => {
+    const Card = component('phone/contacts/number_card', 'NumberCard', {Dialog: {}})
+    const card = Object.assign(Object.create(Card.prototype), {
+        state: {card: {partner: {id: 42}, number: '+12025550144'}},
+        open: (model, id, context) => context,
+    })
+    const context = card.compose(true)
+    assert.equal(context.default_res_id, 42)
+    assert.equal(context.default_recipient_single_number_itf, '+12025550144')
+    assert.equal(card.compose(false).default_recipient_single_number_itf, undefined)
+})
+
+test('remote switch cannot resume the original caller while the conference is joining', async () => {
+    const start = component('phone/phone/tab_controls', 'startPhoneTabs', {
+        URL, location: {href: 'https://example.test'}, crypto: {randomUUID: () => 'key'},
+        PhoneTabs: class {
+            constructor(scope, handler) { this.handler = handler }
+            start() {}
+        },
+    })
+    const p = phone()
+    p.lines.active = {accepted: true, room: {stage: 'waiting'}}
+    p.lines.lines.set(2, {accepted: true, held: true})
+    p.state.controlledBy = 'peer'
+    let switches = 0
+    p._switchLine = () => switches++
+    const {handler} = start(p)
+    await handler.control('switch', null, 'peer')
+    assert.equal(switches, 0)
+    assert.equal(handler.snapshot().line.joining, true)
+    p.session.room.stage = 'failed'
+    assert.equal(handler.snapshot().line.joining, false)
+    await handler.control('switch', null, 'peer')
+    assert.equal(switches, 1)
+})
+
+test('editing the second number during a delayed consultation restores the original line without dialing', async () => {
+    const p = phone()
+    Object.assign(p.state, {inCall: true, showSecondDial: true, secondNumber: '101'})
+    p.lines.active = {accepted: true, incoming: true, sid: 'first', mute() {},
+        call: {hold: async () => true, unhold: async () => true}}
+    const dialed = []
+    p.makeCall = ({phone}) => dialed.push(phone)
+    p.orm = {async call() {
+        p.state.secondNumber = '102'
+        return '*97*123456789012345'
+    }}
+    await p._dialSecond()
+    assert.deepEqual(dialed, [])
+    assert.equal(p.state.switchPending, false)
+    assert.equal(p.state.isHeld, false)
 })

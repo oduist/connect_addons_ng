@@ -275,7 +275,8 @@ class Call(models.Model):
         ticket = self._telnyx_photo_destination(ticket_id)
         if (not ticket or ticket._name != 'helpdesk.ticket' or ticket.id != ticket_id
                 or ticket.company_id != self._telnyx_route_company()
-                or not self.partner or ticket.partner_id != self.partner or ticket.partner_phone != self.caller
+                or not self.partner or ticket.partner_id != self.partner
+                or re.sub(r'[ ()-]', '', ticket.partner_phone or '') != self.caller
                 or ('ticket' in self._fields and self.ticket and self.ticket != ticket)
                 or any(image.public or image.res_model != self._name or image.res_id != self.id
                        for image in self.telnyx_service_photos)):

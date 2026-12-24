@@ -202,7 +202,8 @@ class TelnyxWhatsappSender(models.Model):
         """Only a customer's inbound message to this sender opens a reply window."""
         self.ensure_one()
         # Older installations have the webhook author but no receipt key.
-        if not self.env['connect.message'].sudo().search_count([
+        messages = self.env['connect.message'].sudo()
+        if not messages.search_count(messages._telnyx_history_domain() + [
             ('message_type', '=', 'WhatsApp'),
             ('from_number', '=', recipient),
             ('to_number', '=', self.number),

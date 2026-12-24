@@ -30,6 +30,9 @@ The other caller can choose a different time. Repeating the same move
 leaves any newer staff proposal intact. Repeating a cancellation during
 the same call confirms that the visit is already canceled.
 
+Once a transfer connects, the assistant can no longer change the visit
+on that call. The employee can still use the appointment form.
+
 If you also work in CRM, **AI intake → View appointment** can open
 the visit created from that particular call.
 

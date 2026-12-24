@@ -5,6 +5,12 @@ the assistant, knowledge search, the handoff briefing and photo intake
 remain available on the original call. A failed transfer alone does
 not end the conversation.
 
+Once an employee answers an incoming transfer, Odoo blocks late assistant
+actions even if the conversation end notification has yet to arrive.
+For Helpdesk, a ticket found by phone must agree with the known contact
+and linked ticket before Odoo adds a note. Photo matching accepts spaces,
+parentheses and hyphens in the ticket's international phone number.
+
 Before archiving an assistant, update the numbers and extensions that
 route calls to it. A direct call to an archived assistant ends immediately.
 Fallback routes skip the archived assistant. Its conversations disappear

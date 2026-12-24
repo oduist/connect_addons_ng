@@ -21,6 +21,9 @@ When a call is routed to a company and several contacts or open deals
 match the same number, the CRM tool leaves the records untouched.
 Check the caller’s identity and select the right deal before adding notes.
 
+Once a transfer connects, a delayed assistant request cannot add a note
+or link a lead through the transferred line.
+
 The tab appears only for eligible calls and recordings you can open.
 Changing the contact's company can remove the intake from this tab.
 It uses the latest eligible call, even if an earlier call finished
