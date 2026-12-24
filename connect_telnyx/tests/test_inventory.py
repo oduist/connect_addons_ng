@@ -120,6 +120,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
     def test_preview_and_apply_keep_public_prefix(self):
         client = Mock()
         self.config.set_param('connect.api_url', 'https://example.test/odoo')
+        self.config.set_param(BINDING, self.settings._telnyx_installation_key())
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
                 patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
             plan = self.settings._telnyx_sync_snapshot()

@@ -260,3 +260,11 @@ Use an international destination outside this account's DID list.
 5. **Save draft**, check the diagram and select **Publish**. Confirm the
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
+
+## Check extension routes
+
+Choose a valid pattern or an exact extension. Duplicating a numeric extension
+reserves the next free number with no destination. A published diagram cannot
+enter another published diagram through an extension. Dial queues directly
+from the phone so the carrier has assigned a call ID. The silence mailbox
+is selected only when the caller actually stays silent.

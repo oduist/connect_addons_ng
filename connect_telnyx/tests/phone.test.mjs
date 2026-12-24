@@ -7,7 +7,9 @@ import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone
 
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
+const ringtone = {}
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
+    document: {getElementById: id => id === '_ringtone' && ringtone}, localStorage: {setItem() {}},
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
@@ -24,6 +26,18 @@ function phone() {
         destroyCallCounter() {}, createCallCounter() {}, bus: {trigger() {}}, _forgetConsultation() {},
     })
 }
+
+test('mute and restore ringing without replacing the registered client', () => {
+    const p = phone()
+    const client = p.userAgent = {}
+    p._onClickSoundMute()
+    assert.equal(ringtone.muted, true)
+    assert.equal(client.ringtoneFile, undefined)
+    p._onClickSoundMute()
+    assert.equal(ringtone.muted, false)
+    assert.match(client.ringtoneFile, /incoming-call.mp3$/)
+    assert.equal(p.userAgent, client)
+})
 
 for (const method of ['_dialInput', '_callWithVoiceCheck']) {
     test(method + ' ignores a number normalized for the previous country', async () => {

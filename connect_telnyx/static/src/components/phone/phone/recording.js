@@ -39,7 +39,8 @@ export async function watchRecording(phone, line, attempt = 0) {
         result.state === "off" && !result.supported
     const ringing = result?.state === "waiting" || !known && old?.state === "waiting"
     const recording = result?.state === "on" || !known && ["on", "error"].includes(old?.state)
-    if (awaitingVoice || attempt < 5 && transient || ringing || recording) {
+    const automatic = result?.state === "automatic" || !known && old?.state === "automatic"
+    if (awaitingVoice || attempt < 5 && transient || ringing || recording || automatic) {
         line.captureTimer = setTimeout(() => watchRecording(phone, line, attempt + 1),
             awaitingVoice ? 2000 : ringing ? 1350 : attempt < 5 && transient ? 600 + 250 * attempt : 12000)
     }

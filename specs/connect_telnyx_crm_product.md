@@ -49,3 +49,7 @@ its one-based index and signs the corresponding item. Under the message
 row lock preserve the first reply overall and the first valid answer for
 each index in `telnyx_offer_answers`. The CRM list displays authorized
 rows via `telnyx_offer_breakdown`. Legacy single-card tokens stay valid.
+
+Device capability errors inside or outside the resource yield an unknown
+result. A verified recipient status in the initial receipt takes precedence
+over the queued default.

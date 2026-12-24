@@ -22,6 +22,7 @@ from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
 
+MASS_SMS = object()
 FAILED_STATUSES = ['sending_failed', 'delivery_failed', 'expired']
 POOL_PENDING = 'Awaiting Telnyx sender'
 FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
@@ -639,7 +640,8 @@ class ConnectMessage(models.Model):
         profile = self.env['connect.telnyx.sms.profile']._current()
         pooled = kwargs.get('telnyx_pool') is True
         private = profile._private()
-        document = self._telnyx_message_document(res_model, res_id, post=not private)
+        batch = self.env.context.get('telnyx_batch') is MASS_SMS
+        document = self._telnyx_message_document(res_model, res_id, post=not private and not batch)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -684,7 +686,7 @@ class ConnectMessage(models.Model):
         )
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         # Add message to chatter
-        if document and not private:
+        if document and not private and not batch:
             mt_note = self.env.ref('mail.mt_note').id
             if hasattr(document, 'message_post'):
                 link = Markup(

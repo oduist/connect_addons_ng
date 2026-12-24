@@ -1,5 +1,14 @@
 # Messaging
 
+For a batch, select contacts and choose **Send SMS**. Odoo applies its
+duplicate and exclusion checks. Send immediately or use the standard SMS
+queue. Telnyx checks consent again when the message leaves the queue.
+Use individual messages for private profiles because Odoo stores queued
+numbers and message text.
+
+Before sending a WhatsApp template, review each value in the preview.
+Fill in any cleared values. Sending no longer restores hidden examples.
+
 If you use the Twilio keypad with Telnyx as your messaging provider,
 check **To** in the SMS window. You can edit the number before sending.
 Enter one valid phone number. Clearing it or entering several numbers

@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.19
+- **Version:** 19.0.1.6.20
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -2944,3 +2944,21 @@ with a separate preauthenticated mode and resolves _employee_identity
 from a verified guest root. Bind the proof and mode into the session.
 Only phone mode publishes verification tools. Both modes recheck the
 employee's eligibility and operate under that user's Odoo rights.
+
+## Routing and delivery invariants
+
+Use Odoo phone formatting for national contact numbers after exact extension
+lookup. Reject inline queue calls without a carrier SID and nested graph
+entry during publication. Keep per-device registration results for the
+current dial. For a confirmed queue winner, post the call once the winning
+leg has completed. Bind voicemail only on the chosen branch. Retain the
+purged callback key to prevent repeat transcript jobs.
+
+Use the public API path prefix for callback URLs. Isolate assistant profiles
+at preview and application. Keep the sender profile and reported delivery
+status on chat and photo receipts. Error envelopes on cancellation and
+release require reconciliation before releasing a reservation. Require
+all WhatsApp variables at send time.
+
+Batch SMS uses Odoo's composer and queue through the Telnyx transport
+described in [ADR-132](decisions/132-telnyx-batch-sms.md).

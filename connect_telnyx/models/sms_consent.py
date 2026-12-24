@@ -137,14 +137,19 @@ class SmsConsent(models.Model):
                                    ('profile_sid', '=', profile)], limit=1)
 
     @api.model
+    def _send_blocked(self, recipient, profile):
+        if profile:
+            return bool(self._latest(recipient, profile).blocked)
+        return bool(self.sudo().search_count([('recipient', '=', recipient), ('blocked', '=', True)], limit=1))
+
+    @api.model
     def _check_send(self, recipient, sender, profile=None):
         if not isinstance(recipient, str) or not E164.fullmatch(recipient):
             raise ValidationError('Use the full recipient number in E.164 format with a leading +.')
         profile = profile or self._profile_for(sender)
-        if not profile:
-            if self.sudo().search_count([('recipient', '=', recipient), ('blocked', '=', True)], limit=1):
+        if self._send_blocked(recipient, profile):
+            if not profile:
                 raise ValidationError('Confirm the messaging profile before sending to this recipient.')
-        elif self._latest(recipient, profile).blocked:
             raise ValidationError(BLOCKED)
         return profile
 
