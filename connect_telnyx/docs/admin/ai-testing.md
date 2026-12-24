@@ -42,6 +42,8 @@ visit does not change the provider's assessment.
    The catalog keeps Telnyx's newest-first order. Check **Main version**
    to see which version currently receives ordinary traffic. Unavailable
    versions disappear from active choices and stay linked to historical tests.
+   If Telnyx returns only part of the list, Odoo keeps the previous catalog.
+   Check the version in Telnyx before starting a test.
 2. Select **New Test** on a version. Give the simulated customer a fictional
    request, state what counts as success and set a limit of 1–600 seconds.
 3. **Run Web Chat Test** creates a Telnyx test and runs it against that exact

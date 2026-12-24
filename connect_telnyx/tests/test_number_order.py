@@ -213,6 +213,25 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(len(self.posts), 1)
         self.assertFalse(order._claim())
 
+    def test_sparse_failure_keeps_unknown_lines_locked_until_verified(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        result = self.result(order, ['failure', 'success'])
+        first, second = result['phone_numbers']
+        self.payment_result = {'data': dict(result, status='failure', phone_numbers=[first])}
+        order._send_claimed()
+        self.assertEqual(order.state, 'partial')
+        self.assertTrue(order.next_check)
+        self.assertEqual(order.line_ids[1].reserved_phone, self.phones[1])
+        self.assertEqual(order.line_ids[1].carrier_status, 'pending')
+        self.assertFalse(order._apply_result(dict(result, phone_numbers=[dict(second, id=first['id'])])))
+        self.found = [dict(result, phone_numbers=[second])]
+        order.action_reconcile()
+        self.assertEqual(order.line_ids.mapped('carrier_status'), ['failure', 'success'])
+        self.assertFalse(order.next_check)
+        self.assertEqual(len(self.posts), 1)
+
     def test_invalid_second_item_cannot_release_first_reservation(self):
         order = self.cart()
         self.confirm(order)

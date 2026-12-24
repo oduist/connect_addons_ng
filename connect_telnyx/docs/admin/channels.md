@@ -3,8 +3,10 @@
 ## Messaging
 
 Incoming replies follow the latest outgoing document message for the same
-channel and numbers. Drafts and failed messages are skipped. Odoo ignores
-ambiguous recipients and duplicate deliveries. Use **Retry** for failed
+channel and numbers. If Telnyx supplies a profile, the previous message
+must have that profile. Odoo skips drafts, queued messages and failed
+submissions. It ignores ambiguous recipients and duplicate deliveries.
+Use **Retry** for failed
 text messages. If a recipient opted out, remove that message from the
 selection before retrying the others. Resend WhatsApp, RCS and media
 messages from their original composer to preserve the channel and content.
@@ -13,6 +15,11 @@ SMS/MMS use the **Odoo Connect** messaging profile created by the sync.
 Numbers synced from Telnyx are attached to it automatically. Incoming
 messages and delivery reports arrive on `/telnyx/webhook/message` as
 Telnyx v2 JSON events.
+
+An opt-in dated in the future cannot lift a STOP. If delivery expires,
+Odoo marks the message failed. A delivery report that includes an error
+alongside success leaves the previous status in place until a consistent
+report arrives.
 
 Message routing to Odoo records is configured under Connect > Telnyx >
 Messages > Message Configuration.

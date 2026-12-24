@@ -50,6 +50,14 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
                     dict(self.facts, extra=True), '{"topic":"x","topic":"y"}', {}, ['invalid']]:
             self.assertFalse(parse_intake(raw))
 
+    def test_failed_assignment_does_not_cache_an_incomplete_intake_group(self):
+        self.settings.set_param('telnyx_intake_group_id', False)
+        responses = [{'data': {'id': 'new-group'}}, {}, {'errors': ['not assigned']}]
+        with patch.object(Settings, '_telnyx_api_request', side_effect=responses):
+            with self.assertRaises(ValidationError):
+                self.assistant._ensure_intake_group()
+        self.assertFalse(self.settings.get_param('telnyx_intake_group_id'))
+
     def test_separate_group_reuses_existing_summary(self):
         self.assertEqual(self.assistant._remote_payload()['insight_settings']['insight_group_id'], 'facts-group')
         self.settings.set_param('telnyx_intake_group_id', False)
@@ -202,6 +210,20 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
             self.assertFalse(self.call._telnyx_read_quality())
             self.assertEqual(request.call_count, 3)
         self.assertFalse(self.call.telnyx_quality_at)
+
+    def test_live_call_and_version_only_result_do_not_finalize_quality(self):
+        partial = {k: self.quality[k] for k in ('conversation_id', 'assistant_id', 'assistant_version_id')}
+        with patch.object(Settings, '_telnyx_api_request', return_value=partial) as api:
+            self.call.status = 'in-progress'
+            self.assertFalse(self.call._telnyx_read_quality())
+            api.assert_not_called()
+            self.call.status = 'completed'
+            self.assertFalse(self.call._telnyx_read_quality())
+            api.assert_called_once()
+        self.assertFalse(self.call.telnyx_quality_at)
+        self.assertTrue(self.call.telnyx_quality_attempt)
+        result = quality_values(dict(partial, task_success=False), 'qa-conv', self.assistant.sid)
+        self.assertEqual(result['telnyx_ai_task'], 'failure')
 
     def test_quality_unavailable_and_invalid_records(self):
         for changes in [{'assistant_id': 'other'}, {'conversation_id': 'other'}, {'error_count': -1},

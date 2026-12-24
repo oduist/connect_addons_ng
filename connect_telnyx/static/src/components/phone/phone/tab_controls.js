@@ -56,7 +56,11 @@ export function startPhoneTabs(phone) {
             if (!line || line.ended) return snap
             // No provider identifiers, contact details, service codes or in-call digits.
             line.browserKey ||= crypto.randomUUID()
+            // Replacing a waiting caller must invalidate queued switch commands.
+            const other = phone.lines.other
+            if (other) other.browserKey ||= crypto.randomUUID()
             snap.line = {
+                otherId: other?.browserKey,
                 id: line.browserKey, number: /^\+?\d{1,15}$/.test(line.number) ? line.number : "",
                 incoming: s.inIncoming, accepted: line.accepted, started: line.started,
                 held: s.isHeld, muted: s.isMicrophoneMute, controller: s.controlledBy,

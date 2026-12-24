@@ -104,6 +104,28 @@ class TestTelnyxOperatorChat(MessagingCase):
             self.take()
         self.assertFalse(self.writes)
 
+    def test_partial_address_search_blocks_takeover(self):
+        info = self.profile.read_assistant_chat('conversation-a')
+
+        def partial(method, path, **kwargs):
+            if path == 'ai/conversations':
+                return {'data': [self.wa_chat], 'meta': {'total_pages': 2, 'total_results': 2}}
+            return self.carrier(method, path, **kwargs)
+
+        self.request.side_effect = partial
+        with self.assertRaises(UserError):
+            self.profile.set_assistant_chat_mode(info['id'], info['revision'], 'mine')
+        self.assertFalse(self.writes)
+
+    def test_error_in_chat_or_window_blocks_delivery(self):
+        info = self.take()
+        for item in (self.wa_chat, self.provider[self.window]):
+            item['errors'] = ['unavailable']
+            with self.assertRaises(UserError):
+                self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+            item.pop('errors')
+        self.assertEqual(len(self.writes), 1)
+
     def test_provider_must_confirm_local_operator(self):
         self.noop = True
         with self.assertRaisesRegex(UserError, 'did not confirm'):

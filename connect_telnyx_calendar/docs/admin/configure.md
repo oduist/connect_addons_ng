@@ -19,6 +19,10 @@ need access to the lead and its non-private source recording.
    confirm the date, local time, time zone and service with each caller.
    Use a dedicated test assistant and fictional details for your first test.
 
+Keep the working hours shared or assigned to the appointment company.
+Changing the schedule to another company’s working hours blocks staff
+moves and pending SMS reminders for existing appointments.
+
 The assistant offers up to five starts per search, at 15-minute steps in
 the schedule's time zone, up to 60 days ahead. Working hours, public
 holidays and special days come from Connect. Busy Odoo Calendar meetings
@@ -84,7 +88,9 @@ retry is attempted. Delivery confirmation requires a signed message webhook.
 The message ID and any reported addresses, profile and channel must agree
 with the booking. **Delivery unconfirmed** appears under **Check SMS** until
 the carrier reports a definitive outcome. The scheduled job will not
-repeat that reminder.
+repeat that reminder. A delivery or uncertainty report that also lists
+message or recipient errors leaves the previous status in place until
+a consistent report arrives. An expired message counts as **Failed**.
 
 After an interruption in webhook delivery, choose **Recover opt-outs** on
 the SMS profile. An effective block withdraws the reminder and keeps the

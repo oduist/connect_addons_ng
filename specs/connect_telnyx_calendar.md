@@ -5,6 +5,8 @@ booking settings to the assistant and extends its remote fields, variables,
 instructions and authenticated tool handler. Disabled by default. There
 is no additional public route. Archived Connect employees or companies
 cannot supply slots, accept bookings or dispatch pending reminders.
+Recheck the working calendar’s company on staff moves and before
+scheduling or dispatching a reminder. A shared calendar remains valid.
 
 Extend `_local_voice_writes` to serialize create, move and cancel on the
 matched call before any mutation (ADR-035). Searches do not take a write
@@ -80,7 +82,10 @@ Use the common text receipt checks (ADR-095) at submission and delivery.
 A contradictory submission or top-level API error stays in review without a provider ID. A
 matching delivery report of `delivery_unconfirmed` sets `sms_state` to
 `unconfirmed`, visible under Check SMS. Only another matching signed
-final event can resolve it. A delivered or failed result cannot regress.
+final event can resolve it. Map the shared Telnyx `FAILED_STATUSES`,
+including `expired`, to `failed`. Ignore non-failure reports carrying
+errors on the payload or recipient so a later valid report can settle
+the reminder. A delivered or failed result cannot regress.
 The Check SMS filter intersects the selected appointment state filters.
 
 The calendar bridge extends the ordinary SMS profile's strict redaction

@@ -321,6 +321,10 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(pending.carrier_status, 'failure')
         self.assertEqual(fulfilled.number_id, self.number)
         self.assertFalse(order.next_check or self.updated or self.deleted)
+        event['data']['id'] = 'late-child-event'
+        service._on_order_notification(event)
+        self.assertFalse(order.next_check)
+        self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
         self.assertEqual(self.reads, ['number_orders/child-1', 'number_orders/child-2', 'number_orders/child-2'])
 
     def test_batches_are_fair_and_only_successful_lines_complete(self):

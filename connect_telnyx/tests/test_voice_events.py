@@ -106,6 +106,42 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertEqual(call.telnyx_queue_agent, call.answered_pbx_user)
             self.assertFalse(queue._roster().telnyx_reserved_call)
 
+    def test_outgoing_completed_duration_correction_registers_once(self):
+        event = {'CallSid': 'v3:duration-root', 'Direction': 'outbound-api',
+                 'From': '+12025550101', 'To': '+12025550102', 'CallStatus': 'completed'}
+        with patch.object(type(self.calls), 'register_call') as register:
+            call = self.calls.browse(self.calls._on_telnyx_call_status(dict(event, CallDuration='3')))
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertEqual(call.duration, 3)
+            register.assert_called_once()
+            for seconds in ('7', '7', '3'):
+                self.assertEqual(self.calls._on_telnyx_call_status(dict(event, CallDuration=seconds)), call.id)
+                self.assertEqual(call.duration, 7)
+                self.assertEqual(call.channels.duration, 7)
+                register.assert_called_once()
+            self.assertEqual(call.channels.telnyx_events, [
+                {'status': 'completed', 'seconds': 3}, {'status': 'completed', 'seconds': 7}])
+
+    def test_child_duration_correction_preserves_parent_and_outcome_changes(self):
+        root = {'CallSid': 'v3:duration-parent', 'Direction': 'outbound-api',
+                'From': '+12025550101', 'To': '+12025550102'}
+        child = dict(root, CallSid='v3:duration-child', ParentCallSid=root['CallSid'], Direction='outbound-dial')
+        with patch.object(type(self.calls), 'register_call') as register:
+            call = self.calls.browse(self.calls._on_telnyx_call_status(dict(root, CallStatus='in-progress')))
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='busy'))
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='3'))
+            self.assertEqual(call.status, 'completed')
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='5'))
+            self.assertEqual(call.channels.filtered('parent_channel').duration, 5)
+            self.assertEqual(call.duration, 0)
+            register.assert_not_called()
+            self.calls._on_telnyx_call_status(dict(root, CallStatus='completed', CallDuration='15'))
+            register.assert_called_once()
+            self.calls._on_telnyx_call_status(dict(child, CallStatus='completed', CallDuration='7'))
+            self.assertEqual(call.channels.filtered('parent_channel').duration, 7)
+            self.assertEqual(call.duration, 15)
+            register.assert_called_once()
+
     def test_ai_api_origin_resolves_destination_once_in_wizard_company(self):
         office = self.env['res.company'].create({'name': 'AI outbound office'})
         partners = self.env['res.partner']

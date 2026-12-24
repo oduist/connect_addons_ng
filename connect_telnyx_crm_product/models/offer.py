@@ -152,6 +152,10 @@ class Offer(models.TransientModel):
         if {'res_id', 'res_model', 'product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',
                 'sms_fallback_from', 'sms_fallback', 'telnyx_offer'}.intersection(vals):
             vals = dict(vals, offer_consent=False)
+            reviewed = self.filtered('telnyx_offer').sudo().filtered('telnyx_offer_review')
+            if reviewed:
+                self.check_access('write')
+                super(Offer, reviewed).write({'telnyx_offer_review': False})
         return super().write(vals)
 
     @api.onchange('product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',

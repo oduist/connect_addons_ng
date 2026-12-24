@@ -222,6 +222,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
     def test_only_one_private_unrecorded_invitation_and_no_forged_decision(self):
         self.assertTrue(self.offer())
         self.assertTrue(self.invite()['ok'])
+        self.assertFalse(self.invite(choice='2')['ok'])
         self.assertTrue(self.invite()['ok'])
         self.assertEqual(len(self.commands), 1)
         path, payload = self.commands[0]
@@ -395,6 +396,18 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(len(self.commands), 2)
         self.assertEqual(self.commands[1][1], {'Status': 'completed'})
         self.assertFalse(self.callback('decision', Digits='1'))
+
+    def test_partial_roster_never_disconnects_a_potentially_bridged_employee(self):
+        self.accepted()
+        self.conference()
+        employee = {'call_sid': 'v3:employee', 'status': 'connected', 'conference_sid': 'room-1'}
+        self.api.side_effect = None
+        self.api.return_value = {'participants': [employee], 'next_page_uri': '/more'}
+        self.api.reset_mock()
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=3))
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertEqual([req.args[0] for req in self.api.call_args_list], ['GET'])
 
     def test_malformed_participant_keeps_bridge_unconfirmed(self):
         self.accepted()

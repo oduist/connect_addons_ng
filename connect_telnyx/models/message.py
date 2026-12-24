@@ -21,7 +21,7 @@ from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
 
-FAILED_STATUSES = ['sending_failed', 'delivery_failed']
+FAILED_STATUSES = ['sending_failed', 'delivery_failed', 'expired']
 POOL_PENDING = 'Awaiting Telnyx sender'
 
 
@@ -88,7 +88,7 @@ def matches_text_receipt(data, channel, sender, recipient, profile, *, private=F
         return not delivery
     target = text_target(data)
     if not target or (not delivery and (target.get('errors') or target.get(
-            'status', 'queued') not in ('queued', 'sending', 'sent', 'delivered'))):
+            'status', 'queued') not in ('queued', 'deferred', 'sending', 'sent', 'delivered'))):
         return False
     if 'phone_number' not in target:
         return True
@@ -96,6 +96,29 @@ def matches_text_receipt(data, channel, sender, recipient, profile, *, private=F
     if not isinstance(phone, str) or not phone:
         return False
     return masked(phone) == recipient if private else phone == recipient
+
+
+def sdk_receipt(message, channel, sender, recipient, profile=None):
+    """Use the SDK's API field names (notably from_) and preserve omitted fields."""
+    data = message.to_dict() if hasattr(type(message), 'to_dict') else vars(message)
+    sid = message.id
+    reported = data.get('messaging_profile_id')
+    if (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid) or data.get('errors')
+            or (reported is not None and (not isinstance(reported, str) or not IDENTIFIER.fullmatch(reported)))
+            or data.get('cc') or (profile and data.get('messaging_profile_id', profile) != profile)):
+        raise ValidationError('Unconfirmed message. Check the Telnyx message log before retrying.')
+    if channel == 'SMS':
+        if not matches_text_receipt(data, channel, sender, recipient, profile):
+            raise ValidationError('Unconfirmed SMS. Check the Telnyx message log before retrying.')
+    else:
+        kind = data.get('type', channel)
+        if not isinstance(kind, str) or not kind.isascii():
+            raise ValidationError('Unexpected message type.')
+        check_message_destination(dict(data, type=kind.upper()), channel, sender, recipient)
+    return {
+        'status': text_target(data).get('status', 'sent'),
+        'telnyx_sms_profile_sid': reported or profile or False,
+    }
 
 
 class ConnectMessage(models.Model):
@@ -151,7 +174,7 @@ class ConnectMessage(models.Model):
     def _compute_status_display(self):
         super()._compute_status_display()
         for row in self:
-            if row.status == 'delivery_unconfirmed' and row.message_type in ('sms', 'mms'):
+            if row.status == 'delivery_unconfirmed' and row.message_type in ('sms', 'mms', 'WhatsApp', 'RCS'):
                 row.status_display = (
                     '<span class="fa fa-question-circle text-warning" role="img" '
                     'aria-label="Delivery unconfirmed" title="Delivery unconfirmed"></span>')
@@ -209,7 +232,7 @@ class ConnectMessage(models.Model):
             raise ValidationError('Check the Telnyx message log before trying this pool message again.') from None
         item = response.get('data') if isinstance(response, dict) else None
         if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
-                or not IDENTIFIER.fullmatch(item['id']) or item.get('errors')
+                or not IDENTIFIER.fullmatch(item['id']) or item.get('errors') or response.get('errors')
                 or item.get('messaging_profile_id', profile.profile_sid) != profile.profile_sid):
             raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
         origin = item.get('from')
@@ -218,15 +241,18 @@ class ConnectMessage(models.Model):
                 or ('from' in item and (not isinstance(actual, str)
                     or actual not in {line['number'] for line in profile.snapshot['attached']}))):
             raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
-        return SimpleNamespace(id=item['id']), actual or POOL_PENDING
+        return SimpleNamespace(id=item['id'], status=text_target(item).get('status', 'sent')), actual or POOL_PENDING
 
     def _text_delivery(self, event_type, payload, status):
         """Return validated SMS/MMS changes. The caller selected exactly one ledger row."""
         self.ensure_one()
-        if self.status in ('received', 'delivered', 'failed', *FAILED_STATUSES):
+        pending = self.telnyx_pooled and self.from_number == POOL_PENDING and 'from' in payload
+        if self.status in ('received', 'failed', *FAILED_STATUSES):
+            return {}
+        if self.status == 'delivered' and not (pending and status in ('sent', 'delivered')):
             return {}
         if event_type == 'message.sent':
-            if status != 'sent' or self.status == 'delivery_unconfirmed':
+            if status != 'sent' or (self.status == 'delivery_unconfirmed' and not pending):
                 return {}
         elif status not in ('delivered', 'delivery_unconfirmed', *FAILED_STATUSES):
             return {}
@@ -236,7 +262,10 @@ class ConnectMessage(models.Model):
                 return {}
         values = {'status': 'failed' if status in FAILED_STATUSES else status}
         sender = self.from_number
-        if self.telnyx_pooled and sender == POOL_PENDING and 'from' in payload:
+        if pending:
+            # Finalization can precede the signed event naming the pool member.
+            if self.status == 'delivered' or (self.status == 'delivery_unconfirmed' and status == 'sent'):
+                values.clear()
             origin = payload['from']
             sender = origin.get('phone_number') if isinstance(origin, dict) else None
             profile = self.env['connect.telnyx.sms.profile'].search([('profile_sid', '=', profile_id)], limit=1)
@@ -356,18 +385,21 @@ class ConnectMessage(models.Model):
                     from_number)
                 if partner:
                     values.update({'partner': partner.id})
-                # Determine parent and target: thread on the last message
-                # exchanged with this correspondent.
+                # A queued or unconfirmed send cannot have prompted this reply.
+                profile = payload.get('messaging_profile_id')
+                if profile is not None and (not isinstance(profile, str) or not IDENTIFIER.fullmatch(profile)):
+                    return ''
                 last_message = self.sudo().search(
                     [
                         ('from_number', '=', to_number),
                         ('to_number', '=', from_number),
                         ('direction', '=', 'outgoing'),
-                        ('status', 'not in', ('draft', 'failed', *FAILED_STATUSES)),
+                        ('status', 'in', ('sent', 'delivered', 'read', 'delivery_unconfirmed')),
+                        ('has_error', '=', False),
                         ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
                          else (values['message_type'],)),
                         ('res_model', '!=', False), ('res_id', '!=', False),
-                    ],
+                    ] + ([('telnyx_sms_profile_sid', '=', profile)] if profile else []),
                     order='create_date desc, id desc',
                     limit=1,
                 )
@@ -511,6 +543,8 @@ class ConnectMessage(models.Model):
                     .sudo()
                     .search([('message_sid', '=', payload['id'])], limit=2)
                 )
+                if status not in FAILED_STATUSES and (payload.get('errors') or text_target(payload).get('errors')):
+                    return ''
                 if len(message) != 1 or message.telnyx_received_id:
                     return ''
                 if message.message_type in ('sms', 'mms'):
@@ -525,7 +559,7 @@ class ConnectMessage(models.Model):
                     if not updates:
                         return ''
                 if status in FAILED_STATUSES:
-                    errors = payload.get('errors') or []
+                    errors = payload.get('errors') or text_target(payload).get('errors') or []
                     error = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
                     updates.update(
                         {
@@ -589,12 +623,12 @@ class ConnectMessage(models.Model):
             'sender_user': sender_user.id,
             'res_id': res_id,
             'res_model': res_model,
-            'status': 'sent',
         }
         if pooled:
             if outgoing_callerid:
                 raise ValidationError('Choose a specific number or the sender pool.')
             message, sender = self._send_from_pool(profile, recipient, body)
+            message_data.update(status=message.status, telnyx_sms_profile_sid=profile.profile_sid)
         elif outgoing_callerid:
             sender = outgoing_callerid
         else:
@@ -610,21 +644,17 @@ class ConnectMessage(models.Model):
             sender = number.number
         if not pooled:
             message = self.telnyx_client_send(recipient, sender, body)
+            message_data.update(sdk_receipt(message, 'SMS', sender, recipient, profile._sid()))
         if private:
             message_data.update(to_number=masked(recipient), res_id=False, res_model=False, body=False)
         partner = self.env['res.partner'] if private else self.env['res.partner'].get_partner_by_number(recipient)
-        errors = getattr(message, 'errors', None) or []
-        error = errors[0] if errors else None
         message_data.update(
             {
                 'from_number': sender,
-                'telnyx_sms_profile_sid': profile.profile_sid,
                 'telnyx_pooled': pooled,
                 'telnyx_masked': private,
                 'partner': partner.id,
                 'num_media': len(getattr(message, 'media', None) or []),
-                'error_code': getattr(error, 'code', None) if error else False,
-                'error_message': getattr(error, 'title', None) if error and not private else False,
                 'message_sid': message.id,
             }
         )
@@ -667,14 +697,17 @@ class ConnectMessage(models.Model):
                     res_model
                 )
 
-    @api.private
-    def telnyx_client_send(self, recipient, sender, body):
-        self.check_access('create')
+    def _check_sms_route(self, recipient, sender):
         if not isinstance(sender, str) or not E164.fullmatch(sender):
             raise ValidationError('Choose a valid outgoing SMS number.')
         if sender in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
             raise ValidationError('This number is reserved for an assistant.')
-        self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)
+        return self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)
+
+    @api.private
+    def telnyx_client_send(self, recipient, sender, body):
+        self.check_access('create')
+        self._check_sms_route(recipient, sender)
         private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
             client = self.env['connect.settings'].get_telnyx_client()
@@ -714,7 +747,7 @@ class ConnectMessage(models.Model):
             if provider and provider != 'telnyx' and rec.telnyx_sms_profile_sid:
                 raise ValidationError('Select the original messaging provider before retrying.')
             if (provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES
-                    and (rec.message_type != 'sms' or rec.num_media)):
+                    and (rec.message_type != 'sms' or rec.num_media or rec.media_url)):
                 raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
@@ -725,10 +758,13 @@ class ConnectMessage(models.Model):
             return super().action_retry()
         self._check_retry_provider('telnyx')
         # A later opt-out must not roll back the ledger after the first SMS has left Odoo.
-        consent = self.env['connect.telnyx.sms.consent']
         for rec in self:
             if rec.status in ['failed'] + FAILED_STATUSES:
-                consent._check_send(rec.to_number, rec.from_number)
+                original = rec.sudo().telnyx_sms_profile_sid
+                current = self._check_sms_route(rec.to_number, rec.from_number)
+                if original and current != original:
+                    raise ValidationError('Select the original messaging profile before retrying.')
+                self._telnyx_message_document(rec.res_model, rec.res_id)
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue

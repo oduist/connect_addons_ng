@@ -218,6 +218,30 @@ class TestNumberRequirements(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.identity.action_verification()
 
+    def test_incomplete_requirements_do_not_erase_local_inputs(self):
+        self.answer.answer = 'draft'
+        for response in ({'data': [], 'errors': ['unavailable']},
+                         {'data': [], 'meta': {'page_number': 2}},
+                         {'data': [], 'meta': {'total_results': False}},
+                         {'data': [], 'meta': {'total_pages': 2}},
+                         {'data': [], 'meta': {'total_results': 1}},
+                         {'data': [None]}):
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value=response):
+                with self.assertRaises(UserError):
+                    self.order.action_load_requirements()
+            self.assertEqual(self.answer.answer, 'draft')
+            self.assertFalse(self.answer.obsolete)
+
+    def test_link_checks_all_pending_ids_before_first_post(self):
+        self.complete()
+        self.mark_pending()
+        self.order._change(quantity=2, line_ids=[(0, 0, {
+            'phone': '+48225000102', 'carrier_status': 'pending'})])
+        self.posts.clear()
+        with self.assertRaises(UserError):
+            self.order.action_link_group()
+        self.assertFalse(self.posts)
+
     def test_changed_requirements_and_locked_order(self):
         self.answer.answer = 'draft'
         self.kinds.remove('textual')
@@ -237,6 +261,8 @@ class TestNumberRequirements(TelnyxTestCommon):
         self.proof.write({'document': self.file})
         previous = {'customer_reference': self.proof.reference, 'id': 'existing-doc'}
         for response in [
+                {'data': [], 'meta': {'page_number': 2}},
+                {'data': [previous], 'meta': {'total_pages': 0}},
                 {'data': [], 'meta': {'total_pages': 2}},
                 {'data': [], 'meta': {'total_results': 1}},
                 {'data': [None]}, {'data': [dict(previous, customer_reference='foreign')]},

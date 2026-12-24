@@ -27,6 +27,7 @@ Only Connect administrators can open **Telnyx → Configuration → Number
 Catalog** and **Number Orders**. Select a country and number type, then
 filter by area, matching digits, capabilities or a consecutive range.
 Coverage is indicative. Review the features returned for each DID.
+If a country fails to load, the previous country and cart stay selected.
 
 Add up to ten numbers of the same type and country. **Review quote**
 checks each exact number and creates an order in Odoo. It does not reserve
@@ -69,7 +70,9 @@ quote, account and balance and saves the submission attempt before sending.
 If the response is lost, use **Check carrier status**. This only reads
 carrier state. Keep the existing order reference and check Mission Control
 before taking any further action. A partial result shows the status of
-each individual number. After 72 checks on an unresolved order, Odoo
+each individual number. A number missing from the response keeps its
+previous status and lock. Wait for an explicit result before ordering
+it again. After 72 checks on an unresolved order, Odoo
 shows a warning and stops polling. Use **Resume status checks** to start a
 new series of read-only checks. You can still check an order manually.
 
@@ -101,7 +104,8 @@ request. **Check requirements** reads the current country and number type
 without buying or uploading anything. Open each row, enter the requested
 answer and save. Attach a PDF, PNG or JPEG up to 8 MB. Check the carrier's
 own rules for acceptable content. Identity checks can be offered after an
-order has a pending suborder.
+order has a pending suborder. If the requirements list is incomplete,
+Odoo keeps your saved answers. Check again before submitting documents.
 
 Only Connect administrators in the order company have access. Address
 validation, uploads, group submissions and identity requests disclose
@@ -238,3 +242,6 @@ A pending request can mean the operator accepted the action without returning an
 Reconcile in Mission Control and refresh in Odoo. For customer or date edits, compare the actual
 values and acknowledge only when the change is no longer processing. Never send a second request
 to resolve uncertainty. A transfer never triggers automatic activation, release or cancellation.
+Odoo checks the reference and the numbers when recovering a draft.
+Neutralizing a database copy clears temporary forms, including uploaded
+documents and subscriber details. The porting case stays in the copy.

@@ -50,8 +50,9 @@ Choose **Check SMS** to see reminders that need attention within the
 selected appointment states. Clear **Confirmed** to include past and
 canceled visits. The SMS badge shows whether a customer requested a
 reminder and whether it was sent. **Submitted** means Telnyx accepted
-the message. **Delivered**
-requires a delivery report. The times on the form use your Odoo time zone.
+the message. **Delivered** requires a consistent delivery report.
+**Failed** includes messages that expired before delivery.
+The times on the form use your Odoo time zone.
 The text uses the service's time zone.
 
 Move the appointment to update a pending reminder. Cancel the appointment

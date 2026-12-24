@@ -677,9 +677,17 @@ class TelnyxAIAssistant(models.Model):
 
     @api.model
     def _unwrap(self, response):
-        if isinstance(response, dict) and "data" in response:
-            return response["data"]
-        return response
+        data = response.get("data", response) if isinstance(response, dict) else response
+        if any(isinstance(item, dict) and item.get("errors") for item in (response, data)):
+            raise ValidationError("Telnyx reported an error. Check the result in Telnyx.")
+        return data
+
+    @api.model
+    def _created_resource_id(self, data):
+        sid = data.get("id") if isinstance(data, dict) else None
+        if not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid):
+            raise ValidationError("Telnyx did not return a valid resource ID.")
+        return sid
 
     def _variables_url(self):
         self.ensure_one()
@@ -1033,10 +1041,10 @@ class TelnyxAIAssistant(models.Model):
         payload = self._transfer_tool_payload()
         if self.transfer_tool_sid:
             try:
-                settings._telnyx_api_request(
+                self._unwrap(settings._telnyx_api_request(
                     "PATCH", "ai/tools/{}".format(self.transfer_tool_sid),
                     payload=payload,
-                )
+                ))
             except ValidationError as exc:
                 if "HTTP 404" not in str(exc):
                     raise
@@ -1046,9 +1054,7 @@ class TelnyxAIAssistant(models.Model):
             return self.transfer_tool_sid
         data = self._unwrap(settings._telnyx_api_request(
             "POST", "ai/tools", payload=payload)) or {}
-        tool_sid = data.get("id")
-        if not tool_sid:
-            raise ValidationError("Telnyx did not return a Transfer tool ID.")
+        tool_sid = self._created_resource_id(data)
         self.with_context(skip_telnyx_ai_sync=True).transfer_tool_sid = tool_sid
         return tool_sid
 
@@ -1204,9 +1210,16 @@ class TelnyxAIAssistant(models.Model):
 
     def _apply_remote_data(self, data):
         self.ensure_one()
+        # Updates can return only the new version. Creation always needs an ID.
+        if (not isinstance(data, dict) or not {"id", "version_id"}.intersection(data)
+                or any(not isinstance(data[k], str) or not IDENTIFIER.fullmatch(data[k])
+                       for k in ("id", "version_id") if k in data)
+                or (not self.sid and "id" not in data)
+                or (self.sid and data.get("id", self.sid) != self.sid)):
+            raise ValidationError("Telnyx did not confirm the expected assistant.")
         self.with_context(skip_telnyx_ai_sync=True).write({
-            "sid": data.get("id") or self.sid,
-            "version_id": data.get("version_id") or self.version_id,
+            "sid": data.get("id", self.sid),
+            "version_id": data.get("version_id", self.version_id),
             "last_sync_at": fields.Datetime.now(),
         })
 
@@ -1352,7 +1365,7 @@ class TelnyxAIAssistant(models.Model):
                     ),
                 }
             ))
-            insight_id = insight.get("id")
+            insight_id = self._created_resource_id(insight)
             settings.set_param("telnyx_ai_summary_insight_id", insight_id)
         if not group_id:
             group = self._unwrap(settings._telnyx_api_request(
@@ -1362,18 +1375,18 @@ class TelnyxAIAssistant(models.Model):
                     "webhook": webhook,
                 }
             ))
-            group_id = group.get("id")
+            group_id = self._created_resource_id(group)
             settings.set_param("telnyx_ai_summary_group_id", group_id)
-        settings._telnyx_api_request(
+        self._unwrap(settings._telnyx_api_request(
             "POST",
             "ai/conversations/insight-groups/{}/insights/{}/assign".format(
                 group_id, insight_id
             ),
-        )
+        ))
         intake_group = settings.get_param('telnyx_intake_group_id')
         if intake_group:
-            settings._telnyx_api_request(
-                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id))
+            self._unwrap(settings._telnyx_api_request(
+                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id)))
         return group_id
 
     @api.model

@@ -1,41 +1,33 @@
-.connect-tray {
-  .hang-up-popup {
-    $color-gray: #90a0af;
-    $color-red: #d92929;
+.o_tnx_phone_tray {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
 
-    height: 36px !important;
-    position: absolute !important;
-    top: 48px;
-    border: none;
+  > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
+    color: inherit;
     background: transparent;
+    font-size: 18px;
 
     &:hover {
-      cursor: pointer;
-    }
-
-    i {
-      color: white;
-      background: #d92929 !important;
-      font-size: x-large;
-      border-radius: 50%;
-      padding: 5px;
+      background: rgba(0, 0, 0, 0.1);
     }
   }
 
-  .toggle-phone {
-    padding: 0 5px !important;
+  > .hang-up-popup {
+    color: white;
+    background: #d92929;
 
-    i {
-      height: 30px;
-      width: 30px;
-      font-size: large;
-      border-radius: 30%;
-
-      &::before {
-        margin-top: 5px;
-        display: block;
-      }
+    &:hover {
+      background: #b51c1c;
     }
   }
 }

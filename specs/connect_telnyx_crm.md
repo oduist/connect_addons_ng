@@ -19,6 +19,11 @@ Resolve the visible recording again and apply lead, call, document and
 company checks on every open. A missing or unreadable document gives
 the same response. Calendar is optional and contributes its own relation.
 
+Before a routed voice upsert can post a note, reject ambiguous contacts
+or open leads in the route company, a different existing call lead, and
+conflicts between the matched contact, call and lead. Include phone and
+mobile matches. Leave unscoped calls on the existing lookup path.
+
 After a successful upsert_crm_lead tool result, link the lead to an
 unassigned company-scoped call only when the assistant, remote phone
 and company match. Keep other provider and CRM matching rules unchanged.

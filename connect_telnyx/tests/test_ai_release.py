@@ -82,6 +82,16 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 self.assistant.action_refresh_versions()
 
+    def test_partial_catalog_never_archives_the_candidate(self):
+        for result in ({'data': [self.main], 'meta': {'total_pages': 2, 'total_results': 2}},
+                       {'data': [self.main], 'meta': {'total_pages': 1, 'total_results': 2}},
+                       {'data': [dict(self.main, errors=['pending'])]}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=result) as api:
+                with self.assertRaises(ValidationError):
+                    self.assistant.action_refresh_versions()
+                api.assert_called_once()
+            self.assertTrue(self.version.active)
+
     def test_reject_stale_target_and_cross_run(self):
         with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}) as provider:
             with self.assertRaises(UserError):

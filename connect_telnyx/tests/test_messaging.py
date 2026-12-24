@@ -168,13 +168,83 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                   'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': 'res.partner',
                   'res_id': first.id}
         messages.create([values.copy(), dict(values, message_type='mms', res_id=current.id),
-                         dict(values, status='failed'), dict(values, message_type='WhatsApp')])
+                         dict(values, status='failed'), dict(values, message_type='WhatsApp'),
+                         dict(values, status='queued'), dict(values, status='deferred'),
+                         dict(values, status='unconfirmed', message_type='mms'),
+                         dict(values, status='sending'), dict(values, has_error=True)])
         messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
             'event_type': 'message.received', 'payload': {
                 'id': 'text-thread', 'type': 'SMS', 'text': 'Reply',
                 'from': {'phone_number': customer}, 'to': {'phone_number': self.callerid.number}}}})
         reply = messages.search([('message_sid', '=', 'text-thread')])
         self.assertEqual((reply.res_model, reply.res_id), ('res.partner', current.id))
+
+    def test_reply_uses_the_matching_profile_when_addresses_are_reused(self):
+        messages = self.env['connect.message'].sudo()
+        first, other = self.env['res.partner'].sudo().create([{'name': 'First'}, {'name': 'Other'}])
+        vals = {'from_number': self.callerid.number, 'to_number': '+12025550129', 'status': 'sent',
+                'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': 'res.partner'}
+        messages.create([dict(vals, res_id=first.id, telnyx_sms_profile_sid='original'),
+                         dict(vals, res_id=other.id, telnyx_sms_profile_sid='new'),
+                         dict(vals, res_id=other.id)])
+        messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+            'event_type': 'message.received', 'payload': {
+                'id': 'profile-thread', 'type': 'SMS', 'text': 'Reply', 'messaging_profile_id': 'original',
+                'from': {'phone_number': vals['to_number']}, 'to': {'phone_number': self.callerid.number}}}})
+        reply = messages.search([('message_sid', '=', 'profile-thread')])
+        self.assertEqual((reply.res_model, reply.res_id), ('res.partner', first.id))
+
+    def test_sdk_sms_checks_destination_and_keeps_queue_status_until_finalized(self):
+        from telnyx.types.outbound_message_payload import OutboundMessagePayload
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'ordinary')
+        messages = self.env['connect.message']
+        phone = '+12025550137'
+        data = {'id': 'sdk-msg', 'from': {'phone_number': self.callerid.number},
+                'to': [{'phone_number': phone, 'status': 'queued'}], 'type': 'SMS'}
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            response = api.return_value.messages.send.return_value
+            for change in ({'from': {'phone_number': phone}}, {'messaging_profile_id': 'other'},
+                           {'to': [{'phone_number': self.callerid.number}]},
+                           {'to': [{'phone_number': phone, 'status': 'sending_failed'}]},
+                           {'errors': [{'code': '40300', 'title': 'Recipient opted out'}]}):
+                response.data = OutboundMessagePayload(**dict(data, **change))
+                with self.assertRaises(ValidationError):
+                    messages.send(phone, 'Test', outgoing_callerid=self.callerid.number)
+            response.data = OutboundMessagePayload(**data)
+            messages.send(phone, 'Test', outgoing_callerid=self.callerid.number)
+        row = messages.sudo().search([('message_sid', '=', 'sdk-msg')])
+        self.assertEqual((row.status, row.telnyx_sms_profile_sid), ('queued', 'ordinary'))
+        target = {'phone_number': phone, 'status': 'delivered', 'errors': [{'code': '40010'}]}
+        event = {'data': {'event_type': 'message.finalized', 'payload': dict(data, to=[target])}}
+        messages._telnyx_receive(event)
+        self.assertEqual(row.status, 'queued')
+        target['status'] = 'expired'
+        messages._telnyx_receive(event)
+        self.assertEqual((row.status, row.error_code, row.has_error), ('failed', '40010', True))
+
+    def test_retry_batch_rechecks_original_profile_and_sender_before_sending(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'new')
+        messages = self.env['connect.message'].sudo()
+        vals = {'status': 'failed', 'message_type': 'sms', 'from_number': self.callerid.number,
+                'to_number': '+12025550126', 'body': 'Ordinary SMS'}
+        allowed = messages.create(vals)
+        with patch.object(type(messages), 'send') as send:
+            for change in ({'telnyx_sms_profile_sid': 'old'}, {'from_number': 'obsolete'},
+                           {'media_url': 'https://example.test/file'}):
+                batch = allowed | messages.create(dict(vals, **change))
+                with self.assertRaises(ValidationError):
+                    batch.with_user(self.sender.user).action_retry()
+            send.assert_not_called()
+
+    def test_future_start_does_not_override_stop(self):
+        from .common import receive_subscription
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        receive_subscription(self.env)
+        receive_subscription(self.env, keyword='START', sid='future-start', time='2099-01-01T00:00:00Z')
+        with self.assertRaisesRegex(ValidationError, 'opted out'):
+            self.env['connect.telnyx.sms.consent']._check_send('+12025550137', self.callerid.number)
 
     def test_delivery_failure_exposes_sms_retry(self):
         message = self.env['connect.message'].sudo().create({
@@ -576,6 +646,27 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
                 self.assertEqual(post.call_args.args[0], sender)
             self.assertEqual(failed.status, 'failed')
             self.assertTrue(failed.has_error)
+
+    def test_chat_submission_rejects_a_different_recipient_and_keeps_queue_state(self):
+        from telnyx.types.message_whatsapp_response import Data as WhatsApp
+        from telnyx.types.messages.rc_send_response import Data as RCS
+
+        self.rcs.write({'enabled': True, 'profile_id': 'chat-profile'})
+        customer = '+12025550147'
+        self.env['connect.message']._create_telnyx_inbound({
+            'message_type': 'WhatsApp', 'from_number': customer, 'status': 'received',
+            'to_number': self.wa.number, 'message_sid': 'manual-inbound'})
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            client = api.return_value.messages
+            for channel, model, method, send in (
+                    ('WhatsApp', WhatsApp, client.whatsapp, self.wa.send_whatsapp),
+                    ('RCS', RCS, client.rcs.send, self.rcs.send_rcs)):
+                data = {'id': channel + '-queued', 'type': channel, 'messaging_profile_id': 'chat-profile'}
+                method.return_value.data = model(**data, to=[{'phone_number': '+12025550148'}])
+                self.assertFalse(send(customer, 'Test', raise_on_error=False))
+                method.return_value.data = model(**data, to=[{'phone_number': customer, 'status': 'queued'}])
+                row = send(customer, 'Test')
+                self.assertEqual((row.status, row.telnyx_sms_profile_sid), ('queued', 'chat-profile'))
 
     def test_manual_whatsapp_uses_the_operator_and_plain_text(self):
         operator = new_test_user(self.env, login='wa-operator',

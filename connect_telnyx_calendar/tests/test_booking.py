@@ -422,6 +422,19 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             row.read(['sms_token'])
 
+    def test_schedule_moved_to_other_company_blocks_staff_move_and_sms(self):
+        row = self._sms_booking()
+        company = self.env['res.company'].create({'name': 'Different workshop'})
+        other = self.calendar.with_company(company).copy({'company_id': company.id})
+        self.schedule.calendar_id = other
+        staff = row.with_user(self.owner)
+        staff.proposed_at = self.start + timedelta(minutes=45)
+        with self.assertRaises(ValidationError):
+            staff.action_move()
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertEqual(self.Booking.sudo()._claim_sms(row.sms_due), (row.id, False))
+        self.assertEqual(row.sms_state, 'blocked')
+
     def test_archived_employee_blocks_slots_and_pending_reminder(self):
         row = self._sms_booking()
         self.staff.active = False
@@ -541,7 +554,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
 
-    def test_delivery_checks_reminder_addresses_and_can_resolve_uncertainty(self):
+    def _submitted_reminder(self):
         from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
 
         api = self._mock_sms()
@@ -554,6 +567,34 @@ class TestTelnyxBooking(TransactionCase):
         target = {'phone_number': row.phone, 'status': 'delivery_unconfirmed'}
         payload = {'id': row.sms_sid, 'type': 'SMS', 'to': [target],
                    'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
+        return api, row, webhook, payload
+
+    def test_contradictory_delivery_does_not_prevent_later_expiry(self):
+        api, row, webhook, payload = self._submitted_reminder()
+        target = payload['to'][0]
+        event = {'event_type': 'message.finalized', 'payload': payload}
+        for status in ('delivery_unconfirmed', 'delivered'):
+            target['status'] = status
+            for source in (payload, target):
+                source['errors'] = [{'code': '40001'}]
+                self.assertTrue(webhook._delivery_event(event))
+                self.assertEqual(row.sms_state, 'submitted')
+                del source['errors']
+        target['status'] = 'delivery_unconfirmed'
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'unconfirmed')
+        target.update(status='expired', errors=[{'code': '40001'}])
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'failed')
+        target.update(status='delivered', errors=[])
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'failed')
+        api.assert_called_once()
+
+    def test_delivery_checks_reminder_addresses_and_can_resolve_uncertainty(self):
+        api, row, webhook, payload = self._submitted_reminder()
+        target = payload['to'][0]
+        due = row.sms_due
         for wrong in ({'from': {'phone_number': '+12025550142'}}, {'type': 'MMS'},
                       {'direction': 'inbound'}, {'messaging_profile_id': 'other'},
                       {'to': [dict(target, phone_number='+12025550142')]}, {'to': [target, target]}):

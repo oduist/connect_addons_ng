@@ -81,11 +81,25 @@ class ConnectTelnyxController(Controller):
             return model.with_context(telnyx_signed_domain=SIGNED_DOMAIN)
         return model
 
+    @staticmethod
+    def _valid_leg_form(*, recording=False):
+        """Check identifiers before MultiDict drops duplicates and durations before ORM writes."""
+        form = request.httprequest.form
+        keys = ('CallSid', 'RecordingSid', 'RecordingStatus', 'RecordingDuration') if recording else (
+            'CallSid', 'ParentCallSid', 'CallStatus', 'CallDuration', 'ConversationId')
+        if not form.get('CallSid', '').strip() or any(len(form.getlist(key)) > 1 for key in keys):
+            return False
+        duration = form.get('RecordingDuration' if recording else 'CallDuration')
+        return not duration or (len(duration) <= 10 and duration.isascii()
+                                and duration.isdigit() and int(duration) < 2 ** 31)
+
     @route('/telnyx/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def domain_webhook(self, **kw):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
+        if not self._valid_leg_form():
+            return self._texml_response('<Response><Hangup/></Response>')
         domain = self._domain_model('connect.telnyx.domain')
         res = domain.route_call(request.httprequest.form.to_dict())
         return self._texml_response(res)
@@ -94,15 +108,9 @@ class ConnectTelnyxController(Controller):
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        form = request.httprequest.form
-        if (not form.get('CallSid') or any(len(form.getlist(key)) > 1 for key in
-                ('CallSid', 'ParentCallSid', 'CallStatus', 'CallDuration', 'ConversationId'))):
+        if not self._valid_leg_form() or not request.httprequest.form.get('CallStatus', '').strip():
             return ''
-        params = form.to_dict()
-        duration = params.get('CallDuration')
-        if duration and (len(duration) > 10 or not duration.isascii()
-                         or not duration.isdigit() or int(duration) >= 2 ** 31):
-            return ''
+        params = request.httprequest.form.to_dict()
         if 'DeepfakeResult' in params or 'DeepfakeError' in params:
             return ''
         if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
@@ -129,6 +137,8 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
+        if not self._valid_leg_form():
+            return self._texml_response('<Response><Hangup/></Response>')
         res = self._domain_model('connect.telnyx.number').route_call(request.httprequest.form.to_dict())
         return self._texml_response(res)
 
@@ -230,6 +240,8 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
+        if not self._valid_leg_form(recording=True):
+            return ''
         self._domain_model('connect.call').on_telnyx_vm_recording_status(
             request.httprequest.form.to_dict())
         return ''
@@ -284,6 +296,8 @@ class ConnectTelnyxController(Controller):
     def recording_status_webhook(self, **kw):
         if not self.check_signature():
             return ''
+        if not self._valid_leg_form(recording=True):
+            return ''
         recording = self._domain_model('connect.recording')
         res = recording._on_telnyx_recording_status(request.httprequest.form.to_dict())
         return f'{res}'
@@ -303,7 +317,9 @@ class ConnectTelnyxController(Controller):
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         texml = self._domain_model('connect.telnyx.texml')
         app = texml.browse(texml_id).exists()
-        if not app:
+        if not app or (app.code_type == 'model_method' and app.method == 'route_call'
+                       and app.model in ('connect.telnyx.domain', 'connect.telnyx.number')
+                       and not self._valid_leg_form()):
             return self._texml_response('<Response><Hangup/></Response>')
         res = app.render(request.httprequest.form.to_dict())
         return self._texml_response(res)
@@ -332,10 +348,20 @@ class ConnectTelnyxController(Controller):
             return ''
         if self._domain_model('connect.telnyx.sms.consent')._receive(data):
             return ''
-        if data.get('event_type') == 'message.received' and self._domain_model(
-                'connect.call')._receive_telnyx_photos(data.get('payload')):
-            return ''
         message = self._domain_model('connect.message')
+        if data.get('event_type') == 'message.received':
+            payload = data['payload']
+            if (payload.get('direction', 'inbound') != 'inbound'
+                    or payload.get('record_type', 'message') != 'message'
+                    or (payload.get('type') is not None and not isinstance(payload['type'], str))):
+                return ''
+            # Use the inbox classifier, but normalize only the private route's copy.
+            if message._telnyx_message_type(payload) == 'mms':
+                photos = dict(payload, type='MMS')
+                if isinstance(photos.get('to'), dict):
+                    photos['to'] = [photos['to']]
+                if self._domain_model('connect.call')._receive_telnyx_photos(photos):
+                    return ''
         res = message._telnyx_receive(event)
         return f'{res}'
 
@@ -365,8 +391,9 @@ class ConnectTelnyxController(Controller):
                         'conversation_id', 'assistant_id'):
                 if part.get(key) is not None and not isinstance(part[key], str):
                     return None
-            if part.get('conversation_id') and not IDENTIFIER.fullmatch(part['conversation_id']):
-                return None
+            for key in ('conversation_id', 'telnyx_conversation_id'):
+                if part.get(key) and not IDENTIFIER.fullmatch(part[key]):
+                    return None
             for key in ('results', 'insights'):
                 if part.get(key) is not None and not isinstance(part[key], list):
                     return None

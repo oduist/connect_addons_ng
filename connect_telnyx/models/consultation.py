@@ -19,6 +19,14 @@ CODE = re.compile(r'\*97\*([0-9]{15})')
 IDLE = ('failed', 'ended', 'canceled')
 
 
+def complete_participants(result):
+    """A partial roster cannot prove that a participant is alone."""
+    if (isinstance(result, dict) and not result.get('errors') and not result.get('next_page_uri')
+            and not result.get('previous_page_uri') and isinstance(result.get('participants'), list)):
+        return result['participants']
+    return None
+
+
 class ConsultUser(models.Model):
     _inherit = 'connect.user'
 
@@ -379,12 +387,15 @@ class ConsultChannel(models.Model):
                 account = settings._ensure_telnyx_account_sid()
                 path = (f'texml/Accounts/{quote(account, safe="")}/Conferences/'
                         f'{quote(sid, safe="")}/Participants')
-                parties = settings._telnyx_api_request('GET', path, timeout=4).get('participants') or []
+                result = settings._telnyx_api_request('GET', path, timeout=4)
+                members = complete_participants(result)
+                if members and all(isinstance(item, dict) and isinstance(item.get('call_sid'), str)
+                                   and item.get('conference_sid') == sid for item in members):
+                    parties = members
             except UserError:
                 _logger.warning('Unable to verify conference for channel %s', self.id)
-        live = {item.get('call_sid') for item in parties if item.get('status') == 'connected'
-                and item.get('conference_sid') == sid}
-        if live == {self.parent_channel.sid, self.telnyx_consult_peer.sid}:
+        live = {item['call_sid'] for item in parties if item.get('status') == 'connected'}
+        if len(parties) == 2 and live == {self.parent_channel.sid, self.telnyx_consult_peer.sid}:
             self.write({'telnyx_consult_stage': 'connected', 'telnyx_forward_status': 'answered'})
         elif (len(parties) == 1 and live == {self.telnyx_consult_peer.sid}
               and self._active_operator()):

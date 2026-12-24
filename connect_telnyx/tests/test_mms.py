@@ -123,6 +123,21 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.assertTrue(all(u.startswith('https://odoo.example.test/telnyx/media/mms/')
                             for u in self.writes[0]['media_urls']))
 
+    def test_queued_files_recheck_destination_and_consent_before_submission(self):
+        from .common import receive_subscription
+
+        phone = '+12025550137'
+        row = self.Messages._queue_mms(phone, self.number.phone_number, False, 'Photos',
+                                       [('image/png', picture())], False, False)
+        base = self.settings.get_param('api_url')
+        with self.assertRaises(UserError):
+            row._submit_mms('+12025550138', row.body, base)
+        receive_subscription(self.env, profile='ordinary-mms', sender=self.number.phone_number)
+        with self.assertRaisesRegex(ValidationError, 'opted out'):
+            row._submit_mms(phone, row.body, base)
+        self.assertFalse(self.writes)
+        self.assertFalse(row.message_sid)
+
     def test_delivery_matches_both_numbers_and_channel_without_changing_inbound_files(self):
         base = {'id': 'mms-confirmation', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',
                 'from': {'phone_number': self.number.phone_number},

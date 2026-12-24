@@ -110,6 +110,9 @@ Connect checks the full list of numbers again when importing routes and
 outgoing caller IDs. Missing pages, duplicate numbers or changes since
 review stop the import. Check the current assignments and open a fresh
 review before retrying.
+If an assignment changed in Mission Control while sync was running, Odoo
+stops before updating numbers. Review the current routes again. Earlier
+changes to other resources may already have reached Telnyx.
 
 If the carrier does not confirm SMS support, sync keeps the existing
 messaging profile. A missing routing application does not mean the SIP

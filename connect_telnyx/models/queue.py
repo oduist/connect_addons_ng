@@ -264,9 +264,6 @@ class Queue(models.Model):
         if self.strategy == 'all' or not users:
             return users
         tried = call.telnyx_queue_step.get('tried', [])
-        fresh = users.filtered(lambda u: u.id not in tried)
-        if fresh:
-            users = fresh
         if self.strategy == 'rotate' and self.last_offered:
             order = self._roster().ids
             if self.last_offered.id in order:
@@ -282,7 +279,9 @@ class Queue(models.Model):
             users = users.sorted(key=lambda u: (u.id in scores, scores.get(u.id)))
         elif self.strategy == 'random':
             users = users.browse(random.sample(users.ids, len(users)))
-        return users
+        # Registration is checked later. An untried but offline agent must
+        # not prevent another round through the reachable agents.
+        return users.sorted(key=lambda user: user.id in tried)
 
     def _check_dispatch_access(self):
         self.ensure_one()
@@ -373,6 +372,10 @@ class Queue(models.Model):
             users = self.env['connect.user'].browse(step['agents']).exists()._telnyx_eligible_for_call(call)
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'),
                                           company=call._telnyx_route_company())
+            if 'phones' in step:
+                # A single SIP flow can include several independent phones.
+                allowed = set(step['phones'])
+                uris = [uri for uri in uris if self._phone_key(uri) in allowed]
             if uris:
                 response.append(adapter._build_dial(
                     base, step['caller'], uris, path, timeout=step['seconds'],
@@ -400,6 +403,9 @@ class Queue(models.Model):
         response.redirect(urljoin(base, path), method='POST')
         return response
 
+    def _phone_key(self, uri):
+        return tools.hmac(self.sudo().env, 'connect.telnyx.queue.phone', uri)
+
     def _dispatch(self, call, request, wait=False):
         now = fields.Datetime.now()
         remaining = int((call.telnyx_queue_deadline - now).total_seconds())
@@ -407,6 +413,7 @@ class Queue(models.Model):
             return self._route_exit(call, 'timeout', request)
         step = dict(call.telnyx_queue_step)
         step.pop('callback', None)
+        step.pop('phones', None)
         requested = step.pop('offer', None)
         target = self.env['connect.user']
         if requested:
@@ -429,9 +436,12 @@ class Queue(models.Model):
                 deadline = monotonic() + REGISTRATION_BUDGET
                 company = call._telnyx_route_company()
                 flows = []
+                phones = []
                 for user in users:
-                    if adapter._get_ring_uris(user, step['caller'], check_registration=True,
-                                              deadline=deadline, selected_flows=flows, company=company):
+                    uris = adapter._get_ring_uris(user, step['caller'], check_registration=True,
+                                                 deadline=deadline, selected_flows=flows, company=company)
+                    if uris:
+                        phones.extend(self._phone_key(uri) for uri in uris)
                         agents |= user
                         if user == target or self.strategy != 'all':
                             break
@@ -441,7 +451,7 @@ class Queue(models.Model):
                     seconds = min(remaining, self.ring_time)
                     agents._set_queue_reservation(call.id, now + timedelta(seconds=seconds + 5))
                     tried = step.get('tried', [])
-                    step.update(agents=agents.ids, seconds=seconds, flows=flows,
+                    step.update(agents=agents.ids, seconds=seconds, flows=flows, phones=phones,
                                 tried=([] if agents[0].id in tried else tried) + agents.ids)
         if not step['agents']:
             step['track'] += 1
