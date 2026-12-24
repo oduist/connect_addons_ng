@@ -19,6 +19,10 @@ Refreshing has no effect on delivery, routing, charge collection or billing.
 4. Download **Usage CSV** for all rows, including units, currency and
    provider update time in UTC. The form shows the first 40 rows.
 
+![Daily calls report with the Twilio usage total, CSV download and Connect ledger comparison](../images/usage-report.png)
+
+*Compare the UTC period and the calls included in each total before investigating a difference.*
+
 ## Interpret the amounts
 
 Count measures events. Usage measures units such as minutes or messages.
@@ -46,7 +50,7 @@ Select a single category, clear **Include subaccounts** and set a label,
 measure, positive absolute value and recurrence in **Usage threshold**.
 Use price for total spending. Verify your callback credentials and public
 URL. **Review threshold** shows the destination. Enable **Allow usage
-threshold changes** under **Twilio Settings → Routing** for the operation,
+threshold changes** under **Twilio → Configuration → Settings → Routing** for the operation,
 then apply the review within 15 minutes. Disable changes again afterwards.
 
 A [UsageTrigger](https://www.twilio.com/docs/usage/api/usage-trigger)
@@ -56,6 +60,10 @@ See the last authenticated firing and observed value on this form.
 Reports do not send customer notifications. Change the label or remove
 the threshold using the same review. To change the category, recurrence
 or threshold amount, remove the original first.
+
+![Monthly usage threshold under review in a usage report](../images/usage-threshold.png)
+
+*A threshold sends an alert. It does not stop calls or cap spending.*
 
 After a lost response use **Find thresholds** to locate the exact UT SID
 and **Load threshold** to verify its configuration. Check the original

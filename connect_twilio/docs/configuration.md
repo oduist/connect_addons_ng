@@ -4,9 +4,9 @@ Open **Connect ▸ Twilio ▸ Configuration ▸ Settings** (Connect Administrato
 only). This standalone form edits the shared `connect.settings` singleton but
 exposes **only** the Twilio fields.
 
-![Twilio Settings form](images/settings.png)
+![Twilio API tab with empty credential fields, region, edge and call options](images/settings.png)
 
-*The Twilio Settings form — credentials, region/edge, account sync and balance.*
+*Preview account checks access. Use Import to review local changes and Routing to compare the callbacks for a single resource.*
 
 !!! note "Set the public API URL first"
     Twilio settings live on the shared `connect.settings` record, which also
@@ -57,7 +57,7 @@ move inbound routes, old messages or existing credentials.
 |-------|---------|-------------|
 | **Auto-sync managed changes** | Off | Publish edits to managed TwiML apps, verified caller ID names and SIP passwords. Upgrades keep the existing choice. |
 | **Fetch Call Prices** | Off | Retrieve the connection cost of each verified Twilio leg after it ends. See [Maintenance](maintenance.md#scheduled-jobs) for retries and limits. |
-| **Verify Twilio Requests** | On | Check the account and signature on Webhooks. Keep enabled. |
+| **Verify Twilio Requests** | On | On the Webhooks tab, keep account and signature checks enabled. |
 
 ## Syncing the Twilio account
 
@@ -76,7 +76,7 @@ separately. Browser phones still require an API key pair.
 
 ### Import into Odoo
 
-1. Open **Twilio → Settings → Import** and select numbers with their DID
+1. Open **Twilio → Configuration → Settings → Import** and select numbers with their DID
    caller IDs, external verified caller IDs, WhatsApp senders, templates
    or all four. Click **Preview import**. The report appears below the
    controls. **Review sender import** on a WhatsApp sender opens the same
@@ -131,7 +131,7 @@ does not send a stop request when it cannot identify the recording safely.
 
 ## Voice controls and answering machine detection
 
-Open **Twilio → Settings → Twilio API → Calls**. Automatic reconciliation
+Open **Twilio → Configuration → Settings → Twilio API → Calls**. Automatic reconciliation
 and answering machine detection are off by default. Keep request verification
 enabled and configure the selected webhook credentials. REST
 access via an API key alone cannot verify incoming requests.

@@ -13,7 +13,7 @@ received late keeps its original start time when the core supports it.
 1. Configure the Account SID, Auth Token, public HTTPS address and signed
    requests. The account must be able to add participants. Keep the
    account and verification settings in place throughout a call.
-2. Open **Twilio → Settings → Conferences** and select **Enable conferences**.
+2. Open **Twilio → Configuration → Settings → Conferences** and select **Enable conferences**.
 3. For incoming calls, open **Twilio → Numbers**, choose **User** as the
    destination, select an operator and check **Use a conference**. This
    flag alone makes no remote number changes. The route rings one enabled
@@ -28,6 +28,10 @@ received late keeps its original start time when the core supports it.
 5. Set **Music URL** to an optional public HTTPS audio file without
    credentials or query parameters. Twilio uses it for waiting and hold.
    A blank value uses the provider's default music.
+
+![Conference routing options for external calls, supervisor participation and recording](../images/conference-routing.png)
+
+*Enabling conferences reveals separate controls for outgoing calls, supervision and recording.*
 
 A running two-party Dial call cannot be converted to this mode. Finish
 active conferences before switching accounts or disabling the feature.

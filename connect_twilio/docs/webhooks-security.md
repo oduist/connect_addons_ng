@@ -2,7 +2,7 @@
 
 ## Public URL requirement
 
-Twilio delivers every voice/message/recording event to Odoo over HTTP webhooks.
+Twilio uses webhooks to send call, message and recording updates to Odoo.
 Your Odoo instance **must be reachable from the internet over HTTPS**. Set the
 core **API URL** (**Connect ▸ Configuration ▸ Settings**) to the public URL —
 Connect builds every webhook URL it pushes to Twilio from this value.
@@ -31,7 +31,9 @@ is `connect.user_connect_webhook`.
 | `POST /twilio/webhook/usage` | Signed UsageTrigger delivery to a matching administrator report. |
 | `POST /twilio/webhook/link_event` | Signed JSON event for a tracked Messaging Service link. |
 | `POST /twilio/webhook/batch_transcription` | Signed JSON update for a matched transcription job. |
-| `POST /twilio/webhook/message` | Incoming SMS / WhatsApp. |
+| `POST /twilio/webhook/live/<session_id>` | Signed live voice callbacks for a specific session, including caption updates. |
+| `POST /twilio/webhook/streams/<stream_id>` | Signed JSON events for the configured Event Streams receiver. |
+| `POST /twilio/webhook/message` | Incoming SMS, MMS, WhatsApp and RCS messages. |
 | `POST /twilio/webhook/message_status` | Message delivery status. |
 | `POST /twilio/webhook/outgoing_callerid` | Caller-ID validation status. |
 | `POST /twilio/webhook/conference/<id>/event` | Signed conference and participant events for the bound account and room name. |
@@ -52,13 +54,17 @@ fail verification. Both message endpoints accept delivery status events.
 
 ## Signature validation
 
-Open **Twilio → Settings → Webhooks**. Keep **Verify Twilio Requests**
+Open **Twilio → Configuration → Settings → Webhooks**. Keep **Verify Twilio Requests**
 enabled. Connect checks the configured account and verifies
 `X-Twilio-Signature` with the Twilio Python SDK. The signed URL includes
 the original query string over HTTPS. The form body is checked separately.
 Keep query parameters distinct from form fields. A failed signature,
 an ambiguous account or another Account SID returns HTTP 403 before
 processing. Voice SDK messages use the raw JSON body with `bodySHA256`.
+
+![Twilio Webhooks tab with request verification enabled and Account Auth Token selected](images/webhook-signing.png)
+
+*Keep verification enabled. Select the signing method configured for this account.*
 
 **Account Auth Token** is the default. For accounts using [Twilio shared
 keys](https://www.twilio.com/docs/usage/webhooks/webhooks-security),
@@ -119,6 +125,9 @@ Model access (`security/access_rules.xml`):
 | `connect.twilio.byoc.route` and `connect.twilio.byoc.target` | — | Full | — |
 | `connect.twilio.number.order` | — | Full | — |
 | `connect.twilio.usage.report` | — | Full | Signed threshold handler only |
+| `connect.twilio.event.stream` and `connect.twilio.stream.event` | Comparison on authorized cards only | Full | Signed event handler only |
+| `connect.twilio.bulk.export` | — | Full | — |
+| `connect.twilio.voice.profile` and `connect.twilio.voice.session` | Live controls on eligible calls only | Full | Signed session handler only |
 
 The **Auth Token** and **API Secret** are additionally protected at the field
 level (`base.group_erp_manager` only) and are never returned to the webhook
@@ -138,6 +147,13 @@ For Voice SDK acknowledgements, preserve the original JSON body and the
 before decoding the message. An active browser subscription and the
 current note identifier are required. Disabling request verification
 disables this route. See [Voice SDK Call Message Events](https://www.twilio.com/docs/voice/sdks/call-message-events).
+
+## Live voice callbacks
+
+[Live voice](admin/live-voice.md) uses a signed form at
+`POST /twilio/webhook/live/<session_id>`. Preserve the original HTTPS URL
+and form data. The endpoint rejects query parameters, disabled verification
+and invalid signatures. Keep caption text out of proxy logs.
 
 ## Recording and voicemail delivery
 
@@ -159,7 +175,7 @@ logging. Unsigned or modified payloads cannot update the message.
 
 ## Account alerts
 
-Use **Twilio Settings → Account alerts** on US1 to check a UTC day or
+Use **Twilio → Configuration → Settings → Account alerts** on US1 to check a UTC day or
 one NO SID in [Monitor Alerts](https://www.twilio.com/docs/usage/monitor-alert).
 Use **Use deprecated account Notifications** only when checking an
 existing [legacy notification](https://www.twilio.com/docs/usage/api/notifications-deprecated).

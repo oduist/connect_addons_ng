@@ -9,7 +9,7 @@ and region. Operators see the sending restriction on their own receipts.
 1. Enable signed Twilio callbacks and route incoming messages and statuses
    to Connect. In [Advanced Opt-Out](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out),
    enable forwarding of opt-out events to the webhook.
-2. Open **Twilio settings → Messages**. Select **Require recorded consent**
+2. Open **Twilio → Configuration → Settings → Messages**. Select **Require recorded consent**
    to require an opt-in for each service, or for the sender on a direct
    route. Without this option, missing records preserve the existing
    delivery policy. A missing record is never proof of consent.
@@ -20,6 +20,10 @@ and region. Operators see the sending restriction on their own receipts.
 4. Review scheduled messages separately. Cancel them on their message
    forms and check the returned state. A [scheduled message](https://www.twilio.com/docs/messaging/features/message-scheduling)
    can stay scheduled after STOP.
+
+![Opted-out recipient with a Twilio hold after a verified STOP message](../images/messaging-consent.png)
+
+*Check the sender or service and the recorded evidence before changing a decision. A scheduled message still needs a separate check.*
 
 A verified STOP on a service blocks the service and the sending address.
 Standard English STOP words are also recognized as exact signed text.
@@ -54,7 +58,7 @@ changes consent. Do not copy private correspondence into evidence fields.
 
 ## Account protection
 
-Open **Twilio settings → Messaging protection** for a US1 account.
+Open **Twilio → Configuration → Settings → Messaging protection** for a US1 account.
 Select a feature and choose **Review**. Leave the country empty to read
 all [SMS Geo Permissions](https://www.twilio.com/docs/messaging/guides/sms-geo-permissions).
 Change one country at a time. Review inheritance separately for subaccounts.

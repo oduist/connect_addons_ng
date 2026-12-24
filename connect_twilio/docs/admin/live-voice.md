@@ -23,8 +23,12 @@ audio server or enable automatic post-call summaries.
    Use product names as phrase hints. For a multilingual call check
    whether your provider supports `multi`. Interim text may change.
 5. Enable the profile, then enable **Allow live voice processing** in
-   **Twilio settings → Live voice**. A change of account or region turns
+   **Twilio → Configuration → Settings → Live voice**. A change of account or region turns
    off new starts. Stop active sessions before changing credentials.
+
+![Live captions profile with track, language, authorized agents and approval reference](../images/live-captions-profile.png)
+
+*Start with Live captions to read speech in the call card. This option needs no separate audio receiver.*
 
 ## Optional audio recipients
 

@@ -30,6 +30,10 @@ generated label prefix must still match. Check the console for a changed
 address, renamed resource or additional subscription. Never reuse the
 destination of another database.
 
+![Event Streams destination with signed events enabled and an event type under review](../images/event-stream.png)
+
+*Check the receiver and schema version before adding an event type.*
+
 ## Event selection
 
 | Selection | Version used by the preset |
@@ -54,6 +58,10 @@ resource and applies the normal status and access checks. Use the existing
 SID recovery workflow if no matching record exists. Check multiple
 matches manually. No replay or customer communication is triggered by
 an event.
+
+![Stream event comparing a delivered message with a sent status in Odoo](../images/stream-comparison.png)
+
+*This delivery event arrived 76 seconds after it occurred. Compare the message again before refreshing it from Twilio.*
 
 [Duplicates and retries](https://www.twilio.com/docs/events/event-delivery-and-duplication)
 are expected. The journal stores identifiers and status information,
