@@ -47,6 +47,11 @@ class Listing(HTMLParser):
 
 
 def check(module, manifest):
+    price = manifest.get("price")
+    if type(price) not in (int, float) or price != 0:
+        raise ValueError("set the manifest price explicitly to 0")
+    if manifest.get("currency") != "EUR":
+        raise ValueError("set the manifest currency explicitly to EUR")
     folder = module / "static/description"
     if manifest.get("images") != ["static/description/banner.png"]:
         raise ValueError("set the manifest preview to banner.png")

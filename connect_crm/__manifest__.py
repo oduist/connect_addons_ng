@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Match calls to opportunities, capture new leads and track campaign numbers',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'crm', 'utm'],
     'data': [
         'security/webhook.xml',

@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Telnyx Calendar',
     'version': '20.0.1.1.0',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Book, move and cancel appointments during Telnyx assistant calls',
     'depends': ['connect_telnyx', 'calendar'],

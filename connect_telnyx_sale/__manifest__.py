@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Telnyx Sales',
     'version': '20.0.1.1.7',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Check catalog prices, approve order status by phone and review sent quotations',
     'depends': ['connect_telnyx', 'sale'],

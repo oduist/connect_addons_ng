@@ -5,6 +5,8 @@
     'category': 'Phone',
     'summary': 'Search the installed Connect guides inside Odoo',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'maintainer': 'Oduist',
     'support': 'support@oduist.com',
     'license': 'Other proprietary',

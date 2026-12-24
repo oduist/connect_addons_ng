@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Pipecat',
     'version': '20.0.1.0.2',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Combine speech, language and voice models for a FreeSWITCH agent',
     'depends': ['connect', 'connect_freeswitch'],

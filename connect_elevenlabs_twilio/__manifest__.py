@@ -2,6 +2,8 @@
     'name': 'Oduist Connect ElevenLabs for Twilio',
     'version': '20.0.2.0.0',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Route Twilio calls to ElevenLabs agents and transfer callers to staff',

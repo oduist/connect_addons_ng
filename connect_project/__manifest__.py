@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Match customer calls to open tasks and projects',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'project'],
     'data': [
         'security/webhook.xml',

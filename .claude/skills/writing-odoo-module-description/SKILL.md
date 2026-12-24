@@ -32,6 +32,8 @@ When the real UI is unavailable, substitute a clearly marked worked example such
 
 ## Generate the two images
 
+Set `'price': 0` and `'currency': 'EUR'` in every public module manifest, following `connect/__manifest__.py`. The listing checker also runs before publication. It rejects missing values, boolean or string prices, nonzero prices and any currency other than EUR.
+
 From the repository root, install the locked portal dependencies if needed. The script uses Node, Python 3, Perl, the portal’s cloc and sharp packages and its source statistics function.
 
 ```sh

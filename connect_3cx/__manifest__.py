@@ -2,6 +2,8 @@
     'name': 'Oduist Connect 3CX',
     'version': '20.0.1.0.2',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Match callers, journal calls and dial contacts through 3CX V20',
     'depends': ['connect', 'web'],

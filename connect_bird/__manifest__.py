@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Bird',
     'version': '20.0.1.0.2',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Send SMS and WhatsApp templates, track replies and call through Bird',
     'depends': ['connect'],

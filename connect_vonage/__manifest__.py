@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Vonage',
     'version': '20.0.1.1.4',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Build Vonage voice menus, answer browser calls and track SMS delivery',
     'depends': ['connect'],

@@ -2,6 +2,8 @@
     'name': 'Oduist Connect CRM Twilio Bridge',
     'version': '20.0.1.2.0',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Route incoming Twilio messages to Odoo leads by sender number',
     'depends': ['connect_crm', 'connect_twilio'],

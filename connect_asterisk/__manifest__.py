@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Asterisk',
     'version': '20.0.2.2.1',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Connect Asterisk, FreePBX or Issabel to contacts, calls and recordings',
     'depends': ['connect', 'web'],
