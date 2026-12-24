@@ -237,6 +237,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
         for suffix in ('', '/odoo', '/odoo/'):
             base = 'https://odoo.example.test' + suffix
             set_system_param(self.env, 'connect.api_url', base)
+            self.settings.invalidate_model(['api_url'])
             set_system_param(self.env, 'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
             guest = self.guest.copy({'ticket': 'prefix', 'connection': CONNECTION, 'sip_username': 'guest-A'})
             with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}) as api:
