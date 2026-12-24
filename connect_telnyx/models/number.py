@@ -48,7 +48,7 @@ class Number(models.Model):
     callflow = fields.Many2one('connect.telnyx.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
-    sid = fields.Char()
+    sid = fields.Char(copy=False)
     texml = fields.Many2one(
         'connect.telnyx.texml', string='TeXML', ondelete='set null'
     )
@@ -196,6 +196,8 @@ class Number(models.Model):
                                       'before enabling noise suppression.')
 
     def write(self, vals):
+        if 'phone_number' in vals and any(rec.sid and rec.phone_number != vals['phone_number'] for rec in self):
+            raise ValidationError('Configure the other Telnyx number separately. This number is already synced.')
         if ('routing_company_id' in vals and not self.env.su
                 and self.sudo().routing_company_id - self.env.companies):
             raise AccessError('Activate the current inbound company before changing its assignment.')

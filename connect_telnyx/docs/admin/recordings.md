@@ -11,6 +11,10 @@ In **Telnyx → Settings → Telnyx API → Calls**, set **Conversation recordin
 | Mandatory | Requests automatic recording when a generated Dial connects. Employees cannot stop it. |
 | Operator choice | An employee can start and stop recording on their own active web phone. No automatic start. |
 
+After a transfer, a recording of the main line with no explicit owner
+stays unassigned. The first employee to answer does not automatically
+receive access. Recordings of individual lines retain their owners.
+
 For manual operation configure the API URL, account SID, verified webhooks
 and authorize the database under **Review and sync account**. A browser
 callback must target the web phone. For outbound calls the remote Dial
@@ -82,7 +86,8 @@ calls and historical imports are excluded.
 Disable the archive before changing the destination. Existing copies keep
 their own bucket and generation. **Remove cloud copy** removes just that
 generation. Retry a failed removal once access is restored. The Telnyx
-original and Odoo history are retained. The provider's retention settings,
+original and Odoo history are retained. An open player can continue from
+the original if it is still available. The provider's retention settings,
 bucket versioning, soft delete and lifecycle rules still apply.
 
 For archived recordings Connect's **Delete recording after transcription**

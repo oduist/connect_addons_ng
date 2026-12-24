@@ -208,6 +208,32 @@ class TestTelnyxWebhookSignature(HttpCase):
                 inbox.reset_mock()
             photos.assert_not_called()
 
+    def test_open_player_after_manual_archive_removal(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.env['connect.settings']._telnyx_installation_key())
+        user = self.connect_user.user
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        user.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'sid': 'manual-removal', 'telnyx_recording_id': 'manual-removal', 'called_user': user.id,
+        })
+        original = f'/connect/recording/{recording.id}'
+        recording.with_context(skip_transcription=True).media_url = original
+        recording._archive_write('stored', {'mime': 'audio/mpeg', 'generation': '123'})
+        player = recording._get_media_src(False)
+        self.authenticate(user.login, user.login)
+        with patch('odoo.addons.connect_telnyx.models.gcs.read', return_value=b'ID3abcdef') as read:
+            first = self.url_open(player, headers={'Range': 'bytes=0-2'}, allow_redirects=False)
+            self.assertEqual(first.status_code, 206)
+            self.assertEqual(first.content, b'ID3')
+            recording._archive_write('removed')
+            retry = self.url_open(player, headers={'Range': 'bytes=3-5'}, allow_redirects=False)
+            self.assertEqual(retry.status_code, 303)
+            self.assertEqual(retry.headers['Location'], original)
+            recording.media_url = False
+            self.assertEqual(self.url_open(player, allow_redirects=False).status_code, 404)
+            read.assert_called_once()
+
     def test_truncated_mms_attachment_is_unavailable(self):
         row = self.env['connect.message'].sudo().create({
             'message_type': 'sms', 'from_number': '+12025550192', 'to_number': '+12025550137',

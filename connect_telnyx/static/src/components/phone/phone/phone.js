@@ -186,6 +186,20 @@ export class Phone extends Component {
         return this.lines.active
     }
 
+    // SDK and peer updates can replace either party before Owl patches the buttons.
+    get guardLineAction() {
+        const active = this.session
+        const other = this.lines.other
+        const remote = this.state.remote
+        return event => {
+            if (active !== this.session || other !== this.lines.other ||
+                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
+                event.preventDefault()
+                event.stopPropagation()
+            }
+        }
+    }
+
     setup() {
         super.setup()
         this.orm = useService('orm')
@@ -382,7 +396,7 @@ export class Phone extends Component {
         if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending ||
             this.state.forwardPending || this.state.switchPending || this.lines.other) return
         const sid = session.call.telnyxIDs?.telnyxCallControlId
-        if (!sid || session.call.direction !== 'inbound' || !phoneNumber) {
+        if (!sid || !session.incoming || !phoneNumber) {
             this.notifyError(_t("Select an employee extension during an incoming call."))
             return
         }
@@ -728,6 +742,7 @@ export class Phone extends Component {
             if (call.state === 'ringing' && call.direction === 'inbound') this._handleIncoming(call)
             return
         }
+        if (line.call !== call && !line.bindRecovery(call)) return
         switch (call.state) {
             case 'held':
                 syncHold(this, line, true)

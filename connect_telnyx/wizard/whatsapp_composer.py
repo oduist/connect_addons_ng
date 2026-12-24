@@ -43,11 +43,14 @@ class TelnyxWhatsappComposer(models.TransientModel):
                     vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
         try:
-            if not phone and res_model and res_id and res_model in self.env:
+            # The phone widget passes the clicked field, which may be a national mobile number.
+            rec = self.env['res.partner']
+            if res_model and res_id and res_model in self.env:
                 rec = self.env[res_model].browse(res_id)
-                phone = rec.phone_sanitized
+                if not phone:
+                    phone = rec.phone_sanitized
             if phone:
-                phone = self.env['res.partner']._phone_format(number=phone)
+                phone = rec._phone_format(number=phone)
         except Exception:
             pass
         if phone:

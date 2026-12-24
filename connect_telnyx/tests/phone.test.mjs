@@ -388,8 +388,9 @@ test('cancelling an outgoing practice call before answer is not a call failure',
     p.practice = true
     p.notification = {add: message => warnings.push(message)}
     p._finishLine = () => {}
-    p.lines.lines.set('practice-1', {incoming: false, accepted: false})
-    p._onTelnyxNotification({type: 'callUpdate', call: {id: 'practice-1', state: 'hangup'}})
+    const call = {id: 'practice-1', state: 'hangup'}
+    p.lines.lines.set(call.id, {call, incoming: false, accepted: false})
+    p._onTelnyxNotification({type: 'callUpdate', call})
     assert.deepEqual(warnings, [])
 })
 
@@ -570,4 +571,109 @@ test('editing the second number during a delayed consultation restores the origi
     assert.deepEqual(dialed, [])
     assert.equal(p.state.switchPending, false)
     assert.equal(p.state.isHeld, false)
+})
+
+test('SDK attach restores controls and audio on the recovered leg and ignores retired callbacks', async () => {
+    const p = phone()
+    global.document = {getElementById: id => ({id})}
+    const session = {calls: {}}
+    const actions = []
+    const original = {id: 'a', options: {}, session, direction: 'outbound', state: 'recovering',
+        muteAudio() { actions.push('old') }, unmuteAudio() { actions.push('old') }}
+    const line = p.lines.attach(original, '123')
+    Object.assign(line, {accepted: true, started: 42, micMuted: true})
+    p._activate(line)
+    const update = call => p._onTelnyxNotification({type: 'callUpdate', call})
+    update(original)
+    const recovered = session.calls.a = {
+        id: 'a', recoveredCallId: 'a', session, state: 'recovering', options: {attach: true},
+        muteAudio() { actions.push('mute') }, unmuteAudio() { actions.push('unmute') },
+        dtmf(key) { actions.push(key) }, hangup() { actions.push('end') },
+    }
+    update(recovered)
+    Object.assign(recovered, {state: 'active', direction: 'inbound', remoteStream: {id: 'new'}})
+    update(recovered)
+    assert.deepEqual(actions, ['mute'])
+    assert.equal(line.audio.srcObject, recovered.remoteStream)
+    assert.equal(line.incoming, false)
+    assert.equal(line.started, 42)
+    original.state = 'destroy'
+    update(original)
+    assert.equal(p.session, line)
+    p._onClickMicrophoneMute()
+    p.sendDTMF('5')
+    p.endCall = () => {}
+    p._disconnect(line)
+    assert.deepEqual(actions, ['mute', 'unmute', '5', 'end'])
+})
+
+test('a hold reply from a retired peer cannot open a second call after recovery', async () => {
+    const p = phone()
+    global.document = {getElementById: id => ({id})}
+    const line = p.lines.attach({id: 1, options: {}, muteAudio() {}})
+    line.accepted = true
+    p._activate(line)
+    let reply
+    line.call.hold = () => new Promise(resolve => { reply = resolve })
+    const pending = withHeldLine(p, () => assert.fail('dialled without holding the replacement peer'))
+    line.call = {id: 1, state: 'active', muteAudio() {}, unmuteAudio() {}, unhold() { return true }}
+    reply(true)
+    await pending
+    assert.equal(p.state.holdPending, false)
+})
+
+test('a stale decline cannot reject the replacement caller before Owl repaints', () => {
+    const p = phone()
+    const dismissed = []
+    p.lines.active = {number: '100'}
+    p.lines.lines.set(2, {number: '200'})
+    const click = guard => {
+        const event = new Event('click', {cancelable: true})
+        guard(event)
+        if (!event.cancelBubble) dismissed.push(p.lines.other.number)
+    }
+    const before = p.guardLineAction
+    p.lines.lines.set(2, {number: '300'})
+    click(before)
+    assert.deepEqual(dismissed, [])
+    click(p.guardLineAction)
+    assert.deepEqual(dismissed, ['300'])
+})
+
+test('remote controls ignore a replacement line but survive identical heartbeats', () => {
+    const p = phone()
+    p.state.remote = {id: 'first', otherId: 'second'}
+    const guard = p.guardLineAction
+    const blocked = () => {
+        const event = new Event('click', {cancelable: true})
+        guard(event)
+        return event.defaultPrevented
+    }
+    p.state.remote = {...p.state.remote}
+    assert.equal(blocked(), false)
+    p.state.remote = {id: 'first', otherId: 'third'}
+    assert.equal(blocked(), true)
+    p.state.remote = {id: 'second'}
+    assert.equal(blocked(), true)
+})
+
+test('agenda calls and edits never follow selection to another activity during a refresh', async () => {
+    const Agenda = component('agenda/agenda', 'CallAgenda', {
+        Dialog: class {}, registry: {category: () => ({add() {}})},
+    })
+    const requests = []
+    const shown = {id: 1, revision: 'original'}
+    const selected = {id: 2, revision: 'next'}
+    const agenda = Object.assign(Object.create(Agenda.prototype), {
+        state: {rows: [selected], selected: 2, drafts: {2: {}}, method: 'client'},
+        orm: {async call(_, method, args) { requests.push([method, ...args]) }},
+        notify: {add() {}}, watchCall() {}, async load() {},
+    })
+    for (const command of ['call', 'reschedule', 'finish']) {
+        await agenda.change(command, shown)
+    }
+    await agenda.change('call', {...selected, revision: 'before-number-change'})
+    assert.deepEqual(requests, [])
+    await agenda.change('call', selected)
+    assert.deepEqual(requests, [['telnyx_agenda_call', 2, 'next', 'client']])
 })

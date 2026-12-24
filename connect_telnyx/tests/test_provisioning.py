@@ -64,6 +64,25 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual((user.telnyx_client_credential_sid, user.telnyx_client_username),
                          ('web', 'web-user'))
 
+    def test_next_sync_recovers_missing_phone_without_replacing_working_login(self):
+        user = self._create_web_phone_user(
+            'recover_desk', telnyx_client_credential_sid='working-web', telnyx_sip_enabled=True)
+        self.connections.list.return_value = [SimpleNamespace(id=self.domain.sid)]
+        credentials = self.client.with_options.return_value.telephony_credentials
+        credentials.create.side_effect = [
+            ValidationError('Temporary failure'),
+            Mock(data=SimpleNamespace(id='desk', sip_username='desk-user', sip_password='fresh')),
+        ]
+        self.domain._create_user_credentials_for_domain(self.client)
+        self.assertFalse(user.telnyx_sip_credential_sid)
+        with patch.object(type(self.domain), 'search', return_value=self.domain):
+            self.domain.sync()
+            self.domain.sync()
+        self.assertEqual(user.telnyx_sip_credential_sid, 'desk')
+        self.assertEqual(user.telnyx_client_credential_sid, 'working-web')
+        self.assertEqual(credentials.create.call_count, 2)
+        self.client.telephony_credentials.delete.assert_not_called()
+
     def test_sync_two_live_domains_keeps_their_apps_and_phones(self):
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Second office app', 'code_type': 'model_method', 'model': 'connect.telnyx.domain',

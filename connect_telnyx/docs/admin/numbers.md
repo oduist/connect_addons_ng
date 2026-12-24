@@ -222,6 +222,11 @@ If a number leaves the account outside Odoo, sync keeps its caller ID
 in the archive when scheduled events still reference it. Sync removes
 employee assignments, default status and reputation data across companies.
 If the number returns, review the caller ID and assign it again.
+This also applies if the same digits return with a new Telnyx ID between
+syncs. Select another number instead of editing the digits on a synced
+record. Releasing a number removes an unused manual caller ID for it.
+If another company now routes the number, use its current configuration
+instead of the previous company's order.
 
 A paused number stays paused even when calls arrive through an older SIP
 application with a matching extension. Dial star codes such as `*55` exactly.

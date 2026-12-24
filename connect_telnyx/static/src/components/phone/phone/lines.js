@@ -29,7 +29,18 @@ export class TelnyxLine {
     }
 
     get incoming() {
-        return this.call.direction === 'inbound'
+        return this.originalIncoming ?? (this.call.direction === 'inbound')
+    }
+
+    // Attach replaces the SDK object under the same ID. The SDK answers
+    // even an originally outbound leg, so retain its routing direction.
+    bindRecovery(call) {
+        if (!call.session || call.session !== this.call.session ||
+            call.recoveredCallId !== this.call.id || call.session.calls?.[this.call.id] !== call) return false
+        this.originalIncoming = this.incoming
+        this.call = call
+        call.options.remoteElement = this.audio.id
+        return true
     }
 
     get sid() {

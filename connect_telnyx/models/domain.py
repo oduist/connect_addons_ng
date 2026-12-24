@@ -356,6 +356,10 @@ class Domain(models.Model):
             odoo_domain = self.search([("sid", "=", sid)])
             if odoo_domain:
                 odoo_domain.update_telnyx_domain(client)
+                # A previous sync may have created the connection but failed
+                # to issue one of its phones. A 404 replacement already did this.
+                if odoo_domain.sid == sid:
+                    odoo_domain._create_user_credentials_for_domain(client)
 
     @api.model
     @api.private

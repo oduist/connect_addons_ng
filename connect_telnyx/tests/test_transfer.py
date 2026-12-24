@@ -67,6 +67,38 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertTrue(dial.get('action').endswith(f'/transfer/{self.child.id}'))
         self.assertEqual(self.child.telnyx_forward_to, '8250')
 
+    def test_parent_recording_after_transfer_is_not_shared_with_previous_operator(self):
+        recordings = self.env['connect.recording']
+        self.target.record_calls = True
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send, \
+                patch.object(type(recordings), '_queue_telnyx_archive'):
+            self.transfer()
+            dial = ElementTree.fromstring(send.call_args.kwargs['payload']['Texml']).find('Dial')
+            self.assertTrue(dial.get('recordingStatusCallback').endswith('/recordingstatus'))
+            self.child.status = 'completed'
+            self.channels._telnyx_transfer_result(self.child.id, {
+                'CallSid': self.parent.sid, 'DialCallStatus': 'completed'})
+            receipt = {'CallSid': self.parent.sid, 'RecordingSid': 'v3:forwarded-recording',
+                       'RecordingStatus': 'completed'}
+            recordings._on_telnyx_recording_status(receipt)
+            recording = self.call.recording_ids
+            self.assertEqual(recording.channel, self.parent)
+            self.assertFalse(recording.called_user)
+            self.assertFalse(recording.with_user(self.operator.user).has_access('read'))
+            self.call._on_telnyx_call_status({
+                'CallSid': 'v3:late-recipient', 'ParentCallSid': self.parent.sid,
+                'Direction': 'inbound', 'CallStatus': 'completed', 'From': self.call.caller,
+                'To': self.target._telnyx_credential_uri(self.target.telnyx_client_username)})
+            recordings._on_telnyx_recording_status(receipt)
+            self.assertEqual(self.call.recording_ids, recording)
+            self.assertFalse(recording.called_user)
+            recordings._on_telnyx_recording_status(dict(
+                receipt, CallSid='v3:late-recipient', RecordingSid='v3:recipient-recording'))
+            direct = self.call.recording_ids - recording
+            self.assertEqual(direct.called_user, self.target.user)
+            self.assertTrue(direct.with_user(self.target.user).has_access('read'))
+            self.assertFalse(direct.with_user(self.operator.user).has_access('read'))
+
     def test_unavailable_stale_and_external_targets(self):
         with patch.object(type(self.settings), '_telnyx_api_request') as send:
             with self.assertRaises(UserError):

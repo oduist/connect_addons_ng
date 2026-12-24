@@ -87,7 +87,9 @@ lead time, due date, original appointment time, state and provider ID.
 These fields are protected against writes and RPC context defaults.
 
 A pending reminder moves or cancels in the booking transaction.
-A signed STOP withdraws it even between claim and dispatch. A one-minute
+A signed STOP withdraws it even between claim and dispatch. Calendar extends
+`_has_pending_sms` so a delayed STOP on the original profile still withdraws
+a scheduled or claimed reminder after the sender changes profiles. A one-minute
 job claims due rows using SKIP LOCKED, commits a review state and checks
 the claim under lock in a new transaction. A ten-minute grace period and
 configuration checks bound dispatch. An ambiguous send stays in review.

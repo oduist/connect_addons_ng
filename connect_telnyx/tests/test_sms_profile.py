@@ -355,6 +355,19 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                 receipt.action_retry()
         self.assertFalse(self.writes)
 
+    def test_delayed_inbound_keeps_the_original_profile_mask_after_switch(self):
+        profile = self.open()
+        profile.mask_local = True
+        self.settings.set_param('telnyx_messaging_profile_id', 'replacement')
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            self.webhook._telnyx_receive({'data': {'event_type': 'message.received', 'payload': self.inbox}})
+            lookup.assert_not_called()
+        receipt = self.Messages.sudo().search([('message_sid', '=', self.inbox['id'])]).ensure_one()
+        self.assertTrue(receipt.telnyx_masked)
+        self.assertEqual(receipt.telnyx_sms_profile_sid, profile.profile_sid)
+        self.assertEqual(receipt.from_number, '+1202555****')
+        self.assertFalse(receipt.body or receipt.partner or receipt.res_id)
+
     def test_carrier_redacted_inbound_never_creates_a_contact_even_before_review(self):
         self.inbox['from']['phone_number'] = '+1202555****'
         with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:

@@ -24,7 +24,8 @@ to submit new WhatsApp templates for approval.
 
 The WhatsApp button next to a phone number saves the form before opening
 the composer. If the form has errors, correct them and click the button
-again. Your edits stay on the form.
+again. Your edits stay on the form. When you select a local mobile
+number, Odoo uses the contact's country to determine the calling code.
 
 When you reply in the same channel from a document, Odoo selects the
 WhatsApp number or RCS agent that received the message. If that line is
@@ -41,7 +42,9 @@ even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
    Use **Refresh** to see up to 30 recent messages. Chats managed by an
-   archived assistant are hidden.
+   archived assistant are hidden. If Odoo cannot verify one profile, you
+   can still work with verified chats on other profiles. If no chats can
+   be verified, ask your administrator to check the profiles.
    If another chat is reassigned during a refresh, your current draft stays
    open. Losing access to the current chat clears its draft.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.

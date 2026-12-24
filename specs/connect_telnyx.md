@@ -108,8 +108,9 @@ For knowledge, briefings, service photos and the Calendar and Sale bridges,
 A failed aggregate result requires a matching failed child, a unique live
 root with the current call SID and no answering employee. Each tool still
 checks its own assignment and conversation state.
-On incoming calls, an in-progress child Dial or a recorded answering user
-blocks late voice tools on either leg before the end event. Ringing and
+On incoming calls, an in-progress or completed child Dial or a recorded
+answering user blocks late voice tools on either leg before the end event.
+The Dial result is sufficient even without a matching employee. Ringing and
 failed attempts do not count as a handoff. The AI call wizard rechecks
 the active caller ID before submission. A `request_employee` webhook in
 either version prevents traffic splitting.
@@ -548,6 +549,10 @@ unique constraint on `message_sid` is required (ADR-032).
 
 Normalize native WhatsApp `to`, `body.from` and nested text before checking
 assistant ownership. Ignore edits, revocations and conflicting senders.
+The most recent eligible outbound message determines the thread. A keypad
+send without a document stops the search for older documents. Link the
+first inbound message to a contact created by the routing rule. Format a
+clicked WhatsApp phone field using the record's country.
 If the related model or record disappeared, use normal inbound routing
 and keep later delivery failures in the ledger without posting to chatter.
 For same-channel chatter replies, resolve the receiving WhatsApp number
@@ -569,7 +574,11 @@ transaction retry loop (ADR-095).
 
 Exclude messages with a Twilio `account_sid` from Telnyx document matching
 and the WhatsApp reply window when the field exists. Legacy rows without a
-provider marker remain eligible.
+provider marker remain eligible. Apply local masking to delayed inbound
+SMS/MMS when the reported profile still has a private policy. After a
+profile change, accept a verified STOP for pending work on the original
+profile via `_has_pending_sms`. Never use an old profile's START to grant
+permission on the new profile.
 
 Validate SDK receipts for SMS, WhatsApp and RCS before recording the
 provider ID, messaging profile and reported status. A queued submission
@@ -645,6 +654,10 @@ username and password and accepts neither on create nor on update, so a
 rotation creates and validates a new login before revoking the old one.
 Disable SDK retries for credential creation. Check for absence after a lost
 DELETE response and attempt to revoke the unused replacement on failure.
+Duplicating a PBX user omits Telnyx credentials. Reassigning the login
+rotates enabled credentials and revokes disabled ones with automatic sync.
+Manual sync clears them locally. Domain sync retries missing credentials
+even when the domain already exists.
 Only `connect.group_admin` can rotate credentials. `telnyx_render()` +
 `telnyx_render_sip/client/voicemail` (user_callflow chain, TeXML
 `<Dial><Sip>`; user greeting/voicemail `<Say>` carries
@@ -726,6 +739,9 @@ An answered queue Dial takes precedence over late failed siblings in
 the final call result. Reconcile the winner by exact Dial SID. An early
 parent recording can inherit the sole answering SIP employee on completion
 if there is no conflicting winner, transfer, AI or mailbox ownership.
+After a transfer, a new parent recording without an explicit owner stays
+unassigned even when the first operator is the only connected child so
+far. Direct recordings keep the owner of their own channel.
 The SIP domain applies paused DID routing before extension fallback and
 resolves leading-star extensions by exact match only.
 
@@ -782,6 +798,11 @@ and company-dependent reputation data. Verified reuse of the same E.164
 number reactivates the existing row without restoring assignments. New
 submissions recheck activity. Reconciliation and cancellation use the
 saved event identity (ADR-072).
+Replacement of a carrier ID between inventory reads clears the same
+assignments and reputation data. Prevent changing the digits on synced
+DIDs and caller IDs. Duplicates omit the carrier ID. Release also removes
+an unused manual caller ID with matching digits. Reject order changes
+after a number moves to another routing company.
 
 The admin-only `reputation.py` extension (ADR-072) reads
 `GET reputation/numbers` filtered by the exact US caller ID. It uses the
@@ -1370,6 +1391,10 @@ call and swapping lines on the SDK hold result. Hangup, delayed identity
 lookups and duplicate destroy events affect only their originating line.
 A rejected waiting call leaves the current speaker connected. A third
 offer is declined. Removing an active line resumes the survivor.
+On SDK recovery, bind the replacement call from the same session to the
+original line and audio element, preserving its direction. Ignore old
+callbacks and pending hold results. Controls must still refer to the
+displayed lines when the operator acts, including in another tab.
 
 ### Live supervision (ADR-093)
 
@@ -1697,6 +1722,9 @@ directory failure leaves manual dialing available.
 
 ### Operator agenda and manual logging (ADR-075)
 
+Call, reschedule, finish and task creation capture the displayed activity.
+Ignore actions from a stale row between a refresh and the next render.
+
 `connect.user.telnyx_agenda` filters active phone-call activities by
 assignee and permitted source documents before counting or paginating.
 `telnyx_agenda_reschedule`, `telnyx_agenda_call` and
@@ -1939,6 +1967,8 @@ is missing, failed or pending, retain the archive and the Odoo recording.
 GET `/telnyx/recording/<id>/audio` first searches as the employee. The
 private response supports byte ranges and bypasses caches. A failed
 archive read falls back to the existing protected provider endpoint.
+After manual removal, the previous player URL redirects there with HTTP
+303 if the original media reference remains and returns 404 otherwise.
 Transcription uses the same verified bytes via the core media hook.
 Telnyx continues to own the original.
 
@@ -2454,7 +2484,9 @@ List at most 50 recent conversations per selected address. Require matched
 assistant, native channel, agent address, E.164 customer, inactivity window
 and any declared profile. Compare the detail with a fresh filtered list.
 Only one live match can be opened. **My Chats** skips assignments for
-archived assistants before fetching their conversations. Expose up to 30
+archived assistants before fetching their conversations. If one profile
+fails verification, show only verified assignments from other profiles.
+Report the verification error if none can be shown. Expose up to 30
 plain customer, assistant or operator turns. Read at most three pages of
 50 messages. Compare the first and last pages by timestamp, then use the
 two adjacent pages at the most recent end of the history. Skip tools,

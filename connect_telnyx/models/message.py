@@ -230,9 +230,14 @@ class ConnectMessage(models.Model):
         if values.get('message_type') not in ('sms', 'mms'):
             return False
         phone = values.get('from_number')
-        profile = self.env['connect.telnyx.sms.profile']._current()
+        profiles = self.env['connect.telnyx.sms.profile']
+        profile = profiles._current()
         if not profile._private() and not (isinstance(phone, str) and '*' in phone):
-            return False
+            # A delayed webhook can still belong to a previously masked profile.
+            sid = payload.get('messaging_profile_id')
+            if (not isinstance(sid, str) or not sid or sid == profile.profile_sid
+                    or not profiles.sudo().search([('profile_sid', '=', sid)], limit=1)._private()):
+                return False
         if values.get('message_sid') and values.get('to_number'):
             self._create_telnyx_inbound({
                 'from_number': masked(phone), 'to_number': values['to_number'],
@@ -437,12 +442,11 @@ class ConnectMessage(models.Model):
                         ('has_error', '=', False),
                         ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
                          else (values['message_type'],)),
-                        ('res_model', '!=', False), ('res_id', '!=', False),
                     ] + self._telnyx_history_domain() + ([('telnyx_sms_profile_sid', '=', profile)] if profile else []),
                     order='create_date desc, id desc',
                     limit=1,
                 )
-                # A related app may have been uninstalled since the outbound message.
+                # A keypad send has no document. Never skip it to find an older thread.
                 target_msg = last_message if last_message and last_message._telnyx_document_exists() else False
                 if target_msg:
                     values.update(res_model=target_msg.res_model, res_id=target_msg.res_id)
@@ -488,12 +492,11 @@ class ConnectMessage(models.Model):
                                     message, default_values=defaults
                                 )
                             )
-                            target_msg.write(
-                                {
-                                    'res_model': dest_model,
-                                    'res_id': new_rec.id,
-                                }
-                            )
+                            links = {'res_model': dest_model, 'res_id': new_rec.id}
+                            if dest_model == 'res.partner':
+                                partner = new_rec
+                                links['partner'] = partner.id
+                            target_msg.write(links)
                         except Exception as e:
                             logger.warning(
                                 'create_record_from_message failed for %s: %s',

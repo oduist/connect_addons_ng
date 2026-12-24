@@ -210,7 +210,8 @@ class OrderLifecycle(models.Model):
             '&', ('order_id.mode', '=', 'purchase'), ('reserved_phone', '=', number.phone_number),
         ]).write({'number_id': number.id, 'reserved_phone': False})
         self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'carrier_status': 'deleted'})
-        cid = self.env[CALLER].sudo().search([('number', '=', number.phone_number), ('sid', '=', self.carrier_id)])
+        cid = self.env[CALLER].sudo().search([
+            ('number', '=', number.phone_number), ('sid', 'in', [False, self.carrier_id])])
         if cid and not cid.callerid_users and not cid.is_default:
             cid.unlink()
         self._change(state='succeeded', carrier_status='deleted', next_check=False)
@@ -378,6 +379,8 @@ class OrderNumber(models.Model):
         if not number or number.phone_number != self.phone or number._release_pending():
             raise UserError('Review the linked number before making changes.')
         number._lock_number()
+        if number.routing_company_id and number.routing_company_id != self.company_id:
+            raise UserError('This number is now assigned to another company.')
         remote = _get_number(settings, number.sid, self.phone)
         return settings, number, remote
 

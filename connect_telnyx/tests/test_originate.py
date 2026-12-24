@@ -64,6 +64,15 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         self._originate(captured)
         self.assertEqual(captured['RecordingRedaction'], 'pci,pii,phi')
 
+    def test_personal_number_used_for_both_callback_and_external_dial(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550001235', 'friendly_name': 'Personal', 'sid': 'personal-did'})
+        self.caller.telnyx_outgoing_callerid = caller
+        captured = {}
+        self._originate(captured)
+        self.assertEqual(captured['From'], caller.number)
+        self.assertIn(f'callerId="{caller.number}"', captured['Texml'])
+
     def test_originate_sends_the_application_sid(self):
         captured = {}
         self._originate(captured)

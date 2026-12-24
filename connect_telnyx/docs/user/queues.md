@@ -65,6 +65,9 @@ Schedule a **Call** activity on a contact or supported business document.
 Open **Telnyx → Call Agenda**, or use the calendar button on the web
 phone. Search by activity, document, contact or number. Choose **Overdue**,
 **Today** or **Upcoming** to focus on a deadline.
+If a refresh changes the selected activity just as you click, check the
+updated selection and try again. Your click cannot start a call or save
+a change on the newly selected activity.
 
 1. Select the activity. Click the document name to check the details.
 2. Check the number and select a phone. Click **Call** and answer the

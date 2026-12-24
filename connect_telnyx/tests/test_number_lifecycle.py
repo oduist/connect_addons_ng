@@ -182,6 +182,43 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertFalse(caller.with_company(other).reputation_request)
         self.assertEqual(event.caller_id, caller)
 
+    def test_carrier_replaced_between_syncs_retires_assignments(self):
+        event = self._scheduled_sender()
+        caller = event.caller_id
+        employee = self._create_web_phone_user('former_assignment', telnyx_outgoing_callerid=caller.id)
+        self.env[CALLER].with_user(self.admin).sync()
+        self.assertEqual(event.caller_id, caller)
+        self.assertEqual(caller.sid, self.remote['id'])
+        self.assertTrue(caller.active)
+        self.assertFalse(caller.is_default or employee.telnyx_outgoing_callerid)
+
+    def test_synced_digits_cannot_be_reassigned_by_editing_the_form(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Desk', 'number': self.phone, 'sid': self.number.sid})
+        with self.assertRaises(UserError):
+            caller.number = '+12025550039'
+        with self.assertRaises(UserError):
+            self.number.phone_number = '+12025550039'
+
+    def test_release_removes_manually_created_caller_id(self):
+        caller = self.env[CALLER].create({'friendly_name': 'Manual', 'number': self.phone})
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.assertFalse(caller.exists())
+
+    def test_original_order_cannot_change_another_company_route(self):
+        order = self.purchase()
+        order.line_ids.action_setup()
+        order.line_ids.action_preview()
+        other = self.env['res.company'].create({'name': 'New inbound owner'})
+        self.number.sudo().write({'routing_company_id': other.id})
+        for action in (order.line_ids.action_apply_profile, order.line_ids.action_default_caller):
+            with self.assertRaisesRegex(UserError, 'another company'):
+                action()
+        self.assertFalse(self.updated)
+
     def test_explicit_caller_selection_reuses_departed_sender(self):
         event = self._scheduled_sender()
         self.inventory = []

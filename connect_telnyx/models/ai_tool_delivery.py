@@ -28,11 +28,10 @@ class Assistant(models.Model):
                 or leg.call._telnyx_ai_closed()
                 or not self._messaging_call_allowed(leg.call)):
             return calls
-        # The inbound leg can stay live after Dial answers. The ledger only
-        # records answered_user on completion. Private keypad invitations
-        # and consultation calls are separate from this call's Dial legs.
+        # A completed Dial still proves an answer even if the SIP endpoint
+        # could not be mapped to an employee. The root can hang up later.
         if leg.call.direction == 'incoming' and (leg.call.answered_user or leg.call.channels.filtered(
-                lambda child: child.parent_channel and child.status == 'in-progress')):
+                lambda child: child.parent_channel and child.status in ('in-progress', 'completed'))):
             return calls
         return leg.call
 
