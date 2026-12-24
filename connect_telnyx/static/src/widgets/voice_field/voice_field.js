@@ -21,6 +21,7 @@ export class TelnyxVoiceField extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.notification = useService("notification")
         this.state = proxy({displayValue: this.rawValue, revision: 0, playing: false})
         this.audio = null
         onWillStart(() => this.loadDisplayValue())
@@ -148,14 +149,31 @@ export class TelnyxVoiceField extends Component {
             this.state.playing = false
             throw error
         }
-        this.audio = new Audio(`data:audio/mpeg;base64,${result.audio}`)
-        this.audio.addEventListener("ended", () => this.stopSample())
-        this.audio.addEventListener("error", () => this.stopSample())
-        try {
-            await this.audio.play()
-        } catch {
-            // Autoplay policies can refuse playback without a user gesture.
+        const audio = new Audio(`data:audio/mpeg;base64,${result.audio}`)
+        this.audio = audio
+        // A decoding failure can fire both an error event and a rejected play promise.
+        const failed = (error) => {
+            if (this.audio !== audio) {
+                return
+            }
             this.stopSample()
+            this.notification.add(
+                error.name === "NotAllowedError"
+                    ? _t("Allow audio playback for this website and try again.")
+                    : _t("The browser could not play this voice sample. Try another voice."),
+                {type: "warning"}
+            )
+        }
+        audio.addEventListener("ended", () => {
+            if (this.audio === audio) {
+                this.stopSample()
+            }
+        })
+        audio.addEventListener("error", failed)
+        try {
+            await audio.play()
+        } catch (error) {
+            failed(error)
         }
     }
 }
