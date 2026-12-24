@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="settings_website_calls" model="ir.ui.view">
+        <field name="name">connect.settings.website.calls</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_telnyx.connect_settings_form_telnyx"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='telnyx_api']" position="after">
+                <page name="website_calls" string="Website Calls" groups="connect.group_admin">
+                    <group>
+                        <group string="Browser access">
+                            <field name="telnyx_website_connection" placeholder="Create a dedicated connection below"/>
+                            <button type="object" name="action_setup_website_calls" colspan="2"
+                                    string="Create guest connection" class="btn-primary"
+                                    invisible="telnyx_website_connection"/>
+                            <button type="object" name="action_setup_website_calls" colspan="2"
+                                    string="Verify connection" class="btn-secondary"
+                                    invisible="not telnyx_website_connection"/>
+                        </group>
+                        <group string="Publish a call button">
+                            <div colspan="2">
+                                Select a website on the incoming Telnyx number. Set the label,
+                                color and position in the website settings. Telnyx usage charges apply.
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="number_website_calls" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.website.calls</field>
+        <field name="model">connect.telnyx.number</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_number_form"/>
+        <field name="arch" type="xml">
+            <field name="routing_company_id" position="after">
+                <field name="website_ids" widget="many2many_tags" groups="connect.group_admin"
+                       readonly="released_at or not routing_company_id"
+                       domain="[('company_id', '=', routing_company_id)]"
+                       options="{'no_create': True, 'no_open': True}"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="website_call_appearance" model="ir.ui.view">
+        <field name="name">website.telnyx.appearance</field>
+        <field name="model">website</field>
+        <field name="inherit_id" ref="website.view_website_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page name="telnyx_call" string="Call Button">
+                    <group>
+                        <group>
+                            <field name="telnyx_call_position"/>
+                            <field name="telnyx_call_label" placeholder="Call us"/>
+                            <field name="telnyx_call_team" placeholder="Website name"/>
+                            <field name="telnyx_call_color" widget="color"/>
+                        </group>
+                        <div class="text-muted">
+                            A Connect administrator publishes the button by assigning this website
+                            to a Telnyx number. Add the Call Us block in the website editor to
+                            show the call controls inside a page.
+                        </div>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

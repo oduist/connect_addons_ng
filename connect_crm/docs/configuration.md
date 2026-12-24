@@ -73,6 +73,10 @@ rule:
 
 If a call already has a lead linked, auto-create does nothing.
 
+If a caller has only a display name, Connect skips phone matching. The
+usual auto-create rules can still create a lead with that name. Its
+**Phone** field stays empty until you supply a number.
+
 ## UTM source attribution
 
 Attach a phone number to a marketing source so inbound calls to that number are

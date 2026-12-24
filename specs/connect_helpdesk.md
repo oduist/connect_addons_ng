@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 19.0.1.0.3
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -62,7 +62,7 @@ Links calls to helpdesk tickets.
 
 | Method | Description |
 |--------|-------------|
-| `_match_call_records()` | Override: on channel event, match phone → ticket and attach to the call record |
+| `_match_call_records()` | Match tickets only when `_get_contact_number()` supplies a number. The same guard applies to manual matching and `partner_phone` defaults. Auto-created tickets can use a display label as the name. |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |

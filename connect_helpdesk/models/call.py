@@ -32,9 +32,10 @@ class HelpdeskCall(models.Model):
         super()._match_call_records()
         call = self
         try:
-            if not call.ticket:
+            number = call._get_contact_number()
+            if number and not call.ticket:
                 tickets = call._routed_business_model('helpdesk.ticket')
-                ticket = tickets.get_ticket_by_number(call.caller if call.direction == 'incoming' else call.called)
+                ticket = tickets.get_ticket_by_number(number)
                 if ticket:
                     debug(self, 'Call {} assign <{}> "{}"'.format(
                         call.id, ticket.id, ticket.name,
@@ -93,8 +94,6 @@ class HelpdeskCall(models.Model):
                 'partner_id': self.partner.id,
                 'user_id': user_id,
             }
-            if not self.partner:
-                data['partner_phone'] = self.caller
         elif self.direction == 'outgoing':
             if not out_calls:
                 debug(self, 'Autocreate not enabled for outgoing calls')
@@ -117,9 +116,10 @@ class HelpdeskCall(models.Model):
                 'partner_id': self.partner.id,
                 'user_id': user_id,
             }
-            if not self.partner:
-                data['partner_phone'] = self.called
         if data:
+            number = self._get_contact_number()
+            if number and not self.partner:
+                data['partner_phone'] = number
             tickets = self._routed_business_model('helpdesk.ticket')
             if self.sudo().routing_company_id:
                 team = tickets._connect_routing_team(tickets.env.company)
@@ -138,19 +138,20 @@ class HelpdeskCall(models.Model):
 
     def create_ticket_button(self):
         self.ensure_one()
-        name_number = self.caller if self.direction == 'incoming' else self.called
+        number = self._get_contact_number()
         context = {
             'connect_call_id': self.id,
-            'default_partner_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        if number:
+            context['default_partner_phone'] = number
         tickets = self._routed_business_model('helpdesk.ticket')
         if self.sudo().routing_company_id:
             company = tickets.env.company
             context.update(default_team_id=tickets._connect_routing_team(company).id,
                            allowed_company_ids=[company.id])
-        if not self.ticket:
-            ticket = tickets.get_ticket_by_number(name_number)
+        if number and not self.ticket:
+            ticket = tickets.get_ticket_by_number(number)
             if ticket:
                 self.ticket = ticket
         return {

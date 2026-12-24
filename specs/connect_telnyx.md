@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.3
+- **Version:** 19.0.1.6.4
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -1977,6 +1977,9 @@ Incoming lookup also accepts the international digits delivered by SIP
 without the leading plus sign. Automatic matching requires exactly one
 visible contact. Caller name and partner headers are suppressed when the
 phone owner cannot read that contact in the primary company.
+The active line preserves a display-only identity. `contactNumber()`
+enables number details and contact phone defaults only for phone numbers
+and extensions, independently of directory availability.
 
 ## Live recording (ADR-077)
 
