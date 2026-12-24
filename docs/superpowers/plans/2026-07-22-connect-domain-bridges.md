@@ -975,14 +975,14 @@ class TestRecordingLink(ConnectProjectTestCommon):
 
 **Files:**
 - Create: `specs/connect_account.md`, `specs/connect_sale.md`, `specs/connect_hr.md`, `specs/connect_project.md`
-- Modify: `AGENTS.md`, `mkdocs.yml`
+- Modify: `AGENTS.md`
 - Create: `docs/user/domain-bridges.md` (or per-module) if UI-facing docs are warranted
 
 - [ ] **Step 1: Write the four specs** — follow `specs/connect_crm.md`: Module Info, Overview, Models (the `connect.call` deltas + target extension), Security, Views, per-module lookup/auto-create behavior. Note each is provider-agnostic (works for every provider that populates `connect.call`).
 
 - [ ] **Step 2: Update `AGENTS.md`** — add the four modules to the Modules list (each: "provider-agnostic <app> bridge — links `connect.call` to `<record>`; depends `connect` + `<app>`"), the dependency note, the `specs/` list, the Testing tree, and the `run_odoo_tests` list.
 
-- [ ] **Step 3: Update `mkdocs.yml`** — add any new doc pages to nav.
+- [ ] **Step 3: Check the links to the new guide pages.**
 
 - [ ] **Step 4: Commit + open the PR** — `[misc] document connect_* domain bridges`; then `gh pr create --base 19.0 --head asterisk-plus-porting --title "Port asterisk_plus satellites: account/sale/hr/project bridges (ODU-344)"` with a body summarizing the four modules, the parity-audit finding (crm/helpdesk/phone already at parity), and test evidence. End the body with the Claude Code footer. Do NOT push to `19.0` (branch-protected).
 

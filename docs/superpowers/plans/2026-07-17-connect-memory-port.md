@@ -46,7 +46,7 @@
 - `specs/connect_memory.md`, `specs/connect_memory_sale.md` — new.
 - `specs/decisions/043-connect-memory-outbox-inbox.md` — new ADR.
 - `docs/admin/memory-setup.md`, `docs/user/memory.md` — new.
-- `mkdocs.yml`, `AGENTS.md` — edited.
+- `AGENTS.md` — edited.
 
 ---
 
@@ -270,7 +270,7 @@ git commit -m "[misc] add connect_memory specs and ADR-043"
 
 **Files:**
 - Create: `docs/admin/memory-setup.md`, `docs/user/memory.md`
-- Modify: `mkdocs.yml`, `AGENTS.md`
+- Modify: `AGENTS.md`
 
 - [ ] **Step 1: Write `docs/admin/memory-setup.md`**
 
@@ -280,16 +280,7 @@ Admin guide: install `connect_memory` (+ `connect_memory_sale` for sales events)
 
 User guide: what customer memory is; the partner "Memory" smart button + "Customer summary" and "Load correspondence to memory" buttons; how answers appear (Inbox). Match the tone of an existing `docs/user/*.md`.
 
-- [ ] **Step 3: Wire both pages into `mkdocs.yml` nav**
-
-Add under Admin Guide (after the Bird line):
-```yaml
-      - Memory Setup: admin/memory-setup.md
-```
-Add under User Guide (after Recordings):
-```yaml
-      - Customer Memory: user/memory.md
-```
+- [ ] **Step 3: Check the links to the user and admin guides.**
 
 - [ ] **Step 4: Update `AGENTS.md`**
 
@@ -304,7 +295,7 @@ Add under User Guide (after Recordings):
 - [ ] **Step 5: Commit**
 
 ```bash
-git add docs/admin/memory-setup.md docs/user/memory.md mkdocs.yml AGENTS.md
+git add docs/admin/memory-setup.md docs/user/memory.md AGENTS.md
 git commit -m "[misc] document connect_memory modules and register in AGENTS.md"
 ```
 

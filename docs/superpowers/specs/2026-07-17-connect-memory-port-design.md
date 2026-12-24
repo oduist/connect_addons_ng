@@ -113,8 +113,7 @@ box** — no `.py` changes are needed for version compatibility.
    the `specs/` list, the `tests/` tree, and the `run_odoo_tests` list.
 7. **`specs/`:** create `specs/connect_memory.md` and
    `specs/connect_memory_sale.md` in the house spec format.
-8. **`docs/`:** add `admin/memory-setup.md` and `user/memory.md`, wired into
-   `mkdocs.yml` nav.
+8. **`docs/`:** add `admin/memory-setup.md` and `user/memory.md`.
 9. **ADR:** add `specs/decisions/043-connect-memory-outbox-inbox.md` recording
    the "external AI memory via outbox/inbox contract; Odoo never calls the
    engine" decision.
