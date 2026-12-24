@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
@@ -72,9 +70,11 @@ class TestTelnyxStock(OrderCase):
         self.assertTrue(order.picking_ids)
         self.assertEqual(set(order.picking_ids.mapped('state')), {'cancel'})
         # Odoo 18 and earlier 19.0 builds expose False after the last cancellation.
-        with patch.object(type(order), 'delivery_status', False):
-            self.assertEqual(self.check(), {
-                'ok': True, 'order_status': 'confirmed', 'delivery_status': 'cancelled'})
+        order.flush_recordset(['delivery_status'])
+        order.delivery_status = False
+        self.assertFalse(order.delivery_status)
+        self.assertEqual(self.check(), {
+            'ok': True, 'order_status': 'confirmed', 'delivery_status': 'cancelled'})
         self.assertFalse(self.check()['ok'])
 
     def test_no_warehouse_or_untracked_item_keeps_price_without_stock(self):
