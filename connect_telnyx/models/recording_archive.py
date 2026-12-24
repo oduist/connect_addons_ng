@@ -134,7 +134,8 @@ class ArchiveRecording(models.Model):
         return data
 
     def _archive_eligible(self):
-        return bool(not self.telnyx_redaction_scope and self.company_id and self.call and self.call.telnyx_logged
+        return bool(not self.telnyx_media_purged and not self.telnyx_redaction_scope
+                    and self.company_id and self.call and self.call.telnyx_logged
                     and self.telnyx_callback_key and self.telnyx_callback_key == self.telnyx_recording_id
                     and self.channel and self.channel.call == self.call and self.channel.sid == self.call_sid
                     and self.status == 'completed' and not self.call.telnyx_mailbox_sid

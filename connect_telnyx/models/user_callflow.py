@@ -14,6 +14,7 @@ class UserCallflowCall(models.Model):
     call = fields.Many2one('connect.call', required=True, ondelete='cascade')
     callflow = fields.Many2one('connect.telnyx.user_callflow', required=True, ondelete='cascade')
     dial_sid = fields.Char()
+    sip_phones = fields.Json(copy=False)
     parallel_devices = fields.Char()
     outcome = fields.Selection(DIAL_OUTCOMES + [('offline', 'Not registered')])
 
@@ -38,6 +39,10 @@ class UserCallflowCall(models.Model):
     def _next_attempt(self, call, callflows, reachable):
         pending = self.filtered(lambda item: not item.outcome)[:1]
         if pending:
+            if pending.sip_phones:
+                # Replaying the webhook may not add an offline or newly paired phone.
+                current = pending.callflow.user._telnyx_usernames('sip', call._telnyx_route_company())
+                reachable['sip'] = [name for name in pending.sip_phones if name in current]
             return pending
         if any(self.mapped('parallel_devices')):
             return self.browse()
@@ -47,6 +52,7 @@ class UserCallflowCall(models.Model):
             eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline, company, reachable))
             attempt = self.create({
                 'call': call.id, 'callflow': (eligible or callflows)[0].id,
+                'sip_phones': reachable.get('sip'),
                 'parallel_devices': ','.join(eligible.mapped('callflow_type')),
                 'outcome': False if eligible else 'offline',
             })
@@ -57,6 +63,7 @@ class UserCallflowCall(models.Model):
                 offline = flow._all_offline(deadline, company, reachable)
             attempt = self.create({
                 'call': call.id, 'callflow': flow.id,
+                'sip_phones': reachable.get('sip') if flow.callflow_type == 'sip' else False,
                 'outcome': 'offline' if offline else False,
             })
             if not offline:

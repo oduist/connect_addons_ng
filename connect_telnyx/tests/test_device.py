@@ -189,7 +189,9 @@ class TestTelnyxDevice(TelnyxTestCommon):
             'call': call.id, 'status': 'in-progress', 'sid': 'direct-phone', 'caller': call.caller})
         with patch.object(type(self.first), '_telnyx_registration_status',
                           side_effect=lambda name, **kw: {'registered': name == 'separate'}):
-            xml = str(self.first.telnyx_render({'CallSid': 'direct-phone', 'From': call.caller}))
+            request = {'CallSid': 'direct-phone', 'From': call.caller}
+            xml = str(self.first.telnyx_render(request))
+            self.assertEqual(str(self.first.telnyx_render(request)), xml)
         self.assertEqual(xml.count('<Sip '), 1)
         self.assertIn('sip:separate@sip.telnyx.com', xml)
 

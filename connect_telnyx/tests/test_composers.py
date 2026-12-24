@@ -181,6 +181,15 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(len(receipts), 2)
         self.assertEqual(receipts.sender_user, self.employee)
 
+    def test_mass_sms_does_not_follow_a_changed_default_sender(self):
+        self._batch().action_send_sms()
+        self.line.number = '+12025550139'
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        self.assertEqual(len(rows), 2)
+        rows.send()
+        self.sdk.messages.send.assert_not_called()
+        self.assertEqual(rows.mapped('state'), ['error', 'error'])
+
     def test_queue_preserves_sender_and_rechecks_consent(self):
         self._batch().action_send_sms()
         send = self.sdk.messages.send

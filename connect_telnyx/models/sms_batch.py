@@ -51,7 +51,10 @@ class SmsSms(models.Model):
         profile = env['connect.telnyx.sms.profile']._current()
         if (env['connect.settings']._get_message_provider() != 'telnyx'
                 or profile._private() or profile._sid() != route['profile']
+                or (route['default_sender'] and
+                    route['default_sender'] != env['connect.message']._telnyx_default_sms_sender())
                 or (route['sender'] and route['sender'] not in dict(env['sms.composer']._list_all_numbers()))):
             raise UserError('Review the Telnyx sender before resending.')
         env['connect.message'].send(self.number, self.body, route['id'], route['model'],
-                                    None if route['pool'] else route['sender'], telnyx_pool=route['pool'])
+                                    None if route['pool'] else route['sender'] or route['default_sender'],
+                                    telnyx_pool=route['pool'])
