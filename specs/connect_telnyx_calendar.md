@@ -144,3 +144,7 @@ A reminder cannot claim an existing message or booking SID. An ambiguous submiss
 Booking validation covers both appointment settings and changes to receptionist mode.
 
 The reminder stores its planning time. Out-of-order STOP events revoke earlier reminders without overwriting a later START. Existing rows without planning time use the booking creation date.
+
+## Reminder checks
+
+A recovered STOP cancels reminders planned before the stop, even if a later START arrived first. A refreshed profile that is disabled or no longer includes the sender for the booking company blocks dispatch. The appointment stays booked.

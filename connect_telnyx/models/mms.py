@@ -295,6 +295,7 @@ class Message(models.Model):
         if (not isinstance(item, dict) or result.get('errors') or item.get('errors') or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])):
             raise UserError(CHECK)
+        row._check_new_receipt(item['id'])
         values = {'message_sid': item['id'], 'status': text_target(item).get('status', 'queued')}
         sender = row.from_number
         if row.telnyx_pooled and 'from' in item:

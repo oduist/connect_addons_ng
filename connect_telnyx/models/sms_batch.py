@@ -162,6 +162,10 @@ class SmsSms(models.Model):
         if route.get('excluded'):
             raise UserError('This recipient was excluded from the mailing.')
         user = self.create_uid
+        if user.id == SUPERUSER_ID and route.get('mailing') and route.get('sender_user'):
+            user = self.env['res.users'].sudo().browse(route['sender_user']).exists()
+        if not user:
+            raise UserError('The original sender is unavailable.')
         if not user.active or route['company'] not in user.sudo().company_ids.ids:
             raise UserError('The original sender is unavailable.')
         # The cron runs as an administrator. Restore the composer account,
@@ -171,6 +175,9 @@ class SmsSms(models.Model):
             telnyx_composer=route.get('composer'), telnyx_mailing=route.get('mailing') or (
                 self.sudo().mailing_id.id if 'mailing_id' in self._fields else False),
             telnyx_sms_uuid=self.uuid, telnyx_tracker_id=self.sudo().sms_tracker_id.id).env
+        env['connect.message'].check_access('create')
+        if self.create_uid.id == SUPERUSER_ID and route.get('mailing'):
+            env['mailing.mailing'].browse(route['mailing']).check_access('read')
         # Include legacy queued campaigns created before we stored list IDs.
         if 'lists' not in route and 'mailing_id' in self._fields and self.sudo().mailing_id:
             route = dict(route, lists=self.sudo().mailing_id.contact_list_ids.ids)

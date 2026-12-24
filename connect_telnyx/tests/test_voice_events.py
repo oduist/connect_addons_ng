@@ -24,7 +24,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
     def address(employee):
         return f'sip:{employee.telnyx_client_username}@example.test'
 
-    def replay(self, trace, parent_first):
+    def replay(self, trace, parent_first, partner=None):
         expected = trace['expected']
         root = f"v3:lab-{trace['name']}-{int(parent_first)}"
         channels = trace['channels']
@@ -49,6 +49,8 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
 
         parent = channels[0]['events']
         call = send(0, parent[0])
+        if partner:
+            call.partner = partner
         if 'queue' in expected:
             roster = {self.agents[leg['agent']].id for leg in channels[1:]}
             target = trace.get('offered_agent')
@@ -111,13 +113,16 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         for index in (1, 2):
             self.agents[index].missed_calls_notify = True
         trace = next(case for case in self.traces if case['name'] == 'abandoned_queue')
-        with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post, \
-                patch.object(type(self.agents[1]), '_telnyx_registration_status',
-                             return_value={'registered': True}):
-            self.replay(trace, parent_first=True)
-        recipients = [partner for message in post.call_args_list
-                      for partner in message.kwargs.get('partner_ids', [])]
-        self.assertCountEqual(recipients, [self.agents[i].user.partner_id.id for i in (1, 2)])
+        partner = self.env['res.partner'].create({'name': 'Known caller', 'company_id': self.env.company.id})
+        for parent_first in (True, False):
+            with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post, \
+                    patch.object(type(self.agents[1]), '_telnyx_registration_status',
+                                 return_value={'registered': True}):
+                self.replay(trace, parent_first, partner)
+            recipients = [target for message in post.call_args_list
+                          for target in message.kwargs.get('partner_ids', [])]
+            self.assertCountEqual(recipients, [self.agents[i].user.partner_id.id for i in (1, 2)])
+            self.assertEqual(len([msg for msg in post.call_args_list if msg.args[1] == partner]), 1)
 
     def test_answered_queue_does_not_report_losing_phone_as_missed(self):
         first, second = self.agents[1], self.agents[2]

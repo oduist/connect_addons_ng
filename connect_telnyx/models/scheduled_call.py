@@ -56,6 +56,7 @@ class ScheduledCall(models.Model):
                                required=True, default='phone_call')
     to_number = fields.Char('Recipient', required=True)
     text = fields.Text('SMS body')
+    permission_at = fields.Datetime(readonly=True, copy=False)
     permission_confirmed = fields.Boolean('Recipient agreed to this outreach', copy=False)
     scheduled_at = fields.Datetime('Send at', required=True, index=True)
     retries = fields.Integer('Additional call attempts', default=0)
@@ -127,6 +128,7 @@ class ScheduledCall(models.Model):
             if set(vals) - CONFIG - LOCAL:
                 raise AccessError('Provider event data cannot be set manually.')
             clean.append(dict(vals, state='draft', request_key=uuid.uuid4().hex,
+                              permission_at=fields.Datetime.now() if vals.get('permission_confirmed') else False,
                               budget_amount=0.0, budget_month=False,
                               event_sid=False, assistant_sid=False, sender=False, prior_sid=False,
                               sms_profile_sid=False, sms_revoked=False,
@@ -145,6 +147,8 @@ class ScheduledCall(models.Model):
             raise UserError('Prepare a new time before changing a submitted event.')
         if (CONFIG - {'name', 'scheduled_at', 'permission_confirmed'}).intersection(vals):
             vals = dict(vals, permission_confirmed=vals.get('permission_confirmed', False))
+        if 'permission_confirmed' in vals:
+            vals = dict(vals, permission_at=fields.Datetime.now() if vals['permission_confirmed'] else False)
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -513,16 +517,18 @@ class ScheduledCall(models.Model):
         return self._cancel_event(True)
 
     @api.model
-    def _revoke_sms(self, event):
+    def _revoke_sms(self, event, *, late=False):
         rows = self.sudo().search([
             ('channel', '=', 'sms_chat'), ('to_number', '=', event.recipient),
             ('state', 'in', ('pending', 'review', 'draft')), ('sms_revoked', '=', False),
             '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False)])
         for row in rows:
+            if late and (row.permission_at or row.create_date) > event.occurred_at:
+                continue
             profile = row.sms_profile_sid or event._profile_for(row.sender or row.caller_id.number)
             if profile == event.profile_sid:
                 super(ScheduledCall, row).write({
-                    'permission_confirmed': False, 'sms_revoked': row.state != 'draft'})
+                    'permission_confirmed': False, 'permission_at': False, 'sms_revoked': row.state != 'draft'})
 
     @api.model
     def _cancel_revoked_sms(self, limit):

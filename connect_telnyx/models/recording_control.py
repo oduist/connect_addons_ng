@@ -5,7 +5,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -48,9 +48,17 @@ class RecordingChannel(models.Model):
             if (not self.telnyx_rtc_uuid and actor and actor.telnyx_client_enabled
                     and actor.telnyx_client_username == caller
                     and self.technical_direction == 'inbound' and not self.parent_sid
-                    and re.fullmatch(r'\+?\d{1,15}', target[0])
                     and actor.telnyx_domain.domain_name == target[2] and UUID.fullmatch(rtc_id)):
-                vals['telnyx_rtc_uuid'] = rtc_id.lower()
+                # Only a resolved internal extension can exceed the E.164 limit.
+                valid = re.fullmatch(r'\+?[0-9]{1,15}', target[0])
+                if re.fullmatch(r'[0-9]{16,18}', target[0]):
+                    try:
+                        valid = actor._dial_extension(target[0])
+                    except ValidationError:
+                        # An ambiguous dial plan must not discard the status event.
+                        valid = False
+                if valid:
+                    vals['telnyx_rtc_uuid'] = rtc_id.lower()
         if (self.status in CALL_END_STATUSES and self.telnyx_capture_verified
                 and not self.telnyx_media_closed_at and signed and params.get('CallStatus') in CALL_END_STATUSES):
             vals['telnyx_media_closed_at'] = fields.Datetime.now()

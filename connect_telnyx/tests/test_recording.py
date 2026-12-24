@@ -303,6 +303,16 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
             self.settings, 'GET', 'recordings/{}'.format(
                 recording.telnyx_recording_id))
 
+    def test_download_rejects_another_recording_or_unconfirmed_link(self):
+        recording = self._recording()
+        valid = {'id': recording.telnyx_recording_id, 'download_urls': {'mp3': self.FRESH_URL}}
+        for response in ({'data': dict(valid, id='other')}, {'data': dict(valid, errors=['failed'])},
+                         {'data': valid, 'error': 'refused'}):
+            with self._patch_api(return_value=response):
+                self.assertFalse(recording._get_media_download_url())
+        with self._patch_api(return_value={'data': valid}):
+            self.assertEqual(recording._get_media_download_url(), self.FRESH_URL)
+
     def test_download_falls_back_to_stored_link_on_api_error(self):
         recording = self._recording()
         with self._patch_api(side_effect=ValidationError('down')):

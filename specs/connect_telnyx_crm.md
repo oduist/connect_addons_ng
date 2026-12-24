@@ -39,3 +39,7 @@ During `upsert_crm_lead` only, suppress the standard `crm.lead._inverse_phone`
 write to the contact. The lead keeps the calling number even when the
 match came from the contact's mobile. Preserve the normal inverse on
 subsequent manual edits.
+
+## Imported phone numbers
+
+When number formatting is enabled, Connect uses the lead country or the linked contact country for local phone and mobile numbers. Installing or upgrading the bridge recalculates existing lookup keys. Review the country on imported leads before matching calls.

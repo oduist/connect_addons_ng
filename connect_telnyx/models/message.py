@@ -180,6 +180,10 @@ class ConnectMessage(models.Model):
         self.check_access('read')
         if any(row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
             raise UserError('Queue receipts cannot be duplicated. Open the original message or campaign.')
+        if any(row.telnyx_service_call_id or row.telnyx_operator_request or row.telnyx_whatsapp_request
+               or row.telnyx_mms_state or row.telnyx_received_id or (row.message_sid and not any(
+                   row[key] for key in FOREIGN_RECEIPTS if key in row._fields)) for row in self.sudo()):
+            raise UserError('Telnyx receipts cannot be duplicated. Open a new message instead.')
         return super().copy_data(default=default)
 
     @api.model_create_multi
@@ -425,6 +429,22 @@ class ConnectMessage(models.Model):
         return [(field, '=', False) for field in FOREIGN_RECEIPTS if field in self._fields]
 
     @api.model
+    def _check_new_receipt(self, sid):
+        if self._pending_delivery_target(sid) or self.sudo().search_count([('message_sid', '=', sid)], limit=1):
+            raise ValidationError('Unconfirmed message. Message ID already used. Check delivery in Telnyx.')
+
+    def _track_chat_notification(self, chatter):
+        self.ensure_one()
+        notification = self.env['mail.notification'].with_context({}).sudo().create({
+            'author_id': chatter.author_id.id, 'mail_message_id': chatter.id,
+            'res_partner_id': self.partner.id, 'sms_number': self.to_number,
+            'sms_tracker_ids': [fields.Command.create({'sms_uuid': uuid.uuid4().hex})],
+            'notification_type': self.message_type, 'is_read': True,
+            'notification_status': 'sent' if self.status in ('delivered', 'read') else 'pending',
+        })
+        self.telnyx_tracker_id = notification.sms_tracker_ids
+
+    @api.model
     def _pending_delivery_target(self, sid):
         row = self.sudo().search([('message_sid', '=', sid)], limit=2)
         if len(row) == 1:
@@ -653,7 +673,7 @@ class ConnectMessage(models.Model):
                 message.write(updates)
                 # Odoo retains the tracker after garbage-collecting the SMS queue row.
                 if message.telnyx_tracker_id and previous != message.status:
-                    if message.status == 'delivered':
+                    if message.status in ('delivered', 'read'):
                         message.telnyx_tracker_id._action_update_from_sms_state('sent')
                     elif message.status == 'failed':
                         # Only an authenticated delivery failure releases the campaign
@@ -666,7 +686,7 @@ class ConnectMessage(models.Model):
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.
-                    if (message.message_type in ['WhatsApp', 'RCS']
+                    if (not message.telnyx_tracker_id and message.message_type in ['WhatsApp', 'RCS']
                             and message._telnyx_document_exists()):
                         connect_partner = self.env.ref(
                             "connect.user_connect_webhook").partner_id
@@ -739,9 +759,7 @@ class ConnectMessage(models.Model):
         if not pooled:
             message = self.telnyx_client_send(recipient, sender, body)
             message_data.update(sdk_receipt(message, 'SMS', sender, recipient, profile._sid()))
-        if self._pending_delivery_target(message.id) or self.sudo().search_count(
-                [('message_sid', '=', message.id)], limit=1):
-            raise ValidationError('Unconfirmed SMS. Message ID already used. Check delivery in Telnyx.')
+        self._check_new_receipt(message.id)
         if private:
             message_data.update(to_number=masked(recipient), res_id=False, res_model=False, body=False)
         partner = self.env['res.partner'] if private else self.env['res.partner'].get_partner_by_number(recipient)

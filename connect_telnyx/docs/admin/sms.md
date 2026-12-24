@@ -196,3 +196,11 @@ Odoo checks active phone exclusions and mailing list subscriptions again
 before dispatch. A confirmed delivery failure remains eligible for Retry
 in SMS Marketing after queue cleanup. Its failure marker cannot send a
 message directly. Queue receipts cannot be duplicated.
+
+## Scheduled campaigns and withdrawals
+
+Assign SMS Marketing campaigns to an active employee with Connect access. The
+queue checks the employee's company, sender and current permissions when sending.
+A delayed or recovered STOP cancels earlier assistant SMS permissions, including
+drafts. START allows new consent but does not reactivate old work. Check the
+scheduled event for confirmation of cancellation at the carrier.

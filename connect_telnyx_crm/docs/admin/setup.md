@@ -19,3 +19,7 @@ assignee can remove its link even while the intake remains visible.
 Creating a lead by voice leaves the matched contact's phone unchanged,
 including for shared contacts. Manual phone edits still use Odoo's
 standard CRM synchronization.
+
+## Imported phone numbers
+
+When number formatting is enabled, Connect uses the lead country or the linked contact country for local phone and mobile numbers. Installing or upgrading the bridge recalculates existing lookup keys. Review the country on imported leads before matching calls.

@@ -350,3 +350,13 @@ class Website(models.Model):
         if self.env['connect.telnyx.website.session'].sudo().search_count([
                 ('website_id', 'in', self.ids), ('credential_id', '!=', False)], limit=1):
             raise UserError(self.env._('Wait for guest phone cleanup before deleting this website.'))
+
+
+class Number(models.Model):
+    _inherit = 'connect.telnyx.number'
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_guest_credentials(self):
+        if self.env['connect.telnyx.website.session'].sudo().search_count([
+                ('number_id', 'in', self.ids), ('credential_id', '!=', False)], limit=1):
+            raise UserError(self.env._('Wait for guest phone cleanup before deleting this number.'))

@@ -12,12 +12,20 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.sql import column_exists
 
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from .flow_graph import E164
 
 BINDING = 'connect_telnyx.provisioning_binding'
 CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
+
+
+def confirmed_account_id(result):
+    profile = result.get('data') if not has_errors(result) else None
+    identity = (profile.get('organization_id') or profile.get('user_id')) if isinstance(profile, dict) else None
+    if type(identity) not in (str, int) or not identity or str(identity).strip() != str(identity):
+        return None
+    return str(identity)
 
 
 def _matching_routes(numbers, inventory):
@@ -175,12 +183,11 @@ class InventorySettings(models.Model):
     @api.model
     def _telnyx_identity(self):
         result = self._telnyx_api_request('GET', 'whoami', timeout=8)
-        profile = result.get('data') if isinstance(result, dict) and not result.get('errors') else None
-        if not isinstance(profile, dict):
+        account = confirmed_account_id(result)
+        if not account:
             raise UserError('Telnyx could not confirm the configured account.')
-        account = str(profile.get('organization_id') or profile.get('user_id') or '')
         expected = self.sudo().get_param('telnyx_account_sid')
-        if not account or (expected and account != expected):
+        if expected and account != expected:
             raise UserError('The API key does not match the configured TeXML account. Review the credentials.')
         return account
 
@@ -193,7 +200,7 @@ class InventorySettings(models.Model):
             response = self._telnyx_api_request(
                 'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12,
                 **({'api_key': api_key} if api_key else {}))
-            if not isinstance(response, dict) or response.get('errors'):
+            if has_errors(response):
                 break
             rows, meta = response.get('data'), response.get('meta')
             if not isinstance(rows, list) or not isinstance(meta, dict):
@@ -215,7 +222,7 @@ class InventorySettings(models.Model):
             if not page <= pages <= total:
                 break
             for row in rows:
-                identity = row.get(key) if isinstance(row, dict) else None
+                identity = row.get(key) if not has_errors(row) else None
                 if (not isinstance(identity, str) or not identity or identity.strip() != identity
                         or identity in result):
                     raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
@@ -229,6 +236,19 @@ class InventorySettings(models.Model):
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
 
     @api.model
+    def _check_telnyx_number_links(self, inventory):
+        # Compare both routes before any update, including a standalone caller ID sync.
+        if not inventory:
+            return
+        for model, field in (('connect.telnyx.number', 'phone_number'),
+                             ('connect.telnyx.outgoing_callerid', 'number')):
+            linked = self.env[model].sudo().with_context(active_test=False).search([
+                ('sid', 'in', list(inventory))])
+            if any(row[field] != inventory[row.sid]['phone_number'] for row in linked):
+                raise ValidationError('A Telnyx ID now identifies a different phone number. '
+                                      'Review the assignments before syncing.')
+
+    @api.model
     def _telnyx_number_inventory(self, *, api_key=None):
         """Check each number list before using it to archive DIDs or remove caller IDs."""
         inventory = self._telnyx_inventory('phone_numbers', **({'api_key': api_key} if api_key else {}))
@@ -238,6 +258,8 @@ class InventorySettings(models.Model):
             if not isinstance(phone, str) or not E164.fullmatch(phone) or phone in phones:
                 raise ValidationError('Invalid or duplicate phone number in the Telnyx inventory.')
             phones.add(phone)
+        if api_key is None:
+            self._check_telnyx_number_links(inventory)
         reviewed = self.env.context.get('telnyx_reviewed_numbers')
         if reviewed is not None and set(reviewed) != {(sid, row['phone_number']) for sid, row in inventory.items()}:
             raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
@@ -254,6 +276,9 @@ class InventorySettings(models.Model):
             raise UserError('This database is neutralized.')
         if candidate:
             account, key, inventory = candidate
+            # A verified account switch discards the old assignments.
+            if not reset:
+                self._check_telnyx_number_links(inventory)
             options = {'api_key': key}
         else:
             account = self._telnyx_identity()

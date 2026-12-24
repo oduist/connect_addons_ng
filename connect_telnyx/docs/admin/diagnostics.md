@@ -284,3 +284,10 @@ is unknown. If the configured Helpdesk team cannot take the call, Connect
 can use a single active team of that company. Where several teams qualify,
 select the right team manually. The same restriction applies to assistant
 tools. An assistant cannot choose between several unconfigured teams.
+
+## Inconsistent carrier reports
+
+If Telnyx reports errors or conflicting identifiers, check the account and
+number assignments before applying changes. A failed refresh keeps the previous
+report. A recording with a conflicting ID is unavailable. Conference charges
+remain incomplete until both the call duration and billed time agree.

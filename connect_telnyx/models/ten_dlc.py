@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .utils import has_errors
 
 
 INCOMPLETE = 'Telnyx returned incomplete 10DLC data. The previous report was retained.'
@@ -39,7 +40,7 @@ def _pages(settings, path, key, **params):
     for page in range(1, 21):
         response = settings._telnyx_api_request(
             'GET', '10dlc/' + path, params=dict(params, page=page, recordsPerPage=50), timeout=8)
-        if not isinstance(response, dict) or response.get('page') != page:
+        if has_errors(response) or response.get('page') != page:
             raise UserError(INCOMPLETE)
         rows, count = response.get('records'), response.get('totalRecords')
         if (not isinstance(rows, list) or type(count) is not int or count < 0
@@ -47,7 +48,7 @@ def _pages(settings, path, key, **params):
             raise UserError(INCOMPLETE)
         total = count
         for row in rows:
-            if not isinstance(row, dict):
+            if has_errors(row):
                 raise UserError(INCOMPLETE)
             value = row.get(key)
             if key == 'phoneNumber':

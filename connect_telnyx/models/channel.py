@@ -1,10 +1,16 @@
 # -*- coding: utf-8 -*-
+from contextlib import contextmanager
 import logging
 
+from psycopg2.errors import UniqueViolation
 from markupsafe import escape
 
 from odoo import fields, models, api, release
 from odoo.exceptions import UserError
+
+if release.version_info[0] >= 19:
+    from odoo.exceptions import ConcurrencyError
+    from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -17,6 +23,58 @@ logger = logging.getLogger(__name__)
 
 class Channel(models.Model):
     _inherit = 'connect.channel'
+
+    # Only the Telnyx adapter reserves a SID. Other providers and historical
+    # ledger entries may legitimately share identifiers.
+    telnyx_api_sid = fields.Char(copy=False, readonly=True, groups='connect.group_admin')
+    if release.version_info[0] >= 19:
+        _telnyx_api_unique = Constraint('UNIQUE(telnyx_api_sid)', 'Telnyx call already received.')
+    else:
+        _sql_constraints = [('telnyx_api_unique', 'UNIQUE(telnyx_api_sid)', 'Telnyx call already received.')]
+
+    @contextmanager
+    def _telnyx_api_creation(self):
+        # The other transaction can commit after this snapshot was taken.
+        # Retry with a fresh snapshot to join its channel.
+        try:
+            with self.env.cr.savepoint():
+                yield
+        except UniqueViolation as exc:
+            if exc.diag.constraint_name != 'connect_channel_telnyx_api_unique':
+                raise
+            if release.version_info[0] >= 19:
+                raise ConcurrencyError('Concurrent Telnyx call status') from exc
+            raise UserError('Check the Telnyx call in history before dialing again.') from exc
+
+    @api.model
+    def _telnyx_bind_originate(self, target, values):
+        sid = values['sid']
+        leg = self.search([('sid', '=', sid)], limit=2)
+        if not leg:
+            with self._telnyx_api_creation():
+                return self.create(dict(values, telnyx_api_sid=sid))
+        if (len(leg) != 1 or leg.telnyx_api_sid != sid or leg.telnyx_origin_company_id
+                or leg.parent_sid or leg.parent_channel or leg.technical_direction != 'outbound-api'
+                or leg.caller != values['caller'] or (leg.to or '').partition('?')[0] != target.partition('?')[0]
+                or leg.call.routing_company_id or leg.caller_pbx_user):
+            raise UserError('Conflicting Telnyx call ID. Check the call log before dialing again.')
+        # The first callback describes the transport to the employee. Keep
+        # its progress but restore the business destination and employee.
+        device, user = leg.called_pbx_user, leg.called_user
+        leg.write(dict(values, called_pbx_user=False, called_user=False))
+        if leg.call:
+            partner = leg.partner or self.env['connect.call']._telnyx_scoped_partner(
+                leg.called, leg.telnyx_origin_company_id)
+            leg.partner = partner
+            leg.call.write({
+                'caller_user': leg.caller_user.id, 'caller_pbx_user': leg.caller_pbx_user.id,
+                'called_users': [fields.Command.unlink(user.id)] if user else [],
+                'called_pbx_users': [fields.Command.unlink(device.id)] if device else [],
+                'direction': 'outgoing', 'partner': partner.id, 'called': leg.called_number,
+                'call_type': leg.call_type, 'routing_company_id': leg.telnyx_origin_company_id.id,
+            })
+            leg.call._assign_originate_origin()
+        return leg
 
     telnyx_origin_company_id = fields.Many2one(
         'res.company', readonly=True, copy=False, groups='connect.group_admin', ondelete='restrict')
@@ -168,7 +226,12 @@ class Channel(models.Model):
             if not current.parent_channel and not current.parent_sid:
                 current.call.duration = current.duration
             replay = True
-        leg = current if replay else self.process_channel_event(generic)
+        if not current and generic['technical_direction'] == 'outbound-api' and not generic['parent_sid']:
+            with self._telnyx_api_creation():
+                leg = self.with_context(default_telnyx_api_sid=generic['sid']).process_channel_event(generic)
+                leg = leg.with_env(self.sudo().env)
+        else:
+            leg = current if replay else self.process_channel_event(generic)
         if (not replay and not leg.parent_sid and not leg.call and not leg.sudo().telnyx_origin_company_id
                 and generic['caller_pbx_user_id'] and generic['technical_direction'] == 'inbound'):
             employee = leg.sudo().caller_pbx_user

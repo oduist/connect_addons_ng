@@ -80,6 +80,14 @@ class TestTelnyxOrderStatus(OrderCase):
             self.assertEqual(self.check(), DENIED)
             self.assertFalse(self.lookup()['ok'])
 
+    def test_other_login_for_same_buyer_cannot_control_approval(self):
+        other = self.env['res.users'].with_context(no_reset_password=True).create({
+            'login': 'another-buyer-login', 'partner_id': self.partner.id,
+            'group_ids' if 'group_ids' in self.portal._fields else 'groups_id': [(6, 0, self.env.ref('base.group_portal').ids)]})
+        self.assertEqual(self.approve(), 'approved')
+        self.assertFalse(self.order.with_user(other)._voice_panel())
+        self.assertEqual(self.own._voice_panel()['state'], 'approved')
+
     def test_customer_selects_one_order_and_one_read(self):
         self.assertFalse(self.own._voice_panel())
         first = self.check()

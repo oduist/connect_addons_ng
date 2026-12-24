@@ -221,8 +221,8 @@ class SmsConsent(models.Model):
         return True
 
     def _late_stop(self):
-        # Extensions can revoke work scheduled before an out-of-order STOP.
         self.ensure_one()
+        self.env['connect.telnyx.scheduled_call']._revoke_sms(self, late=True)
         return True
 
     @api.model
@@ -261,6 +261,9 @@ class SmsConsent(models.Model):
         for row in latest.values():
             if row.id in created:
                 row._stop_sending()
+        for row in imported:
+            if row != latest[row.recipient]:
+                row._late_stop()
         conflicts = sum(not row.blocked for row in latest.values())
         result = 'Listed by Telnyx %s · Added to history %s · Newer opt-ins %s' % (
             len(events), len(created), conflicts)

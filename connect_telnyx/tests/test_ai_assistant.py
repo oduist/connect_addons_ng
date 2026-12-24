@@ -1436,6 +1436,15 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
         self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
         self.assertEqual(self.assistant.version_id, 'v-acceptance')
 
+    def test_auto_sync_keeps_assistant_when_delete_is_refused(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        for result in ({'errors': ['refused']}, {'data': {'errors': ['refused']}}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=result) as request:
+                with self.assertRaisesRegex(ValidationError, 'did not confirm assistant deletion'):
+                    self.assistant.with_context(skip_telnyx_ai_sync=False).unlink()
+                request.assert_called_once_with('DELETE', 'ai/assistants/assistant-test')
+            self.assertTrue(self.assistant.exists())
+
     def test_auto_sync_unlink_preserves_tool_of_restorable_assistant(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_auto_sync', True)

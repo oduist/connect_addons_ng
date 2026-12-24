@@ -10,6 +10,7 @@ from odoo.tools.convert import convert_file
 
 from ..models.ai_release import PENDING
 from ..models.device import LINKED
+from ..models.inventory import confirmed_account_id
 from ..models.number_order import FINAL, INTERNAL, LINE, ORDER
 from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
 
@@ -42,11 +43,10 @@ class TelnyxAccountChange(models.Model):
 
     def _candidate_identity(self, key):
         result = self._telnyx_api_request('GET', 'whoami', api_key=key)
-        data = result.get('data') if isinstance(result, dict) and not result.get('errors') else None
-        identity = (data.get('organization_id') or data.get('user_id')) if isinstance(data, dict) else None
-        if type(identity) not in (str, int) or not identity or str(identity).strip() != str(identity):
+        identity = confirmed_account_id(result)
+        if not identity:
             raise ValidationError(self.env._('Telnyx did not return an account ID.'))
-        return str(identity)
+        return identity
 
     def _telnyx_account_preview(self, key, public):
         self.ensure_one()

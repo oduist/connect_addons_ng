@@ -157,7 +157,11 @@ class Agenda(models.Model):
                 # callback's channel already knows the party before the call
                 # has been matched to a partner by the provider.
                 partner = call.partner
-                if not call.telnyx_manual and not partner:
+                if call.sudo().origin_model == 'connect.telnyx.callback':
+                    # The request identifies the caller by number alone, even
+                    # if the provider subsequently matched a contact.
+                    partner = self.env['res.partner']
+                elif not call.telnyx_manual and not partner:
                     parent = call.sudo().channels.filtered('telnyx_agenda_source')[:1]
                     partner = parent.partner
                 key = (call.sudo().telnyx_agenda_ref, partner.id, call._get_contact_number())

@@ -395,6 +395,16 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertEqual(self.child.telnyx_consult_stage, 'connected')
         self.assertTrue(all(c.args[0] == 'GET' for c in self.request.call_args_list))
 
+    def test_completed_unknown_participant_still_blocks_commands(self):
+        service, payload = self._host_controls()
+        self.request.return_value = {'participants': self.roster + [dict(self.guest, status='completed')]}
+        result = service.telnyx_conference_participants(payload)
+        self.assertEqual(result['unidentified'], 1)
+        self.assertFalse(result['canInvite'])
+        with self.assertRaises(UserError):
+            service.telnyx_conference_mute(payload, 'caller', True)
+        self.assertTrue(all(c.args[0] == 'GET' for c in self.request.call_args_list))
+
     def test_control_rechecks_participant_before_mute_and_checks_response(self):
         service, payload = self._host_controls()
         for key, mute in [('host', True), ('v3:parent', False), ('caller', 1)]:

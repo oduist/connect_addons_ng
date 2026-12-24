@@ -247,6 +247,17 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertFalse(order.next_check)
         self.assertEqual(len(self.posts), 1)
 
+    def test_unconfirmed_account_stops_purchase(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        reply = {'data': {'organization_id': 'org-19', 'errors': ['unconfirmed']}}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=reply) as api:
+            order._send_claimed()
+        api.assert_called_once_with('GET', 'whoami', timeout=8)
+        self.assertEqual(order.state, 'changed')
+        self.assertFalse(order.line_ids.filtered('reserved_phone'))
+
     def test_failure_before_payment_releases_claim(self):
         order = self.cart()
         self.confirm(order)

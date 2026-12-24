@@ -377,6 +377,16 @@ class TestNumberLifecycle(TelnyxTestCommon):
     def test_number_envelope_error_stops_release(self):
         self._check_conflicting_number_before_release(False)
 
+    def test_unconfirmed_account_stops_release(self):
+        order = self.release()
+        self.assertTrue(order._claim())
+        reply = {'data': {'organization_id': 'org-life', 'errors': ['unconfirmed']}}
+        with patch.object(type(self.s), '_telnyx_api_request', return_value=reply) as api:
+            order._send_claimed()
+        api.assert_called_once_with('GET', 'whoami', timeout=8)
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(self.number.active)
+
     def test_number_resource_error_stops_release(self):
         self._check_conflicting_number_before_release(True)
 

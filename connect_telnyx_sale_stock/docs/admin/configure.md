@@ -35,3 +35,7 @@ Odoo sends no warehouse
 name, location, stock count, tracking reference, package detail or
 address to the assistant. It neither reserves inventory nor validates
 a transfer.
+
+## Changing delivery visibility
+
+Temporarily disabling delivery details leaves the original withdrawal option available on the order. The customer can revoke before sharing is enabled again.

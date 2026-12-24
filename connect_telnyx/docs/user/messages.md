@@ -248,3 +248,9 @@ only once. Opening a new dialog starts a separate request.
 For an individual SMS, the document history tracks delivery against the recipient. If Retry reports an uncertain result, check the Telnyx log before composing another SMS. Retry keeps the exclusion list setting from a contact batch even after Odoo removes the queue entry. An already assigned message ID cannot confirm a second submission.
 
 If a WhatsApp template disappears during a sync, reopen the composer and select a current template or type a new message. A profile sync error leaves the previous settings in place.
+
+## Checking a delivery
+
+WhatsApp and RCS notes track the recipient and final result on the original
+document. Start a new message to send again. Receipts cannot be duplicated.
+If Telnyx returns an ID already in use, check the carrier log before retrying.
