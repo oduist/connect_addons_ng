@@ -47,7 +47,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                 number, user=self.caller.user, **kwargs)
 
     def test_contact_national_number_uses_contact_country(self):
-        partner = self.env['res.partner'].create({'name': 'London', 'country_id': self.env.ref('base.gb').id})
+        partner = self.env['res.partner'].create({'name': 'London', 'country_id': self.env.ref('base.uk').id})
         captured = {}
         self._originate(captured, number='020 7946 0001', res_model='res.partner', res_id=partner.id)
         self.assertIn('+442079460001', str(captured))

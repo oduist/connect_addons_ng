@@ -128,7 +128,8 @@ class TelnyxRcsAgent(models.Model):
         except UserError:
             return 'unknown'
         data = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(data, dict) or data.get('phone_number', recipient) != recipient
+        if (not isinstance(data, dict) or result.get('errors') or data.get('errors')
+                or data.get('phone_number', recipient) != recipient
                 or data.get('agent_id', self.agent_id) != self.agent_id):
             return 'unknown'
         flags, status = data.get('features'), data.get('status')

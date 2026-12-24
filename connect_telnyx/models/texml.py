@@ -4,9 +4,9 @@ from jinja2.sandbox import SandboxedEnvironment
 import logging
 import random
 import time
-from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 
 from .texml_response import pretty_xml
@@ -175,10 +175,10 @@ class TeXMLApp(models.Model):
         api_url = self.env['connect.settings'].get_param('api_url')
         fallback_url = self.env['connect.settings'].get_param('api_fallback_url')
         for rec in self:
-            rec.voice_status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
-            rec.voice_url = urljoin(api_url, 'telnyx/webhook/texml/{}'.format(rec.id))
+            rec.voice_status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
+            rec.voice_url = callback_url(api_url, 'telnyx/webhook/texml/{}'.format(rec.id))
             if fallback_url:
-                rec.voice_fallback_url = urljoin(fallback_url, 'telnyx/webhook/texml/{}'.format(rec.id))
+                rec.voice_fallback_url = callback_url(fallback_url, 'telnyx/webhook/texml/{}'.format(rec.id))
             else:
                 rec.voice_fallback_url = ''
 
@@ -202,8 +202,8 @@ class TeXMLApp(models.Model):
                     '<Response><Say>{}</Say></Response>'.format(api_url_check))
         self.ensure_one()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        recording_voice_status_url = urljoin(api_url, 'telnyx/webhook/recordingstatus')
-        call_voice_status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
+        recording_voice_status_url = callback_url(api_url, 'telnyx/webhook/recordingstatus')
+        call_voice_status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         params.update({
             'recording_voice_status_url': recording_voice_status_url,
             'call_voice_status_url': call_voice_status_url,

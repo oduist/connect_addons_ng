@@ -1,9 +1,10 @@
 """A dedicated TeXML application for external WhatsApp Calling numbers."""
 import re
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlsplit
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .flow_graph import E164
@@ -103,8 +104,8 @@ class Sender(models.Model):
         settings = self.env['connect.settings'].sudo()
         base = (settings.get_param('api_url') or '').rstrip('/') + '/'
         for row in self:
-            row.byon_voice_url = urljoin(base, VOICE)
-            row.byon_status_url = urljoin(base, STATUS)
+            row.byon_voice_url = callback_url(base, VOICE)
+            row.byon_status_url = callback_url(base, STATUS)
             sender = row.sudo()
             if not sender.byon_flow_id:
                 row.byon_status = 'off'

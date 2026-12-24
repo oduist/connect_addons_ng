@@ -13,7 +13,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE
 from .ai_results import IDENTIFIER
-from .message import matches_text_receipt
+from .message import matches_text_receipt, text_target
 
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -228,7 +228,7 @@ class Call(models.Model):
         return (profile.id == job.get('profile') and profile.profile_sid == job.get('profile_sid')
                 and self.telnyx_ai_conversation_id == job.get('conversation'))
 
-    def _photo_ledger(self, sid, count, *, incoming):
+    def _photo_ledger(self, sid, count, *, incoming, status='sent', profile=False):
         message = self.env['connect.message'].sudo()
         if message.search_count([('message_sid', '=', sid)], limit=1):
             return
@@ -236,7 +236,8 @@ class Call(models.Model):
             'message_sid': sid, 'message_type': 'mms', 'num_media': count,
             'from_number': self.caller if incoming else self.called,
             'to_number': self.called if incoming else self.caller,
-            'status': 'received' if incoming else 'sent', 'telnyx_service_call_id': self.id,
+            'status': 'received' if incoming else status, 'telnyx_service_call_id': self.id,
+            'telnyx_sms_profile_sid': profile,
             'res_model': self._name, 'res_id': self.id,
             'body': 'Customer service photos' if incoming else 'Approved service images',
         })
@@ -266,7 +267,8 @@ class Call(models.Model):
                 or not matches_text_receipt(item, 'MMS', self.called, self.caller, profile.profile_sid)):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         self.telnyx_diagrams_sid = item['id']
-        self._photo_ledger(item['id'], len(urls), incoming=False)
+        self._photo_ledger(item['id'], len(urls), incoming=False, profile=profile.profile_sid,
+                           status=text_target(item).get('status', 'sent'))
         return {'ok': True, 'status': 'submitted', 'count': len(urls)}
 
     def _telnyx_photo_destination(self, ticket_id):

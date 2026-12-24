@@ -240,6 +240,9 @@ class TestTelnyxServicePhotos(MessagingCase):
             'to': [{'phone_number': self.call.caller, 'status': 'queued'}],
         }
         result = self.invoke('send_service_images', confirmed=True)
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'sent-images')])
+        self.assertEqual(receipt.status, 'queued')
+        self.assertEqual(receipt.telnyx_sms_profile_sid, self.profile.profile_sid)
         self.assertEqual(result['count'], 2)
         self.assertEqual(self.invoke('send_service_images', confirmed=True)['status'], 'already_sent')
         sends = [c for c in self.request.call_args_list if c.args == ('POST', 'messages')]

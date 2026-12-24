@@ -83,7 +83,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.flow = self.env['connect.telnyx.callflow'].create({'name': 'Another'})
         graph = route({'id': 'ext', 'type': 'extension', 'ref': ext.id, 'exits': {}})
         state = self.flow.designer_save(graph, {}, self.flow.designer_revision)
-        with self.assertRaises((ValidationError, UserError)):
+        with self.assertRaises(ValidationError):
             self.flow.designer_publish(state['revision'])
 
     def test_form_round_trip_has_identical_texml(self):

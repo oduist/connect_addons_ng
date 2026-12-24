@@ -3,7 +3,7 @@ import base64
 import logging
 import time
 from io import BytesIO
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from PIL import Image, ImageOps
@@ -13,6 +13,7 @@ from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .utils import callback_url
 from .ai_results import IDENTIFIER
 from .ai_service_photos import MAX_BYTES, MAX_FILES, IMAGE_FORMATS, image_url
 from .flow_graph import E164
@@ -169,7 +170,7 @@ class Message(models.Model):
         return tools.hmac(self.env, 'connect.telnyx.mms', (self.id, index, self.telnyx_mms_until))
 
     def _mms_urls(self, base):
-        return [urljoin(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
+        return [callback_url(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
                 for i in range(1, self.num_media + 1)]
 
     @api.model

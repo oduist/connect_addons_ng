@@ -3,12 +3,13 @@ from datetime import timedelta
 import logging
 import re
 import secrets
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 from uuid import uuid4
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import Dial, VoiceResponse
@@ -138,10 +139,10 @@ class ConsultChannel(models.Model):
         action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
         attrs = settings._telnyx_dial_recording(self.called_pbx_user.record_calls)
         response = VoiceResponse()
-        dial = Dial(callerId=cid, action=urljoin(base, action), timeout=30,
+        dial = Dial(callerId=cid, action=callback_url(base, action), timeout=30,
                     timeLimit=settings.get_param('call_duration_limit'), **attrs)
         dial.number(number, statusCallbackEvent='initiated answered completed',
-                    statusCallback=urljoin(base, 'telnyx/webhook/callstatus'))
+                    statusCallback=callback_url(base, 'telnyx/webhook/callstatus'))
         response.append(dial)
         return response
 
@@ -338,7 +339,7 @@ class ConsultChannel(models.Model):
             attrs['participantLabel'] = 'host' if recipient else 'caller'
         dial.conference(self.telnyx_consult_room, startConferenceOnEnter=self.telnyx_hosted or not recipient,
                         endConferenceOnExit=True, beep=self.telnyx_hosted, maxParticipants=6 if self.telnyx_hosted else 2,
-                        statusCallback=urljoin(base, f'telnyx/webhook/consultation/{self.id}'),
+                        statusCallback=callback_url(base, f'telnyx/webhook/consultation/{self.id}'),
                         statusCallbackMethod='POST', statusCallbackEvent='start end join leave', **attrs)
         response.append(dial)
         response.hangup()

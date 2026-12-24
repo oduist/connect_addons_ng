@@ -95,6 +95,17 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(receipt.body, preview)
         self.assertEqual(receipt.sender_user, self.employee)
 
+    def test_clearing_variables_never_sends_examples(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        for values in (False, '{}', '{"1": "Alex"}', '{"1": "Alex", "2": " "}'):
+            composer.template_variables = values
+            composer._onchange_template_variables()
+            with self.assertRaisesRegex(ValidationError, 'template variables'):
+                composer.action_send_whatsapp()
+        self.sdk.messages.whatsapp.assert_not_called()
+
     def test_removing_template_clears_variables_and_requires_a_new_message(self):
         self.template.variables = False
         composer = self._composer('whatsapp', template_id=self.template.id)

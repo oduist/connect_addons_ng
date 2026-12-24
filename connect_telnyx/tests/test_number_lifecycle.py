@@ -61,7 +61,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
             self.deleted.append(path)
             if self.lost:
                 raise UserError('Carrier timeout')
-            return {'data': dict(self.remote, status='deleted')}
+            return {'data': dict(self.remote, status='deleted'), 'errors': getattr(self, 'release_errors', [])}
         if method == 'PATCH':
             self.updated.append((path, payload))
             self.remote.update(payload)
@@ -351,6 +351,15 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.line_ids.number_id, self.number)
         self.assertTrue(order.line_ids.number_id.released_at)
         self.assertFalse(self.did.search([('phone_number', '=', self.phone)]))
+
+    def test_conflicting_release_receipt_needs_reconciliation(self):
+        self.release_errors = [{'code': 'rejected'}]
+        order = self.release()
+        self.assertTrue(order._claim())
+        order._send_claimed()
+        self.assertEqual(order.state, 'review')
+        self.assertTrue(self.number.active)
+        self.assertEqual(len(self.deleted), 1)
 
     def test_lost_release_requires_distinct_checks(self):
         order = self.release()

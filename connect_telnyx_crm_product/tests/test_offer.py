@@ -55,7 +55,7 @@ class TestTelnyxOffers(TransactionCase):
             return {'data': self.features}
         if method == 'POST' and path in ('messages/rcs', 'messages'):
             self.requests.append((path, kwargs['payload']))
-            return {'data': {'id': 'rcs-order-%d' % len(self.requests)}}
+            return {'data': {'id': 'rcs-order-%d' % len(self.requests), **getattr(self, 'receipt_data', {})}}
         raise AssertionError((method, path))
 
     def composer(self, **kw):
@@ -72,6 +72,17 @@ class TestTelnyxOffers(TransactionCase):
         receipt = wizard._queue_offer()
         wizard._submit_offer(receipt.id)
         return wizard, receipt
+
+    def test_conflicting_capabilities_cannot_authorize_an_offer(self):
+        self.features['errors'] = [{'code': 'invalid'}]
+        self.assertEqual(self.agent._device_mode(self.phone), 'unknown')
+        self.assertFalse(self.requests)
+
+    def test_initial_delivery_is_not_demoted_to_queued(self):
+        self.receipt_data = {'to': [{'phone_number': self.phone, 'status': 'delivered'}]}
+        _, receipt = self.send()
+        self.assertEqual(receipt.status, 'delivered')
+        self.assertFalse(receipt.sudo()._chat_delivery('message.sent', self.receipt_data, 'sent'))
 
     def test_card_snapshot_access_and_single_submit(self):
         self.assertFalse(self.lead.telnyx_offers)

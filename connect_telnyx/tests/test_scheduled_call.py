@@ -143,6 +143,16 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             self.Events.create(self.values).action_submit()
         self.provider.assert_not_called()
 
+    def test_move_with_error_in_successful_response_keeps_reservation(self):
+        self._budget()
+        self.submit(self.event)
+        self.provider.side_effect = [self.pending, {'data': {'errors': [{'code': 'rejected'}]}}]
+        self.event.action_prepare_move()
+        self.assertTrue(self.event.cancel_uncertain)
+        self.assertEqual(self.event.state, 'review')
+        self.assertEqual(self.event.event_sid, 'example-event')
+        self.assertEqual(self.event.budget_amount, 0.3)
+
     def test_unattempted_move_releases_budget_but_lost_cancellation_does_not(self):
         self._budget()
         self.submit(self.event)

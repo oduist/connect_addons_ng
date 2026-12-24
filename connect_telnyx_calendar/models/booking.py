@@ -439,11 +439,12 @@ class Booking(models.Model):
             super(Booking, active).write({'sms_state': 'canceled', 'sms_due': False, 'sms_token': False})
 
     def _move_sms(self, start):
-        if self.sms_state == 'scheduled':
+        if self.sms_state == 'scheduled' or (self.sms_state == 'review' and self.sudo().sms_token):
             due = start - timedelta(minutes=self.sms_minutes)
             future = due > fields.Datetime.now()
-            super().write({'sms_due': due if future else False, 'sms_for_start': start,
-                           'sms_state': 'scheduled' if future else 'missed'})
+            super(Booking, self.sudo()).write({'sms_token': False, 'sms_due': due if future else False,
+                                              'sms_for_start': start,
+                                              'sms_state': 'scheduled' if future else 'missed'})
 
     def _sms_check(self, now):
         """Revalidate both the appointment and the original sender before dispatch."""

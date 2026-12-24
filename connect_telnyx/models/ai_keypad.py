@@ -5,10 +5,11 @@ import logging
 import re
 import secrets
 import uuid
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlsplit
 
 from odoo import Command, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .ai_assistant import ASSISTANT_CONFIG
@@ -255,7 +256,7 @@ class Call(models.Model):
         return 'texml/Accounts/' + quote(account, safe='')
 
     def _keypad_url(self, stage):
-        return urljoin(self.env['connect.settings'].get_param('api_url'),
+        return callback_url(self.env['connect.settings'].get_param('api_url'),
                        f'telnyx/webhook/keypad/{self.id}/{stage}')
 
     def _keypad_command(self, name):

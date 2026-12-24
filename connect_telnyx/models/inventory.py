@@ -6,12 +6,13 @@ from pathlib import Path
 import secrets
 from tempfile import NamedTemporaryFile
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.sql import column_exists
 
+from .utils import callback_url
 from .flow_graph import E164
 
 BINDING = 'connect_telnyx.provisioning_binding'
@@ -274,6 +275,10 @@ class InventorySettings(models.Model):
             apps = apps.browse()
         number_app = apps.filtered(lambda a: a.code_type == 'model_method'
                                    and a.model == 'connect.telnyx.number' and a.method == 'route_call')[:1]
+        dedicated_profiles = {sid for sid, item in profiles.items() if item.get('ai_assistant_id')}
+        if not reset:
+            dedicated_profiles.update(self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('profile_sid'))
+        profiles = {sid: item for sid, item in profiles.items() if sid not in dedicated_profiles}
         profile = not reset and self.sudo().get_param('telnyx_messaging_profile_id')
         if profile not in profiles:
             profile = next((p['id'] for p in profiles.values() if p.get('name') == 'Odoo Connect'), False)
@@ -293,12 +298,12 @@ class InventorySettings(models.Model):
         for name in required:
             remote = next((a for a in applications.values() if a.get('friendly_name') == name), {})
             services.append({'name': name, 'before': _location(remote.get('voice_url')),
-                             'after': _location(urljoin(url, 'telnyx/webhook/texml/')),
+                             'after': _location(callback_url(url, 'telnyx/webhook/texml/')),
                              'id': remote.get('id') or '', 'status': _location(remote.get('status_callback')),
-                             'next_status': _location(urljoin(url, 'telnyx/webhook/callstatus'))})
+                             'next_status': _location(callback_url(url, 'telnyx/webhook/callstatus'))})
         services.append({'name': 'Messaging', 'id': profile or '',
                          'before': _location(profiles.get(profile, {}).get('webhook_url')),
-                         'after': _location(urljoin(url, 'telnyx/webhook/message'))})
+                         'after': _location(callback_url(url, 'telnyx/webhook/message'))})
         rows = []
         dedicated = set() if reset else self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
@@ -308,7 +313,7 @@ class InventorySettings(models.Model):
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
             capability = _messaging_capability(capabilities.get(sid), phone)
-            if phone in dedicated:
+            if phone in dedicated or messaging in dedicated_profiles:
                 capability = 'assistant'
             update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,

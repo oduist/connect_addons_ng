@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
 from .ai_results import IDENTIFIER, timestamp
-from .message import check_message_destination
+from .message import check_message_destination, text_target
 from .utils import complete_page
 
 
@@ -279,7 +279,9 @@ class Chat(models.Model):
                     or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid):
                 raise UserError('Unexpected message receipt.')
             check_message_destination(data, payload['type'], chat['sender'], chat['customer'])
-            messages._confirm_chat_receipt(self.company_id.id, receipt_id, key, sid)
+            messages._confirm_chat_receipt(
+                self.company_id.id, receipt_id, key, sid,
+                status=text_target(data).get('status', 'sent'), profile=self.profile_sid)
         except UserError:
             return {'status': 'unconfirmed'}
         try:
@@ -328,7 +330,8 @@ class OperatorReceipt(models.Model):
             return messages.create(values).id
 
     @api.model
-    def _confirm_chat_receipt(self, company, receipt_id, key, sid, *, conversation=None, history=False):
+    def _confirm_chat_receipt(self, company, receipt_id, key, sid, *, conversation=None, history=False,
+                              status='sent', profile=None):
         with self._chat_receipt_transaction(company) as messages:
             receipt = messages.browse(receipt_id).exists()
             if (not receipt or receipt.sender_user.id != self.env.uid
@@ -343,7 +346,9 @@ class OperatorReceipt(models.Model):
             if (receipt.message_sid or receipt.status != 'unconfirmed'
                     or messages.search_count([('message_sid', '=', sid)], limit=1)):
                 raise UserError('The provider ID conflicts with an existing receipt.')
-            updates = {'status': 'sent', 'message_sid': sid}
+            updates = {'status': status, 'message_sid': sid}
+            if profile:
+                updates['telnyx_sms_profile_sid'] = profile
             if conversation:
                 updates['telnyx_whatsapp_conversation'] = conversation
             receipt.write(updates)

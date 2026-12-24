@@ -4,11 +4,11 @@ import logging
 import random
 import re
 import string
-from urllib.parse import urljoin
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
@@ -463,7 +463,7 @@ class Domain(models.Model):
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
-        status_url = urljoin(api_url, "telnyx/webhook/callstatus")
+        status_url = callback_url(api_url, "telnyx/webhook/callstatus")
         settings = self.env['connect.settings']
         call_duration_limit = int(settings.get_param('call_duration_limit'))
         dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,

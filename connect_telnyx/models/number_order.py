@@ -467,6 +467,8 @@ class NumberOrder(models.Model):
             else:
                 response = settings._telnyx_api_request('POST', path, payload=payload, timeout=18)
             result = response.get('data', response)
+            if self.mode == 'release' and (response.get('errors') or response.get('error')):
+                return self._mark_review()
             if not self._apply_result(result):
                 self._mark_review()
         except (UserError, KeyError, TypeError, ValueError, AttributeError):

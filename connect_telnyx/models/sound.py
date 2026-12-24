@@ -4,11 +4,11 @@ import hashlib
 import io
 import time
 import wave
-from urllib.parse import urljoin
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 
+from .utils import callback_url
 from .settings import MAX_VOICE_SAMPLE_CHARS, TELNYX_SYSTEM_VOICE_DEFAULT
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -125,7 +125,7 @@ class Sound(models.Model):
         self.ensure_one()
         expires = int(time.time()) + MEDIA_LIFETIME
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        return urljoin(base, f'telnyx/media/sound/{self.id}.{self.extension}'
+        return callback_url(base, f'telnyx/media/sound/{self.id}.{self.extension}'
                        f'?expires={expires}&media_sig={self._signature(expires)}')
 
     def _play(self, response):

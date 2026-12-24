@@ -3,7 +3,6 @@ import logging
 import re
 import secrets
 from time import monotonic
-from urllib.parse import urljoin
 
 from markupsafe import escape
 
@@ -16,7 +15,7 @@ from .ai_results import IDENTIFIER
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
-from .utils import find_partner_matches
+from .utils import callback_url, find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -693,14 +692,14 @@ class TelnyxAIAssistant(models.Model):
     def _variables_url(self):
         self.ensure_one()
         api_url = self.env["connect.settings"].sudo().get_param("api_url")
-        return urljoin(
+        return callback_url(
             api_url, "telnyx/webhook/assistant/{}/variables".format(self.id)
         )
 
     def _tool_url(self, tool_name):
         self.ensure_one()
         api_url = self.env["connect.settings"].sudo().get_param("api_url")
-        return urljoin(
+        return callback_url(
             api_url,
             "telnyx/webhook/assistant/{}/tool/{}".format(self.id, tool_name),
         )
@@ -1355,7 +1354,7 @@ class TelnyxAIAssistant(models.Model):
         if insight_id and group_id:
             return group_id
         api_url = settings.get_param("api_url")
-        webhook = urljoin(api_url, "telnyx/webhook/assistant/insights")
+        webhook = callback_url(api_url, "telnyx/webhook/assistant/insights")
         if not insight_id:
             # The caller passes the text when it was just edited: get_param
             # still serves the cached value inside that write.

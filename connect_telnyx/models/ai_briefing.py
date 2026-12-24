@@ -3,9 +3,9 @@ import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urljoin
 
 from odoo import api, fields, models
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.exceptions import AccessError
 
@@ -94,7 +94,7 @@ class Assistant(models.Model):
         if not self.sudo().live_briefing:
             return {}
         url = self.env['connect.settings'].sudo().get_param('api_url')
-        return {'conversationMessagesCallback': urljoin(
+        return {'conversationMessagesCallback': callback_url(
             url, 'telnyx/webhook/assistant/%s/history' % self.id),
             'conversationMessagesCallbackMethod': 'POST'}
 

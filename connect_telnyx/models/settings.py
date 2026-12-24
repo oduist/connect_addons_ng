@@ -13,6 +13,7 @@ from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
@@ -460,7 +461,7 @@ class Settings(models.Model):
             return {}
         attrs = {
             'record': mode,
-            'recordingStatusCallback': urljoin(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
+            'recordingStatusCallback': callback_url(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
         }
         scope = self._redaction()
         if scope:
@@ -844,11 +845,18 @@ class Settings(models.Model):
         self._telnyx_check_binding()
         client = self.get_telnyx_client()
         api_url = self.sudo().get_param('api_url')
-        webhook_url = urljoin(api_url, 'telnyx/webhook/message')
+        webhook_url = callback_url(api_url, 'telnyx/webhook/message')
         from .inventory import CONFIRMED_SYNC
         reviewed = self.env.context.get('telnyx_confirmed_sync') is CONFIRMED_SYNC
         profile_id = (self.env.context['telnyx_reviewed_profile'] if reviewed
                       else self.sudo().get_param('telnyx_messaging_profile_id'))
+        dedicated = set(self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('profile_sid'))
+        if reviewed and profile_id:
+            current = self._telnyx_inventory('messaging_profiles').get(profile_id)
+            if not current or current.get('ai_assistant_id') or profile_id in dedicated:
+                raise ValidationError('The messaging profile changed. Review the routes again.')
+        if profile_id in dedicated:
+            profile_id = False
         if profile_id:
             try:
                 client.messaging_profiles.update(
@@ -864,7 +872,8 @@ class Settings(models.Model):
                     profile_id))
         # A reviewed plan either selected an exact ID or authorized creation.
         for profile in (() if reviewed else client.messaging_profiles.list()):
-            if profile.name == 'Odoo Connect':
+            if (profile.name == 'Odoo Connect' and profile.id not in dedicated
+                    and not getattr(profile, 'ai_assistant_id', None)):
                 self.sudo().set_param(
                     'telnyx_messaging_profile_id', profile.id)
                 client.messaging_profiles.update(
@@ -988,7 +997,7 @@ class Settings(models.Model):
                     ('X-From', (number or '').replace('+', '')),
                 ])
         api_url = self.sudo().get_param("api_url")
-        status_url = urljoin(api_url, "telnyx/webhook/callstatus")
+        status_url = callback_url(api_url, "telnyx/webhook/callstatus")
         if voice:
             callerId = voice.whatsapp_sender_id.number
             texml = voice._voice_xml(status_url, int(self.sudo().get_param('call_duration_limit')))
@@ -1012,8 +1021,8 @@ class Settings(models.Model):
         record = self._telnyx_auto_record(connect_user.record_calls)
         if exten and (policy == 'mandatory' or 'record="record-from-' in str(texml)):
             record = False
-        record_status_url = urljoin(api_url, "telnyx/webhook/recordingstatus")
-        texml_url = urljoin(api_url, "telnyx/webhook/callaction")
+        record_status_url = callback_url(api_url, "telnyx/webhook/recordingstatus")
+        texml_url = callback_url(api_url, "telnyx/webhook/callaction")
         debug(self, 'Originate destination TeXML: {}'.format(texml))
         # Telnyx rejects a TeXML originate without ApplicationSid, even
         # when the dialplan is supplied inline.

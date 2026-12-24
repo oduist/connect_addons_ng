@@ -92,7 +92,9 @@ class Assistant(models.Model):
                 '\nOnly when the voice caller requests an order status, call check_order_status with no '
                 'arguments. Read the six pairing digits one at a time. Ask them to sign in to their own '
                 'Odoo portal, open My Orders, choose their order and enter those digits to approve this '
-                'call. Never request a password, a code, an order number or personal details. Do not '
+                'call. Canceled orders are not listed in My Orders. For a canceled order, ask them to '
+                'use their original order link after signing in or offer a salesperson if unavailable. '
+                'Never request a password, a code, an order number or personal details. Do not '
                 'supply a login URL. Wait until the caller says they approved, then check again once. '
                 'Only speak the returned order status and any returned delivery status. Never infer '
                 'dates or payment. If unavailable, offer a salesperson.')

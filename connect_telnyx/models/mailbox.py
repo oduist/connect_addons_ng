@@ -11,6 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
+from .utils import callback_url
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import VoiceResponse
 
@@ -136,9 +137,9 @@ class Mailbox(models.Model):
             response.say(self.greeting)
         base = self.env['connect.settings'].sudo().get_param('api_url')
         response.record(maxLength=self.max_seconds, finishOnKey='#', playBeep=True,
-                        action=urljoin(base, 'telnyx/webhook/callaction'), method='POST',
+                        action=callback_url(base, 'telnyx/webhook/callaction'), method='POST',
                         **self.env['connect.settings']._record_attributes(),
-                        recordingStatusCallback=urljoin(base, 'telnyx/webhook/vm_recordingstatus'),
+                        recordingStatusCallback=callback_url(base, 'telnyx/webhook/vm_recordingstatus'),
                         recordingStatusCallbackMethod='POST')
         response.hangup()
 
