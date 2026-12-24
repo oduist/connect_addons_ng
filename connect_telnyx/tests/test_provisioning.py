@@ -29,7 +29,7 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
             telnyx_sip_enabled=True, telnyx_sip_credential_sid='old-desk',
             telnyx_sip_username='old-user', telnyx_sip_password='old-password')
         self.connections.list.return_value = [SimpleNamespace(id='unmanaged')]
-        credentials = self.client.telephony_credentials
+        credentials = self.client.with_options.return_value.telephony_credentials
         credentials.create.side_effect = [
             Mock(data=SimpleNamespace(id='desk', sip_username='desk-user', sip_password='fresh')),
             Mock(data=SimpleNamespace(id='web', sip_username='web-user')),
@@ -44,10 +44,13 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(params['user_name'], self.domain.connection_username)
         self.assertEqual(params['sip_uri_calling_preference'], 'internal')
         self.assertEqual(params['outbound'], {'outbound_voice_profile_id': 'voice-profile'})
+        self.assertEqual(self.client.with_options.call_args_list, [call(max_retries=0)] * 2)
+        self.client.telephony_credentials.create.assert_not_called()
         self.assertEqual(credentials.create.call_args_list, [
             call(connection_id='replacement', name=f'odoo-{channel}-{user.id}')
             for channel in ('sip', 'client')])
         credentials.delete.assert_not_called()
+        self.client.telephony_credentials.delete.assert_not_called()
         self.assertEqual((user.telnyx_sip_credential_sid, user.telnyx_sip_username,
                           user.telnyx_sip_password), ('desk', 'desk-user', 'fresh'))
         self.assertEqual((user.telnyx_client_credential_sid, user.telnyx_client_username),
@@ -64,6 +67,7 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
             inbound={'sip_subdomain': 'new-office', 'sip_subdomain_receive_settings': 'only_my_connections'})
         self.connections.create.assert_not_called()
         self.client.telephony_credentials.create.assert_not_called()
+        self.client.with_options.return_value.telephony_credentials.create.assert_not_called()
 
     def test_conflict_rolls_back_rename_without_creating_another_connection(self):
         self.settings.set_param('telnyx_auto_sync', True)
