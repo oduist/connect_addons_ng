@@ -213,6 +213,24 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         reply = messages.search([('message_sid', '=', 'text-thread')])
         self.assertEqual((reply.res_model, reply.res_id), ('res.partner', current.id))
 
+    def test_profileless_reply_after_number_port_skips_twilio_document(self):
+        messages = self.env['connect.message'].sudo()
+        if 'account_sid' not in messages._fields:
+            self.skipTest('Requires connect_twilio')
+        customer = self.env['res.partner'].sudo().create({'name': 'Customer', 'phone': '+12025550129'})
+        former = self.env['res.partner'].sudo().create({'name': 'Former document'})
+        messages.create({
+            'from_number': self.callerid.number, 'to_number': customer.phone, 'status': 'delivered',
+            'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': former._name,
+            'res_id': former.id, 'account_sid': 'AC' + '1' * 32, 'message_sid': 'SM' + '2' * 32,
+        })
+        messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+            'event_type': 'message.received', 'payload': {
+                'id': 'after-port', 'type': 'SMS', 'text': 'New enquiry',
+                'from': {'phone_number': customer.phone}, 'to': {'phone_number': self.callerid.number}}}})
+        reply = messages.search([('message_sid', '=', 'after-port')]).ensure_one()
+        self.assertEqual((reply.res_model, reply.res_id), (customer._name, customer.id))
+
     def test_reply_survives_uninstalled_document_model(self):
         messages = self.env['connect.message'].sudo()
         customer = '+12025550129'
@@ -728,6 +746,18 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         messages.with_user(self.env.ref('connect.user_connect_webhook')).sudo().create(
             dict(values, message_sid='before-upgrade'))
         self.wa._check_conversation_window(phone)
+
+    def test_twilio_webhook_does_not_open_a_telnyx_whatsapp_window(self):
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook')).sudo()
+        if 'account_sid' not in messages._fields:
+            self.skipTest('Requires connect_twilio')
+        customer = '+12025550146'
+        messages.create({
+            'message_type': 'WhatsApp', 'from_number': customer, 'status': 'received',
+            'to_number': self.wa.number, 'message_sid': 'SM' + '3' * 32, 'account_sid': 'AC' + '1' * 32,
+        })
+        with self.assertRaisesRegex(ValidationError, 'No open WhatsApp window'):
+            self.wa._check_conversation_window(customer)
 
     def test_approval_business_account_and_record_access_precede_delivery(self):
         user = new_test_user(self.env, login='wa-writer', groups='base.group_user,connect.group_user')

@@ -75,6 +75,8 @@ that a colleague has promised to make, use **Callback Requests**.
 - In a draft, check the destination, channel and time in your Odoo time
   zone. **Schedule with Telnyx** authorizes a real call or message. Check
   the retry count before confirming.
+- If the caller ID has left the account, choose an active sender before
+  scheduling. You can still refresh or cancel an existing event.
 - If scheduled outreach is paused or the company budget cannot cover the
   event, the draft stays in Odoo. Contact an administrator. A new time
   also requires a fresh budget check.

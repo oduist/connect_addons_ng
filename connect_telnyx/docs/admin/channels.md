@@ -6,6 +6,9 @@ Incoming replies follow the latest outgoing document message for the same
 channel and numbers. If Telnyx supplies a profile, the previous message
 must have that profile. Odoo skips drafts, queued messages and failed
 submissions. It ignores ambiguous recipients and duplicate deliveries.
+After a number moves from Twilio, messages marked with a Twilio account
+SID cannot select a document or open a Telnyx WhatsApp reply window.
+Older messages without provider identification may still match by address.
 Use **Retry** for failed
 text messages. If a recipient opted out, remove that message from the
 selection before retrying the others. Resend WhatsApp, RCS and media

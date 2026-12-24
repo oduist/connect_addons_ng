@@ -16,7 +16,7 @@ class TelnyxRcsComposer(models.TransientModel):
         domain="[('enabled', '=', True)]"
     )
     phone = fields.Char(string='To', required=True)
-    body = fields.Text(string='Message', required=True)
+    body = fields.Text(string='Message')
     sms_fallback = fields.Boolean(
         string='SMS Fallback', default=True,
         help='Deliver the message as SMS when the recipient is not RCS-capable.')
@@ -29,6 +29,11 @@ class TelnyxRcsComposer(models.TransientModel):
         ('sms', 'No RCS for this agent'), ('unknown', 'Could not verify'),
     ], string='Device support', readonly=True, copy=False)
     checked_at = fields.Datetime('Checked at', readonly=True, copy=False)
+
+    @api.onchange('phone', 'rcs_agent_id')
+    def _onchange_device(self):
+        self.capability = False
+        self.checked_at = False
 
     def write(self, vals):
         if {'checked_at', 'capability'}.intersection(vals):
@@ -89,7 +94,9 @@ class TelnyxRcsComposer(models.TransientModel):
         self.check_access('write')
         if not self.phone:
             raise ValidationError('Recipient number is required')
-        if self.sms_fallback and not self.sms_fallback_from:
+        if not (self.body or '').strip():
+            raise ValidationError('Message body is required.')
+        if self.sms_fallback and not (self.sms_fallback_from or '').strip():
             raise ValidationError(
                 'Set the fallback sender number or disable the SMS fallback.')
         self.rcs_agent_id.send_rcs(

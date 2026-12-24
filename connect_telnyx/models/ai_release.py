@@ -62,6 +62,12 @@ def _single_version(payload):
     for tool in tools_list:
         if not isinstance(tool, dict):
             return True
+        # Older keypad versions use a webhook instead of a native transfer.
+        # A traffic split would suppress their per-call employee choices.
+        if tool.get('type') == 'webhook':
+            webhook = tool.get('webhook')
+            if isinstance(webhook, dict) and webhook.get('name') == 'request_employee':
+                return True
         if tool.get('type') != 'transfer':
             continue
         transfer = tool.get('transfer')

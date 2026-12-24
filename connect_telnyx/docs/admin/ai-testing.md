@@ -94,7 +94,7 @@ transaction failure. Deleting a local test does not delete the provider test.
 Only Connect administrators can access versions, tests and rollouts.
 
 Use a single version for prepared or connected AI messaging, mandatory
-transfer acceptance and protected recordings. Odoo checks the deployed
+transfer acceptance, keypad employee requests and protected recordings. Odoo checks the deployed
 assistant and candidate before allowing a traffic split. These checks do
 not prevent ending a previously confirmed rollout.
 

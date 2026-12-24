@@ -481,6 +481,25 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(row.state, 'review')
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
 
+    def test_archived_sender_blocks_dispatch_and_resubmission_only(self):
+        self.submit(self.event)
+        draft = self.Events.create(self.values)
+        draft.action_submit()
+        self.provider.reset_mock()
+        self.caller._remove_missing()
+        self.assertFalse(self.caller.active)
+        draft._send_committed(draft.request_key, self.env['connect.settings']._telnyx_installation_key())
+        self.assertEqual(draft.state, 'draft')
+        self.assertFalse(draft.permission_confirmed)
+        draft.permission_confirmed = True
+        with self.assertRaisesRegex(ValidationError, 'active outgoing number'):
+            draft.action_submit()
+        self.provider.assert_not_called()
+        self.event.action_refresh()
+        self.event.action_cancel()
+        self.assertEqual(self.event.state, 'canceled')
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['GET', 'GET', 'DELETE'])
+
     def test_callback_rechecks_identity_and_consent_after_commit(self):
         from .common import receive_subscription
 

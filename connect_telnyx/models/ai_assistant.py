@@ -1753,7 +1753,13 @@ class TelnyxAIAssistant(models.Model):
             return {"ok": False, "error": "helpdesk_not_available"}
         Ticket = self.env["helpdesk.ticket"].sudo()
         ticket = Ticket.get_ticket_by_number(phone) if phone else Ticket
-        if company and ticket and ticket.company_id != company:
+        # Phone lookup picks the newest open ticket. A shared switchboard
+        # must not move this call's notes to another customer or case.
+        if ((company and ticket and ticket.company_id != company)
+                or (call and call.ticket and call.ticket != ticket)
+                or (ticket and ticket.partner_id and (
+                    (partner and ticket.partner_id != partner)
+                    or (call and call.partner and ticket.partner_id != call.partner)))):
             return {"ok": False, "error": "company_record_required"}
         if not ticket:
             values = {}

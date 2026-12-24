@@ -64,6 +64,51 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual((user.telnyx_client_credential_sid, user.telnyx_client_username),
                          ('web', 'web-user'))
 
+    def test_sync_two_live_domains_keeps_their_apps_and_phones(self):
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Second office app', 'code_type': 'model_method', 'model': 'connect.telnyx.domain',
+            'method': 'route_call', 'sid': 'office-app'})
+        second = self.domain.with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Second office', 'subdomain': 'second-office',
+            'application': app.id, 'sid': 'office-connection'})
+        first_phone = self._create_web_phone_user('first_office', telnyx_client_credential_sid='first-web')
+        second_phone = self._create_web_phone_user(
+            'second_office', telnyx_domain=second.id, telnyx_client_credential_sid='second-web')
+        domains = self.domain | second
+        self.connections.list.return_value = [SimpleNamespace(id=d.sid) for d in domains]
+        search = domains.search
+
+        def fixture_domains(domain, *args, **kwargs):
+            return search([('id', 'in', domains.ids), *domain], *args, **kwargs)
+
+        with patch.object(type(domains), 'search', side_effect=fixture_domains):
+            self.domain.sync()
+            self.domain.sync()
+        for domain in domains:
+            expected = call(domain.application.sid, friendly_name=domain.application.name,
+                            voice_url=domain.application.voice_url, inbound={
+                                'sip_subdomain': domain.subdomain, 'sip_subdomain_receive_settings': 'only_my_connections'})
+            self.assertEqual(self.apps.update.call_args_list.count(expected), 2)
+        self.assertEqual((first_phone.telnyx_client_credential_sid, second_phone.telnyx_client_credential_sid),
+                         ('first-web', 'second-web'))
+        self.connections.create.assert_not_called()
+        self.connections.delete.assert_not_called()
+        self.client.with_options.assert_not_called()
+        self.client.telephony_credentials.delete.assert_not_called()
+
+    def test_star_extension_keeps_other_outbound_calls_working(self):
+        user = self._create_web_phone_user('star_extension')
+        self.env['connect.telnyx.exten'].create({'number': '*55', 'dst': f'connect.user,{user.id}'})
+        request = {'Caller': f'sip:{user.telnyx_client_username}@sip.telnyx.com'}
+        with patch.object(type(self.env['connect.call']), '_telnyx_route_active', return_value=True), \
+                patch.object(type(self.domain), 'originate_external_call', return_value='outbound') as dial:
+            request['To'] = f'sip:*55@{self.domain.domain_name}'
+            self.assertIn('<Dial', str(self.domain.route_call(request)))
+            dial.assert_not_called()
+            request['To'] = f'sip:+12025550099@{self.domain.domain_name}'
+            self.assertEqual(self.domain.route_call(request), 'outbound')
+            dial.assert_called_once()
+
     def test_rename_updates_internal_routing_without_rotating_credentials(self):
         self.settings.set_param('telnyx_auto_sync', True)
         self.domain.write({'friendly_name': 'New office', 'subdomain': 'new-office'})

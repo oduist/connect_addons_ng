@@ -318,6 +318,22 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertEqual(call.telnyx_queue_agent, self.first)
         self.assertFalse(self.first.telnyx_reserved_call)
 
+    def test_late_dial_confirms_existing_progress_only_for_exact_winner(self):
+        call, _ = self.enter()
+        parent = call.channels
+        parent.status = 'completed'
+        call._queue_channel_update(parent)
+        leg = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.first.id,
+            'status': 'in-progress', 'sid': 'late-progress'})
+        call._queue_channel_update(leg)
+        self.assertFalse(call.telnyx_queue_agent)
+        self.queue.on_call_action(self.queue.id, {
+            'CallSid': parent.sid, 'CallStatus': 'completed', 'DialCallStatus': 'completed',
+            'DialCallSid': leg.sid, 'step': '0'})
+        self.assertEqual(call.telnyx_queue_agent, self.first)
+        self.assertFalse(self.first.telnyx_reserved_call)
+
     def test_late_action_cannot_steal_an_exit(self):
         call, _ = self.enter()
         parent = call.channels

@@ -240,6 +240,7 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
         self._pass()
         for extra in ({'enabled_features': ['telephony', 'messaging']},
                       {'telephony_settings': {'recording_settings': {'redaction': ['pii']}}},
+                      {'tools': [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]},
                       {'tools': [{'type': 'transfer', 'transfer': {
                           'warm_transfer_acceptance': {'require_acceptance': True}}}]}):
             with patch.object(Settings, '_telnyx_api_request', side_effect=[
@@ -260,6 +261,14 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaisesRegex(UserError, 'single-version'):
                 self.test.action_start_rollout()
             self.assertTrue(all(x.args[0] == 'GET' for x in check.call_args_list))
+
+    def test_previous_keypad_version_cannot_take_live_traffic(self):
+        self.catalog['data'][0]['tools'] = [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main]) as check:
+            with self.assertRaisesRegex(UserError, 'single-version'):
+                self.test.action_start_rollout()
+            self.assertEqual([x.args[0] for x in check.call_args_list], ['GET', 'GET'])
 
     def test_quality_comparison_scopes_one_assistant_and_both_cached_versions(self):
         calls = self.env['connect.call'].sudo()

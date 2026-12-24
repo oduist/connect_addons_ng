@@ -8,6 +8,7 @@ from odoo.tests import tagged
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
+from ..models.outgoing_callerid import _INVENTORY
 from .common import TelnyxTestCommon
 
 
@@ -608,6 +609,18 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertFalse(assistant.sid)
         request_mock.assert_not_called()
 
+    def test_open_ai_call_wizard_rechecks_archived_caller_id(self):
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Former caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id, 'to_number': '+12025550138'})
+        caller.with_context(telnyx_caller_inventory=_INVENTORY).write({'active': False, 'is_default': False})
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaisesRegex(ValidationError, 'caller ID'):
+                wizard.action_call()
+            request.assert_not_called()
+        self.assertTrue(wizard.exists())
+
     def test_ai_call_wizard_uses_texml_connection_endpoint(self):
         # The wizard dials through the number application, whatever
         # applications the database already contains.
@@ -690,6 +703,26 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(result['call_id'], call.id)
         self.assertTrue(call.message_ids.filtered(
             lambda message: 'Pricing request' in (message.body or '')))
+
+    def test_answered_dial_blocks_voice_tools_before_conversation_end(self):
+        call = self.env['connect.call'].create({
+            'caller': '+12025550129', 'called': '+12025550112', 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'telnyx_call_sid': 'tool-caller', 'telnyx_ai_assistant': self.assistant.id})
+        root = self.env['connect.channel'].create({
+            'sid': call.telnyx_call_sid, 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'in-progress'})
+        event = {'CallSid': 'tool-employee', 'ParentCallSid': root.sid, 'Direction': 'outbound-dial',
+                 'From': call.caller, 'To': 'sip:employee@example.test'}
+        call._on_telnyx_call_status(dict(event, CallStatus='ringing'))
+        self.assertEqual(self.assistant._voice_tool_call(root.sid), call)
+        for _ in range(2):
+            call._on_telnyx_call_status(dict(event, CallStatus='in-progress'))
+            self.assertEqual(root.status, 'in-progress')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(call.telnyx_ai_ended_at)
+            self.assertFalse(self.assistant._voice_tool_call(root.sid))
+            self.assertFalse(self.assistant._voice_tool_call(event['CallSid']))
 
     def test_voice_note_history_cannot_be_replaced_by_a_client(self):
         calls = self.env['connect.call']
@@ -1201,6 +1234,28 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         self.assertTrue(result['ok'])
         self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
         self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
+
+    def test_shared_phone_does_not_redirect_ticket_notes(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).enable_helpdesk_tools = True
+        if not self.assistant._helpdesk_tool_available():
+            self.skipTest('Requires connect_helpdesk')
+        phone = '+12025555087'
+        customer, other = self.env['res.partner'].create([
+            {'name': name, 'phone': phone} for name in ('Customer A', 'Customer B')])
+        team = self.env['helpdesk.team'].create({'name': 'Shared line', 'company_id': self.env.company.id})
+        ticket = self.env['helpdesk.ticket'].create({
+            'name': 'Other case', 'partner_id': other.id, 'partner_phone': phone, 'team_id': team.id})
+        call = self.env['connect.call'].create({
+            'called': phone, 'partner': customer.id, 'status': 'in-progress', 'direction': 'outgoing',
+            'telnyx_ai_assistant': self.assistant.id, 'routing_company_id': self.env.company.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'shared-line', 'call': call.id, 'called': phone, 'status': 'in-progress'})
+        self.assertEqual(ticket.get_ticket_by_number(phone), ticket)
+        payload = {'title': 'Repair', 'note': 'Private repair details'}
+        result = self.assistant._execute_tool('upsert_helpdesk_ticket', payload, channel.sid)
+        self.assertEqual(result, {'ok': False, 'error': 'company_record_required'})
+        self.assertFalse(ticket.message_ids.filtered(lambda m: payload['note'] in (m.body or '')))
+        self.assertFalse(call.telnyx_ai_note_keys)
 
     def test_company_scoped_tools_and_transfer_targets(self):
         office = self.env['res.company'].create({'name': 'Customer service branch'})

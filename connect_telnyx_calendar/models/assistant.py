@@ -159,6 +159,8 @@ class Assistant(models.Model):
         if (not call or call.direction != 'incoming' or call.telnyx_ai_assistant != assistant
                 or call._telnyx_route_company() != company or not E164.fullmatch(call.caller or '')
                 or (call.telnyx_call_sid and call.telnyx_call_sid != call_control_id)
+                or call.answered_user
+                or call.channels.filtered(lambda child: child.parent_channel and child.status == 'in-progress')
                 or not call._telnyx_ai_line_active()):
             return {'ok': False, 'error': 'call_not_found'}
         try:

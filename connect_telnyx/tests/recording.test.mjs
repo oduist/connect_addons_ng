@@ -144,3 +144,23 @@ test("pending analysis survives a manual stop and becomes inconclusive on status
     await watchRecording(p, line, 75)
     assert.equal(p.state.capture.voice, "missing")
 })
+
+test("a network interruption on a held recording keeps polling that line until completion", async () => {
+    const p = phone(), line = p.session
+    line.held = true
+    line.capture.state = "on"
+    p.session = {accepted: true, sid: "leg-b"}
+    p.state.capture = {state: "off", revision: 9}
+    const requests = []
+    p.orm.call = async (_, method, [payload]) => {
+        requests.push([method, payload.channel_sid])
+        if (requests.length === 1) throw Error("offline")
+        return {state: "off", revision: 4, supported: true}
+    }
+    await watchRecording(p, line, 6)
+    assert.ok(line.captureTimer)
+    await watchRecording(p, line, 7)
+    assert.equal(line.capture.state, "off")
+    assert.equal(p.state.capture.revision, 9)
+    assert.deepEqual(requests, Array(2).fill(["get_softphone_recording_state", "leg-a"]))
+})

@@ -240,6 +240,7 @@ class TestTelnyxServicePhotos(MessagingCase):
 
     def test_only_confirmed_ticket_from_odoo_can_receive_private_copies_once(self):
         ticket = self._saved_photos_and_ticket()
+        ticket.partner_phone = '+1 (202) 555-0049'
         with patch.object(TelnyxAIAssistant, '_execute_tool',
                           side_effect=lambda *a, **k: {'ok': True, 'ticket_id': ticket.id}), \
                 patch.object(type(self.assistant), '_helpdesk_tool_available', return_value=True), \

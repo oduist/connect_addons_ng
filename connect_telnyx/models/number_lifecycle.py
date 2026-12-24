@@ -383,12 +383,12 @@ class OrderNumber(models.Model):
 
     def action_default_caller(self):
         _settings, number, _remote = self._managed()
-        cid = self.env[CALLER].search([('number', '=', self.phone)], limit=1)
-        if cid and cid.sid and cid.sid != number.sid:
+        cid = self.env[CALLER].with_context(active_test=False).search([('number', '=', self.phone)], limit=1)
+        if cid and cid.active and cid.sid and cid.sid != number.sid:
             raise UserError('Review the caller ID already linked to this number.')
         vals = {'sid': number.sid, 'friendly_name': number.friendly_name or self.phone, 'is_default': True}
         if cid:
-            cid.write(vals)
+            cid._bind_number(vals)
         else:
             self.env[CALLER].create(dict(vals, number=self.phone))
         self.order_id._log('caller', user=self.env.uid)

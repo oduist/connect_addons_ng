@@ -57,6 +57,22 @@ class QueueCall(models.Model):
 
     telnyx_queue_last_active = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
 
+    def _queue_confirm_answer(self):
+        # A failed sibling can be the only known child when Dial already
+        # confirmed the bridge. Do not invent a winner or change any leg.
+        if (self.status in CALL_END_STATUSES and self.status != 'completed'
+                and self.telnyx_queue_state == 'answered' and self.channels.filtered(
+                    lambda leg: leg.id == (self.telnyx_queue_step or {}).get('parent')
+                    and leg.status in CALL_END_STATUSES)):
+            self.status = 'completed'
+
+    def _match_call_records(self):
+        # Core has just aggregated the legs. Registration and the CRM and
+        # Helpdesk rules must see the confirmed outcome before they run.
+        if self.env.su:
+            self._queue_confirm_answer()
+        return super()._match_call_records()
+
     @api.model
     def _expire_telnyx_queues(self):
         for call in self.sudo().search([
@@ -528,6 +544,11 @@ class Queue(models.Model):
                 call.telnyx_queue_state = 'answered'
             else:
                 call._finish_queue('answered')
+            call._queue_confirm_answer()
+            if request.get('DialCallSid'):
+                winner = call.channels.filtered(lambda leg: leg.sid == request['DialCallSid'])
+                if len(winner) == 1:
+                    call._queue_channel_update(winner)
             return hangup()
         if call.telnyx_queue_state not in OPEN:
             return hangup()

@@ -302,6 +302,21 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.state, 'booked')
         self.assertTrue(row.event_id.active)
 
+    def test_answered_child_blocks_late_move_and_cancel(self):
+        self.call.telnyx_call_sid = self.sid
+        row = self._book()
+        self.call._on_telnyx_call_status({
+            'CallSid': 'calendar-transfer', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        data = {'reference': row.reference, 'confirmed': True}
+        later = self.day.isoformat() + 'T11:00:00+05:30'
+        self.assertFalse(self._act('move_appointment', start=later, **data)['ok'])
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertTrue(row.event_id.active)
+
     def test_move_cancel_same_phone_reference_and_confirmation(self):
         row = self._book()
         parameters = {'reference': row.reference, 'confirmed': True}

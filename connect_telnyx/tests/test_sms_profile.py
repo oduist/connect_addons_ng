@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from ..models.queue_agent import SIGNED_DOMAIN
 from ..models.settings import Settings
@@ -463,6 +463,42 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertEqual(agent._device_mode(wizard.phone), 'unknown')
         with self.assertRaises(ValidationError):
             wizard.write({'capability': 'sms'})
+
+    def test_device_check_before_composing_and_unsaved_route_changes(self):
+        agent, other = self.env['connect.telnyx.rcs_agent'].create([
+            {'agent_id': name, 'agent_name': name, 'enabled': True, 'profile_id': 'ordinary-check'}
+            for name in ('workshop', 'sales')])
+        form = Form(self.env['connect.telnyx.rcs_composer'].with_user(self.user))
+        form.rcs_agent_id = agent
+        form.phone = '+12025550137'
+        form.sms_fallback = True
+        form.sms_fallback_from = False
+        wizard = form.save()
+        with patch.object(Settings, '_telnyx_api_request', return_value={
+                'data': {'features': ['RICHCARD_STANDALONE']}}) as check:
+            wizard.action_check_device()
+            for field, value in (('phone', '+12025550138'), ('rcs_agent_id', other)):
+                draft = Form(wizard)
+                self.assertEqual(draft.capability, 'card')
+                self.assertTrue(draft.checked_at)
+                draft[field] = value
+                self.assertFalse(draft.capability)
+                self.assertFalse(draft.checked_at)
+                self.assertEqual(wizard.capability, 'card')
+            check.assert_called_once()
+        with patch.object(type(agent), 'send_rcs') as send:
+            with self.assertRaisesRegex(ValidationError, 'Message body'):
+                wizard.action_send_rcs()
+            wizard.body = '   '
+            with self.assertRaisesRegex(ValidationError, 'Message body'):
+                wizard.action_send_rcs()
+            wizard.body = 'Hello'
+            with self.assertRaisesRegex(ValidationError, 'fallback sender'):
+                wizard.action_send_rcs()
+            wizard.sms_fallback = False
+            wizard.action_send_rcs()
+            send.assert_called_once()
+            self.assertIsNone(send.call_args.kwargs['sms_fallback_from'])
 
     def test_rcs_sms_fallback_checks_optout_and_masking(self):
         profile = self.open()

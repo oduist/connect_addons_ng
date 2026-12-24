@@ -17,6 +17,8 @@ panel so you can check which tab has control.
 If you sign in as another employee, reload the phone tab before reconnecting.
 When you open several number cards in quick succession, the last selection
 determines which card opens.
+SMS from a number card starts with the displayed number even if someone
+has since edited the contact. Check **To** before sending.
 
 If you change **Dialing country** while Odoo checks the number, the phone
 discards the previous result. Check the country and press **Call** again.
@@ -108,6 +110,9 @@ when shared. Direct calls to the assistant still use its configured manager.
 During a conversation, choose **Second call** (+). Enter an employee name,
 extension or international number. Select an employee or press **Hold and dial**.
 If the directory is unavailable, you can still enter the number manually.
+If you edit the destination while the first line goes on hold, check the
+line state and dial again. The phone cancels the previous dial request.
+While a conference is connecting, other tabs cannot switch calls.
 Wait for the other party to answer. **Switch calls** puts the current party
 on hold before returning to the other one. Each line keeps its own timer
 and microphone mute setting.

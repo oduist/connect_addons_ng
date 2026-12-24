@@ -118,7 +118,7 @@
                                 <t t-if="line.held">Resume</t><t t-else="">Hold</t>
                             </button>
                         </div>
-                        <button t-if="line.two and !line.consultation" class="btn btn-outline-primary" t-att-disabled="line.pending"
+                        <button t-if="line.two and !line.consultation and !line.joining" class="btn btn-outline-primary" t-att-disabled="line.pending"
                                 t-on-click="() => this.peers.command('switch')">
                             <t t-if="line.waiting">Hold and answer</t><t t-else="">Switch calls</t>
                         </button>

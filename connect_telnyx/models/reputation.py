@@ -146,6 +146,13 @@ class CallerReputation(models.Model):
             vals = dict(vals, reputation_request=False, reputation_snapshot=False)
         return super().write(vals)
 
+    def _clear_inventory_reputation(self):
+        # Both fields are company-dependent. Ownership changes invalidate
+        # the previous monitoring data in every company.
+        records = self.sudo().with_context(reputation_service=INTERNAL)
+        for company in self.env['res.company'].sudo().with_context(active_test=False).search([]):
+            records.with_company(company).write({'reputation_request': False, 'reputation_snapshot': False})
+
     def _reputation_key(self):
         return tools.hmac(self.sudo().env, 'connect.telnyx.reputation',
                           (self.env.company.id, self.number, self.env['connect.settings']._telnyx_installation_key()))

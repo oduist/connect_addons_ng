@@ -922,12 +922,15 @@ export class Phone extends Component {
     }
 
     _dialSecond(number) {
-        const phone = String(number || this.state.secondNumber).replace(/[() -]/g, '')
+        const query = this.state.secondNumber
+        const current = () => this.state.showSecondDial && query === this.state.secondNumber
+        const phone = String(number || query).replace(/[() -]/g, '')
         if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,15})$/.test(phone) || this.lines.other) {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
         }
         return withHeldLine(this, async () => {
+            if (!current()) return
             const first = this.session
             let code = false
             if (first?.incoming && first.sid) {
@@ -939,7 +942,7 @@ export class Phone extends Component {
                     return
                 }
             }
-            if (first.ended || this.session !== first || !first.held || this.lines.other) return
+            if (!current() || first.ended || this.session !== first || !first.held || this.lines.other) return
             this.makeCall({phone, code})
             if (code && this.session && first !== this.session) {
                 this.consultation = {first, second: this.session, payload: {code, channel_sid: first.sid}}

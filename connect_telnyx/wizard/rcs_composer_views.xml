@@ -12,8 +12,7 @@
                     <field name="checked_at" invisible="not capability"/>
                     <field name="body"/>
                     <field name="sms_fallback"/>
-                    <field name="sms_fallback_from" invisible="not sms_fallback"
-                           required="sms_fallback"/>
+                    <field name="sms_fallback_from" invisible="not sms_fallback"/>
                     <field name="res_model" invisible="1"/>
                     <field name="res_id" invisible="1"/>
                 </group>

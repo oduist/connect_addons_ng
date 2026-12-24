@@ -110,6 +110,11 @@ class Assistant(models.Model):
             call = self.env['connect.call'].sudo()._telnyx_call_for_sid(call_control_id)
             company = call._telnyx_route_company()
             if call and company and call.telnyx_ai_assistant == self:
+                if call.direction == 'incoming' and (
+                        (call.telnyx_call_sid and call.telnyx_call_sid != call_control_id)
+                        or call.channels.filtered(
+                            lambda child: child.parent_channel and child.status in ('in-progress', 'completed'))):
+                    return {'ok': False, 'error': 'call_not_found'}
                 phone = call.caller if call.direction == 'incoming' else call.called
                 if not E164.fullmatch(phone or '') or payload.get('phone') not in (None, '', phone):
                     return {'ok': False, 'error': 'call_not_found'}

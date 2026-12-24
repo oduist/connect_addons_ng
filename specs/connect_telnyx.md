@@ -108,6 +108,16 @@ For knowledge, briefings, service photos and the Calendar and Sale bridges,
 A failed aggregate result requires a matching failed child, a unique live
 root with the current call SID and no answering employee. Each tool still
 checks its own assignment and conversation state.
+On incoming calls, an in-progress child Dial or a recorded answering user
+blocks late voice tools on either leg before the end event. Ringing and
+failed attempts do not count as a handoff. The AI call wizard rechecks
+the active caller ID before submission. A `request_employee` webhook in
+either version prevents traffic splitting.
+
+Helpdesk notes require the ticket returned by phone to agree with the
+linked ticket and known partners. Service photo matching ignores spaces,
+parentheses and hyphens in the ticket phone while retaining the other
+ownership checks.
 
 Manages Telnyx Voice AI Assistants through the v2 API. Odoo is authoritative:
 account sync pushes local assistants and ignores unknown Telnyx assistants;
@@ -557,6 +567,10 @@ message or a conclusive outcome. A signed definitive report can resolve
 `delivery_unconfirmed`. Database concurrency errors propagate to the Odoo
 transaction retry loop (ADR-095).
 
+Exclude messages with a Twilio `account_sid` from Telnyx document matching
+and the WhatsApp reply window when the field exists. Legacy rows without a
+provider marker remain eligible.
+
 Validate SDK receipts for SMS, WhatsApp and RCS before recording the
 provider ID, messaging profile and reported status. A queued submission
 is not proof of dispatch. Treat `expired` as failure, and ignore positive
@@ -708,6 +722,12 @@ the recorded origin and capture policy without assigning a synthetic
 status or duration. Subsequent events reuse that call. Duplicate SIP
 initiation and initiation after parent hangup do not ring the desktop.
 Late failed queue legs notify only newly affected recipients.
+An answered queue Dial takes precedence over late failed siblings in
+the final call result. Reconcile the winner by exact Dial SID. An early
+parent recording can inherit the sole answering SIP employee on completion
+if there is no conflicting winner, transfer, AI or mailbox ownership.
+The SIP domain applies paused DID routing before extension fallback and
+resolves leading-star extensions by exact match only.
 
 Inbound calls therefore arrive on that app's webhook
 (`/telnyx/webhook/texml/<app id>` → `route_call()`) and are dispatched by
@@ -755,6 +775,13 @@ constraint — copy of Twilio/FS, fix all three), `friendly_name`,
 use `_telnyx_number_inventory()` to validate all pages of `GET phone_numbers`
 and unique E.164 values. Both sync passes compare the full ID and number
 set against the reviewed set before reconciling records.
+
+The inventory manages `active` (default true). Removal archives caller IDs
+referenced by scheduled outreach and clears employee links, default status
+and company-dependent reputation data. Verified reuse of the same E.164
+number reactivates the existing row without restoring assignments. New
+submissions recheck activity. Reconciliation and cancellation use the
+saved event identity (ADR-072).
 
 The admin-only `reputation.py` extension (ADR-072) reads
 `GET reputation/numbers` filtered by the exact US caller ID. It uses the
@@ -1730,6 +1757,10 @@ A change of waiting line invalidates pending cross-tab commands. Closing the aud
 tab disconnects the background line first. The tray follows the phone's
 actual call state and opens the panel when another tab owns controls.
 The number catalog restores the last loaded country if coverage fails.
+SMS from a number card passes the displayed number to the composer.
+Recheck the second destination after hold and consultation preparation.
+Suppress cross-tab switching while a conference joins. If an active
+recording poll fails, keep polling every 12 seconds.
 
 ## Practice and web phone readiness (ADR-075)
 
@@ -2703,6 +2734,8 @@ unknown results distinct from explicit lack of RCS. Enforce manual sender
 and write access to the target, verified company and profile membership,
 local privacy mode and SMS opt-outs before offering a fallback. Store the
 agent ID for RCS threading rather than a potential fallback number.
+The composer clears capability and timestamp on agent or recipient edits.
+Only Send requires a nonblank body and a sender for enabled SMS fallback.
 The composer delegates format checks through `_device_mode`. A request for
 a carousel checks `RICHCARD_CAROUSEL` independently of standalone support.
 The optional [CRM offers bridge](connect_telnyx_crm_product.md) selects the

@@ -156,6 +156,10 @@ problem.
 
 ## Check RCS delivery
 
+You can check before writing the message or choosing a fallback sender.
+Changing the agent or number clears the previous result. To send, enter
+the message and choose a fallback sender if SMS fallback is enabled.
+
 Choose the agent and destination and use **Check Device**. The result
 distinguishes rich cards, text-only RCS, unavailable RCS and a check that
 could not be completed. Changing the agent or number clears the result.

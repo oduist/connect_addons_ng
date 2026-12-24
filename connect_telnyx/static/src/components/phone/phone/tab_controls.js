@@ -67,7 +67,7 @@ export function startPhoneTabs(phone) {
                 capture: s.capture ? {state: s.capture.state, supported: s.capture.supported} : null,
                 pending: s.holdPending || s.switchPending || s.forwardPending || s.handoff,
                 waiting: Boolean(phone.lines.other && !phone.lines.other.accepted),
-                two: Boolean(phone.lines.other), consultation: Boolean(phone.consultation),
+                two: Boolean(other), joining: line.room?.stage === "waiting", consultation: Boolean(phone.consultation),
             }
             return snap
         },
@@ -145,7 +145,8 @@ export function startPhoneTabs(phone) {
             if (command === "hold" && !s.isHeld || command === "resume" && s.isHeld) {
                 await phone._onClickHold()
             }
-            if (command === "switch" && phone.lines.other && !phone.consultation) await phone._switchLine()
+            if (command === "switch" && phone.lines.other && !phone.consultation &&
+                line.room?.stage !== "waiting") await phone._switchLine()
         },
     })
     peer.start(invite)

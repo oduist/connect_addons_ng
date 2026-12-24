@@ -376,6 +376,10 @@ class Call(models.Model):
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
 
+        if (channel.parent_channel and channel.called_user and channel.status == 'completed'
+                and channel.call.direction == 'incoming'):
+            channel.call._telnyx_reconcile_recording_user(channel)
+
         if (channel.parent_channel and params.get('CallStatus') in ('in-progress', 'completed')
                 and self._telnyx_signed_event()):
             channel._confirm_telnyx_employee_transfer()
@@ -415,6 +419,24 @@ class Call(models.Model):
             self._notify_telnyx_error(channel, error_data)
 
         return call_id
+
+    def _telnyx_reconcile_recording_user(self, child):
+        """A parent recording can finish before the answering SIP leg arrives."""
+        self.ensure_one()
+        parent = child.parent_channel
+        winner = (self.telnyx_queue_step or {}).get('answer_sid')
+        if (parent.call != self or parent.called_user or self.telnyx_mailbox_sid
+                or (winner and winner != child.sid)
+                or self.telnyx_ai_conversation_id or self.channels.filtered('telnyx_forward_status')
+                or self.channels.filtered(lambda leg: leg.parent_channel == parent
+                                          and leg.status in ('in-progress', 'completed')) != child):
+            return
+        pending = self.recording_ids.filtered(lambda rec: (
+            rec.channel == parent and rec.call_sid == parent.sid and not rec.called_user
+            and rec.telnyx_callback_key and rec.telnyx_callback_key == rec.telnyx_recording_id
+            and rec.status == 'completed' and not rec._uses_provider_transcript()))
+        if pending:
+            pending.write({'called_user': child.called_user.id})
 
     @api.model
     def _notify_telnyx_error(self, channel, error_data):

@@ -183,6 +183,27 @@ class TestTelnyxCRMIntake(TransactionCase):
             self.assertEqual(result['lead_id'], self.lead.id)
         self.assertEqual(len(self.lead.message_ids - before), 1)
 
+    def test_late_update_after_transfer_cannot_post_or_link(self):
+        call = self.env['connect.call'].create({
+            'caller': self.lead.phone, 'called': '+12025550181', 'direction': 'incoming',
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id,
+            'status': 'in-progress', 'telnyx_call_sid': 'crm-root'})
+        root = self.env['connect.channel'].create({
+            'sid': 'crm-root', 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'in-progress'})
+        call._on_telnyx_call_status({
+            'CallSid': 'crm-transfer', 'ParentCallSid': root.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+            'From': call.caller, 'To': 'sip:employee@example.test'})
+        before = self.lead.message_ids
+        linked = call.lead
+        for sid in (root.sid, 'crm-transfer'):
+            result = self.assistant._execute_tool(
+                'upsert_crm_lead', {'title': 'Request', 'note': 'Late update'}, sid)
+            self.assertFalse(result['ok'])
+            self.assertEqual(self.lead.message_ids, before)
+            self.assertEqual(call.lead, linked)
+
     def test_duplicate_contacts_block_voice_update(self):
         call = self.call('shared-contacts')
         self.env['res.partner'].create([
