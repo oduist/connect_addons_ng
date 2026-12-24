@@ -143,15 +143,30 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             self.Events.create(self.values).action_submit()
         self.provider.assert_not_called()
 
-    def test_move_with_error_in_successful_response_keeps_reservation(self):
-        self._budget()
+    def _check_unconfirmed_move(self, result):
+        settings = self._budget()
         self.submit(self.event)
-        self.provider.side_effect = [self.pending, {'data': {'errors': [{'code': 'rejected'}]}}]
+        key = self.event.request_key
+        self.provider.side_effect = [self.pending, result]
         self.event.action_prepare_move()
         self.assertTrue(self.event.cancel_uncertain)
         self.assertEqual(self.event.state, 'review')
         self.assertEqual(self.event.event_sid, 'example-event')
+        self.assertEqual(self.event.request_key, key)
         self.assertEqual(self.event.budget_amount, 0.3)
+        with self.assertRaises(UserError):
+            self.event.action_submit()
+        self.event._send_committed(key, settings._telnyx_installation_key())
+        self.assertEqual([c.args[0] for c in self.provider.call_args_list], ['POST', 'GET', 'DELETE'])
+
+    def test_move_with_error_in_successful_response_keeps_reservation(self):
+        self._check_unconfirmed_move({'data': {'errors': [{'code': 'rejected'}]}})
+
+    def test_move_rejects_cancellation_of_a_different_event(self):
+        self._check_unconfirmed_move({'data': {'scheduled_event_id': 'other-event', 'status': 'canceled'}})
+
+    def test_move_rejects_a_still_pending_event(self):
+        self._check_unconfirmed_move(self.pending)
 
     def test_unattempted_move_releases_budget_but_lost_cancellation_does_not(self):
         self._budget()
@@ -201,6 +216,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertTrue(owned.retry_conflict)
         with self.assertRaisesRegex(UserError, 'different retry policy'):
             owned.action_prepare_move()
+        self.provider.side_effect = [self.pending, {}]
         owned.action_cancel()
         self.assertEqual(self.event.state, 'canceled')
         self.assertEqual(self.event.budget_amount, 0.3)
@@ -234,7 +250,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         with self.assertRaises(ValidationError):
             self.event.action_cancel()
         self.assertNotIn('DELETE', [r.args[0] for r in self.provider.call_args_list])
-        self.provider.return_value = excess
+        self.provider.side_effect = [excess, {}]
         self.event.action_cancel()
         self.assertEqual(self.provider.call_args.args[0], 'DELETE')
         self.assertEqual(self.event.state, 'canceled')
@@ -472,6 +488,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             draft.action_submit()
         receive_subscription(self.env, keyword='UNSTOP', sid='sms-resume', time='2026-03-04T10:01:03Z')
         self.provider.assert_not_called()
+        self.provider.side_effect = [self.provider.return_value, {}]
         self.Events._sync_due()
         self.assertEqual(row.state, 'canceled')
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET', 'DELETE'])
@@ -525,6 +542,22 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             self.event.action_submit()
         self.provider.assert_not_called()
 
+    def test_scheduling_uses_the_one_current_number_after_repurchase(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        numbers = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True)
+        values = {'phone_number': self.caller.number, 'routing_company_id': self.event.company_id.id}
+        numbers.create(dict(values, sid='retired', active=False))
+        numbers.create(dict(values, sid='replacement'))
+        sms = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Visit reminder'))
+        for event in (self.event, sms):
+            event.action_submit()
+            self.assertEqual(event.sender, self.caller.number)
+            self.assertEqual(event.state, 'review')
+        numbers.create(dict(values, sid='ambiguous'))
+        with self.assertRaises(UserError):
+            self.Events.create(self.values).action_submit()
+        self.provider.assert_not_called()
+
     def test_assistant_messaging_company_must_match_before_reserving_budget(self):
         self._budget()
         other = self.env['res.company'].create({'name': 'Another messaging company'})
@@ -558,6 +591,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             draft.action_submit()
         self.provider.assert_not_called()
         self.event.action_refresh()
+        self.provider.side_effect = [self.pending, {}]
         self.event.action_cancel()
         self.assertEqual(self.event.state, 'canceled')
         self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['GET', 'GET', 'DELETE'])

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import Mock, patch
 
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -56,9 +56,24 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
             'payment_method_id': self.env['payment.method'].with_context(active_test=False).search([], limit=1).id,
             'reference': 'telnyx-payment-test'})
+        partner.country_id = self.env.ref('base.be')
+        defaults = self.env['connect.telnyx.whatsapp_composer'].with_context(
+            active_model=tx._name, active_id=tx.id, default_phone=tx.partner_phone).default_get(['phone'])
+        self.assertEqual(defaults['phone'], '+442079460001')
         captured = {}
         self._originate(captured, number=tx.partner_phone, res_model=tx._name, res_id=tx.id)
         self.assertIn('+442079460001', str(captured))
+
+    def test_national_number_on_other_documents_uses_native_country_fallback(self):
+        self.env.company.country_id = self.env.ref('base.be')
+        if 'hr.applicant' in self.env:
+            source = self.env['hr.applicant'].create({'partner_name': 'Applicant', 'partner_phone': '0456998877'})
+        else:
+            source = self.env.user
+        for number in ('0456998877', '+32456998877'):
+            captured = {}
+            self._originate(captured, number=number, res_model=source._name, res_id=source.id)
+            self.assertIn('+32456998877', captured['Texml'])
 
     def test_contact_national_number_uses_contact_country(self):
         partner = self.env['res.partner'].create({'name': 'London', 'country_id': self.env.ref('base.uk').id})
@@ -102,6 +117,36 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         with self.assertRaises(ValidationError):
             self._originate(captured, number='8455')
         self.assertFalse(captured)
+
+    def test_inline_flow_needs_a_dialable_target_before_voicemail(self):
+        self.env['connect.telnyx.exten'].create({'number': '8456', 'dst': f'connect.user,{self.caller.id}'})
+        colleague = self._create_web_phone_user('telnyx_mailbox_target')
+        self._grant_group(colleague.user, 'connect.group_user')
+        box = self.env['connect.telnyx.mailbox'].create({'name': 'Office', 'owner_id': colleague.user.id})
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Office', 'voicemail_enabled': True, 'mailbox_id': box.id})
+        self.env['connect.telnyx.exten'].create({'number': '8457', 'dst': f'{flow._name},{flow.id}'})
+        captured = {}
+        with self.assertRaises(UserError):
+            self._originate(captured, number='8457')
+        self.assertFalse(captured)
+        flow.ring_users = colleague
+        self._originate(captured, number='8457')
+        self.assertIn(colleague.telnyx_client_username, captured['Texml'])
+
+    def test_internal_sip_call_requires_the_callers_extension(self):
+        self.caller.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'test-internal'})
+        target = self._create_web_phone_user('telnyx_internal_target')
+        extensions = self.env['connect.telnyx.exten']
+        extensions.create({'number': '8458', 'dst': f'connect.user,{target.id}'})
+        captured = {}
+        with self.assertRaises(UserError):
+            self._originate(captured, number='8458', telnyx_method='sip')
+        self.assertFalse(captured)
+        extensions.create({'number': '8459', 'dst': f'connect.user,{self.caller.id}'})
+        self._originate(captured, number='8458', telnyx_method='sip')
+        self.assertEqual(captured['From'], '8459')
 
     def test_redaction_does_not_enable_recording(self):
         self.settings.set_param('telnyx_verify_requests', True)

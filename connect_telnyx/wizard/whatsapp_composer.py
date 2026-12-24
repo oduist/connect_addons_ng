@@ -50,7 +50,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 if not phone:
                     phone = rec.phone_sanitized
             if phone:
-                phone = rec._phone_format(number=phone)
+                country = rec.partner_country_id if res_model == 'payment.transaction' and rec else False
+                phone = rec._phone_format(number=phone, country=country)
         except Exception:
             pass
         if phone:

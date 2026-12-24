@@ -55,6 +55,7 @@ class TelnyxWhatsappSender(models.Model):
         help='Provider status. Review the line and enable the local pilot separately.')
 
     # Local controls
+    active = fields.Boolean(default=True, readonly=True)
     no_sync = fields.Boolean(string='Do not sync', default=False)
     is_default = fields.Boolean(string='Default WhatsApp Sender', help='Used as default when user has no personal sender set.')
 
@@ -153,7 +154,8 @@ class TelnyxWhatsappSender(models.Model):
             raise ValidationError('Invalid WhatsApp phone number in the Telnyx inventory.')
         for number, item in items.items():
             vals = self._prepare_vals_from_api(item)
-            rec = self.search([('number', '=', number)], limit=1)
+            vals['active'] = True
+            rec = self.with_context(active_test=False).search([('number', '=', number)], limit=1)
             if rec:
                 # Respect local no_sync flag: skip updating this record
                 if rec.no_sync:
@@ -170,11 +172,10 @@ class TelnyxWhatsappSender(models.Model):
         missing = self.search([('no_sync', '=', False), ('number', 'not in', list(items))])
         # Retain AI endpoints and configured inbound routes for review.
         linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
-        byon = missing.sudo().filtered('byon_flow_id')
-        if byon:
-            byon.write({'calling_enabled': False})
-            missing -= byon
-        missing -= linked
+        retained = missing & (linked | missing.sudo().filtered('byon_flow_id'))
+        if retained:
+            retained.sudo().write({'active': False, 'is_default': False, 'calling_enabled': False})
+            missing -= retained
         if missing:
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(', '.join(
                 [k.number for k in missing])))
@@ -204,7 +205,7 @@ class TelnyxWhatsappSender(models.Model):
                 connect_user = self.env.user.connect_user
         except Exception:
             connect_user = False
-        if connect_user and connect_user.telnyx_whatsapp_sender_id:
+        if connect_user and connect_user.telnyx_whatsapp_sender_id.active:
             return connect_user.telnyx_whatsapp_sender_id
         default = self.search([('is_default', '=', True)], limit=1)
         if default:
@@ -216,6 +217,8 @@ class TelnyxWhatsappSender(models.Model):
         self.ensure_one()
         # Retain the legacy cutoff for rows without a carrier timestamp.
         cutoff = fields.Datetime.now() - timedelta(hours=24)
+        if not self.active:
+            raise ValidationError('Sync WhatsApp senders and choose an available number.')
         messages = self.env['connect.message'].sudo()
         if not messages.search_count(messages._telnyx_history_domain() + [
             ('message_type', '=', 'WhatsApp'),

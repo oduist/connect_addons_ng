@@ -89,6 +89,32 @@ class MessagingCase(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxMessagingProfile(MessagingCase):
 
+    def test_submission_cannot_approve_different_whatsapp_text(self):
+        template = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'order_result', 'language': 'en_US', 'body': 'Order accepted.', 'waba_id': self.wa.waba_id})
+        result = {'id': 'order-result', 'name': template.name, 'language': template.language,
+                  'status': 'APPROVED', 'whatsapp_business_account': {'id': self.wa.waba_id},
+                  'components': [{'type': 'BODY', 'text': 'Order cancelled.'}]}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': result}) as request:
+            with self.assertRaises(UserError):
+                template.create_in_telnyx()
+            request.assert_called_once()
+        self.assertEqual(template.status, 'unsubmitted')
+        self.assertFalse(template.telnyx_id)
+        self.assertEqual(template.body, 'Order accepted.')
+
+    def test_approved_inventory_without_body_cannot_approve_local_draft(self):
+        draft = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'order_result', 'language': 'en_US', 'body': 'Order accepted.', 'waba_id': self.wa.waba_id})
+        self.provider['whatsapp/message_templates'] = [{
+            'id': 'order-result', 'name': draft.name, 'language': draft.language, 'category': 'UTILITY',
+            'status': 'APPROVED', 'whatsapp_business_account': {'id': self.wa.waba_id},
+            'components': [{'type': 'FOOTER', 'text': 'Contact our office.'}]}]
+        draft.sync()
+        self.assertFalse(draft.telnyx_id)
+        self.assertEqual(draft.status, 'unsubmitted')
+        self.assertEqual(draft.body, 'Order accepted.')
+
     def test_copy_of_approved_template_does_not_inherit_provider_approval(self):
         templates = self.env['connect.telnyx.whatsapp_template']
         item = {'id': 'order-template', 'template_id': 'meta-order', 'name': 'order_update',
@@ -295,6 +321,32 @@ class TestTelnyxMessagingProfile(MessagingCase):
 
     def test_missing_inbound_sender_pauses_without_messaging_draft(self):
         self._check_missing_inbound_sender(False)
+
+    def test_missing_sender_linked_to_a_draft_is_unavailable_until_resynced(self):
+        self.assertEqual(self.profile.state, 'draft')
+        self.wa.is_default = True
+        employee = self._create_connect_user('personal_whatsapp', telnyx_whatsapp_sender_id=self.wa.id)
+        composer = self.env['connect.telnyx.whatsapp_composer']
+        template = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'order_status', 'body': 'Order shipped.', 'status': 'APPROVED',
+            'waba_id': self.wa.waba_id, 'telnyx_id': 'order-status'})
+        wizard = composer.create({'phone': '+12025550120', 'whatsapp_sender_id': self.wa.id,
+                                  'template_id': template.id, 'body': template.body})
+        self.assertEqual(composer.default_get(['whatsapp_sender_id'])['whatsapp_sender_id'], self.wa.id)
+        self.provider['whatsapp/phone_numbers'] = []
+        self.wa.sync()
+        self.assertEqual(self.profile.whatsapp_id, self.wa)
+        self.assertFalse(self.wa.search([('number', '=', self.wa.number)]))
+        self.assertNotEqual(self.wa.get_default_sender(employee), self.wa)
+        self.assertNotEqual(composer.default_get(['whatsapp_sender_id']).get('whatsapp_sender_id'), self.wa.id)
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            with self.assertRaises(UserError):
+                wizard.action_send_whatsapp()
+            client.return_value.with_options.return_value.messages.whatsapp.assert_not_called()
+        self.provider['whatsapp/phone_numbers'] = [self.provider['whatsapp/phone_numbers/' + self.wa.number]]
+        self.provider['whatsapp/phone_numbers/' + self.wa.number + '/profile'] = {}
+        self.wa.sync()
+        self.assertEqual(self.wa.search([('number', '=', self.wa.number)]), self.wa)
 
     def test_missing_sender_sync_keeps_link_and_rechecks_status(self):
         self.enable()

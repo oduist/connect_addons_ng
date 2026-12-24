@@ -341,3 +341,5 @@ plan. A leading **+** explicitly requests the international format.
 After a phone provider change, reopen the phone selector. With no provider
 selected you can still reschedule Agenda tasks. When a supervisor changes
 the requested mode, review the new request before approving it.
+
+When another tab controls the conversation, Hang up in the audio tab’s tray opens the controls. Opening the keypad or forwarding closes Favorites. Set your own extension before calling another extension and dial mailbox-only flows directly.

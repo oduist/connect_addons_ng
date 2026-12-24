@@ -89,3 +89,5 @@ A STOP cancels pending reminders even if the customer opts back in before dispat
 If the carrier returns a message ID already assigned to another message
 or reminder, the new reminder remains under review. Check it before
 sending a replacement.
+
+Offer appointments is unavailable on private employee assistants. Turn it off before switching an assistant to employee mode.

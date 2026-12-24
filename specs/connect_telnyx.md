@@ -3032,3 +3032,11 @@ company. Scheduled calls revalidate archived lines before dispatch. Copies of
 WhatsApp templates have no external approval. The composer verifies its saved
 preview against current template text. Verify subscriber changes, reservation
 responses and linked purchases before accepting them as confirmed.
+
+Personal device attempts inherit the parent recording policy and reuse the pending forwarded attempt on replay. Parallel Ring Users uses the same delayed registration window as a queue. An owned TeXML application cannot be reassigned by name.
+
+An ambiguous scheduled deletion keeps the event and spending reservation for review. Error envelopes cannot verify catalog prices, balances, routing or port changes.
+
+Use native phone validation for national numbers, including applicant and payment fields. Only one provider-dispatched Call shortcut is needed when Twilio is installed.
+
+WhatsApp inventory archives missing linked senders. A mismatched submitted body cannot approve a local draft.

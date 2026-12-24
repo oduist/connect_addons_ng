@@ -114,18 +114,23 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.order.user_id = self.env.user
         self.assertFalse(self.tool('get_quotation_details', **self.selection)['ok'])
 
-    def test_call_requires_confirmation_and_closes_session(self):
+    def _confirmed_dial(self, response, expected):
         self.settings.set_param('telnyx_account_sid', 'account-test')
         self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550188', 'friendly_name': 'Default', 'is_default': True})
         token = self.tool('call_quotation_customer', **self.selection)['confirmation']
-        with patch.object(type(self.settings), '_telnyx_api_request', return_value={}) as api:
-            for expected in (True, False):
-                self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection).get('ok', False),
-                                 expected)
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=response) as api:
+            self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection), expected)
+            self.assertFalse(self.tool('call_quotation_customer', confirmation=token, **self.selection).get('ok'))
             self.assertEqual(self.call.telnyx_dial_quotation_id, self.order)
-            self.assertEqual(api.call_count, 1)
+            api.assert_called_once()
             self.assertIn(self.partner.phone_sanitized, api.call_args.kwargs['payload']['Texml'])
+
+    def test_call_requires_confirmation_and_closes_session(self):
+        self._confirmed_dial({}, {'ok': True, 'status': 'dial_requested'})
+
+    def test_rejected_dial_is_unconfirmed_and_cannot_replay(self):
+        self._confirmed_dial({'errors': [{'code': 'rejected'}]}, {'ok': False, 'error': 'transfer_unconfirmed'})
 
     def test_email_confirms_one_recipient_once(self):
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)

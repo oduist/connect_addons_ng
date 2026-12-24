@@ -61,6 +61,17 @@ class PendingDelivery(models.Model):
             vals.update(recipient=self._digest(phone), masked_recipient=self._digest(masked(phone)))
         self.with_context({}).sudo().create(vals)
 
+    def _apply_pending(self, messages):
+        self.ensure_one()
+        match = messages._pending_delivery_target(self.sid)
+        if not match:
+            return False
+        phone, private = match
+        digest = self.masked_recipient if private else self.recipient
+        if not digest or (phone and self._digest(phone) == digest):
+            messages._telnyx_receive({'data': {'event_type': self.event_type, 'payload': self.payload}})
+        return True
+
     @api.model
     def _reconcile(self):
         from .queue_agent import SIGNED_DOMAIN
@@ -76,17 +87,9 @@ class PendingDelivery(models.Model):
             if row.installation != installation:
                 row.unlink()
                 continue
-            match = messages._pending_delivery_target(row.sid)
-            if not match:
-                if row.create_date > now - timedelta(hours=1):
-                    row.next_check = now + timedelta(minutes=1)
-                    continue
-            else:
-                phone, private = match
-                digest = row.masked_recipient if private else row.recipient
-                if not digest or (phone and self._digest(phone) == digest):
-                    # Reuse all normal profile, sender, channel and terminal-state checks.
-                    messages._telnyx_receive({'data': {'event_type': row.event_type, 'payload': row.payload}})
+            if not row._apply_pending(messages) and row.create_date > now - timedelta(hours=1):
+                row.next_check = now + timedelta(minutes=1)
+                continue
             row.unlink()
 
     @api.autovacuum

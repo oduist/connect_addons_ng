@@ -34,8 +34,9 @@ class TestTelnyxStock(OrderCase):
         self.assistant.share_delivery_status = True
         code = self.check()['pairing_code']
         buyer = order.with_user(self.portal)
-        self.assertTrue(buyer._voice_panel()['delivery'])
-        self.assertEqual(buyer._voice_decide('approve', code), 'approved')
+        panel = buyer._voice_panel()
+        self.assertTrue(panel['delivery'])
+        self.assertEqual(buyer._voice_decide('approve', code, panel['binding']), 'approved')
 
     def test_only_one_warehouse_and_one_unit_no_quantities(self):
         other = self.env['stock.warehouse'].create({'name': 'Annex', 'code': 'TNXA'})
@@ -124,6 +125,37 @@ class TestTelnyxStock(OrderCase):
         self.assistant.share_delivery_status = False
         self.assertFalse(self.check()['ok'])
 
+    def test_previous_order_only_form_cannot_grant_delivery_on_a_new_call(self):
+        buyer = self._confirm().with_user(self.portal)
+        self.assertIn('pairing_code', self.check())
+        previous = buyer._voice_panel()
+        self.assertFalse(previous['delivery'])
+        self.leg.status = 'completed'
+        self.call.status = 'completed'
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Shipping', 'instructions': 'Check the order.', 'sid': 'shipping-assistant',
+            'transfer_enabled': False, 'sales_company_id': self.env.company.id,
+            'order_status_enabled': True, 'share_delivery_status': True})
+        call = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'telnyx_ai_assistant': assistant.id, 'telnyx_logged': True, 'partner': self.partner.id})
+        leg = self.env['connect.channel'].create({
+            'sid': 'shipping-inbound', 'call': call.id, 'technical_direction': 'inbound',
+            'caller': call.caller, 'called': call.called, 'status': 'in-progress', 'telnyx_capture_verified': True})
+
+        def check():
+            return assistant._execute_tool('check_order_status', {}, leg.sid)
+
+        code = check()['pairing_code']
+        self.assertEqual(buyer._voice_decide('approve', code, previous['binding']), 'unavailable')
+        self.assertEqual(check()['pairing_code'], code)
+        current = buyer._voice_panel()
+        self.assertTrue(current['delivery'])
+        self.assertEqual(buyer._voice_decide('approve', code, current['binding']), 'approved')
+        self.assertEqual(check(), {'ok': True, 'order_status': 'confirmed', 'delivery_status': 'not_delivered'})
+        self.assertFalse(check()['ok'])
+
     def test_no_picking_does_not_invent_delivery(self):
         self._consent(self.order)
         self.assertFalse(self.order.delivery_status)
@@ -134,8 +166,9 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(order.delivery_status, 'pending')
         buyer = order.with_user(self.portal)
         code = self.check()['pairing_code']
-        self.assertFalse(buyer._voice_panel()['delivery'])
-        self.assertEqual(buyer._voice_decide('approve', code), 'approved')
+        panel = buyer._voice_panel()
+        self.assertFalse(panel['delivery'])
+        self.assertEqual(buyer._voice_decide('approve', code, panel['binding']), 'approved')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
 
     def test_completed_pick_with_cancelled_shipment_is_not_delivered(self):

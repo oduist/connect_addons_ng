@@ -281,6 +281,44 @@ class TestNumberPort(TelnyxTestCommon):
         self.assertFalse(self.port.pending)
         self.assertEqual(self.api.count(('PATCH', 'porting_orders/case-120')), 1)
 
+    def _check_conflicting_port_receipt(self, task):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form(task)
+        if task == 'reply':
+            wizard.body = 'Please check the invoice.'
+        else:
+            wizard.document = b'JVBERi0xLjQ='
+        payload = wizard._payload()
+        wizard.action_send()
+        reference = self.port.request_ref
+
+        def conflict(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'POST':
+                result['errors'] = [{'code': 'unconfirmed'}]
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=conflict):
+            with self.assertRaises(UserError):
+                self.port._send_once(reference, task, payload)
+        self.assertEqual(self.port.pending, task)
+        self.assertEqual(self.port.request_ref, reference)
+        self.assertFalse(self.port.staged_loa or self.port.staged_invoice)
+        self.assertFalse(any(label.startswith('Verified') for label in self.port.event_ids.mapped('label')))
+        with self.assertRaises(UserError):
+            self.port._stage(task, payload)
+        self.assertEqual(sum(method == 'POST' for method, path in self.api), 1)
+
+    def test_unconfirmed_authorization_needs_review(self):
+        self._check_conflicting_port_receipt('loa')
+
+    def test_unconfirmed_invoice_needs_review(self):
+        self._check_conflicting_port_receipt('invoice')
+
+    def test_unconfirmed_reply_needs_review(self):
+        self._check_conflicting_port_receipt('reply')
+
     def test_preflight_change_does_not_leave_an_unsent_reply_pending(self):
         self.enable()
         self.port.action_refresh()

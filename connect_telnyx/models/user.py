@@ -602,8 +602,10 @@ class User(models.Model):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         company = call._telnyx_route_company()
+        parent = call.channels.filtered(lambda leg: leg.sid == request.get('CallSid'))[:1]
         attrs = self.env['connect.settings']._telnyx_dial_recording(
-            self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer')
+            self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
+            policy=parent.telnyx_capture_policy)
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or callback_url(
@@ -638,7 +640,9 @@ class User(models.Model):
             return
         settings = self.env['connect.settings'].sudo()
         api_url = settings.get_param('api_url')
-        attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer')
+        parent = call.channels.filtered(lambda leg: leg.sid == request.get('CallSid'))[:1]
+        attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer',
+                                                 policy=parent.telnyx_capture_policy)
         dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
                     timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
         dial.number(number, statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'),
@@ -795,7 +799,9 @@ class User(models.Model):
                 return response.to_xml()
             if done and not reason and all(item.outcome == 'offline' for item in done):
                 action = self.telnyx_unreachable_action
-                if action == 'voicemail' or (action == 'default' and self.telnyx_unavailable_action == 'voicemail'):
+                if action == 'default':
+                    action = self.telnyx_unavailable_action
+                if action in ('voicemail', 'extension'):
                     return self._telnyx_fallback(response, call, 'unreachable', request)
             if done and not reason:
                 # Forwarding back to an already exhausted employee across webhooks.

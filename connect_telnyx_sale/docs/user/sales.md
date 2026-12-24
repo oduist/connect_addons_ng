@@ -74,3 +74,5 @@ Withdrawing access to an order takes effect even when another call is active.
 If another call overlaps your approved call, you can still select
 **Withdraw permission** on the order page. The assistant cannot disclose
 the order while the two calls overlap.
+
+Refresh the order page for each new call. A code for another call cannot approve a different set of details. If a quotation transfer is unconfirmed, check the call history before calling again.

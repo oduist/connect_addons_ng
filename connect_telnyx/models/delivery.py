@@ -7,6 +7,7 @@ from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .utils import has_errors
 from .charges import ADMIN, SIP, IncompleteDetail, _control_record, _records, _single
 
 
@@ -21,6 +22,8 @@ def _events(settings, leg_id):
         result = settings._telnyx_api_request('GET', 'call_events', params={
             'filter[leg_id]': leg_id, 'page[size]': 250, 'page[number]': page,
         }, timeout=7)
+        if has_errors(result):
+            raise IncompleteDetail()
         meta = result['meta']
         if page == 1:
             pages, total = meta['total_pages'], meta['total_results']

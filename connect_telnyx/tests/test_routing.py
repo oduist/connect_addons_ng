@@ -278,6 +278,25 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.registration.assert_called_once()
         self.assertLessEqual(self.registration.call_args.kwargs['timeout'], 0.8)
 
+    def test_replay_of_offline_forward_keeps_the_same_pending_attempt(self):
+        other = self._create_web_phone_user('replay_employee')
+        other.telnyx_unreachable_action = 'voicemail'
+        target = self.env['connect.telnyx.exten'].create({
+            'number': '4305', 'dst': f'connect.user,{other.id}'})
+        self.owner.write({'telnyx_unreachable_action': 'extension', 'telnyx_unreachable_exten': target.id})
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id})
+        initial = str(number.render(self._request()))
+        self.assertIn(other.telnyx_client_username, initial)
+        self.assertIn('attempt_id=', initial)
+        self.assertEqual(str(number.render(self._request())), initial)
+        self.assertEqual(self.registration.call_count, 2)
+        attempts = self.env['connect.telnyx.user_callflow_call'].search([
+            ('call', '=', self.call.id), ('callflow.user', '=', other.id)])
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(attempts.outcome)
+
     def test_registration_lookup_failure_keeps_phone_dialable(self):
         self.owner.telnyx_unreachable_action = 'hangup'
         self.registration.side_effect = ValidationError('Registration endpoint unavailable')
@@ -342,6 +361,32 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.call.telnyx_ai_conversation_id = 'conversation-already-started'
         self.assertIsNone(ElementTree.fromstring(
             self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
+
+    def _check_personal_recording_policy(self, initial, changed):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'owner-desk-phone'})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_recording_policy', initial)
+        self.channel._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        first = ElementTree.fromstring(self.owner.telnyx_render(self._request())).find('Dial')
+        self.assertIn(self.owner.telnyx_client_username, first.findtext('Sip'))
+        self.assertEqual(bool(first.get('record')), initial == 'mandatory')
+        settings.set_param('telnyx_recording_policy', changed)
+        action = self._request(DialCallStatus='no-answer', DialCallSid='unanswered-client')
+        second = ElementTree.fromstring(self.owner.telnyx_on_call_action(self.owner.id, action)).find('Dial')
+        self.assertIn(self.owner.telnyx_sip_username, second.findtext('Sip'))
+        self.assertEqual(bool(second.get('record')), initial == 'mandatory')
+        leg = self.env['connect.channel'].create({
+            'call': self.call.id, 'parent_channel': self.channel.id, 'sid': 'answered-sip',
+            'status': 'in-progress', 'called_pbx_user': self.owner.id, 'called_user': self.owner.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if second.get('record') else 'off')
+
+    def test_second_personal_phone_keeps_mandatory_recording(self):
+        self._check_personal_recording_policy('mandatory', 'off')
+
+    def test_second_personal_phone_keeps_recording_off(self):
+        self._check_personal_recording_policy('off', 'mandatory')
 
     def test_outcome_override_beats_default_and_only_unreachable_uses_ai(self):
         self.owner.write({

@@ -478,7 +478,7 @@ class ConnectMessage(models.Model):
                 if not message:
                     return ''
                 # Message destination handling
-                if not target_msg:
+                if not target_msg and not (last_message and last_message.res_model and last_message.res_id):
                     target_msg = message
                     config = self.env[
                         'connect.telnyx.message_configuration'

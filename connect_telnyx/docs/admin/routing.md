@@ -285,3 +285,5 @@ Queue retries keep the recording policy from the original call.
 Speech choices match whole words. If a parallel call ends before the
 winning phone is known, its missed-call notification can be delayed
 while Odoo waits for the final result.
+
+Choose a distinct name for each TeXML application. A copied call flow has independent menu choices and needs its own extension. A personal ring sequence keeps the recording policy that applied at the start of the call.

@@ -7,7 +7,10 @@
             <xpath expr="//page[@name='odoo_tools']" position="after">
                 <page name="calendar_tools" string="Appointments" groups="connect.group_admin">
                     <group>
-                        <field name="booking_enabled"/>
+                        <div class="alert alert-info" role="status" invisible="receptionist_mode != 'employee'">
+                            Employee assistants cannot offer appointments.
+                        </div>
+                        <field name="booking_enabled" readonly="receptionist_mode == 'employee' and not booking_enabled"/>
                         <field name="booking_company" invisible="not booking_enabled" required="booking_enabled"/>
                         <field name="booking_employee" invisible="not booking_enabled" required="booking_enabled"/>
                         <field name="booking_schedule" invisible="not booking_enabled" required="booking_enabled"/>

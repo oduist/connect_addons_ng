@@ -9,7 +9,7 @@
 
     <t t-inherit="web.FormPhoneField" t-inherit-mode="extension">
         <xpath expr="//a[hasclass('o_form_uri')]" position="after">
-            <a t-if="telnyxShortcuts.call and props.record.data[props.name]" t-att-href="phoneHref" class="o_phone_form_link ms-3 d-inline-flex align-items-center" t-on-click="_onClickCallButton">
+            <a t-if="telnyxCallLink and props.record.data[props.name]" t-att-href="phoneHref" class="o_phone_form_link ms-3 d-inline-flex align-items-center" t-on-click="_onClickCallButton">
                 <i class="fa fa-phone"/>
                 <small class="fw-bold ms-1">Call</small>
             </a>

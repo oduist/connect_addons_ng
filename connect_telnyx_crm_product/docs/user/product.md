@@ -40,3 +40,5 @@ A delayed SMS offer can still receive a final delivery update. Only RCS offers c
 
 An early read receipt can update the offer after submission. A receipt
 listing an additional recipient cannot confirm a single-customer offer.
+
+Replies follow the original customer, phone and company. If the lead changes, the new customer will not inherit replies to the earlier offer. An early card choice counts only after Telnyx confirms the send.

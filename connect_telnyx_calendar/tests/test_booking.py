@@ -86,6 +86,16 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             self.assistant.with_user(self.owner).read(['booking_enabled'])
 
+    def test_employee_mode_and_appointments_are_mutually_exclusive(self):
+        config = {'receptionist_mode': 'employee', 'employee_company_id': self.env.company.id,
+                  'employee_profile': '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a'}
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.assistant.write(config)
+        self.assistant.write(dict(config, booking_enabled=False))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.assistant.booking_enabled = True
+        self.assertFalse(self.assistant.booking_enabled)
+
     def _night_calendar(self):
         self.calendar.write({
             'tz': 'Europe/Warsaw',
@@ -855,6 +865,26 @@ class TestTelnyxBooking(TransactionCase):
         signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
             'id': original.message_sid, 'to': [{'phone_number': original.to_number, 'status': 'delivered'}]}}})
         self.assertEqual(original.status, 'delivered')
+
+    def test_offer_cannot_take_an_existing_reminder_id(self):
+        messages = self.env['connect.message'].sudo()
+        if 'telnyx_offer_mode' not in messages._fields:
+            self.skipTest('Requires the optional CRM product offers bridge')
+        api, row, webhook, payload = self._submitted_reminder()
+        offer = messages.create({
+            'message_type': 'sms', 'status': 'unconfirmed', 'body': 'New offer',
+            'from_number': row.sms_sender, 'to_number': '+12025550142', 'sender_user': self.env.uid,
+            'telnyx_offer_mode': 'sms', 'telnyx_offer_key': 'f' * 32, 'telnyx_sms_profile_sid': row.sms_profile})
+        api.return_value = {'data': {'id': row.sms_sid, 'to': [{'phone_number': offer.to_number}]}}
+        with self.assertRaises(ValidationError):
+            offer._post_telnyx_offer(None, offer.body, None)
+        self.assertFalse(offer.message_sid)
+        self.assertEqual(offer.status, 'unconfirmed')
+        payload['to'][0]['status'] = 'delivered'
+        webhook.env['connect.message']._telnyx_receive({
+            'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(row.sms_state, 'delivered')
+        self.assertEqual(api.call_count, 2)
 
     def test_early_delivery_reconciles_after_submission(self):
         from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
