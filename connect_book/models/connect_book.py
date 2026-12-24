@@ -13,21 +13,15 @@ from .source_stats import source_stats
 
 _logger = logging.getLogger(__name__)
 
-#: Folder inside a module that holds its documentation pages. This is the very
-#: same folder the documentation site is built from -- see the root
-#: ``mkdocs.yml``, which aggregates every module's ``docs`` through
-#: mkdocs-monorepo-plugin. The Book is a second reader of one source, never a
-#: second copy of it.
+#: Fumadocs and the Book read the same pages from each module.
 DOCS_DIRNAME = "docs"
-#: Per-module MkDocs config next to that folder. It carries the module's
-#: display name (``site_name``) and the page order and titles (``nav``), so the
-#: Book presents pages exactly as the site does.
+#: The module navigation supplies site_name, page titles and reading order.
 MKDOCS_FILENAME = "mkdocs.yml"
 #: Folder inside ``docs`` holding translated mirrors: ``docs/i18n/<lang>/<page>``.
 I18N_DIRNAME = "i18n"
 #: Leading provenance marker a translated file carries; stripped before render.
 I18N_MARKER_RE = re.compile(r"\A<!--\s*i18n\b[^>]*-->[ \t]*\r?\n?")
-#: MkDocs page metadata (``---`` … ``---``) is for the site, not for the Book.
+#: Strip YAML front matter before rendering a page.
 FRONT_MATTER_RE = re.compile(r"\A---\r?\n.*?\r?\n---[ \t]*\r?\n?", re.S)
 #: Prefix of the modules included in the Book (covers ``connect`` itself
 #: and every ``connect_*`` add-on).

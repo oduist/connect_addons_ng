@@ -24,7 +24,7 @@ handles their messaging (`message_provider`).
 - **Author:** Oduist OÜ
 - **Odoo series:** 18.0 (this branch); the same product ships on 18.0 and 17.0
 - **License:** Business Source License 1.1 (`BUSL-1.1`) with unrestricted production use and a four-year transition to LGPL-3.0-or-later — see [`LICENSE`](connect/LICENSE)
-- **Documentation:** <https://oduist.github.io/connect_addons_ng/>
+- **Documentation:** <https://connect.docs.oduist.com/>
 
 ---
 
@@ -169,8 +169,8 @@ product version; the head marks the target Odoo series.
 `oduist/livekit-agent`, `oduist/dograh-api`) are built from each module's
 `deploy/` folder.
 
-Full setup lives in the [Admin Guide](docs/admin/installation.md); end-user
-workflows in the [User Guide](docs/user/getting-started.md).
+Full setup lives in the [Admin Guide](connect/docs/admin/installation.md). See the
+[User Guide](connect/docs/user/getting-started.md) for everyday tasks.
 
 ---
 
@@ -187,9 +187,10 @@ oduflow run_odoo_tests connect_freeswitch
 # … one target per module
 ```
 
-Documentation is built with **MkDocs Material** (`mkdocs.yml`). When a code
-change adds, removes, or modifies a feature, update the matching files under
-`docs/` (user + admin guides) and `specs/` in the **same commit**.
+The [Fumadocs portal](portal/README.md) and Connect Book use each module's
+`docs/` pages and `mkdocs.yml` navigation. The shared [catalog](connect_book/static/src/book/catalog.js)
+groups providers and integrations. Keep guides and `specs/` in sync with
+feature changes in the same commit.
 
 See [`AGENTS.md`](AGENTS.md) for the full contributor guide (conventions,
 boundary rules, testing, image versioning, and the ADR workflow).

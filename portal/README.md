@@ -1,7 +1,7 @@
 # Connect NG documentation
 
 The static Fumadocs site at https://connect.docs.oduist.com uses the same
-Markdown files as Connect Book. Edit a module's docs and its mkdocs.yml nav.
+Markdown files as Connect Book. Edit each module's `docs/` pages and `mkdocs.yml` nav.
 Never edit generated MDX. Only include material suitable for public release,
 including in Admin Guide. No Odoo database or credentials are used.
 
@@ -19,7 +19,7 @@ Restart dev after editing module sources. The importer runs before startup.
 Run `npm run build` for the static export and verification. Serve `out/`
 at the origin root, for example with `python3 -m http.server -d out 8000`.
 
-Each module is discovered independently of the old MkDocs index. Add a
+The importer discovers each module through `connect*/mkdocs.yml`. Add a
 mapping in `integrations` in the shared catalog for each provider extension.
 Book and the website use it to group guides. Use `legacy` to preserve the
 published folder after a package rename. Other modules are roots.
@@ -88,4 +88,4 @@ Publishing requires jq, the Oduist `CLOUDFLARE_ACCOUNT_ID` and a
 `CLOUDFLARE_API_TOKEN` scoped to Individual Workers Editor on
 `oduist-connect-ng-docs` only. Keep credentials outside the checkout.
 The skill deploys the uploaded Worker version without changing the custom
-domain. GitHub Pages and docs.oduist.com are separate deployments.
+domain.
