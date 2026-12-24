@@ -142,7 +142,7 @@ class Number(models.Model):
         number (ADR-032).
         """
         self.ensure_one()
-        if self.is_ignored or not self.active or self._release_pending():
+        if not self.sid or self.is_ignored or not self.active or self._release_pending():
             debug(
                 self,
                 'Ignoring number {} update.'.format(self.phone_number),
@@ -216,9 +216,11 @@ class Number(models.Model):
             return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
-        client = self.env['connect.settings'].get_telnyx_client()
-        for rec in self:
-            rec.update_telnyx_number(client)
+        linked = self.filtered('sid')
+        if linked:
+            client = self.env['connect.settings'].get_telnyx_client()
+            for rec in linked:
+                rec.update_telnyx_number(client)
         return res
 
     @api.model

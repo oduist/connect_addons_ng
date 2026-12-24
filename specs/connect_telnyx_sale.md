@@ -88,7 +88,13 @@ Include the delivery disclosure in the portal consent and binding. On an
 authorized read, map Sales Inventory's `delivery_status` values
 `pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
 `in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
-unknown state. On Odoo 18 and some 19.0 builds an empty status can mean that all transfers
+unknown state. A closed backorder can leave Sales reporting `full`
+after a partial shipment. For `full`, compare positive stock-managed
+order lines under the portal buyer's access. Use elevated access only to read
+the rounding precision of each line's sales unit.
+If some quantity shipped and any line remains short, return
+`partially_delivered`. Never include the lines or quantities in the result.
+On Odoo 18 and some 19.0 builds an empty status can mean that all transfers
 were cancelled. Only after delivery consent and order access verification,
 read the linked states with the standard computed field's privileges and
 return `cancelled` if the nonempty set consists solely of cancelled transfers.

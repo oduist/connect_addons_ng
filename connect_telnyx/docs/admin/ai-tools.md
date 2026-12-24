@@ -157,6 +157,8 @@ For an image during a call, have the customer send a photo to the configured
 MMS number from the calling phone. Telnyx supplies the image to the voice
 model. Confirm the issue verbally before recording it in the request. Text
 chat alone does not grant access to caller records or Odoo voice tools.
+Delayed chat requests to a previous assistant receive no personal greeting,
+transfer list or caller memory after you reassign the profile.
 
 ### Service photos and public instructions
 
@@ -172,6 +174,11 @@ to the number they called. Put only the eight-digit request code in the
 text. Send up to ten JPEG, PNG or WebP images within ten minutes during
 the call. The total limit is 5 MiB. Keep sensitive documents out of photos.
 On this dedicated endpoint, Odoo skips unmatched MMS and private results.
+If you disconnect the profile, a reply with a valid code from the same
+caller to the same number stays out of the ordinary inbox. Changing
+profiles stops pending downloads. Allow ten minutes for outstanding
+requests to finish before upgrading. Older requests lack the profile ID
+needed for download. Let their codes expire before requesting new photos.
 A background job validates and stores the complete set on the original call.
 The photos belong to the messaging profile's company. Copies on a Helpdesk
 ticket belong to the ticket's company.

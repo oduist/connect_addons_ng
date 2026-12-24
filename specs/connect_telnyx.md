@@ -291,7 +291,8 @@ that tool. Local-only unlink never contacts Telnyx.
 
 Opt-in `live_briefing` on recorded transfers uses signed full-history posts
 at `/telnyx/webhook/assistant/<id>/history` and an employee-specific
-`X-Odoo-Brief` SIP header. A signed offer, matching session and original
+`X-Odoo-Brief` SIP header. Multiple destinations for the same employee
+share one reference in an offer. A signed offer, matching session and original
 company are required by `connect.call.telnyx_read_briefing`. Only six
 spoken turns survive filtering. Terminal status clears the temporary fields.
 A five-minute job removes expired data after missed hangups (ADR-088).
@@ -549,6 +550,11 @@ unique constraint on `message_sid` is required (ADR-032).
 
 Normalize native WhatsApp `to`, `body.from` and nested text before checking
 assistant ownership. Ignore edits, revocations and conflicting senders.
+If the payload omits the native WhatsApp message ID, use `body.id`.
+Neither the delivery event ID nor Meta's foreign ID identifies an inbox row.
+SMS sends and retries reject a known sender with no active, unreleased
+DID outside a pending release. Legacy caller IDs without a local DID
+continue through the usual sender and consent checks.
 The most recent eligible outbound message determines the thread. A keypad
 send without a document stops the search for older documents. Link the
 first inbound message to a contact created by the routing rule. Format a
@@ -559,6 +565,8 @@ For same-channel chatter replies, resolve the receiving WhatsApp number
 or RCS agent from the incoming message with `telnyx_received_id`. An
 unavailable or AI-reserved line requires explicit selection. Older rows
 without a receipt and other channels keep ordinary defaults.
+Odoo 19 message actions use the source message's thread even from Inbox.
+The US 10DLC report includes both `long-code` and `longcode` inventory values.
 
 `matches_text_receipt()` checks the reported direction, channel, profile
 and parties on SMS/MMS delivery events, pool and MMS submission receipts,
@@ -658,6 +666,11 @@ Duplicating a PBX user omits Telnyx credentials. Reassigning the login
 rotates enabled credentials and revokes disabled ones with automatic sync.
 Manual sync clears them locally. Domain sync retries missing credentials
 even when the domain already exists.
+With automatic sync, stage all enabled replacements for a user before
+revoking the previous credentials on reassignment, a domain move or a
+phone type switch. A linked device blocks connection creation before
+the provider request. Check local deletion constraints before revocation.
+Editing a local number without a provider ID does not update Telnyx.
 Only `connect.group_admin` can rotate credentials. `telnyx_render()` +
 `telnyx_render_sip/client/voicemail` (user_callflow chain, TeXML
 `<Dial><Sip>`; user greeting/voicemail `<Say>` carries
@@ -1028,7 +1041,8 @@ Show the available active numbers for the selected provider using the
 ORM and recheck the selected sender on submit. A Telnyx pool, attached
 files or previous submission prevents sending the draft through another
 provider. The Telnyx composer retains control of SMS and MMS when both
-Telnyx and Twilio are installed.
+Telnyx and Twilio are installed. Keep all three native SMS editors first
+and apply visibility rules independently of the provider installation order.
 The computed `telnyx_provider_missing` flag prevents submission of an
 ambiguous single-recipient draft and guides users to the provider setting.
 
@@ -1251,7 +1265,9 @@ Enter on a numeric Forward query uses the typed destination even if a
 longer number is the only substring match. On return to Contacts discard
 pending transfer results and restore ordinary call actions.
 Store `telnyx_forward_to` and `telnyx_forward_status` on the source
-channel. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
+channel. An external transfer retains the original incoming contact,
+including an unknown caller on an unscoped DID. The transfer destination
+cannot become the caller. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
 parent SID and processes at most one return Dial after explicit failure.
 If the caller ends the call first, the Dial action may never arrive.
 A signed employee answer on a later child of the same inbound parent
@@ -1259,6 +1275,9 @@ can confirm a single pending direct transfer to that employee. Require
 verified answer events for the parent, original phone and destination.
 Exclude hosted rooms, pending consultations and unrelated destinations.
 This only records the outcome. It sends no additional call command.
+An answer received after completion must still match the recorded parent
+SID and destination. It may correct the transfer result without granting
+media control, reopening a leg or registering the call again.
 
 ### Call Analysis
 
@@ -1567,6 +1586,9 @@ no next check stays closed even on manual reconciliation. `advanced_order.new_co
 matches advanced_order_id and adds a marker even on completed requests
 without changing fulfillment. Raw webhook payloads stay out of history.
 Administrators can resume bounded reads through `action_resume_checks`.
+Block release at review and again before submission while the number
+has a pending purchase or special order line on the same account, even
+if the DID has already appeared in inventory.
 `action_telnyx_check_order_notifications` checks the current account and
 matches notification channels, event conditions and enabled subscriptions
 to the exact order endpoint. No writes or test notifications are sent.
@@ -1724,6 +1746,8 @@ directory failure leaves manual dialing available.
 
 Call, reschedule, finish and task creation capture the displayed activity.
 Ignore actions from a stale row between a refresh and the next render.
+After manual logging, copy the new summary only into a blank result for
+the same activity and the exact call just saved.
 
 `connect.user.telnyx_agenda` filters active phone-call activities by
 assignee and permitted source documents before counting or paginating.
@@ -2424,7 +2448,8 @@ Odoo retains an identified shared WhatsApp template when updating a prepared
 assistant and refuses an unsafe replacement of a portal-only tool. For a
 messaging assistant, only a matching company-owned voice call can initialize
 personal variables or execute a business tool. Signed text requests receive
-no contact, transfer target or memory query. Live MMS uses Telnyx's native
+no contact, transfer target or memory query, even when the profile has
+since moved to another assistant. Live MMS uses Telnyx's native
 image-capable model during the voice conversation.
 
 ### Service images
@@ -2433,7 +2458,11 @@ The optional voice tools `request_service_photos` and `send_service_images`
 accept only explicit confirmation on a live inbound call. The former creates
 an eight-digit request bound to the call for ten minutes. The signed message
 handler requires a unique active match by sender, receiver, code, company,
-assistant and profile. It consumes the request once. A one-minute job stores
+assistant and profile. It consumes the request once. The request and
+download job both require the original profile record, provider profile ID
+and conversation. A valid code with matching endpoints stays out of the
+shared inbox after disconnect. Recognize consumed requests by their
+private receipt on replay. A one-minute job stores
 up to ten validated, metadata-free images (5 MiB total) as private call
 attachments owned by the profile company. Ticket copies use the ticket
 company regardless of the worker's active company. The pending links

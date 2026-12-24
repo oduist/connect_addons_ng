@@ -354,6 +354,23 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                     batch.with_user(self.sender.user).action_retry()
             send.assert_not_called()
 
+    def test_archived_sms_sender_blocks_default_and_whole_retry_batch(self):
+        messages = self.env['connect.message']
+        line = self.env['connect.telnyx.number'].sudo().create({'phone_number': self.callerid.number})
+        batch = self._failed_sms_batch()[:2]
+        batch[0].sudo().write({'from_number': '+12025550129'})
+        line.active = False
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            with self.assertRaisesRegex(ValidationError, 'active Telnyx number'):
+                batch.action_retry()
+            with self.assertRaisesRegex(ValidationError, 'active Telnyx number'):
+                messages.send(batch[1].to_number, 'Default sender')
+            api.assert_not_called()
+        line.active = True
+        with patch.object(type(messages), 'send') as send:
+            batch.action_retry()
+            self.assertEqual(send.call_count, 2)
+
     def _failed_sms_batch(self):
         return self.env['connect.message'].sudo().create([{
             'message_type': 'sms', 'status': 'failed', 'from_number': self.callerid.number,
@@ -893,6 +910,30 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         row = messages.sudo().search([('message_sid', '=', payload['id'])]).ensure_one()
         self.assertEqual((row.from_number, row.to_number, row.body), (phone, self.wa.number, 'Order ready?'))
         self.wa._check_conversation_window(phone)
+
+    def test_native_whatsapp_body_id_threads_once_on_a_shared_sms_number(self):
+        from telnyx.types.messaging_inbound_message_payload import MessagingInboundMessagePayload
+
+        messages = self.env['connect.message'].sudo()
+        phone = '+12025550145'
+        chat, sms = self.env['res.partner'].create([{'name': 'Chat'}, {'name': 'SMS'}])
+        values = {'from_number': self.wa.number, 'to_number': phone, 'status': 'sent',
+                  'sender_user': self.env.uid, 'res_model': 'res.partner'}
+        messages.create([dict(values, res_id=chat.id, message_type='WhatsApp'),
+                         dict(values, res_id=sms.id, message_type='sms')])
+        body = {'id': 'wa-body-id', 'foreign_id': 'meta-id', 'type': 'text',
+                'from': phone, 'text': {'body': 'Chat reply'}}
+        payload = MessagingInboundMessagePayload(type='WHATSAPP', to=self.wa.number, body=body).to_dict()
+        webhook = messages.with_user(self.env.ref('connect.user_connect_webhook'))
+        for event_id in ('delivery-1', 'delivery-2'):
+            webhook._telnyx_receive({'data': {'id': event_id, 'event_type': 'message.received', 'payload': payload}})
+        reply = messages.search([('message_sid', '=', body['id'])]).ensure_one()
+        self.assertEqual((reply.res_id, reply.body), (chat.id, 'Chat reply'))
+        self.wa._check_conversation_window(phone)
+        webhook._telnyx_receive({'data': {'event_type': 'message.received', 'payload': {
+            'id': 'shared-sms', 'type': 'SMS', 'text': 'SMS reply',
+            'from': {'phone_number': phone}, 'to': [{'phone_number': self.wa.number}]}}})
+        self.assertEqual(messages.search([('message_sid', '=', 'shared-sms')]).res_id, sms.id)
 
     def test_whatsapp_permission_does_not_follow_the_next_customer_or_sender(self):
         wizard = self.env['connect.telnyx.whatsapp_composer'].sudo().create({

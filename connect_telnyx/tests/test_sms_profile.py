@@ -424,6 +424,20 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         self.assertIn('pending', self._us_report(row, mapping='PENDING')['advice'])
         self.assertFalse(self.writes)
 
+    def test_ten_dlc_includes_both_sdk_long_code_types(self):
+        from telnyx.types.shared.phone_number_with_messaging_settings import PhoneNumberWithMessagingSettings
+        from ..models.ten_dlc import get_report
+
+        inventory = {kind: PhoneNumberWithMessagingSettings(
+            type=kind, country_code='US', phone_number=f'+1202555012{i}').to_dict()
+            for i, kind in enumerate(('long-code', 'longcode', 'toll-free', 'short-code'))}
+        empty = {'records': [], 'page': 1, 'totalRecords': 0}
+        with patch.object(Settings, '_telnyx_api_request', return_value=empty), patch.object(
+                type(self.settings), '_telnyx_inventory', return_value=inventory):
+            report = get_report(self.settings, 'ordinary')
+        self.assertEqual([line['number'] for line in report['lines']], ['+12025550120', '+12025550121'])
+        self.assertTrue(all(line['status'] == 'UNASSIGNED' for line in report['lines']))
+
     def test_ten_dlc_preserves_previous_report_if_partial_or_unauthorized(self):
         row = self.open()
         self._us_report(row)

@@ -131,7 +131,9 @@ export class CallAgenda extends Component {
         this.dialog.add(ManualCall, {...options, saved: async id => {
             this.notify.add(_t("Call saved."), {type: "success"})
             await this.load()
-            if (row && this.current?.id === row.id) this.useSummary()
+            if (row && this.current?.id === row.id && this.current.call?.id === id && !this.draft.result) {
+                this.useSummary()
+            }
             if (!row) this.open("connect.call", id)
         }})
     }

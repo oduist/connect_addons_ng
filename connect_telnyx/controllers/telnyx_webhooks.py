@@ -444,10 +444,11 @@ class ConnectTelnyxController(Controller):
         # calls on the normal conversation and assistant matching path.
         if not assistant.active and not calls._telnyx_call_for_sid(payload.get('call_control_id')):
             return request.make_json_response({'error': 'assistant_not_found'}, status=404)
+        # A text callback can arrive after the profile moved to another assistant.
+        channel = payload.get('telnyx_conversation_channel')
+        if channel and channel != 'phone_call':
+            return request.make_json_response(assistant._messaging_variables())
         if assistant._messaging_profile():
-            channel = payload.get('telnyx_conversation_channel')
-            if channel and channel != 'phone_call':
-                return request.make_json_response(assistant._messaging_variables())
             origin = calls._telnyx_call_for_sid(payload.get('call_control_id'))
             if not assistant._messaging_call_allowed(origin):
                 return request.make_json_response(assistant._messaging_variables())

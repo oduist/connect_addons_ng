@@ -288,6 +288,11 @@ class Call(models.Model):
                     # The outgoing API leg can have the very same From and To.
                     # Keep a snapshot, but don't assign its contact or owner yet.
                     channel.telnyx_pending_company_id = number.routing_company_id
+        # An outbound Dial on an inbound call can resolve the transfer
+        # destination as a contact. Never promote it to the original caller,
+        # even on numbers without an explicit routing company.
+        if channel.parent_channel and existing.direction == 'incoming' and channel.partner != existing.partner:
+            channel.with_context(tracking_disable=True).partner = existing.partner
         if not company:
             return self, channel
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
@@ -306,8 +311,6 @@ class Call(models.Model):
                 if not re.fullmatch(r'\+?[0-9]{5,15}', party):
                     party = False
             partner = scoped._telnyx_scoped_partner(party, company)
-        elif channel.parent_channel and existing.direction == 'incoming':
-            partner = existing.partner
         if partner.company_id and partner.company_id != company:
             partner = partner.browse()
         if channel.partner != partner:
@@ -335,6 +338,13 @@ class Call(models.Model):
             return False
         repeat_initiated = channel.env.context.get('telnyx_repeat_initiated')
         if channel.env.context.get('telnyx_replay'):
+            # A signed answer can arrive after completion. Reconcile only the
+            # transfer result, without reopening media controls or registering again.
+            if (channel.status == 'completed' and params.get('CallStatus') == 'in-progress'
+                    and channel.parent_channel and params.get('ParentCallSid') == channel.parent_sid
+                    and channel.called and (params.get('Called') or params.get('To')) == channel.called
+                    and self._telnyx_signed_event()):
+                channel._confirm_telnyx_employee_transfer(late_answer=True)
             return channel.call.id
         if channel.parent_channel and not channel.parent_channel.call:
             channel.parent_channel._telnyx_link_callback()

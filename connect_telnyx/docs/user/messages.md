@@ -7,7 +7,8 @@ disables **Send**.
 
 **Queued** means the carrier is still processing the message. Check the
 message log in Telnyx before retrying an uncertain submission. To retry a
-failed SMS, use its original messaging profile. If part of a batch failed,
+failed SMS, use its original messaging profile. Check that the sending
+number is active and has no release in progress. If part of a batch failed,
 check which recipients already received a message before selecting rows.
 When a batch retry stops after one or more successful submissions, the
 warning shows how many were submitted and which original message to check.
@@ -27,6 +28,8 @@ the composer. If the form has errors, correct them and click the button
 again. Your edits stay on the form. When you select a local mobile
 number, Odoo uses the contact's country to determine the calling code.
 
+Use the message menu to choose **SMS Reply**, **WhatsApp Reply** or
+**RCS Reply**. From the Inbox, the reply keeps the original document.
 When you reply in the same channel from a document, Odoo selects the
 WhatsApp number or RCS agent that received the message. If that line is
 unavailable, choose a sender explicitly. Older messages without a Telnyx

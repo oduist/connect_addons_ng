@@ -138,6 +138,23 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(buyer._voice_decide('approve', code), 'approved')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
 
+    def test_cancel_remaining_backorder_keeps_partial_delivery(self):
+        self._stock(3)
+        order = self._confirm()
+        self._consent(order)
+        picking = order.picking_ids.ensure_one()
+        picking.action_assign()
+        picking.move_ids.quantity = 1
+        picking.move_ids.picked = True
+        picking.with_context(skip_sms=True)._action_done()
+        remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
+        remaining.action_cancel()
+        self.assertEqual(order.order_line.qty_delivered, 1)
+        self.assertEqual(order.order_line.product_uom_qty, 3)
+        self.assertEqual(self.check(), {
+            'ok': True, 'order_status': 'confirmed', 'delivery_status': 'partially_delivered'})
+        self.assertFalse(self.check()['ok'])
+
     def test_partial_delivery_then_done_reads_current_status(self):
         self._stock(3)
         order = self._confirm()

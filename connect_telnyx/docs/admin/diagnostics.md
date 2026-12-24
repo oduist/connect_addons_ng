@@ -9,15 +9,20 @@ unique name, type **model.method**, model `connect.telnyx.domain` and method
 Settings administrator access because they run with elevated privileges.
 A Connect administrator can edit ordinary TeXML templates.
 
-Disable a user's Telnyx phones before changing their domain. With automatic
-sync enabled, disabling a phone revokes its credential. Re-enabling a
+Before replacing a domain connection, unlink its devices. With automatic
+sync enabled, Odoo requests all replacement credentials for the employee
+before revoking the old ones when you move domains, reassign a login or
+switch phone types. Disabling a phone revokes its credential. Re-enabling a
 hardphone issues a new username and password, so update the device.
 With automatic sync off, revoke any obsolete credentials in Telnyx directly.
-When changing the Odoo login on a Connect user, automatic sync replaces
-the phone credentials. With manual sync, Odoo clears the stored logins.
+With manual sync, moving domains or changing the Odoo login on a Connect
+user clears the stored credentials.
 Revoke the old ones in Mission Control and sync again to issue missing
 logins. Check Mission Control after a timeout before trying again.
 Duplicating a Connect user does not copy phone credentials.
+Resolve device references before deleting a Connect user. If revocation
+fails partway through, check both phone logins in Mission Control. An
+Odoo rollback cannot restore a login already removed by Telnyx.
 
 Before deleting a domain, disable every Telnyx phone on it and turn off delete
 protection. The shared PBX users and their other providers remain in Odoo.

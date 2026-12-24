@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Inventory',
-    'version': '19.0.1.1.2',
+    'version': '19.0.1.1.3',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Warehouse availability and customer-approved delivery progress on Telnyx calls',

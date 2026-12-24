@@ -166,7 +166,8 @@ class Call(models.Model):
             if not employee:
                 continue
             key = str(employee.user.id)
-            ref = data.get('offers', {}).get(key) or secrets.token_urlsafe(24)
+            # Several departments can route to the same employee on the first offer.
+            ref = offers.get(key) or data.get('offers', {}).get(key) or secrets.token_urlsafe(24)
             offers[key] = ref
             target['to'] = employee._telnyx_credential_uri(
                 employee.telnyx_client_username, [('X-Odoo-Brief', ref)])

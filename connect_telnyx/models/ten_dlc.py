@@ -149,7 +149,7 @@ def get_report(settings, profile):
     numbers = settings._telnyx_inventory('phone_numbers/messaging')
     lines = []
     for line in numbers.values():
-        if line.get('country_code') != 'US' or line.get('type') not in ('longcode', 'long_code', 'local'):
+        if line.get('country_code') != 'US' or line.get('type') not in ('long-code', 'longcode', 'long_code', 'local'):
             continue
         phone = line.get('phone_number')
         if not isinstance(phone, str) or not E164.fullmatch(phone):

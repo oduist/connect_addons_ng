@@ -36,6 +36,9 @@ the visible intake call, independently of quality collection (ADR-082).
 
 - `find_booking_slots` evaluates effective Connect windows and subtracts busy
   organizer and attendee events, including private and all-day events.
+  Ignore a declined invitation only for the declining attendee. Keep
+  organizer conflicts and pending or tentative invitations. Apply the
+  same rule during slot search, confirmation and moves.
   Times use the schedule's UTC offset, with arithmetic in UTC.
   Merge adjacent windows across midnight and omit skipped wall times.
   Clamp nonexistent special-day boundaries to the first valid minute
