@@ -149,7 +149,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.site.logo = self.site._default_logo()
         self.assertFalse(self.site.telnyx_call_has_logo)
         with tools.file_open('connect_telnyx_website/static/description/icon.png', 'rb') as icon:
-            self.site.logo = base64.b64encode(icon.read())
+            self.site.logo = tools.BinaryBytes(icon.read())
         self.assertTrue(self.site.telnyx_call_has_logo)
         self.site.logo = False
         self.assertFalse(self.site.telnyx_call_has_logo)

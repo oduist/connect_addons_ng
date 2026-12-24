@@ -50,7 +50,7 @@ class Website(models.Model):
         # Compare once on logo changes instead of loading the binary on every page.
         placeholder = self._default_logo()
         for site in self:
-            site.telnyx_call_has_logo = bool(site.logo and site.logo != placeholder)
+            site.telnyx_call_has_logo = bool(site.logo and site.logo.content != placeholder.content)
 
     @api.constrains('telnyx_call_color')
     def _check_telnyx_call_color(self):

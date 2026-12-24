@@ -16,7 +16,7 @@ SESSION = 'connect.telnyx.website.session'
 class WebsiteCalls(http.Controller):
     @http.route('/telnyx/sales-desk', type='http', auth='public', website=True, methods=['GET'], sitemap=False)
     def sales_desk(self):
-        number = request.website._telnyx_route()
+        number = request.env.website._telnyx_route()
         if not number or not number._desk_assistant():
             return request.not_found()
         return request.render('connect_telnyx_website.sales_desk', {'desk': True}, headers=[
@@ -39,7 +39,7 @@ class WebsiteCalls(http.Controller):
                 or (action == 'session' and ticket is not None)):
             return request.make_json_response({'error': 'invalid'}, status=400, headers=headers)
         sessions = request.env[SESSION].sudo().with_context({})
-        site = request.website.with_env(sessions.env)
+        site = request.env.website.with_env(sessions.env)
         browser = tools.hmac(sessions.env, SESSION + '.browser', request.session.sid)
         try:
             if action in ('session', 'desk'):
