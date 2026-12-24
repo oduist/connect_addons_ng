@@ -16,12 +16,17 @@ decisions and compliance obligations are separate from Connect access.
 3. When investigating a rejected Toll-Free verification, check whether
    editing is allowed and whether the correction window is still open.
 
+![Campaign status lookup with Messaging Service and Twilio campaign SID fields](../images/us-campaign-status.png)
+
+*Select the service and enter the campaign SID. You can check the status with submissions disabled.*
+
 ## Prepare a submission
 
 Administrators share one draft per Odoo database. Use **Clear draft**
 between applications. Provide only authorized business data. A vetting
 token is a secret. It is masked on the form and stored with the draft
-until cleared. Changing the operation clears the saved token and fee\nreview. Use public HTTPS links without credentials, query strings
+until cleared. Changing the operation clears the saved token and fee
+review. Use public HTTPS links without credentials, query strings
 or fragments for policies and signup evidence.
 
 - For a [brand](https://www.twilio.com/docs/messaging/api/brand-registration-resource),

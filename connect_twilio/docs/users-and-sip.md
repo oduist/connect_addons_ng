@@ -5,21 +5,20 @@ introduces SIP domains that host the user credentials.
 
 ## SIP Domains
 
-Manage domains under **Connect ▸ Twilio ▸ SIP Domains**. A SIP domain is required
-for SIP phone registration; the web phone works through the Twilio Voice SDK and
-does not strictly need a SIP domain, but a domain is the standard place to hold
-per-user credentials.
+Open **Connect → Twilio → SIP Domains**. Connect requires a domain and a
+unique alphanumeric username when you enable either the SIP phone or the
+browser phone. The browser phone uses the Voice SDK. Only SIP devices
+need a SIP registration password.
 
 | Field | Description |
 |-------|-------------|
 | **Subdomain** | Custom subdomain — `mycompany` becomes `mycompany.sip.twilio.com`. |
 | **Friendly name** | Human-readable label. |
-| **Application** | TwiML app that handles voice for the domain; auto-created if left empty. |
-| **SIP Registration** | Allow SIP phones to register against the domain. |
+| **Application** | Voice handler for the domain. New domains use **SIP Domain Calls** by default. |
 | **Delete Protection** | Guard against accidental deletion. |
 | **Edge domains** | Computed edge-specific SIP hostnames. |
 
-![New SIP domain form](images/domain-form.png)
+![Service desk SIP domain draft with the default application and edge hostnames](images/domain-form.png)
 
 Save the domain as a local draft. For an existing domain enter its **SD**
 identifier and click **Link existing domain**. The account and hostname
@@ -82,6 +81,10 @@ count and affected SIP domains and trunks. Check every consumer before
 confirming. An address change affects every associated endpoint.
 Read access to these resources in Twilio is needed to verify the impact.
 
+![An existing office network and a proposed backup gateway in a SIP IP access list](images/sip-access-list.png)
+
+*Check the proposed IP range and the list of affected resources before applying the change.*
+
 To stop using a list on a particular domain, remove the mapping on the
 domain. An attached list cannot lose its last entry. Only an empty,
 unattached list created by Connect can be deleted in Twilio. A local
@@ -91,12 +94,11 @@ in Twilio. Never repeat a creation just because the name was not found.
 
 ## Per-user telephony setup
 
-Editing a PBX user, the Twilio integration adds these fields.
+Open **Connect → Users**, choose the employee and select **Twilio Phone**.
 
-![User Twilio Phone tab](images/user-twilio-tab.png)
+![Service Desk user with extension 101 and SIP enabled on the Twilio Phone tab](images/user-twilio-tab.png)
 
-*The **Twilio Phone** tab on a PBX user: SIP phone and web phone (Twilio Client),
-each with its own enable switch, ring priority and timeout.*
+*This user has a SIP phone. Set the priority and ring timeout for each enabled device. Mobile forwarding is optional.*
 
 ### Extension
 

@@ -36,6 +36,10 @@ If no matching job is available after eight days, a fresh check retires
 the reservation. Check Twilio usage and files before creating a new one.
 A job missing from the list does not prove that no export took place.
 
+![Twilio log export draft for Messages with a UTC date range and a reviewed request](../images/log-export-review.png)
+
+*Review the resource and UTC dates before requesting the export. A draft can cover more records than the ones visible to a single operator.*
+
 ## Download or compare a file
 
 1. Select **Refresh available days**. Check the date, byte count and file
@@ -60,3 +64,7 @@ Connect checks the account and resource identifiers in every row. It
 rejects changed files and limits each request to 64 MiB compressed,
 256 MiB expanded, 1 MiB per line, 250,000 records and a bounded processing
 time. For larger files, use Twilio Console under the same access policy.
+
+![Status comparison for a daily message export with one differing and one missing record](../images/log-export-comparison.png)
+
+*Use the resource IDs under Status comparison to investigate the differences in Odoo.*

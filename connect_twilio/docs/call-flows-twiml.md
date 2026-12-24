@@ -10,10 +10,9 @@ Manage under **Connect ▸ Twilio ▸ Call Flows** (`connect.twilio.callflow`).
 A call flow plays a prompt and gathers a caller response (DTMF and/or speech),
 then routes to an extension based on the choice.
 
-![New Call Flow form](images/callflow-form.png)
+![Welcome menu with one-digit DTMF choices for Customer care and Service Desk](images/callflow-form.png)
 
-*A call flow: prompt language and voice, gather/record toggles, ring users and an
-optional voicemail fallback.*
+*Pressing 1 sends the caller to the [Customer care queue](numbers-and-routing.md#call-queues) on extension 200. Pressing 2 rings Service Desk on 101.*
 
 | Field | Description |
 |-------|-------------|
@@ -35,12 +34,6 @@ optional voicemail fallback.*
 3. `gather_action()` matches the input against the configured **choices** and
    routes the call to the corresponding extension.
 
-!!! note "Language list is duplicated by design"
-    The BCP-47 language selection is intentionally copied across the Twilio,
-    FreeSWITCH and Telnyx call flows and core `connect.user` (ADR-031/ADR-037).
-    There is no shared mixin — a change to the list must be applied to every copy
-    in the same commit.
-
 ## TwiML Applications
 
 Manage under **Connect ▸ Twilio ▸ TwiML Apps** (`connect.twilio.twiml`). A TwiML
@@ -53,10 +46,9 @@ SIP domain, or a user.
 | **TwiPy** | `twipy` | Python code that programmatically builds and returns TwiML. |
 | **Model Method** | `model` + `method` | Calls a public routing method with explicit `request` and `params` parameters. Check any custom handlers before upgrading. |
 
-![New TwiML application form](images/twiml-form.png)
+![After hours TwiML application with a spoken message and a Publish to Twilio action](images/twiml-form.png)
 
-*A TwiML application. The code type selects raw TwiML, TwiPy (Python) or a model
-method.*
+*This local draft plays an after-hours announcement and ends the call. Review its callbacks before publishing.*
 
 Other fields: **Name**, **Description**, computed **Voice URL / Voice Fallback
 URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
@@ -68,7 +60,7 @@ Configure webhook verification before publication. Linking is read-only
 in Twilio. Restrict TwiPy editing to trusted administrators. Saving checks
 the Python syntax and does not run the script.
 
-1. Under **Twilio → Settings → TwiML Apps**, use **List Applications**.
+1. Under **Twilio → Configuration → Settings → TwiML Apps**, use **List Applications**.
    The report shows up to 200 applications. Narrow the results by exact
    name or paste an Application SID into **Link or Open**.
 2. Linking an existing AP identifier only creates a local reference.

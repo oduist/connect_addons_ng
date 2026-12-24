@@ -19,6 +19,10 @@ SMS destination permissions are separate.
   separately. Verify the parent policy before enabling it. Check the effective
   permissions after switching to independent settings.
 
+![Voice dialing permission review for GB with separate low-risk, special service and toll fraud settings](../images/dialing-permissions.png)
+
+*Compare the current and proposed policy for each class. Leave unrelated classes on Keep current value.*
+
 ## Review a change
 
 1. Enable **Allow Voice permission changes**. It starts off. Record the
