@@ -396,7 +396,11 @@ hides the TeXML-only basic voices from the AI assistant selector),
 `telnyx_get_voice_label(voice_id)` (readable current-value label),
 `_telnyx_voice_sample(voice, text, voice_speed)` /
 `telnyx_preview_voice(...)` (`POST /v2/text-to-speech/speech` with
-`output_type=base64_output`, speed sent only inside the provider object that
+`output_type=binary_output` for `Telnyx.Ultra.*` because its JSON response
+can contain raw PCM. The REST helper base64-encodes the returned MP3 for
+the existing preview and generated sound consumers. Other voices keep
+`base64_output`. The widget warns once on playback failure. Speed is sent
+only inside the provider object that
 supports it — `telnyx`/`rime` `voice_speed`, `minimax` `speed`),
 `telnyx_apply_system_voice()` (finalize all missing Say voices),
 `get_telnyx_balance()`,
