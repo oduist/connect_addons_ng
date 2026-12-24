@@ -2,7 +2,6 @@
 import logging
 import re
 from time import monotonic
-from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -11,7 +10,7 @@ from odoo.addons.connect.models.settings import debug
 from .schedule import check_ranges, render_closed
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT
 from .texml_response import Gather, VoiceResponse, Dial, pretty_xml
-from .utils import REGISTRATION_BUDGET, dial_outcome, find_partner_matches
+from .utils import callback_url, REGISTRATION_BUDGET, dial_outcome, find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +176,7 @@ class CallFlow(models.Model):
     def _get_gather_action_url(self):
         api_url = self.env['connect.settings'].get_param('api_url')
         for rec in self:
-            rec.gather_action_url = urljoin(api_url,
+            rec.gather_action_url = callback_url(api_url,
                 'telnyx/webhook/callflow/{}/gather'.format(rec.id))
 
     @api.model
@@ -336,8 +335,8 @@ class CallFlow(models.Model):
     def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, **attrs):
         route = self.record_calls if record_calls is None else record_calls
         attrs.update(self.env['connect.settings']._telnyx_dial_recording(route))
-        dial = Dial(callerId=caller_id, action=urljoin(api_url, action_path), **attrs)
-        status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
+        dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
+        status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
             dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
         return dial
@@ -365,7 +364,8 @@ class CallFlow(models.Model):
             )
             self.get_prompt_message(gather)
             response.append(gather)
-            if self.silence_action != 'continue':
+            # A fallback may bind the call to a mailbox. Wait for actual silence.
+            if self.silence_action != 'continue' or (request.get('CallSid') and (self.mailbox_id or self.ring_group)):
                 response.redirect(f'{self.gather_action_url}?attempt={attempt}&silence=1', method='POST')
                 return response
         elif has_prompt:
@@ -403,7 +403,7 @@ class CallFlow(models.Model):
                     finishOnKey='#',
                     playBeep=True,
                     **self.env['connect.settings']._record_attributes(),
-                    recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/vm_recordingstatus'))
+                    recordingStatusCallback=callback_url(api_url, 'telnyx/webhook/vm_recordingstatus'))
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
@@ -467,7 +467,7 @@ class CallFlow(models.Model):
                 callflow.mailbox_id._record(response, request)
             elif callflow.voicemail_enabled and callflow.voicemail_prompt:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                record_status_url = urljoin(api_url, 'telnyx/webhook/vm_recordingstatus')
+                record_status_url = callback_url(api_url, 'telnyx/webhook/vm_recordingstatus')
                 response.pause(length=1)
                 callflow.get_voicemail_prompt_message(response)
                 response.record(

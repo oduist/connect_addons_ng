@@ -2,12 +2,12 @@
 from datetime import timedelta
 import re
 import secrets
-from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .texml_response import Gather, VoiceResponse
 
@@ -106,7 +106,7 @@ class CaptionNumber(models.Model):
             parent.write({'telnyx_caption_data': current,
                           'telnyx_caption_until': fields.Datetime.now() + timedelta(seconds=90)})
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        url = urljoin(base, 'telnyx/webhook/captions/choice/' + current['reference'])
+        url = callback_url(base, 'telnyx/webhook/captions/choice/' + current['reference'])
         response = VoiceResponse()
         gather = response.append(Gather(input='dtmf', numDigits=1, timeout=4, action=url, method='POST'))
         gather.say(self.caption_prompt)
@@ -197,7 +197,7 @@ class CaptionChannel(models.Model):
             parent._clear_captions()
             return original
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        url = urljoin(base, 'telnyx/webhook/captions/text/' + reference)
+        url = callback_url(base, 'telnyx/webhook/captions/text/' + reference)
         start = ET.Element('Start')
         ET.SubElement(start, 'Transcription', language=number.caption_language, transcriptionTracks='both',
                       interimResults='false', transcriptionEngine='Telnyx', model='openai/whisper-large-v3-turbo',

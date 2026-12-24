@@ -76,6 +76,16 @@ class TestTelnyxDesigner(TelnyxTestCommon):
     def box(self):
         return {'id': 'box', 'type': 'mailbox', 'ref': self.shared.id, 'exits': {}}
 
+    def test_extension_cannot_enter_another_pinned_graph(self):
+        self.publish(route(self.menu(), self.box(), END))
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8340', 'dst': f'connect.telnyx.callflow,{self.flow.id}'})
+        self.flow = self.env['connect.telnyx.callflow'].create({'name': 'Another'})
+        graph = route({'id': 'ext', 'type': 'extension', 'ref': ext.id, 'exits': {}})
+        state = self.flow.designer_save(graph, {}, self.flow.designer_revision)
+        with self.assertRaises(ValidationError):
+            self.flow.designer_publish(state['revision'])
+
     def test_form_round_trip_has_identical_texml(self):
         original = str(self.flow.render())
         state = self.flow.designer_state()

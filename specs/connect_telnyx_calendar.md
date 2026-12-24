@@ -125,3 +125,6 @@ booking and clear `booking_sms_sender` on all assistants with a sender,
 including archived assistants, with remote sync suppressed. The parent
 reset deletes numbers before assistants. Keep this local cleanup inside
 the wizard's savepoint so a failed switch restores the sender.
+
+A move invalidates an unconsumed reminder token and recomputes the due
+time. A review without a live token is never automatically rescheduled.

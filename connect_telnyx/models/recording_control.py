@@ -2,11 +2,12 @@
 import logging
 import re
 from datetime import timedelta
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 ADMIN = 'connect.group_admin'
@@ -175,7 +176,7 @@ class RecordingChannel(models.Model):
                      or settings._redaction())
             if start and scope and not channel.telnyx_redaction_scope:
                 channel.telnyx_redaction_scope = scope
-            callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
+            callback = callback_url(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
 
         # Another tab or a retried RPC now sees the committed transition.
         path = 'texml/Accounts/{}/Calls/{}/Recordings'.format(quote(account, safe=''), quote(sid, safe=''))

@@ -634,13 +634,12 @@ export class Phone extends Component {
             // A cancelled close prompt must not hang up the call. pagehide
             // explicitly ends the actual media when this document leaves.
             hangupOnBeforeUnload: false,
+            ringtoneFile: self._ringtoneFile(),
             ringbackFile: '/connect_telnyx/static/src/sounds/outgoing-call.mp3',
-        }
-        if (!self.state.isSoundMute) {
-            options.ringtoneFile = '/connect_telnyx/static/src/sounds/incoming-call.mp3'
         }
         try {
             self.userAgent = new TelnyxWebRTC.TelnyxRTC(options)
+            self.setIncomingVolume()
             self.userAgent.remoteElement = 'connect-telnyx-remote-audio'
             self.userAgent.enableMicrophone()
         } catch {
@@ -1104,9 +1103,16 @@ export class Phone extends Component {
         if (!this.practice) this._resolveCaller(line)
     }
 
+    _ringtoneFile() {
+        return this.state.isSoundMute ? undefined : '/connect_telnyx/static/src/sounds/incoming-call.mp3'
+    }
+
     setIncomingVolume() {
-        // TelnyxRTC configures the ringtone at client construction time;
-        // the mute preference is applied on the next client init.
+        // The SDK reads this property on each invite and reuses an audio
+        // element across calls, even if the next invite has no ringtone file.
+        if (this.userAgent) this.userAgent.ringtoneFile = this._ringtoneFile()
+        const audio = document.getElementById('_ringtone')
+        if (audio) audio.muted = Boolean(this.state.isSoundMute)
     }
 
     _unwrapTelnyxError(error) {

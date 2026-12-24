@@ -156,15 +156,21 @@ class TestWebsiteCalls(TelnyxTestCommon):
 
     def test_isolation_and_throttle(self):
         self.assertNotEqual(self.guest.ticket, TICKET)
-        self.assertFalse(self.sessions._reserve(self.site, self.number, 'browser', 'other', 'd' * 48))
+        # The shared session can already be older than the three-second
+        # window by the time the full suite reaches this test.
+        with patch.object(fields.Datetime, 'now', return_value=self.guest.create_date + timedelta(seconds=1)):
+            self.assertFalse(self.sessions._reserve(self.site, self.number, 'browser', 'other', 'd' * 48))
+        with patch.object(fields.Datetime, 'now', return_value=self.guest.create_date + timedelta(seconds=4)):
+            self.assertTrue(self.sessions._reserve(self.site, self.number, 'browser', 'other', 'd' * 48))
         self.assertFalse(self.sessions._find(self.site, 'different', TICKET))
         self.assertEqual(self.sessions._find(self.site, 'browser', TICKET), self.guest)
         other = self.env['website'].create({'name': 'Second site'})
         self.assertFalse(other._telnyx_route())
         self.assertFalse(self.sessions._find(other, 'browser', TICKET))
-        for index in range(7):
-            self.assertTrue(self.sessions._reserve(self.site, self.number, str(index), 'address', str(index)))
-        self.assertFalse(self.sessions._reserve(self.site, self.number, 'another', 'address', 'other'))
+        with patch.object(fields.Datetime, 'now', return_value=self.guest.create_date + timedelta(seconds=5)):
+            for index in range(7):
+                self.assertTrue(self.sessions._reserve(self.site, self.number, str(index), 'address', str(index)))
+            self.assertFalse(self.sessions._reserve(self.site, self.number, 'another', 'address', 'other'))
 
     def test_ambiguous_inbound_number_is_not_published(self):
         self.number.copy({'phone_number': self.number.phone_number, 'sid': 'ambiguous-did'})

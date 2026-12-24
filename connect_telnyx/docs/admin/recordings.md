@@ -132,3 +132,7 @@ deleting the copy, Odoo checks the call and transcript again. If the call
 or transcript is missing, or transcription is pending or failed, Odoo keeps
 both the recording and the archive. Keep
 the retention policy for the original at Telnyx configured separately.
+
+After transcript cleanup, Odoo keeps the Telnyx recording identifier
+without the audio. A repeated delivery notice cannot restore that audio or
+request another transcript. Private transcripts stay on the recording.

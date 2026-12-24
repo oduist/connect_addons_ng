@@ -1,10 +1,11 @@
 """A dedicated voice gateway for enrolled employees. Never trust a model-supplied identity."""
 from copy import deepcopy
 from datetime import timedelta
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from odoo import SUPERUSER_ID, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .document_verification import checked_delivery, checked_profile
@@ -130,7 +131,7 @@ class EmployeeCall(models.Model):
         dial = Dial(callerId=caller.number, timeout=30, timeLimit=settings.get_param('call_duration_limit'),
                     **settings._telnyx_dial_recording(employee.record_calls))
         dial.number(phone, statusCallbackEvent='initiated answered completed',
-                    statusCallback=urljoin(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
+                    statusCallback=callback_url(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
         response.append(dial)
         # Close tool access even on an ambiguous provider timeout.
         data['closed'] = True

@@ -4,11 +4,11 @@ import logging
 import random
 import re
 import string
-from urllib.parse import urljoin
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
@@ -418,16 +418,8 @@ class Domain(models.Model):
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])
-            # Literal star codes already had their exact lookup. A leading
-            # star is not a regex and would abort every other outbound call.
-            matching_extensions = all_extensions.filtered(
-                lambda x: not x.number.startswith('*') and re.match(
-                    r"^{}$".format(
-                        "\\" + x.number if x.number.startswith("+") else x.number
-                    ),
-                    found_num,
-                )
-            )
+            # Old invalid patterns must not interrupt unrelated external calls.
+            matching_extensions = all_extensions.filtered(lambda line: line._matches_number(found_num))
             if len(matching_extensions) > 1:
                 logger.error(
                     "Multiple extensions %s found for number %s",
@@ -471,7 +463,7 @@ class Domain(models.Model):
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
-        status_url = urljoin(api_url, "telnyx/webhook/callstatus")
+        status_url = callback_url(api_url, "telnyx/webhook/callstatus")
         settings = self.env['connect.settings']
         call_duration_limit = int(settings.get_param('call_duration_limit'))
         dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,

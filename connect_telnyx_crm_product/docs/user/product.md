@@ -29,3 +29,7 @@ contact into a different record prevents later buttons from recording
 a reply against the changed lead. **Interested**, **Need details**
 and **Not now** are customer preferences. No order or stage change follows. A typed answer arrives as
 an ordinary message. For an **unconfirmed** receipt, check delivery in Telnyx before sending again.
+
+If device detection reports an error together with card support, check
+the device again before sending. A delivery already confirmed at submission
+appears as delivered immediately.

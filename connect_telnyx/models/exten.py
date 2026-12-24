@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
@@ -171,6 +172,26 @@ class Exten(models.Model):
             'and set its destination instead of creating a second extension '
             'with the same number.'.format(number))
 
+    def _number_pattern(self):
+        self.ensure_one()
+        if self.number.startswith('*'):
+            return None
+        expression = ('\\' if self.number.startswith('+') else '') + self.number
+        try:
+            return re.compile('^' + expression + '$')
+        except (re.error, OverflowError, RecursionError):
+            return None
+
+    @api.constrains('number')
+    def _validate_pattern(self):
+        for line in self:
+            if not line.number.startswith('*') and not line._number_pattern():
+                raise ValidationError('Invalid extension pattern. Check the extension number.')
+
+    def _matches_number(self, number):
+        pattern = self._number_pattern()
+        return bool(pattern and pattern.match(number))
+
     @api.constrains('model', 'res_id')
     def _check_destination_available(self):
         """One destination, one extension.
@@ -207,16 +228,15 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
-        # The copy is a spare number, not a second way to reach the same
-        # place: a destination has exactly one extension
-        # (_check_destination_available), so carrying the original's over
-        # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        taken = set(self.search([]).mapped('number'))
+        for source, vals in zip(self, data_list):
+            if not source.number.isdecimal():
+                raise ValidationError('Create a new extension to assign a different dial pattern.')
+            number = int(source.number) + 1
+            while str(number) in taken:
+                number += 1
+            taken.add(str(number))
+            vals.update(number=str(number), model=False, res_id=False)
         return data_list
 
     @api.depends('model', 'res_id')

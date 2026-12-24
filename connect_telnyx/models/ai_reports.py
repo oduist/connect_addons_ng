@@ -1,11 +1,11 @@
 """Optional structured intake and voice quality, independent of free-text summaries."""
 from datetime import timedelta
 import logging
-from urllib.parse import urljoin
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from .utils import callback_url
 from .ai_results import IDENTIFIER, INTAKE, INTAKE_SCHEMA, QUALITY_FIELDS, quality_values
 from .analysis import INTERNAL
 
@@ -48,7 +48,7 @@ class Assistant(models.Model):
             result = self._unwrap(settings._telnyx_api_request('POST', 'ai/conversations/insight-groups', payload={
                 'name': 'Odoo Connect Summary and Intake',
                 'description': 'Summary and confirmed facts for opted-in assistants.',
-                'webhook': urljoin(settings.get_param('api_url'), 'telnyx/webhook/assistant/insights'),
+                'webhook': callback_url(settings.get_param('api_url'), 'telnyx/webhook/assistant/insights'),
             }))
             group = self._created_resource_id(result)
         for item in (settings.get_param('telnyx_ai_summary_insight_id'), template):

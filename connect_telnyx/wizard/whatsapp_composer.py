@@ -121,9 +121,11 @@ class TelnyxWhatsappComposer(models.TransientModel):
         body_to_send = self.body
         if self.template_id:
             kwargs['template'] = self.template_id
-            json_text = (self.template_variables or '').strip() \
-                or (self.template_id.variables or '').strip()
-            kwargs['template_variables'] = self.template_id._ordered_variable_values(json_text)
+            json_text = (self.template_variables or '').strip()
+            values = self.template_id._ordered_variable_values(json_text)
+            if any(value is None or not str(value).strip() for value in values):
+                raise ValidationError('Fill in all template variables before sending.')
+            kwargs['template_variables'] = values
             body_to_send = self._render_preview(self.template_id.body, json_text)
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,

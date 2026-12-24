@@ -1,12 +1,12 @@
 """Route one signed step of a published call flow at a time."""
 import logging
 import secrets
-from urllib.parse import urljoin
 
 from markupsafe import Markup
 
 from odoo import api, fields, models, tools
 
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .ai_gather import answer_card, gather_port, gather_texml, gather_values
 from .flow_graph import RESOURCES, spoken_choice
@@ -233,7 +233,7 @@ class FlowRouting(models.Model):
     def _prompt(self, node, sound, token, retry):
         flow = self.flow_id
         base = self.env['connect.settings'].get_param('api_url')
-        url = urljoin(base, 'telnyx/webhook/flow/' + token)
+        url = callback_url(base, 'telnyx/webhook/flow/' + token)
         if node['type'] == 'ai_gather':
             return gather_texml(node, url)
         voice = flow._get_say_voice()
@@ -271,7 +271,7 @@ class FlowRouting(models.Model):
         response = VoiceResponse()
         dial = Dial(callerId=cid, timeout=30, timeLimit=settings.get_param('call_duration_limit'), **attrs)
         dial.number(number, statusCallbackEvent='initiated answered completed',
-                    statusCallback=urljoin(base, 'telnyx/webhook/callstatus'))
+                    statusCallback=callback_url(base, 'telnyx/webhook/callstatus'))
         response.append(dial)
         response.hangup()
         return response

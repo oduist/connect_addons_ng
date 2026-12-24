@@ -232,6 +232,12 @@ class TestTelnyxOperatorChat(MessagingCase):
             'to': [{'phone_number': self.customer, 'status': 'queued'}],
         })
         self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'RCS only')
+        receipt = self.env['connect.message'].sudo().search([
+            ('message_sid', '=', self.provider['messages/rcs']['id'])])
+        self.assertEqual(receipt.status, 'queued')
+        self.assertEqual(receipt.telnyx_sms_profile_sid, self.profile.profile_sid)
+        self.assertFalse(receipt._chat_delivery('message.finalized', {
+            'messaging_profile_id': 'wrong', 'to': [{'status': 'delivered'}]}, 'delivered'))
         self.assertEqual(self.writes[1][1], 'messages/rcs')
         self.assertEqual(self.writes[1][2], {
             'type': 'RCS', 'messaging_profile_id': self.profile.profile_sid, 'agent_id': self.rcs.agent_id,

@@ -98,6 +98,37 @@ class TestTelnyxInventory(TelnyxTestCommon):
                     self.settings.telnyx_confirm_sync(when, signature, 'apply')
             sync.assert_not_called()
 
+    def test_sync_excludes_assistant_profiles_even_with_matching_name(self):
+        self.settings.set_param('telnyx_messaging_profile_id', False)
+        ai = {'id': 'assistant', 'name': 'Odoo Connect', 'ai_assistant_id': 'agent'}
+        profiles = self.remote['messaging_profiles']
+        profiles.insert(0, ai)
+        self.remote['phone_numbers'][0]['messaging_profile_id'] = ai['id']
+        client = Mock()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            plan = self.settings._telnyx_sync_snapshot()
+            self.assertEqual(plan['services'][-1]['id'], 'profile')
+            self.assertEqual(plan['rows'][0]['messaging'], 'assistant')
+            reviewed = self.settings._telnyx_reviewed_settings(plan)
+            profiles[1]['ai_assistant_id'] = 'another'
+            with self.assertRaises(ValidationError):
+                reviewed._ensure_telnyx_messaging_profile()
+            client.messaging_profiles.update.assert_not_called()
+            self.assertFalse(self.settings._telnyx_sync_snapshot()['services'][-1]['id'])
+
+    def test_preview_and_apply_keep_public_prefix(self):
+        client = Mock()
+        self.config.set_param('connect.api_url', 'https://example.test/odoo')
+        self.config.set_param(BINDING, self.settings._telnyx_installation_key())
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            plan = self.settings._telnyx_sync_snapshot()
+            self.assertEqual(plan['services'][-1]['after'], 'example.test/odoo/telnyx/webhook/message')
+            self.settings._telnyx_reviewed_settings(plan)._ensure_telnyx_messaging_profile()
+            self.assertEqual(client.messaging_profiles.update.call_args.kwargs['webhook_url'],
+                             'https://example.test/odoo/telnyx/webhook/message')
+
     def test_sync_uses_only_the_reviewed_messaging_profile(self):
         client = Mock()
         client.messaging_profiles.list.return_value = [SimpleNamespace(id='other', name='Odoo Connect')]

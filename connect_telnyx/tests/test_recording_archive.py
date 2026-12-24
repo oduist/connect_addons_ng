@@ -192,7 +192,8 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.rec._delete_after_successful_transcription()
         self.assertEqual(self.rec.telnyx_archive_state, 'removing')
         self.rec._cron_telnyx_archive()
-        self.assertFalse(self.rec.exists())
+        self.assertTrue(self.rec.telnyx_media_purged)
+        self.assertFalse(self.rec.media_url)
         self.assertFalse(self.blob.data)
         self.assertEqual(self.call.transcript, 'Retain the transcript on the call.')
 

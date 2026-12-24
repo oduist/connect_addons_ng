@@ -13,6 +13,11 @@ export const pbxActionService = {
     dependencies: ["action", "notification", 'bus_service'],
 
     start(env, {action, notification, bus_service}) {
+        // These adapters already subscribe to the same provider-neutral
+        // Connect channels. All services are registered before startup.
+        const services = registry.category("services")
+        if (["connectActionService", "connectInfobipActionService", "connectVonageActionService"]
+            .some(name => services.contains(name))) return
         this.action = action
         this.notification = notification
 

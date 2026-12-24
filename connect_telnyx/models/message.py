@@ -22,6 +22,7 @@ from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
 
+MASS_SMS = object()
 FAILED_STATUSES = ['sending_failed', 'delivery_failed', 'expired']
 POOL_PENDING = 'Awaiting Telnyx sender'
 FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
@@ -621,6 +622,15 @@ class ConnectMessage(models.Model):
             logger.error("Error handling incoming message: %s", e)
         return ''
 
+    def _telnyx_default_sms_sender(self):
+        number = self.env.user.connect_user.telnyx_outgoing_callerid
+        if not number:
+            number = self.env['connect.telnyx.outgoing_callerid'].search(
+                [('is_default', '=', True)], limit=1)
+        if not number or not number.active:
+            raise ValidationError('Choose an active outgoing caller ID before sending.')
+        return number.number
+
     def send(
         self,
         recipient,
@@ -639,7 +649,8 @@ class ConnectMessage(models.Model):
         profile = self.env['connect.telnyx.sms.profile']._current()
         pooled = kwargs.get('telnyx_pool') is True
         private = profile._private()
-        document = self._telnyx_message_document(res_model, res_id, post=not private)
+        batch = self.env.context.get('telnyx_batch') is MASS_SMS
+        document = self._telnyx_message_document(res_model, res_id, post=not private and not batch)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -656,16 +667,7 @@ class ConnectMessage(models.Model):
         elif outgoing_callerid:
             sender = outgoing_callerid
         else:
-            number = sender_user.connect_user.telnyx_outgoing_callerid
-            if not number:
-                # Same fallback as click-to-call: the account default.
-                number = self.env['connect.telnyx.outgoing_callerid'].search(
-                    [('is_default', '=', True)], limit=1)
-            if not number:
-                raise ValidationError(
-                    'You dont have an outgoing callerid number!'
-                )
-            sender = number.number
+            sender = self._telnyx_default_sms_sender()
         if not pooled:
             message = self.telnyx_client_send(recipient, sender, body)
             message_data.update(sdk_receipt(message, 'SMS', sender, recipient, profile._sid()))
@@ -684,7 +686,7 @@ class ConnectMessage(models.Model):
         )
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         # Add message to chatter
-        if document and not private:
+        if document and not private and not batch:
             mt_note = self.env.ref('mail.mt_note').id
             if hasattr(document, 'message_post'):
                 link = Markup(

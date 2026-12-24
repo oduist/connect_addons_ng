@@ -6,6 +6,7 @@ from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
+from ..models.message import MASS_SMS
 from ..models.mms import LIMIT, MAX_BYTES, MAX_FILES
 from ..models.contact_lookup import USER
 
@@ -157,12 +158,42 @@ class SendSMS(models.TransientModel):
             raise UserError('This draft requires Telnyx. Check your messaging provider before sending.')
         return super().action_send_sms()
 
+    def _prepare_mass_sms_values(self, records):
+        values = super()._prepare_mass_sms_values(records)
+        if self.env.context.get('telnyx_batch') is not MASS_SMS:
+            return values
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        if profile._private():
+            raise UserError('Send individually with a private profile. The SMS queue stores the number and text.')
+        consent = self.env['connect.telnyx.sms.consent']
+        sid = profile._sid()
+        default_sender = False
+        if not self.telnyx_pool and not self.outgoing_callerid:
+            default_sender = self.env['connect.message']._telnyx_default_sms_sender()
+        for record_id, item in values.items():
+            if item['state'] != 'outgoing':
+                continue
+            if consent._send_blocked(item['number'], sid):
+                item.update(state='canceled', failure_type='sms_optout')
+                continue
+            item['telnyx_route'] = {
+                'company': self.env.company.id, 'sender': self.outgoing_callerid,
+                'default_sender': default_sender, 'pool': self.telnyx_pool,
+                'profile': sid, 'model': records._name, 'id': record_id,
+            }
+        return values
+
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
+        if self.composition_mode == 'mass':
+            if self.telnyx_uploads:
+                raise UserError('Send MMS attachments to one contact at a time.')
+            self.env['connect.message'].check_access('create')
+            return super(SendSMS, self.with_context(telnyx_batch=MASS_SMS))._action_send_sms()
         if self.composition_mode == 'numbers':
             # The shared keypad edits numbers, not the document recipient.
             number = self.sanitized_numbers

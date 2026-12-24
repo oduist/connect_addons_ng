@@ -321,3 +321,8 @@ This update does not ring your phone again.
 A finished call can show **Failed** if the carrier could not obtain the
 routing instructions. The fallback reason still describes the local
 decision. An administrator can check delivery in the call's Telnyx tab.
+
+Muting the incoming ringer takes effect without reconnecting. The recording
+indicator continues checking for a late start or failure during a live call.
+Refreshing the agenda shows the current deadline if another person moved it.
+Review the new date before rescheduling.

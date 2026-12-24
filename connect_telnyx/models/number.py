@@ -174,7 +174,8 @@ class Number(models.Model):
         # The carrier may reject a product between review and assignment.
         profile_id = self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
-        if not profile_id:
+        if not profile_id or self.env['connect.telnyx.ai.messaging'].sudo().search_count([
+                ('profile_sid', '=', profile_id)], limit=1):
             return
         try:
             client.phone_numbers.messaging.update(

@@ -14,6 +14,7 @@ class UserCallflowCall(models.Model):
     call = fields.Many2one('connect.call', required=True, ondelete='cascade')
     callflow = fields.Many2one('connect.telnyx.user_callflow', required=True, ondelete='cascade')
     dial_sid = fields.Char()
+    sip_phones = fields.Json(copy=False)
     parallel_devices = fields.Char()
     outcome = fields.Selection(DIAL_OUTCOMES + [('offline', 'Not registered')])
 
@@ -35,18 +36,23 @@ class UserCallflowCall(models.Model):
             return False
         return True
 
-    def _next_attempt(self, call, callflows):
+    def _next_attempt(self, call, callflows, reachable):
         pending = self.filtered(lambda item: not item.outcome)[:1]
         if pending:
+            if pending.sip_phones:
+                # Replaying the webhook may not add an offline or newly paired phone.
+                current = pending.callflow.user._telnyx_usernames('sip', call._telnyx_route_company())
+                reachable['sip'] = [name for name in pending.sip_phones if name in current]
             return pending
         if any(self.mapped('parallel_devices')):
             return self.browse()
         deadline = monotonic() + REGISTRATION_BUDGET
         company = call._telnyx_route_company()
         if not self and callflows and callflows[0].user.telnyx_ring_strategy == 'parallel':
-            eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline, company))
+            eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline, company, reachable))
             attempt = self.create({
                 'call': call.id, 'callflow': (eligible or callflows)[0].id,
+                'sip_phones': reachable.get('sip'),
                 'parallel_devices': ','.join(eligible.mapped('callflow_type')),
                 'outcome': False if eligible else 'offline',
             })
@@ -54,9 +60,10 @@ class UserCallflowCall(models.Model):
         for flow in callflows - self.callflow:
             offline = False
             if flow.callflow_type in ('sip', 'client'):
-                offline = flow._all_offline(deadline, company)
+                offline = flow._all_offline(deadline, company, reachable)
             attempt = self.create({
                 'call': call.id, 'callflow': flow.id,
+                'sip_phones': reachable.get('sip') if flow.callflow_type == 'sip' else False,
                 'outcome': 'offline' if offline else False,
             })
             if not offline:
@@ -73,7 +80,10 @@ class UserCallflow(models.Model):
     callflow_type = fields.Char(string='Type', required=True)
     method = fields.Char(required=True)
 
-    def _all_offline(self, deadline, company=None):
+    def _all_offline(self, deadline, company=None, reachable=None):
         self.ensure_one()
-        return all(self.user._telnyx_device_offline(username, deadline)
-                   for username in self.user._telnyx_usernames(self.callflow_type, company))
+        phones = [name for name in self.user._telnyx_usernames(self.callflow_type, company)
+                  if not self.user._telnyx_device_offline(name, deadline)]
+        if reachable is not None:
+            reachable[self.callflow_type] = phones
+        return not phones

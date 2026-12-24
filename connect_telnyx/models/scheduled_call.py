@@ -481,7 +481,11 @@ class ScheduledCall(models.Model):
             raise UserError('The scheduled time changed in Telnyx. Check the event before canceling it.')
         row._store_remote(current, cancel=not move)
         try:
-            row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
+            result = row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
+            data = result.get('data') if isinstance(result, dict) else None
+            if (not isinstance(result, dict) or result.get('errors') or result.get('error')
+                    or isinstance(data, dict) and (data.get('errors') or data.get('error'))):
+                return row._review(cancel=True)
         except UserError:
             return row._review(cancel=True)
         vals = {'state': 'canceled', 'next_attempt_at': False}

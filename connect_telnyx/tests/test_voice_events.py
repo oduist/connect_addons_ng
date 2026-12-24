@@ -130,6 +130,8 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         call = self.calls.browse(send(root))
         with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
             self.assertIn('<Dial', str(queue.render(root)))
+        partner = self.env['res.partner'].create({'name': 'Queue caller', 'company_id': self.env.company.id})
+        call.partner = partner
         queue.on_call_action(queue.id, dict(root, step='0', DialCallStatus='completed',
                                             DialCallSid='v3:winner'))
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
@@ -141,6 +143,9 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
             send(dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
                       To=self.address(first), CallStatus='completed', CallDuration='8'))
+        notes = [msg for msg in post.call_args_list if msg.args[1] == partner]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('answered by: ' + first.user.name, notes[0].kwargs['body'])
         self.assertEqual(call.answered_user, first.user)
         self.assertEqual(call.telnyx_queue_agent, first)
         self.assertEqual(call.duration, 13)

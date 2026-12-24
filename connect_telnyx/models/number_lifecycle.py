@@ -198,6 +198,7 @@ class OrderLifecycle(models.Model):
 
     def _apply_release(self, data):
         if (not isinstance(data, dict) or data.get('id') != self.carrier_id
+                or data.get('errors') or data.get('error')
                 or data.get('phone_number') != self.line_ids.phone or data.get('status') != 'deleted'):
             return False
         number = self.line_ids.number_id

@@ -164,3 +164,21 @@ test("a network interruption on a held recording keeps polling that line until c
     assert.equal(p.state.capture.revision, 9)
     assert.deepEqual(requests, Array(2).fill(["get_softphone_recording_state", "leg-a"]))
 })
+
+test("automatic recording stays observable after the short polling window", async () => {
+    for (const state of ["on", "error"]) {
+        const p = phone()
+        let count = 0
+        p.orm.call = async () => ({state: ++count <= 6 ? "automatic" : state})
+        for (let attempt = 0; attempt < 7; attempt++) {
+            p.session.captureTimer = null
+            await watchRecording(p, p.session, attempt)
+            if (attempt < 6) assert.ok(p.session.captureTimer)
+            clearTimeout(p.session.captureTimer)
+        }
+        assert.equal(p.state.capture.state, state)
+        p.session.ended = true
+        await watchRecording(p, p.session, 7)
+        assert.equal(count, 7)
+    }
+})

@@ -95,6 +95,17 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(receipt.body, preview)
         self.assertEqual(receipt.sender_user, self.employee)
 
+    def test_clearing_variables_never_sends_examples(self):
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        for values in (False, '{}', '{"1": "Alex"}', '{"1": "Alex", "2": " "}'):
+            composer.template_variables = values
+            composer._onchange_template_variables()
+            with self.assertRaisesRegex(ValidationError, 'template variables'):
+                composer.action_send_whatsapp()
+        self.sdk.messages.whatsapp.assert_not_called()
+
     def test_removing_template_clears_variables_and_requires_a_new_message(self):
         self.template.variables = False
         composer = self._composer('whatsapp', template_id=self.template.id)
@@ -135,6 +146,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def test_missing_provider_ids_never_create_receipts_or_contact_notes(self):
         self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
         whatsapp = self._composer('whatsapp', template_id=self.template.id)
+        whatsapp._onchange_template()
         rcs = self._composer('rcs', body='Check', sms_fallback=False)
         before = self.contact.message_ids
         for send, action in (
@@ -148,6 +160,49 @@ class TestTelnyxComposers(TelnyxTestCommon):
             send.assert_called_once()
         self.assertFalse(self.messages.search([('to_number', '=', self.contact.phone)]))
         self.assertEqual(self.contact.message_ids, before)
+
+    def _batch(self):
+        other = self.contact.copy({'name': 'Second', 'phone': '+12025550132'})
+        duplicate = self.contact.copy({'name': 'Duplicate', 'phone': self.contact.phone})
+        blocked = self.contact.copy({'name': 'Excluded', 'phone': '+12025550134'})
+        self.env['phone.blacklist'].create({'number': blocked.phone})
+        return self.env['sms.composer'].with_user(self.employee).create({
+            'composition_mode': 'mass', 'res_model': 'res.partner',
+            'res_ids': str((self.contact | other | duplicate | blocked).ids),
+            'body': 'Pickup today', 'use_exclusion_list': True})
+
+    def test_send_mass_now_uses_telnyx_once_per_allowed_recipient(self):
+        send = self.sdk.messages.send
+        send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='batch-' + kw['to'][1:], errors=[], media=[]))
+        self._batch().action_send_sms_mass_now()
+        self.assertCountEqual([c.kwargs['to'] for c in send.call_args_list], [self.contact.phone, '+12025550132'])
+        receipts = self.messages.search([('message_sid', '=like', 'batch-%')])
+        self.assertEqual(len(receipts), 2)
+        self.assertEqual(receipts.sender_user, self.employee)
+
+    def test_mass_sms_does_not_follow_a_changed_default_sender(self):
+        self._batch().action_send_sms()
+        self.line.number = '+12025550139'
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        self.assertEqual(len(rows), 2)
+        rows.send()
+        self.sdk.messages.send.assert_not_called()
+        self.assertEqual(rows.mapped('state'), ['error', 'error'])
+
+    def test_queue_preserves_sender_and_rechecks_consent(self):
+        self._batch().action_send_sms()
+        send = self.sdk.messages.send
+        send.assert_not_called()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        self.assertEqual(len(rows), 2)
+        send.return_value.data = SimpleNamespace(id='queued-allowed', errors=[], media=[])
+        with patch.object(type(self.env['connect.telnyx.sms.consent']), '_check_send',
+                          side_effect=[ValidationError('Stopped'), False]):
+            rows.with_user(self.env.ref('base.user_root')).send()
+        send.assert_called_once()
+        self.assertCountEqual(rows.mapped('state'), ['pending', 'error'])
+        self.assertEqual(self.messages.search([('message_sid', '=', 'queued-allowed')]).sender_user, self.employee)
 
     def test_sms_contact_note_links_receipt_and_treats_body_as_text(self):
         send = self.sdk.messages.send

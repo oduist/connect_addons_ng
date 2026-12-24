@@ -512,9 +512,10 @@ class TestTelnyxBooking(TransactionCase):
         self.staff.active = False
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         settings.set_param('telnyx_auto_sync', True)
-        with patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
-                patch.object(type(settings), 'get_telnyx_client', side_effect=AssertionError), \
-                patch.object(type(self.assistant), '_update_remote', side_effect=AssertionError):
+        # A bare MagicMock advertises _ondelete when Odoo first discovers unlink hooks.
+        with patch.object(type(settings), '_telnyx_api_request', autospec=True, side_effect=AssertionError), \
+                patch.object(type(settings), 'get_telnyx_client', autospec=True, side_effect=AssertionError), \
+                patch.object(type(self.assistant), '_update_remote', autospec=True, side_effect=AssertionError):
             settings._telnyx_reset_bindings()
         self.assertFalse(sender.exists())
         self.assertFalse(self.assistant.exists())
@@ -722,6 +723,21 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_for_start, self.start)
         self.assertEqual(row.sms_state, 'delivered')
 
+    def test_move_before_dispatch_replaces_claim_without_sending_twice(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        _, old = self.Booking.sudo()._claim_sms(due)
+        row._change_time(self.start + timedelta(minutes=45))
+        self.assertEqual(row.sms_state, 'scheduled')
+        self.assertEqual(row.sms_due, due + timedelta(minutes=45))
+        row._send_claimed_sms(old, due)
+        api.assert_not_called()
+        _, new = self.Booking.sudo()._claim_sms(row.sms_due)
+        row._send_claimed_sms(new, row.sms_due)
+        api.assert_called_once()
+        self.assertEqual(row.sms_state, 'submitted')
+
     def test_submission_with_top_level_errors_stays_in_review(self):
         api = self._mock_sms()
         row = self._sms_booking()
@@ -731,6 +747,8 @@ class TestTelnyxBooking(TransactionCase):
         row._send_claimed_sms(claim[1], due)
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
+        row._change_time(self.start + timedelta(minutes=45))
+        self.assertEqual(row.sms_state, 'review')
 
     def test_mismatched_submission_stays_in_review_without_another_attempt(self):
         api = self._mock_sms()

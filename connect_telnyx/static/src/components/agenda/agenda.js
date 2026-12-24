@@ -88,8 +88,13 @@ export class CallAgenda extends Component {
         this.state.selected = row?.id
         if (row && !this.draft) {
             this.state.drafts[row.id] = {
-                date: row.date, result: row.call?.summary || "", follow: false, task: "", deadline: this.state.today,
+                date: row.date, originalDate: row.date, result: row.call?.summary || "", follow: false, task: "", deadline: this.state.today,
             }
+        }
+        if (row && this.draft.originalDate !== row.date) {
+            // Never carry an old deadline across a concurrent reschedule.
+            // Other edits (notes and follow-up tasks) remain local.
+            this.draft.originalDate = this.draft.date = row.date
         }
     }
 
@@ -171,7 +176,10 @@ export class CallAgenda extends Component {
         const draft = this.draft
         const args = [row.id, row.revision]
         if (command === "call") args.push(this.state.method)
-        if (command === "reschedule") args.push(draft.date)
+        if (command === "reschedule") {
+            if (!draft.date || draft.date === row.date) return
+            args.push(draft.date)
+        }
         if (command === "finish") args.push(draft.result, row.can_follow && draft.follow ? draft.task : false, draft.deadline)
         this.state.pending = true
         try {

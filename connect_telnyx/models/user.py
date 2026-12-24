@@ -3,7 +3,7 @@ import jinja2
 import logging
 import re
 from time import monotonic
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from psycopg2.extensions import TransactionRollbackError
 
@@ -14,7 +14,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
-from .utils import DIAL_OUTCOMES, dial_outcome
+from .utils import callback_url, DIAL_OUTCOMES, dial_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -609,14 +609,17 @@ class User(models.Model):
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer')
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
-            action=params.get('dial_action_url') or urljoin(
+            action=params.get('dial_action_url') or callback_url(
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
+        phones = params.get('reachable', {}).get('sip')
+        if 'sip' in devices and phones is None:
+            phones = self._telnyx_usernames('sip', company)
         for device in devices:
             uris = ([self._telnyx_client_uri(request, params)] if device == 'client' else [
-                self._telnyx_credential_uri(username) for username in self._telnyx_usernames('sip', company)])
+                self._telnyx_credential_uri(username) for username in phones])
             for uri in uris:
                 dial.sip(uri, statusCallbackEvent='initiated answered completed',
-                         statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
+                         statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'))
         response.append(dial)
 
     @api.private
@@ -641,7 +644,7 @@ class User(models.Model):
         attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer')
         dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
                     timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
-        dial.number(number, statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'),
+        dial.number(number, statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'),
                     statusCallbackEvent='initiated answered completed')
         response.append(dial)
         response.hangup()
@@ -689,7 +692,7 @@ class User(models.Model):
             if box:
                 return box._record(response, request)
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        voicemail_record_status_url = urljoin(
+        voicemail_record_status_url = callback_url(
             api_url, 'telnyx/webhook/vm_recordingstatus')
         self.get_telnyx_voicemail_prompt(response)
         response.record(
@@ -779,10 +782,11 @@ class User(models.Model):
             elif not done and not reason and self.greeting_message:
                 self.get_telnyx_greeting_message(response)
 
-            pending = done._next_attempt(call, callflows) if done or not reason else attempts
+            params = dict(params, reachable={})
+            pending = done._next_attempt(call, callflows, params['reachable']) if done or not reason else attempts
             if pending and pending.callflow in callflows:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                params.setdefault('dial_action_url', urljoin(
+                params.setdefault('dial_action_url', callback_url(
                     api_url, f'telnyx/webhook/connect.user/call_action/{self.id}?attempt_id={pending.id}'))
                 if pending.parallel_devices:
                     devices = [d for d in pending.parallel_devices.split(',')

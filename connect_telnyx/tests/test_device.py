@@ -181,6 +181,20 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 ['sip:separate@sip.telnyx.com'])
             self.assertEqual(selected, [flow.id])
 
+    def test_direct_dial_only_offers_reachable_sip_phones(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_busy_action': 'hangup'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'direct-phone', 'caller': call.caller})
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            request = {'CallSid': 'direct-phone', 'From': call.caller}
+            xml = str(self.first.telnyx_render(request))
+            self.assertEqual(str(self.first.telnyx_render(request)), xml)
+        self.assertEqual(xml.count('<Sip '), 1)
+        self.assertIn('sip:separate@sip.telnyx.com', xml)
+
     def test_queue_replays_only_the_online_phone_of_one_sip_flow(self):
         self._activate(self.phone)
         queue = self.env['connect.telnyx.queue'].create({

@@ -25,6 +25,8 @@ description. Checking a price never creates an order or reserves a product.
    You do not need to tell it your order number.
 2. Sign in to your usual Odoo customer portal independently. Go to
    **My Orders**, open the order and find **Order status by phone**.
+   For a cancelled order, open the original order link after signing in.
+   If the order is unavailable, ask a salesperson for help.
    A shared order link alone cannot authorize a spoken answer.
 3. Enter the six digits, check what the assistant may share and click
    **Approve once**. Tell the assistant that you have approved the request.

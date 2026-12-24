@@ -124,6 +124,17 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertFalse(message.with_user(self.first.user).with_context(
             allowed_company_ids=[self.env.company.id]).has_access('read'))
 
+    def test_menu_waits_for_silence_before_binding_voicemail(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Voice', 'voicemail_enabled': True, 'mailbox_id': self.personal.id,
+            'prompt_message': 'Choose', 'gather_input': True, 'silence_action': 'continue',
+            'choices': [(0, 0, {'choice_digits': '1', 'exten': self.ext.id})]})
+        signed = self.signed(flow)
+        self.assertIn('silence=1', str(signed.render(self.payload)))
+        self.assertFalse(self.call.telnyx_mailbox_id)
+        self.assertIn('<Record', str(signed.gather_action(flow.id, dict(self.payload, Digits='1'))))
+        self.assertEqual(self.call.telnyx_mailbox_id, self.shared)
+
     def test_direct_and_flow_recording(self):
         response = VoiceResponse()
         self.signed(self.first).telnyx_render_voicemail(response, self.payload, {})

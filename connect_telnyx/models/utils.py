@@ -1,5 +1,11 @@
 import json
 
+from odoo import release
+if release.version_info[0] >= 19:
+    from odoo.tools.urls import urljoin
+else:
+    from urllib.parse import urljoin
+
 from odoo.addons.connect.models.res_partner import format_number
 
 
@@ -14,6 +20,11 @@ PAY_FIELDS = frozenset({
 REGISTRATION_BUDGET = 0.8
 # Highest priority first when multiple devices report different outcomes.
 DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
+
+
+def callback_url(base, path):
+    # Treat the entire deployment prefix as a directory, also on Odoo 18.
+    return urljoin((base or '').rstrip('/') + '/', path.lstrip('/'))
 
 
 def complete_page(response, items):

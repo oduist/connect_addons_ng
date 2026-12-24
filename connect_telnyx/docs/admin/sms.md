@@ -171,3 +171,8 @@ Resolve a suspension, rejected submission or shared campaign with its owner
 in Telnyx. Re-run the check after changes. A failed refresh retains the last
 complete report and timestamp. Delivery still depends on the destination
 and carrier.
+
+Keep profiles used by assistants separate from the ordinary SMS profile,
+even when both have the name **Odoo Connect**. Review sync again if the
+assignment changes. The preview and applied callbacks both retain any
+deployment prefix in the public API URL.

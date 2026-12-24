@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import Mock, patch
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -28,7 +28,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         cls.caller = cls._create_web_phone_user(
             'telnyx_originate', originate_provider='telnyx')
 
-    def _originate(self, captured, **kwargs):
+    def _originate(self, captured, number='+15559998888', **kwargs):
         """Run originate_call, capturing the TeXML calls request."""
 
         def api_response(_self, method, path, payload=None, **kw):
@@ -44,7 +44,21 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                               Settings, '_telnyx_api_request', autospec=True,
                               side_effect=api_response):
             self.env['connect.settings'].originate_call(
-                '+15559998888', user=self.caller.user, **kwargs)
+                number, user=self.caller.user, **kwargs)
+
+    def test_contact_national_number_uses_contact_country(self):
+        partner = self.env['res.partner'].create({'name': 'London', 'country_id': self.env.ref('base.uk').id})
+        captured = {}
+        self._originate(captured, number='020 7946 0001', res_model='res.partner', res_id=partner.id)
+        self.assertIn('+442079460001', str(captured))
+
+    def test_queue_requires_live_call_sid(self):
+        queue = self.env['connect.telnyx.queue'].create({'name': 'Support', 'direct_agents': [(4, self.caller.id)]})
+        self.env['connect.telnyx.exten'].create({'number': '8454', 'dst': f'connect.telnyx.queue,{queue.id}'})
+        captured = {}
+        with self.assertRaisesRegex(ValidationError, 'queue extension'):
+            self._originate(captured, number='8454')
+        self.assertFalse(captured)
 
     def test_redaction_does_not_enable_recording(self):
         self.settings.set_param('telnyx_verify_requests', True)

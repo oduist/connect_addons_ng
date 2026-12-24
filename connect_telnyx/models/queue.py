@@ -2,7 +2,6 @@
 from datetime import timedelta
 import random
 from time import monotonic
-from urllib.parse import urljoin
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -12,7 +11,7 @@ from .flow_graph import E164
 from .ring_group import hangup
 from .schedule import check_ranges, render_closed
 from .texml_response import Gather, VoiceResponse
-from .utils import REGISTRATION_BUDGET, dial_outcome
+from .utils import callback_url, REGISTRATION_BUDGET, dial_outcome
 
 ADMIN = 'connect.group_admin'
 OPEN = ('waiting', 'ringing')
@@ -69,6 +68,19 @@ class QueueCall(models.Model):
         if (parent or groups) and self.channels.filtered(
                 lambda leg: (leg.id == parent or leg.sid in groups) and leg.status in CALL_END_STATUSES):
             self.status = 'completed'
+
+    def register_call(self, channel, params):
+        call = channel.call.sudo()
+        step = call.telnyx_queue_step or {}
+        winner = step.get('answer_sid')
+        if winner and call.telnyx_queue_state == 'answered':
+            # Parent and losing devices may finish before the winning SIP leg.
+            # Only register when the confirmed answer is in the ledger.
+            if step.get('registered') or not call.channels.filtered(
+                    lambda leg: leg.sid == winner and leg.status == 'completed'):
+                return
+            call.telnyx_queue_step = dict(step, registered=True)
+        return super().register_call(channel, params)
 
     def _match_call_records(self):
         # Core has just aggregated the legs. Registration and the CRM and
@@ -406,7 +418,7 @@ class Queue(models.Model):
         if step.get('callback') and step['callback'] == self._callback_offer(call):
             # A silent Gather falls through to Redirect. Both paths use the
             # same cursor, so a replay cannot submit an earlier choice.
-            url = urljoin(base, path)
+            url = callback_url(base, path)
             gather = response.append(Gather(input='dtmf', numDigits=1, timeout=min(5, seconds),
                                             action=url, method='POST'))
             gather.say(self.callback_prompt.replace('{minutes}', str(self.callback_minutes)))
@@ -420,7 +432,7 @@ class Queue(models.Model):
                 seconds -= int(sound.wav_seconds)
         if seconds:
             response.pause(length=seconds)
-        response.redirect(urljoin(base, path), method='POST')
+        response.redirect(callback_url(base, path), method='POST')
         return response
 
     def _phone_key(self, uri):
