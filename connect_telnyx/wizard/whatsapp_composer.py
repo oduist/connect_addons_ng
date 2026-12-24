@@ -127,6 +127,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 raise ValidationError('Fill in all template variables before sending.')
             kwargs['template_variables'] = values
             body_to_send = self._render_preview(self.template_id.body, json_text)
+            if self.body != body_to_send:
+                raise ValidationError('The WhatsApp template changed. Refresh the preview before sending.')
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,
             body=body_to_send,

@@ -743,9 +743,14 @@ class Settings(models.Model):
             for code in (destinations or '').replace(';', ',').split(',')
             if code.strip()
         ]
-        self._telnyx_api_request(
+        result = self._telnyx_api_request(
             'PATCH', 'outbound_voice_profiles/{}'.format(profile_id),
             payload={'whitelisted_destinations': regions})
+        if has_errors(result):
+            raise ValidationError('Check the allowed destinations on the Telnyx voice profile.')
+        # First-time discovery mirrors the old list while resolving the profile.
+        self.sudo().with_context(skip_protected_fields=True).set_param(
+            'telnyx_outbound_destinations', ', '.join(regions))
         debug(self, 'Telnyx outbound destinations set to {}'.format(
             regions or 'all'))
         return regions
@@ -948,7 +953,10 @@ class Settings(models.Model):
             if exten.model == 'connect.telnyx.mailbox':
                 raise ValidationError('Dial the mailbox extension directly from your phone.')
             if exten.model == 'connect.telnyx.callflow':
-                version = exten._stored_dst().sudo().published_version_id
+                flow = exten._stored_dst().sudo()
+                if flow.ring_group:
+                    raise ValidationError('Dial the ring group call flow directly from your phone.')
+                version = flow.published_version_id
                 if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
                     raise ValidationError('Dial the call flow extension directly from your phone.')
             number = digits
@@ -1036,6 +1044,8 @@ class Settings(models.Model):
                 callerId = connect_user.telnyx_outgoing_callerid.number
             else:
                 callerId = default_number.number
+            if not callerId or (connect_user.telnyx_outgoing_callerid and not connect_user.telnyx_outgoing_callerid.active):
+                raise ValidationError('Choose an active outgoing caller ID before calling.')
             texml = self.get_telnyx_external_call_route(
                 number, callerId, status_url
             )

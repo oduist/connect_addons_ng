@@ -421,6 +421,17 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertEqual(command.kwargs['payload'], {'Muted': 'true'})
         self.assertTrue(command.kwargs['form'])
 
+    def test_error_prevents_confirmation_of_mute_or_guest_invitation(self):
+        service, payload = self._host_controls()
+        roster = {'participants': self.roster}
+        self.request.side_effect = [roster, dict(self.roster[0], muted=True, errors=['rejected']),
+                                    roster, dict(self.guest, error='rejected')]
+        self.assertFalse(service.telnyx_conference_mute(payload, 'caller', True))
+        self.assertFalse(service.telnyx_conference_invite(payload, '+12025550188'))
+        self.child.invalidate_recordset()
+        self.assertFalse(self.child.telnyx_guests[0].get('sid'))
+        self.assertEqual([c.args[0] for c in self.request.call_args_list], ['GET', 'POST', 'GET', 'POST'])
+
     def test_guest_calls_are_bounded_masked_and_never_automatically_repeated(self):
         service, payload = self._host_controls()
         self.operator.telnyx_external_transfer = False
@@ -684,6 +695,15 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertEqual(service.telnyx_consultation_status(payload), 'uncertain')
         webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
         self.assertEqual(service.telnyx_consultation_status(payload), 'connected')
+
+    def test_roster_with_singular_error_never_disconnects_the_peer(self):
+        service, _, payload, peer, _ = self._waiting_for_caller()
+        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'participants': [member], 'error': 'incomplete'}) as send:
+            self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
+            self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'])
+        self.assertGreater(self.child.telnyx_consult_deadline, fields.Datetime.now())
 
     def test_malformed_conference_participants_retry_without_disconnect(self):
         service, _, payload, peer, _ = self._waiting_for_caller()

@@ -156,6 +156,29 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertEqual(order.line_ids.mapped('reserved_phone'), self.numbers)
         self.assertEqual(self.api.call_args.kwargs['params']['filter[only_reserved_numbers]'], 'true')
 
+    def test_post_error_keeps_both_new_and_extended_reservations_under_review(self):
+        def conflicting(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if method == 'POST':
+                result['errors'] = [{'code': 'unconfirmed'}]
+            return result
+
+        self.api.side_effect = conflicting
+        order = self.hold()
+        self.assertEqual(order.reservation_state, 'review')
+        self.assertFalse(order.reservation_sid or order.reservation_until)
+        order.action_check_reservation()
+        self.assertEqual(order.reservation_state, 'active')
+        original = order.reservation_until
+        self.stage(order, extend=True)
+        self.send(order)
+        self.assertEqual(order.reservation_state, 'review')
+        self.assertEqual(order.reservation_until, original)
+        order.action_check_reservation()
+        self.assertEqual(order.reservation_state, 'active')
+        self.assertGreater(order.reservation_until, original)
+        self.assertEqual(len(self.requests), 2)
+
     def test_recover_lost_create_and_lost_extension_without_reposting(self):
         self.timeout = True
         order = self.hold()

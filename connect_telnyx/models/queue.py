@@ -75,34 +75,32 @@ class QueueCall(models.Model):
         call = channel.call.sudo()
         step = call.telnyx_queue_step or {}
         groups = call.telnyx_group_steps or {}
-        group_id = next((key for key, value in groups.items() if value.get('answer_sid')), None)
+        group_id = next((key for key, value in groups.items() if value.get('answered_parent')), None)
+        if not group_id:
+            group_id = next((key for key, value in groups.items() if not value.get('finished')), None)
         if group_id:
             step = groups[group_id]
-        elif call.telnyx_queue_state != 'answered':
-            # A completed parent and one losing phone do not establish a missed call.
-            # Give the final Dial action time to identify the winning child.
-            pending = (call.telnyx_queue_state in ('ringing', 'ended') and step.get('agents')
-                       or any(not value.get('finished') for value in groups.values()))
-            if (pending and not call.answered_user and call.channels.filtered(
-                    lambda leg: not leg.parent_channel and leg.status == 'completed')):
+        offered = group_id or (call.telnyx_queue_state in ('ringing', 'ended', 'answered') and step.get('agents'))
+        if offered:
+            if step.get('registered'):
+                return
+            winner = step.get('answer_sid')
+            # A winning child can be known before Dial, or Dial can omit its SID.
+            # In both orders register once, only after the answering leg completes.
+            if winner and not call.channels.filtered(lambda leg: leg.sid == winner and leg.status == 'completed'):
+                return
+            if not winner and not call.answered_user and call.channels.filtered(
+                    lambda leg: not leg.parent_channel and leg.status == 'completed'):
                 if not call.telnyx_registration_due:
                     call.telnyx_registration_due = fields.Datetime.now() + timedelta(minutes=2)
                 return
-            if call.telnyx_registration_due:
-                call.telnyx_registration_due = False
-            return super().register_call(channel, params)
-        winner = step.get('answer_sid')
-        if winner:
-            # Parent and losing devices may finish before the winning SIP leg.
-            if step.get('registered') or not call.channels.filtered(
-                    lambda leg: leg.sid == winner and leg.status == 'completed'):
-                return
-            if call.telnyx_registration_due:
-                call.telnyx_registration_due = False
-            if group_id:
-                call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
-            else:
-                call.telnyx_queue_step = dict(step, registered=True)
+            if winner or call.answered_user:
+                if group_id:
+                    call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
+                else:
+                    call.telnyx_queue_step = dict(step, registered=True)
+        if call.telnyx_registration_due:
+            call.telnyx_registration_due = False
         return super().register_call(channel, params)
 
     def _match_call_records(self):

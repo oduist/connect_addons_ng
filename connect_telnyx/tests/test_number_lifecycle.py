@@ -541,6 +541,27 @@ class TestNumberLifecycle(TelnyxTestCommon):
             'id': ref, 'phone_numbers_count': 1, 'phone_numbers': [line], 'status': state}
         return line
 
+    def test_linked_order_errors_keep_successful_line_under_review(self):
+        order, data = self.special(quantity=1)
+        self.assertTrue(order._apply_result(data))
+        self.child(1, 'success')
+        for nested in (False, True):
+            def conflict(method, path, **kwargs):
+                result = self.carrier(method, path, **kwargs)
+                if path == 'number_orders/child-1':
+                    result = {'data': dict(result['data'])}
+                    target = result['data'] if nested else result
+                    target['errors'] = [{'code': 'unconfirmed'}]
+                return result
+
+            with patch.object(type(self.s), '_telnyx_api_request', side_effect=conflict):
+                order.action_collect_special()
+            self.assertEqual(order.state, 'review')
+            self.assertFalse(order.line_ids)
+        order.action_collect_special()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertEqual(order.line_ids.phone, self.phone)
+
     def test_inventory_hold_exception_and_failure(self):
         order, data = self.special()
         self.assertTrue(order._apply_result(dict(data, status='hold', orders=[])))

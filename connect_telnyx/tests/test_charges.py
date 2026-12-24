@@ -308,13 +308,14 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
         self.assertEqual(len(host.telnyx_fee_items), 10)
 
-    def test_hosted_cost_waits_for_leg_and_conference_amounts_to_agree(self):
+    def _check_conflicting_host_response(self, *, change=None, **errors):
         host = self.hosted()
 
         def conflicting(method, path, params=None, **kw):
             result = self.carrier(method, path, params, **kw)
             if params.get('filter[call_leg_id]') == 'leg-host':
-                result['data'] = [dict(row, cost='0.009') for row in result['data']]
+                result['data'] = [dict(row, **(change or {})) for row in result['data']]
+                result.update(errors)
             return result
 
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=conflicting):
@@ -326,6 +327,15 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.refresh()
         self.assertEqual(self.call.telnyx_charge_state, 'complete')
         self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
+
+    def test_hosted_cost_waits_for_leg_and_conference_amounts_to_agree(self):
+        self._check_conflicting_host_response(change={'cost': '0.009'})
+
+    def test_hosted_cost_checks_the_leg_query_session_before_finalizing(self):
+        self._check_conflicting_host_response(change={'call_session_id': 'another-session'})
+
+    def test_hosted_cost_stays_partial_on_detail_errors(self):
+        self._check_conflicting_host_response(errors=['incomplete'])
 
     def test_hosted_incomplete_guest_does_not_relabel_the_caller(self):
         host = self.hosted()

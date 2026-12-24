@@ -1429,6 +1429,14 @@ class TelnyxAIAssistant(models.Model):
             rec._update_remote()
         return True
 
+    def _check_outbound_assistant(self, company):
+        self.ensure_one()
+        if self.receptionist_mode == 'employee':
+            raise ValidationError('Employee assistants are available only on incoming employee calls.')
+        profile = self._messaging_profile()
+        if profile and profile.company_id != company:
+            raise ValidationError('Choose an assistant in the calling company.')
+
     def action_call_with_assistant(self):
         self.ensure_one()
         self._require_ai_admin()

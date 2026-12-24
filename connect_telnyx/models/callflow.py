@@ -301,7 +301,7 @@ class CallFlow(models.Model):
             closed = render_closed(self, request, params)
             if closed is not None:
                 return closed
-            caller_id = request.get('Caller') or request.get('From')
+            caller_id = self.env['connect.user']._telnyx_caller(request)
             call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
             salesperson = self._get_assigned_salesperson(caller_id, call._telnyx_route_company())
             path = self.env.context.get('telnyx_forward_path', ())
@@ -383,7 +383,7 @@ class CallFlow(models.Model):
         uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id,
                                    company=call._telnyx_route_company())
         if uris:
-            if caller_id and caller_id.startswith('sip:'):
+            if caller_id and (caller_id.startswith('sip:') or '@' in caller_id):
                 caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
                 if not caller_id:

@@ -3016,3 +3016,16 @@ offers. Expire unmatched receipts after an hour. Never submit a new SMS
 from reconciliation.
 
 The phone resolves exact and pattern extensions before international conversion. Device selection checks the provider in the originating RPC. Agenda keeps manual actions available without a provider. Supervision actions are bound to the displayed mode and request. Deferred receipts retain their event type, including sent and read. WhatsApp uses the carrier receipt time for the reply window.
+
+Ring groups retain the initial recording policy. Queue and group registration
+records the winning leg once, including a late Dial result or absent child SID.
+An unknown registration leaves a device eligible. Replays exclude revoked
+devices. The default web phone uses Connect's installed provider selection.
+Reassigning two provisioned phones requires separate revocations. Incomplete
+participant rosters and contradictory cost records require reconciliation.
+
+Scheduled and immediate assistant calls check the employee role and messaging
+company. Scheduled calls revalidate archived lines before dispatch. Copies of
+WhatsApp templates have no external approval. The composer verifies its saved
+preview against current template text. Verify subscriber changes, reservation
+responses and linked purchases before accepting them as confirmed.

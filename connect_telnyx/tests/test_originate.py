@@ -91,6 +91,18 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self._originate(captured, number='8454')
         self.assertFalse(captured)
 
+    def test_callflow_ring_group_requires_a_live_parent_before_click_to_call(self):
+        colleague = self._create_web_phone_user('telnyx_group_target')
+        group = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Sales', 'strategy': 'ordered',
+            'members': [(0, 0, {'employee': user.id}) for user in (colleague, self.caller)]})
+        flow = self.env['connect.telnyx.callflow'].create({'name': 'Sales flow', 'ring_group': group.id})
+        self.env['connect.telnyx.exten'].create({'number': '8455', 'dst': f'connect.telnyx.callflow,{flow.id}'})
+        captured = {}
+        with self.assertRaises(ValidationError):
+            self._originate(captured, number='8455')
+        self.assertFalse(captured)
+
     def test_redaction_does_not_enable_recording(self):
         self.settings.set_param('telnyx_verify_requests', True)
         self.settings.set_param('telnyx_recording_redaction', 'pii')
@@ -108,6 +120,19 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         captured = {}
         self._originate(captured)
         self.assertEqual(captured['RecordingRedaction'], 'pci,pii,phi')
+
+    def test_external_call_needs_a_default_or_personal_caller_id(self):
+        line = self.env['connect.telnyx.outgoing_callerid'].search([('is_default', '=', True)])
+        line.is_default = False
+        self.caller.telnyx_outgoing_callerid = False
+        captured = {}
+        with self.assertRaises(ValidationError):
+            self._originate(captured)
+        self.assertFalse(captured)
+        self.caller.telnyx_outgoing_callerid = line
+        self._originate(captured)
+        self.assertEqual(captured['From'], line.number)
+        self.assertIn(f'callerId="{line.number}"', captured['Texml'])
 
     def test_personal_number_used_for_both_callback_and_external_dial(self):
         caller = self.env['connect.telnyx.outgoing_callerid'].create({

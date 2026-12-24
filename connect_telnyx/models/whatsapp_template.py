@@ -47,13 +47,13 @@ class TelnyxWhatsappTemplate(models.Model):
         help='Template body. Use {{1}}, {{2}}, ... for variables.')
     variables = fields.Text(string='Variables',
         help='JSON mapping like {"1": "Sample value"} used as the preview/default values.')
-    components = fields.Text(string='Components (JSON)', readonly=True,
+    components = fields.Text(copy=False, string='Components (JSON)', readonly=True,
         help='Raw template components as returned by Telnyx.')
     waba_id = fields.Char(string='Business Account ID')
-    telnyx_id = fields.Char(string='Telnyx ID', readonly=True, index=True)
-    template_id = fields.Char(string='Meta Template ID', readonly=True)
-    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
-    rejection_reason = fields.Char(readonly=True)
+    telnyx_id = fields.Char(string='Telnyx ID', copy=False, readonly=True, index=True)
+    template_id = fields.Char(string='Meta Template ID', copy=False, readonly=True)
+    status = fields.Selection(selection=WHATSAPP_STATUSES, copy=False, default='unsubmitted', required=True, readonly=True)
+    rejection_reason = fields.Char(copy=False, readonly=True)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
 
     def write(self, vals):
@@ -214,7 +214,7 @@ class TelnyxWhatsappTemplate(models.Model):
             body = self._template_body_from_components(components)
             if body:
                 vals['body'] = body
-            rec = self.search([('telnyx_id', '=', telnyx_id)], limit=1)
+            rec = self.search([('telnyx_id', '=', telnyx_id)])
             if not rec and vals['waba_id']:
                 rec = self.search([
                     ('telnyx_id', '=', False),
@@ -225,7 +225,7 @@ class TelnyxWhatsappTemplate(models.Model):
                     rec = self.browse()
             if rec:
                 rec.with_context(telnyx_template_sync=TEMPLATE_SYNC).write(vals)
-                debug(self, 'Updated WhatsApp template {}'.format(rec.name))
+                debug(self, 'Updated WhatsApp template {}'.format(vals['name']))
             else:
                 self.create([vals])
                 debug(self, 'Created WhatsApp template {}'.format(vals['name']))

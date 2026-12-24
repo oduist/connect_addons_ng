@@ -491,6 +491,58 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(row.state, 'review')
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
 
+    def test_employee_assistant_cannot_start_or_schedule_outbound_calls(self):
+        staff = self.Assistant.create({
+            'name': 'Internal voice', 'sid': 'private-staff', 'receptionist_mode': 'employee',
+            'transfer_enabled': False, 'employee_company_id': self.event.company_id.id,
+            'employee_profile': '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': staff.id, 'caller_id': self.caller.id, 'to_number': self.event.to_number})
+        with self.assertRaises(UserError):
+            wizard.action_call()
+        self._budget()
+        self.event.write({'assistant_id': staff.id, 'permission_confirmed': True})
+        with self.assertRaises(UserError):
+            self.event.action_submit()
+        self.assertEqual(self.event.state, 'draft')
+        self.assertFalse(self.event.budget_amount)
+        self.provider.assert_not_called()
+
+    def test_archived_number_releases_reservation_even_with_active_caller_id(self):
+        settings = self._budget()
+        number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+            'phone_number': self.caller.number, 'sid': 'scheduled-line',
+            'routing_company_id': self.event.company_id.id})
+        self.event.action_submit()
+        self.assertGreater(self.event.budget_amount, 0)
+        number.active = False
+        self.assertTrue(self.caller.active)
+        self.event._send_committed(self.event.request_key, settings._telnyx_installation_key())
+        self.assertEqual(self.event.state, 'draft')
+        self.assertFalse(self.event.permission_confirmed or self.event.budget_amount)
+        self.event.permission_confirmed = True
+        with self.assertRaises(UserError):
+            self.event.action_submit()
+        self.provider.assert_not_called()
+
+    def test_assistant_messaging_company_must_match_before_reserving_budget(self):
+        self._budget()
+        other = self.env['res.company'].create({'name': 'Another messaging company'})
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({
+            'number': '+12025550146', 'phone_number_id': 'wa46', 'waba_id': 'business46'})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Service', 'profile_sid': 'service-profile', 'whatsapp_id': sender.id,
+            'assistant_id': self.assistant.id, 'company_id': other.id})
+        with self.assertRaises(UserError):
+            self.event.with_user(self.employee).action_submit()
+        self.assertEqual(self.event.state, 'draft')
+        self.assertFalse(self.event.budget_amount)
+        self.provider.assert_not_called()
+        profile.company_id = self.event.company_id
+        self.submit(self.event.with_user(self.employee))
+        self.assertEqual(self.event.state, 'pending')
+        self.provider.assert_called_once()
+
     def test_archived_sender_blocks_dispatch_and_resubmission_only(self):
         self.submit(self.event)
         draft = self.Events.create(self.values)

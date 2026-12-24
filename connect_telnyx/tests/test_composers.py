@@ -90,6 +90,10 @@ class TestTelnyxComposers(TelnyxTestCommon):
         preview = 'Hello Alex, order 57 is ready, Alex.'
         self.assertEqual(composer.body, preview)
         composer.body = 'Stale preview'
+        with self.assertRaises(ValidationError):
+            composer.action_send_whatsapp()
+        self.sdk.messages.whatsapp.assert_not_called()
+        composer._onchange_template_variables()
         send = self.sdk.messages.whatsapp
         send.return_value.data = SimpleNamespace(id='wa-order', errors=[])
         composer.action_send_whatsapp()

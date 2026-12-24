@@ -133,3 +133,8 @@ chooses which tools you can use. Spoken codes may be recorded or transcribed.
 If your company enables Sales Desk, enter your personal PIN on the
 website before starting the call. Keep it private. The assistant will
 not ask you to read it aloud. Phone sign-in still uses SMS.
+
+Employee assistants handle incoming staff calls only. To start or schedule
+an outgoing call, choose an assistant whose messaging profile belongs to
+the calling company. If the number is archived before submission, review
+the draft and select an active line.

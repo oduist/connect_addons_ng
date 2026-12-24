@@ -195,6 +195,37 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertEqual(xml.count('<Sip '), 1)
         self.assertIn('sip:separate@sip.telnyx.com', xml)
 
+    def test_replay_after_revoking_the_only_reachable_phone_goes_to_voicemail(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_unreachable_action': 'voicemail'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'revoke-phone', 'caller': call.caller})
+        request = {'CallSid': 'revoke-phone', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            self.assertIn('sip:separate@', str(self.first.telnyx_render(request)))
+            self.phone.action_revoke()
+            replay = ElementTree.fromstring(str(self.first.telnyx_render(request)))
+        self.assertIsNone(replay.find('Dial'))
+        self.assertIsNotNone(replay.find('Record'))
+
+    def test_inconclusive_registration_keeps_the_only_phone_available(self):
+        user = self.second
+        username = user.telnyx_client_username
+        user.telnyx_unreachable_action = 'hangup'
+        for result in ({}, {'registered': False, 'errors': ['unavailable']},
+                       {'sip_registration_status': 'unregistered', 'error': 'unavailable'}):
+            with self.subTest(result=result), patch.object(
+                    type(user), '_telnyx_registration_status', return_value=result):
+                self.assertFalse(user._telnyx_device_offline(username, monotonic() + 1))
+                target = user._telnyx_transfer_target()
+                self.assertEqual(target['registration'], 'unknown')
+                self.assertEqual(target['to'], user._telnyx_credential_uri(username))
+        with patch.object(type(user), '_telnyx_registration_status', return_value={'registered': False}):
+            self.assertTrue(user._telnyx_device_offline(username, monotonic() + 1))
+            self.assertFalse(user._telnyx_transfer_target())
+
     def test_queue_replays_only_the_online_phone_of_one_sip_flow(self):
         self._activate(self.phone)
         queue = self.env['connect.telnyx.queue'].create({

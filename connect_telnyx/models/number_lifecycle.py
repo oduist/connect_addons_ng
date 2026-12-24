@@ -274,7 +274,7 @@ class OrderLifecycle(models.Model):
             if not isinstance(ref, str) or not REF.fullmatch(ref):
                 raise UserError('Check the linked order identifiers in the carrier portal.')
             response = settings._telnyx_api_request('GET', 'number_orders/' + ref)
-            child = response.get('data', response) if isinstance(response, dict) else None
+            child = response.get('data', response) if not has_errors(response) else None
             rows = _order_rows(child, self) if isinstance(child, dict) else None
             if (rows is None or child.get('id') != ref
                     or child.get('status') not in (None, 'pending', 'success', 'failure')):

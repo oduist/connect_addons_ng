@@ -168,3 +168,8 @@ simulated answer without triggering a call failure warning.
 
 When Auto Sync is enabled, disable one registered phone at a time.
 Confirm each removal before disabling the next phone.
+
+Choose a personal or default outgoing number before calling externally.
+Use the phone directly for an extension that starts a ring group, including
+a group reached through a call flow. If both SIP and Web Phone are linked,
+disable one and confirm removal before reassigning the employee.

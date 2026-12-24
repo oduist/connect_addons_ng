@@ -350,11 +350,13 @@ class ScheduledCall(models.Model):
             raise ValidationError('Confirm permission and choose a future date and time.')
         if not self.assistant_id.active:
             raise ValidationError('Choose an active assistant.')
+        self.assistant_id._check_outbound_assistant(self.company_id)
         if not self.caller_id.active or not E164.fullmatch(self.caller_id.number or ''):
             raise ValidationError('Choose a valid active outgoing number.')
-        number = self.env['connect.telnyx.number'].search(
+        number = self.env['connect.telnyx.number'].with_context(active_test=False).search(
             [('phone_number', '=', self.caller_id.number)], limit=2)
-        if len(number) > 1 or (number and (number.is_ignored or number.released_at or number._release_pending())):
+        if len(number) > 1 or (number and (
+                not number.active or number.is_ignored or number.released_at or number._release_pending())):
             raise ValidationError('Choose an unambiguous active outgoing number.')
         if number.routing_company_id and number.routing_company_id != self.company_id:
             raise ValidationError('This outgoing number belongs to another company.')

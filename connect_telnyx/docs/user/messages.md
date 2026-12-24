@@ -228,3 +228,7 @@ replies to RCS use your SMS sender. Disabled RCS agents are skipped.
 
 WhatsApp counts the 24-hour reply window from the carrier's receipt time
 when available. A delayed notification does not extend that period.
+
+Duplicating a WhatsApp template makes an unsubmitted draft. If a sync
+changes the text while you are composing a message, review the updated
+preview before sending.

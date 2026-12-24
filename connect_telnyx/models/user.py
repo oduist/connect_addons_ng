@@ -14,7 +14,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
-from .utils import callback_url, DIAL_OUTCOMES, dial_outcome
+from .utils import callback_url, DIAL_OUTCOMES, dial_outcome, has_errors
 
 logger = logging.getLogger(__name__)
 
@@ -267,12 +267,7 @@ class User(models.Model):
     @api.model
     def _telnyx_is_only_provider(self):
         """True when connect_telnyx is the only telephony module installed."""
-        other = self.env['ir.module.module'].sudo().search_count([
-            ('name', 'in', ['connect_twilio', 'connect_freeswitch',
-                            'connect_asterisk']),
-            ('state', '=', 'installed'),
-        ])
-        return not other
+        return set(self._fields['originate_provider'].get_values(self.env)) == {'telnyx'}
 
     @api.model
     def _pbx_number_fields(self):
@@ -489,8 +484,8 @@ class User(models.Model):
         self.ensure_one()
         old = [self[f'telnyx_{channel}_credential_sid'] for channel in channels]
         enabled = [channel for channel in channels if self[f'telnyx_{channel}_enabled']]
-        if not enabled and len([sid for sid in old if sid]) > 1:
-            raise ValidationError('Disable one phone at a time so each revocation can be confirmed.')
+        if len([sid for sid in old if sid]) > 1:
+            raise ValidationError('Disable one phone at a time before moving or reassigning an employee.')
         if not enabled:
             self._clear_telnyx_credentials(channels, revoke=True)
             return
@@ -946,12 +941,18 @@ class User(models.Model):
         except ValidationError:
             logger.warning('Registration unknown for Telnyx user %s, trying the phone', self.id)
             return False
-        if not isinstance(status, dict):
-            return False
+        return self._registration_state(status) == 'offline'
+
+    @staticmethod
+    def _registration_state(status):
+        if has_errors(status):
+            return 'unknown'
         state = status.get('sip_registration_status')
         if status.get('registered') is True or state == 'registered':
-            return False
-        return status.get('registered') is False or state in ('not_registered', 'unregistered')
+            return 'registered'
+        if status.get('registered') is False or state in ('not_registered', 'unregistered'):
+            return 'offline'
+        return 'unknown'
 
     def _telnyx_transfer_target(self, check_registration=True, deadline=None, company=None):
         """Select the best SIP/WebRTC credential for an AI warm transfer.
@@ -994,20 +995,14 @@ class User(models.Model):
                 logger.warning(
                     'Could not check Telnyx %s registration for user %s: %s',
                     channel, self.name, exc)
-                if not unknown:
-                    unknown = {
-                        'to': self._telnyx_credential_uri(username),
-                        'channel': channel,
-                        'registration': 'unknown',
-                    }
+                status = None
+            state = self._registration_state(status)
+            if state == 'offline':
                 continue
-            if status.get('registered') or (
-                    status.get('sip_registration_status') == 'registered'):
-                return {
-                    'to': self._telnyx_credential_uri(username),
-                    'channel': channel,
-                    'registration': 'registered',
-                }
+            choice = {'to': self._telnyx_credential_uri(username), 'channel': channel, 'registration': state}
+            if state == 'registered':
+                return choice
+            unknown = unknown or choice
         return unknown or False
 
     @api.model

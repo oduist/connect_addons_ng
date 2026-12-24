@@ -150,7 +150,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.telnyx_queue_agent, first)
         self.assertEqual(call.duration, 13)
 
-    def _check_late_parallel_answer(self, route):
+    def _check_late_parallel_answer(self, route, winner_first=False):
         first, second = self.agents[1], self.agents[2]
         (first | second).write({'missed_calls_notify': True})
         send = self.calls._on_telnyx_call_status
@@ -162,12 +162,17 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         partner = self.env['res.partner'].create({'name': 'Late result', 'company_id': self.env.company.id})
         call.partner = partner
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
-            send(dict(root, CallSid='v3:loser', ParentCallSid=root['CallSid'],
-                      To=self.address(second), CallStatus='no-answer'))
+            loser = dict(root, CallSid='v3:loser', ParentCallSid=root['CallSid'],
+                         To=self.address(second), CallStatus='no-answer')
+            winner = dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
+                          To=self.address(first), CallStatus='completed', CallDuration='8')
+            if not winner_first:
+                send(loser)
             send(dict(root, CallStatus='completed', CallDuration='13'))
+            if winner_first:
+                send(winner)
             route.on_call_action(route.id, dict(root, step='0', DialCallStatus='completed', DialCallSid='v3:winner'))
-            send(dict(root, CallSid='v3:winner', ParentCallSid=root['CallSid'],
-                      To=self.address(first), CallStatus='completed', CallDuration='8'))
+            send(loser if winner_first else winner)
         self.assertFalse(any(msg.kwargs.get('partner_ids') for msg in post.call_args_list))
         notes = [msg for msg in post.call_args_list if msg.args[1] == partner]
         self.assertEqual(len(notes), 1)
@@ -182,6 +187,16 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self._check_late_parallel_answer(self.env['connect.telnyx.ring_group'].create({
             'name': 'Group', 'strategy': 'all',
             'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}))
+
+    def test_queue_completed_winner_before_dial_and_losing_leg_registers_once(self):
+        self._check_late_parallel_answer(self.env['connect.telnyx.queue'].create({
+            'name': 'Queue', 'strategy': 'all', 'direct_agents': [(6, 0, [self.agents[i].id for i in (1, 2)])]}),
+            winner_first=True)
+
+    def test_group_completed_winner_before_dial_and_losing_leg_registers_once(self):
+        self._check_late_parallel_answer(self.env['connect.telnyx.ring_group'].create({
+            'name': 'Group', 'strategy': 'all',
+            'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}), winner_first=True)
 
     def test_queue_answer_before_dial_registers_only_once(self):
         first, second = self.agents[1], self.agents[2]
@@ -206,7 +221,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(len(notes), 1)
         self.assertIn('answered by: ' + first.user.name, notes[0].kwargs['body'])
 
-    def test_group_dial_answer_before_losing_phone_does_not_notify_missed(self):
+    def _check_group_dial_before_legs(self, **dial):
         first, second = self.agents[1], self.agents[2]
         second.missed_calls_notify = True
         group = self.env['connect.telnyx.ring_group'].create({
@@ -219,8 +234,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertIn('<Dial', str(group.render(root)))
         partner = self.env['res.partner'].create({'name': 'Group caller', 'company_id': self.env.company.id})
         call.partner = partner
-        group.on_call_action(group.id, dict(root, step='0', DialCallStatus='completed',
-                                            DialCallSid='v3:group-winner'))
+        group.on_call_action(group.id, dict(root, step='0', DialCallStatus='completed', **dial))
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
             send(dict(root, CallStatus='completed', CallDuration='13'))
             send(dict(root, CallSid='v3:group-loser', ParentCallSid=root['CallSid'],
@@ -237,6 +251,12 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.telnyx_result, 'answered')
         self.assertTrue(call.handled_call)
         self.assertEqual(call.duration, 13)
+
+    def test_group_dial_answer_before_losing_phone_does_not_notify_missed(self):
+        self._check_group_dial_before_legs(DialCallSid='v3:group-winner')
+
+    def test_group_dial_without_sid_waits_for_the_winner(self):
+        self._check_group_dial_before_legs()
 
     def test_parent_recording_before_answer_on_two_live_calls(self):
         first, second = self.agents[1], self.agents[2]
