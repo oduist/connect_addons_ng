@@ -33,7 +33,8 @@ Sync button on the list views):
 - **WhatsApp Senders** (Connect > Telnyx > Messages) are imported from
   the account's WhatsApp phone numbers. The business profile (about,
   address, description, email, website) is editable in Odoo and pushed
-  back to Telnyx. Mark one sender as **Default**; users may also have a
+  back to Telnyx. Only edited fields are sent. Clearing a field also
+  clears it in Telnyx. Mark one sender as **Default**. Users may have a
   personal sender (Connect > Users > Telnyx WhatsApp Sender).
 - **WhatsApp Templates** are synced with their Meta approval status.
   New templates (body text with `{{1}}`-style variables) can be created
@@ -41,6 +42,8 @@ Sync button on the list views):
   Match the template's **Business Account ID** to the sender before use.
   Sync links a draft only if its business account, name and language
   identify exactly one draft. Review duplicates before syncing.
+  If submission is unconfirmed, sync templates and check the account
+  before submitting again.
 - Sending: the WhatsApp **Message** button on phone fields, the
   *WhatsApp Reply* action on chatter messages, or the composer wizard.
   Freeform messages require an inbound receipt on the same WhatsApp sender
@@ -48,6 +51,8 @@ Sync button on the list views):
   Outside the window, select an approved template for that sender's account.
 - Incoming WhatsApp messages and delivery reports arrive on the same
   `/telnyx/webhook/message` route (`payload.type = whatsapp`).
+  Odoo reads the sender and text from the native WhatsApp body before
+  checking whether an assistant handles the conversation.
 
 For manual messages linked to a document, check the operator's access
 to the document and its chatter. RCS requires edit access. A message
@@ -116,6 +121,9 @@ number. The application never sends an invitation on its own. An ambiguous origi
 manual reconciliation in Telnyx. The ordinary phone button still places a telephone call.
 
 ### External WhatsApp numbers
+
+If the API URL includes a path prefix, keep that prefix in both callback
+URLs when configuring the external number.
 
 For an external number with WhatsApp calling through Telnyx and ordinary
 phone service elsewhere, use a separate inbound pilot. No number purchase,

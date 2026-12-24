@@ -101,7 +101,7 @@ class Sender(models.Model):
                  'number_id', 'number', 'calling_enabled', 'phone_number_id', 'waba_id')
     def _compute_byon_route(self):
         settings = self.env['connect.settings'].sudo()
-        base = settings.get_param('api_url') or ''
+        base = (settings.get_param('api_url') or '').rstrip('/') + '/'
         for row in self:
             row.byon_voice_url = urljoin(base, VOICE)
             row.byon_status_url = urljoin(base, STATUS)

@@ -172,6 +172,9 @@ customer agrees. Carrier MMS charges apply.
 
 ### Start WhatsApp with the assistant
 
+Changing the customer number, sender or profile clears the permission
+checkbox. Confirm permission again for the selected combination.
+
 From a connected profile choose **Start WhatsApp**. Enter the customer's
 international phone number and a short instruction containing the values
 the approved template needs. Confirm the customer's permission. **Send

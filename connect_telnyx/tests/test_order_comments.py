@@ -97,6 +97,7 @@ class TestNumberComments(TelnyxTestCommon):
         for rows, meta in [
                 ([dict(self.msg, comment_record_id='other')], {}),
                 ([dict(self.msg, comment_record_type='sub_number_order')], {}),
+                ([self.msg], {'page_number': 2}), ([self.msg], {'total_pages': 0}),
                 ([self.msg, self.msg], {}), ([None], {}), ([], {'total_pages': 2}), ([], {'total_results': 1})]:
             self.rows, self.meta = rows, meta
             with self.assertRaisesRegex(UserError, 'Mission Control'):

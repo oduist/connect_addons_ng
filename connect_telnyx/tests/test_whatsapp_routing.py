@@ -77,6 +77,11 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         super().setUp()
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=inventory))
 
+    def test_callback_urls_keep_the_deployment_prefix(self):
+        with patch.object(type(self.settings), 'get_param', return_value='https://odoo.example.test/office'):
+            self.assertEqual(self.sender.byon_voice_url, 'https://odoo.example.test/office/telnyx/webhook/whatsapp/voice')
+            self.assertEqual(self.sender.byon_status_url, 'https://odoo.example.test/office/telnyx/webhook/whatsapp/status')
+
     def test_only_admin_can_check_dedicated_application(self):
         with self.assertRaises(AccessError):
             self.sender.with_user(self.employee).action_check_byon()

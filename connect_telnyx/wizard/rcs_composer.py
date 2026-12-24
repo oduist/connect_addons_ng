@@ -60,9 +60,13 @@ class TelnyxRcsComposer(models.TransientModel):
         res_model = ctx.get('active_model') or ctx.get('default_res_model')
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
-        agent = self.env['connect.telnyx.rcs_agent'].get_default_agent()
-        if agent:
-            vals['rcs_agent_id'] = agent.id
+        agent_id = self.env['mail.message']._telnyx_reply_sender_id('RCS')
+        if agent_id is not None:
+            vals['rcs_agent_id'] = agent_id
+        else:
+            agent = self.env['connect.telnyx.rcs_agent'].get_default_agent()
+            if agent:
+                vals['rcs_agent_id'] = agent.id
         default_callerid = self.env['connect.telnyx.outgoing_callerid'].search(
             [('is_default', '=', True)], limit=1)
         if default_callerid:

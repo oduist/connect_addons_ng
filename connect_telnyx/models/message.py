@@ -66,6 +66,31 @@ def masked(number):
     return number[:-4] + '****' if E164.fullmatch(number) else '****'
 
 
+def whatsapp_inbound(payload):
+    """Normalize native WhatsApp addresses before the assistant ownership check."""
+    target = payload.get('to')
+    body = payload.get('body')
+    if isinstance(target, str) and E164.fullmatch(target):
+        # Edits and revocations are changes to earlier messages, not new enquiries.
+        if isinstance(body, dict) and body.get('type') in ('edit', 'revoke'):
+            return {}
+        payload = dict(payload, to=[{'phone_number': target}])
+    if not isinstance(body, dict):
+        return payload
+    source = body.get('from')
+    if isinstance(source, str) and E164.fullmatch(source):
+        if 'from' not in payload:
+            payload = {**payload, 'from': {'phone_number': source}}
+        elif not isinstance(payload['from'], dict) or payload['from'].get('phone_number') != source:
+            return {}
+    text = body.get('text')
+    if isinstance(text, dict):
+        text = text.get('body')
+    if not payload.get('text') and isinstance(text, str):
+        payload = dict(payload, text=text)
+    return payload
+
+
 def text_target(data):
     """Some accounts send one object instead of a one-item recipient list."""
     target = data.get('to')
@@ -88,7 +113,7 @@ def matches_text_receipt(data, channel, sender, recipient, profile, *, private=F
         return not delivery
     target = text_target(data)
     if not target or (not delivery and (target.get('errors') or target.get(
-            'status', 'queued') not in ('queued', 'deferred', 'sending', 'sent', 'delivered'))):
+            'status', 'queued') not in ('queued', 'deferred', 'sending', 'sent', 'delivered', 'delivery_unconfirmed'))):
         return False
     if 'phone_number' not in target:
         return True
@@ -355,6 +380,11 @@ class ConnectMessage(models.Model):
             })
         return values
 
+    def _telnyx_document_exists(self):
+        self.ensure_one()
+        return (self.res_id and self.res_model and self.res_model in self.env
+                and self.env[self.res_model].browse(self.res_id).exists())
+
     @api.model
     def _telnyx_receive(self, event):
         """Process a Telnyx messaging webhook (v2 JSON envelope)."""
@@ -363,6 +393,8 @@ class ConnectMessage(models.Model):
             event_type = data.get('event_type')
             payload = data.get('payload', {}) or {}
             if event_type == 'message.received':
+                if self._telnyx_message_type(payload) == 'WhatsApp':
+                    payload = whatsapp_inbound(payload)
                 if self.env['connect.telnyx.ai.messaging']._owns_inbound_chat(payload):
                     return ''
                 sid = payload.get('id')
@@ -403,40 +435,16 @@ class ConnectMessage(models.Model):
                     order='create_date desc, id desc',
                     limit=1,
                 )
-                target_msg = last_message
-                valid_target = False
-                if (
-                    target_msg
-                    and target_msg.res_model
-                    and target_msg.res_id
-                ):
-                    target_rec = (
-                        self.env[target_msg.res_model]
-                        .sudo()
-                        .browse(target_msg.res_id)
-                    )
-                    if target_rec.exists():
-                        values.update(
-                            {
-                                'res_model': target_msg.res_model,
-                                'res_id': target_msg.res_id,
-                            }
-                        )
-                        valid_target = True
-                    else:
-                        logger.warning(
-                            'Target record %s(%s) does not exist anymore',
-                            target_msg.res_model,
-                            target_msg.res_id,
-                        )
-                        target_msg = False
+                # A related app may have been uninstalled since the outbound message.
+                target_msg = last_message if last_message and last_message._telnyx_document_exists() else False
+                if target_msg:
+                    values.update(res_model=target_msg.res_model, res_id=target_msg.res_id)
                 message = self._create_telnyx_inbound(values)
                 if not message:
                     return ''
                 # Message destination handling
                 if not target_msg:
                     target_msg = message
-                    valid_target = True
                     config = self.env[
                         'connect.telnyx.message_configuration'
                     ].sudo().search(
@@ -491,8 +499,7 @@ class ConnectMessage(models.Model):
                         )
                 # Add message to chatter
                 if (
-                    valid_target
-                    and target_msg
+                    target_msg
                     and target_msg.res_model
                     and target_msg.res_id
                 ):
@@ -574,7 +581,7 @@ class ConnectMessage(models.Model):
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.
                     if (message.message_type in ['WhatsApp', 'RCS']
-                            and message.res_model and message.res_id):
+                            and message._telnyx_document_exists()):
                         connect_partner = self.env.ref(
                             "connect.user_connect_webhook").partner_id
                         sender_model = (

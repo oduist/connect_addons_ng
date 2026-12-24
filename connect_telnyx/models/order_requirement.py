@@ -1,7 +1,7 @@
 """Country-specific, short-lived responses to Telnyx number requirements."""
 import base64
 import binascii
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -375,7 +375,7 @@ class OrderRequirements(models.Model):
             raise UserError('The returned group does not match this order.')
         _identifier(data.get('id'))
 
-    def _review_group(self, data, sent=False):
+    def _review_group(self, data, sent=None):
         self._validate_group(data)
         previous = self.group_review
         self._change(group_ref=data['id'], group_review=data['status'])
@@ -384,7 +384,17 @@ class OrderRequirements(models.Model):
             entry = details.get(row.requirement_ref) or {}
             status = entry.get('status')
             vals = {'review': status if status in REVIEW else False}
-            if sent and entry.get('field_value'):
+            # A stale PATCH response may still contain the previous answer.
+            received = entry.get('field_value')
+            expected = sent and sent[row.requirement_ref]
+            if expected and row.kind == 'datetime' and received != expected:
+                try:
+                    if (datetime.fromisoformat(received.replace('Z', '+00:00'))
+                            == datetime.fromisoformat(expected.replace('Z', '+00:00'))):
+                        received = expected
+                except (AttributeError, ValueError):
+                    pass
+            if expected and received == expected:
                 vals['dirty'] = False
                 row._purge()
             row._update(**vals)
@@ -421,7 +431,7 @@ class OrderRequirements(models.Model):
         else:
             result = _request(settings, 'POST', 'requirement_groups', dict(
                 payload, country_code=self.country, phone_number_type=self.kind, action='ordering'))
-        self._review_group(result, sent=True)
+        self._review_group(result, sent={v['requirement_id']: v['field_value'] for v in values})
         self._log('group', user=self.env.uid)
         return self._open()
 

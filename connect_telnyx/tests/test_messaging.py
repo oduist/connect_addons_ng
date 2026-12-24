@@ -179,6 +179,20 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         reply = messages.search([('message_sid', '=', 'text-thread')])
         self.assertEqual((reply.res_model, reply.res_id), ('res.partner', current.id))
 
+    def test_reply_survives_uninstalled_document_model(self):
+        messages = self.env['connect.message'].sudo()
+        customer = '+12025550129'
+        messages.create({'from_number': self.callerid.number, 'to_number': customer, 'status': 'sent',
+                         'sender_user': self.sender.user.id, 'message_type': 'sms',
+                         'res_model': 'removed.business.document', 'res_id': 123})
+        messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+            'event_type': 'message.received', 'payload': {
+                'id': 'removed-model-reply', 'type': 'SMS', 'text': 'Still here',
+                'from': {'phone_number': customer}, 'to': {'phone_number': self.callerid.number}}}})
+        reply = messages.search([('message_sid', '=', 'removed-model-reply')]).ensure_one()
+        self.assertEqual((reply.body, reply.res_model), ('Still here', 'res.partner'))
+        self.assertTrue(reply.res_id)
+
     def test_reply_uses_the_matching_profile_when_addresses_are_reused(self):
         messages = self.env['connect.message'].sudo()
         first, other = self.env['res.partner'].sudo().create([{'name': 'First'}, {'name': 'Other'}])
@@ -222,6 +236,22 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         target['status'] = 'expired'
         messages._telnyx_receive(event)
         self.assertEqual((row.status, row.error_code, row.has_error), ('failed', '40010', True))
+
+    def test_sdk_delivery_unconfirmed_keeps_the_receipt_for_later_delivery(self):
+        from telnyx.types.outbound_message_payload import OutboundMessagePayload
+
+        phone = '+12025550137'
+        target = {'phone_number': phone, 'status': 'delivery_unconfirmed'}
+        messages = self.env['connect.message']
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            api.return_value.messages.send.return_value.data = OutboundMessagePayload(
+                id='sdk-unconfirmed', to=[target], type='SMS')
+            messages.send(phone, 'Test', outgoing_callerid=self.callerid.number)
+        row = messages.sudo().search([('message_sid', '=', 'sdk-unconfirmed')]).ensure_one()
+        self.assertEqual(row.status, 'delivery_unconfirmed')
+        messages._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+            'id': row.message_sid, 'to': [dict(target, status='delivered')]}}})
+        self.assertEqual(row.status, 'delivered')
 
     def test_retry_batch_rechecks_original_profile_and_sender_before_sending(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'new')
@@ -532,6 +562,25 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             self.wa.write({'no_sync': False, 'profile_about': 'Publish'})
             api.assert_called_once()
             self.assertEqual(api.call_args.args[0], 'PATCH')
+            self.assertEqual(api.call_args.kwargs['payload'], {'about': 'Publish'})
+            self.wa.write({'profile_about': False})
+            self.assertEqual(api.call_args.kwargs['payload'], {'about': ''})
+
+    def test_template_submission_needs_a_matching_receipt(self):
+        self.draft.waba_id = 'business'
+        with patch.object(Settings, '_telnyx_api_request') as api:
+            for response in ({}, {'data': None}, {'data': {'status': 'PENDING'}},
+                             {'data': {'id': 'tpl'}, 'errors': [{'title': 'Pending'}]},
+                             {'data': {'id': 'tpl', 'whatsapp_business_account': {'id': 'other'}}},
+                             {'data': {'id': 'tpl', 'name': 'other'}}):
+                api.return_value = response
+                with self.assertRaisesRegex(ValidationError, 'unconfirmed'):
+                    self.draft.create_in_telnyx()
+                self.assertEqual(self.draft.status, 'unsubmitted')
+                self.assertFalse(self.draft.telnyx_id)
+            api.return_value = {'data': {'id': 'tpl'}}
+            self.draft.create_in_telnyx()
+            self.assertEqual((self.draft.telnyx_id, self.draft.status), ('tpl', 'PENDING'))
 
     def test_employee_cannot_sync_or_submit_a_template(self):
         user = new_test_user(self.env, login='catalog_reader', groups='base.group_user,connect.group_user')
@@ -595,6 +644,79 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Missing', res_model='res.partner', res_id=2147483647)
             get_client.assert_not_called()
+
+    def test_chatter_reply_prefers_the_receiving_line_only_for_telnyx(self):
+        phone = '+12025550149'
+        messages = self.env['connect.message'].sudo()
+        partner = self.env['res.partner'].create({'name': 'Reply test', 'phone': phone})
+        default_wa = self.senders.create({'number': '+12025550145', 'is_default': True})
+        default_rcs = self.agents.create({'agent_id': 'default-agent', 'enabled': True,
+                                          'profile_id': 'ordinary', 'is_default': True})
+        self.rcs.write({'enabled': True, 'profile_id': 'ordinary'})
+        for channel, field, original, address, default, unavailable in (
+                ('WhatsApp', 'whatsapp_sender_id', self.wa, self.wa.number, default_wa, {'no_sync': True}),
+                ('RCS', 'rcs_agent_id', self.rcs, self.rcs.agent_id, default_rcs, {'enabled': False})):
+            wizard = self.env['connect.telnyx.%s_composer' % channel.lower()]
+            values = {'message_type': channel, 'message_sid': 'reply-' + channel, 'status': 'received',
+                      'from_number': phone, 'to_number': address, 'res_model': partner._name, 'res_id': partner.id}
+            post = partner.message_post(body='Question', message_type=channel)
+            post.connect_message = messages._create_telnyx_inbound(values)
+            reply = wizard.with_context(default_phone=phone, telnyx_reply_mail_id=post.id)
+            self.assertEqual(wizard.default_get([field])[field], default.id)
+            self.assertEqual(reply.default_get([field])[field], original.id)
+            with patch.object(type(self.env['connect.telnyx.ai.messaging']), '_check_manual_sender',
+                              side_effect=UserError('Reserved')):
+                self.assertFalse(reply.default_get([field])[field])
+            original.write(unavailable)
+            self.assertFalse(reply.default_get([field])[field])
+            # A different provider can have an inbound receipt with the same addresses.
+            post.connect_message = messages.create(dict(values, message_sid='other-' + channel))
+            self.assertEqual(reply.default_get([field])[field], default.id)
+
+    def test_native_whatsapp_inbound_normalizes_before_assistant_check(self):
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        phone = '+12025550145'
+        body = {'type': 'text', 'from': phone, 'text': {'body': 'Order ready?'}}
+        payload = {'id': 'native-wa-text', 'type': 'WHATSAPP', 'to': self.wa.number, 'body': body}
+        event = {'data': {'event_type': 'message.received', 'payload': payload}}
+        with patch.object(type(self.env['connect.telnyx.ai.messaging']), '_owns_inbound_chat',
+                          return_value=True) as owns, patch.object(type(self.env['res.partner']),
+                                                                  'get_partner_by_number') as lookup:
+            messages._telnyx_receive(event)
+            self.assertEqual(owns.call_args.args[0]['to'], [{'phone_number': self.wa.number}])
+            lookup.assert_not_called()
+        self.assertEqual(payload['to'], self.wa.number)
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            for change in ({'from': {'phone_number': '+12025550148'}},
+                           {'body': dict(body, type='edit')}, {'body': dict(body, type='revoke')}):
+                messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': dict(payload, **change)}})
+            lookup.assert_not_called()
+        messages._telnyx_receive(event)
+        messages._telnyx_receive(event)
+        row = messages.sudo().search([('message_sid', '=', payload['id'])]).ensure_one()
+        self.assertEqual((row.from_number, row.to_number, row.body), (phone, self.wa.number, 'Order ready?'))
+        self.wa._check_conversation_window(phone)
+
+    def test_whatsapp_permission_does_not_follow_the_next_customer_or_sender(self):
+        wizard = self.env['connect.telnyx.whatsapp_composer'].sudo().create({
+            'whatsapp_sender_id': self.wa.id, 'phone': '+12025550145', 'ai_opt_in': True})
+        wizard.phone = '+12025550146'
+        self.assertFalse(wizard.ai_opt_in)
+        wizard.ai_opt_in = True
+        wizard.whatsapp_sender_id = self.senders.create({'number': '+12025550147'})
+        self.assertFalse(wizard.ai_opt_in)
+
+    def test_failure_after_document_deletion_skips_chatter(self):
+        messages = self.env['connect.message'].sudo()
+        row = messages.create({
+            'message_sid': 'deleted-target', 'from_number': self.wa.number, 'to_number': '+12025550147',
+            'message_type': 'WhatsApp', 'status': 'sent', 'sender_user': self.env.uid,
+            'res_model': 'res.partner', 'res_id': 2147483647})
+        with patch.object(type(self.wa), 'chatter_post') as post:
+            messages._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+                'id': row.message_sid, 'to': [{'status': 'delivery_failed'}]}}})
+            self.assertEqual(row.status, 'failed')
+            post.assert_not_called()
 
     def test_whatsapp_preview_and_positional_parameters(self):
         self.template.body = '{{2}} for {{1}} and {{2}}'

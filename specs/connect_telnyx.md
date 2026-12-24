@@ -521,6 +521,15 @@ copy uses the same claim without retaining the text. A failure rolling
 back the request releases the key. Neither a data rewrite nor a global
 unique constraint on `message_sid` is required (ADR-032).
 
+Normalize native WhatsApp `to`, `body.from` and nested text before checking
+assistant ownership. Ignore edits, revocations and conflicting senders.
+If the related model or record disappeared, use normal inbound routing
+and keep later delivery failures in the ledger without posting to chatter.
+For same-channel chatter replies, resolve the receiving WhatsApp number
+or RCS agent from the incoming message with `telnyx_received_id`. An
+unavailable or AI-reserved line requires explicit selection. Older rows
+without a receipt and other channels keep ordinary defaults.
+
 `matches_text_receipt()` checks the reported direction, channel, profile
 and parties on SMS/MMS delivery events, pool and MMS submission receipts,
 service image submissions and appointment reminders. It supports a single
@@ -540,6 +549,11 @@ reports carrying message or recipient errors. A later signed event may
 fill the pool sender without changing a final delivery status. Check the
 saved recipient and text before sending queued MMS, using only the stored
 prefix when masked. Damaged MMS archives return HTTP 404.
+Keep an initial SMS or MMS `delivery_unconfirmed` receipt for reconciliation.
+Patch only edited WhatsApp profile fields. Template submission requires
+a nonempty carrier ID, no errors and matching account, language and name
+when supplied. Reset AI opt-in on a change of customer, sender or profile.
+Both external WhatsApp voice callbacks preserve the configured API path.
 
 ### recording.py - `_inherit = 'connect.recording'`
 
@@ -1440,6 +1454,8 @@ DIDs missing from a complete inventory are archived. Ignored rows keep
 their assignments, including when a remote number disappears.
 Compare the reviewed connection and messaging profile of every managed
 DID again before the first number update. Reject changes to either.
+Use the reviewed messaging profile ID throughout sync. Never substitute
+another profile by name if the reviewed ID disappears.
 
 The admin-only catalog uses country coverage, balance, capabilities and
 available numbers. Checkout verifies the exact national digits against
@@ -1451,6 +1467,11 @@ Creating a quote never submits an order. A worker commits a claim in a separate 
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. An omitted number keeps its lock until explicitly resolved.
+Recheck quote expiry after preflight and before the paid POST or DELETE.
+A failed preflight requires a fresh quote for an unsent order or new
+reservation. Keep an existing hold if its extension was never attempted.
+Clear unsent port actions and log them. Once a mutation has been attempted,
+an uncertain response requires reconciliation.
 Never reuse a known carrier line ID for another phone. Signed,
 deduplicated POSTs at `/telnyx/webhook/number_order`
 match `number_order.complete` by payload ID (direct order or known child)
@@ -1483,6 +1504,8 @@ An empty result can also declare zero pages. Validate
 all pending line IDs before the first group assignment. Port recovery
 requests phone numbers with the reference. Neutralization also deletes
 temporary port change forms while retaining the cases.
+Clear corrected answers only when the carrier echoes the submitted value
+or an equivalent timestamp, subject to normal expiry.
 Identity URLs are returned as actions. They never enter event history.
 When the summary omits the suborder, verification can resolve up to four
 missing IDs via `GET number_order_phone_numbers/{item}`. The pending status,
@@ -1503,11 +1526,15 @@ lines can be activated. Pending lines accept a requirement group by item
 ID. The whole batch must pass identity, country, type and count checks
 before an update can change a line or release a reservation. Later child
 orders can fill the outstanding quantity without another purchase.
+Recheck the parent for missing children even after a child fails. After a
+lost advanced-order receipt, search the bounded inventory across pages and
+require a unique matching reference.
 
 Special order correspondence uses `GET /comments` with both the exact
 `advanced_number_order` record type and the carrier ID. Return only validated
 rows for the current company administrator and keep contact addresses out
 of the result. Unsupported or incomplete threads use the portal fallback.
+Require a complete first page and reject carrier errors on read or receipt.
 A reply requires a five-minute signature covering the current thread,
 administrator, request, deployment and revision. Recheck the open request,
 account and order switch. Commit a new `reply_revision` and

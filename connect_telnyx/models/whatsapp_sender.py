@@ -126,13 +126,8 @@ class TelnyxWhatsappSender(models.Model):
                 self.env['connect.settings']._telnyx_api_request(
                     'PATCH',
                     'whatsapp/phone_numbers/{}/profile'.format(rec.number),
-                    payload={
-                        'about': rec.profile_about or '',
-                        'address': rec.profile_address or '',
-                        'description': rec.profile_description or '',
-                        'email': rec.profile_email or '',
-                        'website': rec.profile_website or '',
-                    },
+                    payload={key.removeprefix('profile_'): rec[key] or ''
+                             for key in profile_fields.intersection(vals)},
                 )
                 debug(self, 'WhatsApp profile for {} updated.'.format(rec.number))
             except Exception as e:

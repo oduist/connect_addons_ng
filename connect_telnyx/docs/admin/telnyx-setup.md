@@ -106,6 +106,8 @@ proposed voice and messaging assignments, application URLs and the target
 database. Check shared webhooks before continuing. **Authorize database**
 only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
+Sync updates the exact messaging profile in the review. If it disappears,
+start a new review even if another profile has the same name.
 Connect checks the full list of numbers again when importing routes and
 outgoing caller IDs. Missing pages, duplicate numbers or changes since
 review stop the import. Check the current assignments and open a fresh
