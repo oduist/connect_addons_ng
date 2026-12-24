@@ -265,7 +265,9 @@ its greeting, so an unusable pair is reported in the form instead of ending
 every call after one second. The sample reads the assistant greeting, or a
 standard sentence when that greeting contains dynamic variables. Only Connect
 administrators can play it, since each sample spends Telnyx text-to-speech
-credit.
+credit. Ultra samples play as MP3. If the browser blocks audio, allow sound
+for the Odoo site and click the speaker again. A playback warning does
+not change the saved voice.
 
 The catalog behind the selector is the cached account catalog shared with
 **System Voice**. Refresh it with **REFRESH VOICES** in the Telnyx settings
