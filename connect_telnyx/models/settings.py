@@ -1146,12 +1146,21 @@ class Settings(models.Model):
         cr = self.env.cr
         position = cr.postrollback.data.get('telnyx_call', 0)
         cr.postrollback.data['telnyx_call'] = position + 1
-        # Transaction.clear() also clears cr.cache. Keep this request-local
-        # state on the cursor itself, outside the ORM's transaction cache.
-        accepted = vars(cr).setdefault('_connect_telnyx_accepted_calls', {})
+        # ORM reset clears cr.cache. Keep receipts in rollback callbacks
+        # instead. A rollback re-arms the hook even if the next attempt
+        # fails before reaching this method. Commit drops both queues.
+        key = 'connect_telnyx.accepted_calls'
+        accepted = cr.prerollback.data.get(key)
+        if accepted is None:
+            accepted = {}
+
+            def restore():
+                cr.prerollback.data[key] = accepted
+                cr.prerollback.add(lambda: cr.postrollback.add(restore))
+
+            restore()
         intent = hashlib.sha256(json.dumps(
             [account, payload, user_id, company_id, bool(voice)], sort_keys=True).encode()).digest()
-        cr.postcommit.add(accepted.clear)
         if position in accepted:
             previous, sid = accepted[position]
             if previous != intent:

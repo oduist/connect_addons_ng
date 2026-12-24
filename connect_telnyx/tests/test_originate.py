@@ -73,6 +73,46 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                 'RecordingDuration': '10'})
         self.assertEqual(recordings.search([('sid', '=', 'early-record')]).channel, leg)
 
+    def test_concurrent_callback_wins_the_unique_sid_during_rpc(self):
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.service.model import retrying
+        from odoo.tools.misc import mute_logger
+
+        self.registry_enter_test_mode()
+        with self.registry.cursor() as callback_cr:
+            event = api.Environment(callback_cr, self.env.uid, {})
+            event['connect.call']._on_telnyx_call_status({
+                'CallSid': 'racing-leg', 'Direction': 'outbound-api', 'From': '+15550001234',
+                'To': self.caller._telnyx_credential_uri(self.caller.telnyx_client_username),
+                'CallStatus': 'initiated'})
+            callback_cr.commit()
+
+        model = type(self.env['connect.channel'])
+        search = model.search
+        attempts = []
+
+        def snapshot(channels, domain, *args, **kwargs):
+            # Test cursors share a transaction. Simulate only the stale
+            # initial read and exercise the real constraint and RPC retry.
+            if domain == [('sid', '=', 'racing-leg')]:
+                attempts.append(True)
+                if len(attempts) == 1:
+                    return channels.browse()
+            return search(channels, domain, *args, **kwargs)
+
+        with self.registry.cursor() as cr, patch.object(Settings, 'get_telnyx_client', return_value=object()), \
+                patch.object(Settings, '_telnyx_api_request', return_value={'sid': 'racing-leg'}) as submit, \
+                patch.object(model, 'search', snapshot), mute_logger('odoo.sql_db'):
+            env = api.Environment(cr, self.env.uid, {})
+            retrying(lambda: env['connect.settings'].originate_call(
+                '+15559998888', user=self.caller.user.with_env(env)), env)
+            self.assertGreaterEqual(len(attempts), 2)
+            submit.assert_called_once()
+            leg = env['connect.channel'].search([('sid', '=', 'racing-leg')]).ensure_one()
+            self.assertEqual(leg.call.caller_user, self.caller.user)
+            self.assertEqual(leg.call.called, '+15559998888')
+
     def test_rpc_retry_preserves_accepted_call(self):
         if release.version_info[0] < 19:
             self.skipTest('Requires the Odoo 19 retry signal')
