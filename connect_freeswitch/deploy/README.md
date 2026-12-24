@@ -16,7 +16,7 @@ docker compose up -d
 FreeSWITCH host:
 
 - `traefik` — TLS edge for XML-RPC (`/RPC2`) and the firewall dashboard/API (`/firewall`).
-- `fs` — `oduist/freeswitch:2.1.2`.
+- `fs` — `oduist/freeswitch:2.2.5`.
 - `firewall` — `oduist/freeswitch-firewall:2.1.7`.
 
 Use `docker-compose.full.yml` for a local all-in-one stack that also
@@ -84,7 +84,7 @@ upgrade verification checklist are documented in
 ```bash
 cd connect_freeswitch/deploy
 docker build --platform linux/amd64 --provenance=false --sbom=false \
-  -t oduist/freeswitch:2.1.2 -t oduist/freeswitch:latest .
+  -t oduist/freeswitch:2.2.5 -t oduist/freeswitch:latest .
 ```
 
 ## Running only the FreeSWITCH container
@@ -97,7 +97,7 @@ docker run -d \
   -e FS_WEBHOOK_TOKEN=<token> \
   -e FS_DOMAIN=fs.example.com \
   -e FS_ESL_PASSWORD=<esl-password> \
-  oduist/freeswitch:2.1.2
+  oduist/freeswitch:2.2.5
 ```
 
 ## Checking status
@@ -110,7 +110,7 @@ docker exec freeswitch sh -c 'fs_cli -p "$FS_ESL_PASSWORD" -x "status"'
 ## Publishing the FreeSWITCH image
 
 ```bash
-docker push oduist/freeswitch:2.1.2
+docker push oduist/freeswitch:2.2.5
 docker push oduist/freeswitch:latest
 ```
 

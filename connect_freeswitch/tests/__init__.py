@@ -9,6 +9,7 @@ from . import test_i18n
 from . import test_inbound_did
 from . import test_outgoing_callerid
 from . import test_parking
+from . import test_piper_cache
 from . import test_recording_controls
 from . import test_ringback
 from . import test_schedule_routing

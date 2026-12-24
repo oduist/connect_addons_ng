@@ -109,7 +109,7 @@ Traefik), `8081/tcp` (firewall service HTTP, behind Traefik),
 
 The shipped `connect_freeswitch/deploy/docker-compose.yml` is the
 production FreeSWITCH host stack. It starts only `traefik`, `fs` and
-`firewall`, with `oduist/freeswitch:2.1.2` and
+`firewall`, with `oduist/freeswitch:2.2.5` and
 `oduist/freeswitch-firewall:2.1.7`. The all-in-one local stack that also
 starts Odoo + Postgres lives in `docker-compose.full.yml`.
 
