@@ -365,7 +365,8 @@ class CallFlow(models.Model):
             )
             self.get_prompt_message(gather)
             response.append(gather)
-            if self.silence_action != 'continue':
+            # A fallback may bind the call to a mailbox. Wait for actual silence.
+            if self.silence_action != 'continue' or (request.get('CallSid') and (self.mailbox_id or self.ring_group)):
                 response.redirect(f'{self.gather_action_url}?attempt={attempt}&silence=1', method='POST')
                 return response
         elif has_prompt:

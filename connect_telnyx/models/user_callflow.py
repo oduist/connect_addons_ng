@@ -35,7 +35,7 @@ class UserCallflowCall(models.Model):
             return False
         return True
 
-    def _next_attempt(self, call, callflows):
+    def _next_attempt(self, call, callflows, reachable):
         pending = self.filtered(lambda item: not item.outcome)[:1]
         if pending:
             return pending
@@ -44,7 +44,7 @@ class UserCallflowCall(models.Model):
         deadline = monotonic() + REGISTRATION_BUDGET
         company = call._telnyx_route_company()
         if not self and callflows and callflows[0].user.telnyx_ring_strategy == 'parallel':
-            eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline, company))
+            eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline, company, reachable))
             attempt = self.create({
                 'call': call.id, 'callflow': (eligible or callflows)[0].id,
                 'parallel_devices': ','.join(eligible.mapped('callflow_type')),
@@ -54,7 +54,7 @@ class UserCallflowCall(models.Model):
         for flow in callflows - self.callflow:
             offline = False
             if flow.callflow_type in ('sip', 'client'):
-                offline = flow._all_offline(deadline, company)
+                offline = flow._all_offline(deadline, company, reachable)
             attempt = self.create({
                 'call': call.id, 'callflow': flow.id,
                 'outcome': 'offline' if offline else False,
@@ -73,7 +73,10 @@ class UserCallflow(models.Model):
     callflow_type = fields.Char(string='Type', required=True)
     method = fields.Char(required=True)
 
-    def _all_offline(self, deadline, company=None):
+    def _all_offline(self, deadline, company=None, reachable=None):
         self.ensure_one()
-        return all(self.user._telnyx_device_offline(username, deadline)
-                   for username in self.user._telnyx_usernames(self.callflow_type, company))
+        phones = [name for name in self.user._telnyx_usernames(self.callflow_type, company)
+                  if not self.user._telnyx_device_offline(name, deadline)]
+        if reachable is not None:
+            reachable[self.callflow_type] = phones
+        return not phones

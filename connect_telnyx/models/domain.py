@@ -418,16 +418,8 @@ class Domain(models.Model):
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])
-            # Literal star codes already had their exact lookup. A leading
-            # star is not a regex and would abort every other outbound call.
-            matching_extensions = all_extensions.filtered(
-                lambda x: not x.number.startswith('*') and re.match(
-                    r"^{}$".format(
-                        "\\" + x.number if x.number.startswith("+") else x.number
-                    ),
-                    found_num,
-                )
-            )
+            # Old invalid patterns must not interrupt unrelated external calls.
+            matching_extensions = all_extensions.filtered(lambda line: line._matches_number(found_num))
             if len(matching_extensions) > 1:
                 logger.error(
                     "Multiple extensions %s found for number %s",

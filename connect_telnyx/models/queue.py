@@ -70,6 +70,19 @@ class QueueCall(models.Model):
                 lambda leg: (leg.id == parent or leg.sid in groups) and leg.status in CALL_END_STATUSES):
             self.status = 'completed'
 
+    def register_call(self, channel, params):
+        call = channel.call.sudo()
+        step = call.telnyx_queue_step or {}
+        winner = step.get('answer_sid')
+        if winner and call.telnyx_queue_state == 'answered':
+            # Parent and losing devices may finish before the winning SIP leg.
+            # Only register when the confirmed answer is in the ledger.
+            if step.get('registered') or not call.channels.filtered(
+                    lambda leg: leg.sid == winner and leg.status == 'completed'):
+                return
+            call.telnyx_queue_step = dict(step, registered=True)
+        return super().register_call(channel, params)
+
     def _match_call_records(self):
         # Core has just aggregated the legs. Registration and the CRM and
         # Helpdesk rules must see the confirmed outcome before they run.

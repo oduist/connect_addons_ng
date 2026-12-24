@@ -47,6 +47,19 @@ class TestTelnyxExtensions(TelnyxTestCommon):
         self.assertFalse(spare.dst or self.menu.exten)
         self.assertEqual(self.employee.telnyx_exten, self.line)
 
+    def test_repeated_copy_skips_every_reserved_number(self):
+        self.extensions.create({'number': '8372', 'dst': f'connect.telnyx.texml,{self.menu.id}'})
+        self.assertEqual(self.line.copy().number, '8373')
+        self.assertEqual(self.line.copy().number, '8374')
+
+    def test_reject_invalid_pattern_on_create_and_edit(self):
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.extensions.create({'number': '8('})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.line.number = '['
+        self.assertFalse(self.extensions.new({'number': '['})._matches_number('123'))
+        self.assertTrue(self.extensions.new({'number': '+12[34]'})._matches_number('+123'))
+
     def test_upgrade_repairs_missing_and_stale_links_idempotently(self):
         menu_line = self.extensions.create({'number': '8373', 'dst': f'connect.telnyx.texml,{self.menu.id}'})
         self.employee.telnyx_exten = False

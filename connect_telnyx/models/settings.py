@@ -921,6 +921,8 @@ class Settings(models.Model):
         if voice and (exten or method != 'client' or user != self.env.user or voice.phone != number):
             raise ValidationError('Use the confirmed WhatsApp contact and web phone.')
         if exten:
+            if exten.model == 'connect.telnyx.queue':
+                raise ValidationError('Dial the queue extension directly from your phone instead of click-to-call.')
             number = exten.number
         else:
             number = strip_number(digits)
@@ -940,6 +942,9 @@ class Settings(models.Model):
                 if company and company != obj.company_id:
                     raise ValidationError('Choose a phone that belongs to the company of this document.')
                 company = obj.company_id
+        if (obj and res_model == 'res.partner' and not exten and not voice
+                and not digits.startswith(('+', '00')) and len(digits) > MAX_EXTEN_LEN and obj.country_id):
+            number = obj._phone_format(number=digits, country=obj.country_id, raise_exception=True)
         if voice:
             company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):

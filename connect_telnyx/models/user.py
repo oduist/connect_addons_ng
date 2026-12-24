@@ -611,9 +611,12 @@ class User(models.Model):
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or urljoin(
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
+        phones = params.get('reachable', {}).get('sip')
+        if 'sip' in devices and phones is None:
+            phones = self._telnyx_usernames('sip', company)
         for device in devices:
             uris = ([self._telnyx_client_uri(request, params)] if device == 'client' else [
-                self._telnyx_credential_uri(username) for username in self._telnyx_usernames('sip', company)])
+                self._telnyx_credential_uri(username) for username in phones])
             for uri in uris:
                 dial.sip(uri, statusCallbackEvent='initiated answered completed',
                          statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
@@ -779,7 +782,8 @@ class User(models.Model):
             elif not done and not reason and self.greeting_message:
                 self.get_telnyx_greeting_message(response)
 
-            pending = done._next_attempt(call, callflows) if done or not reason else attempts
+            params = dict(params, reachable={})
+            pending = done._next_attempt(call, callflows, params['reachable']) if done or not reason else attempts
             if pending and pending.callflow in callflows:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 params.setdefault('dial_action_url', urljoin(

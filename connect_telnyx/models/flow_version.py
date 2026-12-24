@@ -84,6 +84,11 @@ class FlowVersion(models.Model):
             dest = target._stored_dst()
             if not dest or dest == flow or not dest.has_access('read'):
                 return False
+            if dest._name == 'connect.telnyx.callflow':
+                version = dest.sudo().published_version_id
+                if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
+                    # The call is already pinned to this graph, including its signed callbacks.
+                    return False
             if dest._name == 'connect.telnyx.mailbox' and dest.company_id != company:
                 return False
             if dest._name == 'connect.user' and company not in dest.user.company_ids:
