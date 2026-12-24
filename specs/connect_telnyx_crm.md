@@ -9,7 +9,9 @@ the same company and a matching conversation ID. Select the most recent
 eligible call by call ID. Never project restricted recording results.
 
 Include `allowed_company_ids` in the cache key for the source and all
-derived fields. Display the current callback and optional booking state
+derived fields. Invalidate intake when the call or recording partner company
+or the fallback company changes, even if the routed company stays the same.
+Display the current callback and optional booking state
 from the selected intake call only, using the call's registered source
 relations. Keep the two non-stored state labels independent of AI text
 and quality collection. The two form actions accept no target IDs.

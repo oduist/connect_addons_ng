@@ -9,6 +9,9 @@ For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission
 to post there. For RCS, you need permission to edit the document.
+Enter WhatsApp template variables as a JSON object such as
+`{"1": "Alex", "2": "Friday"}`. The numbers match the placeholders
+even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
    Use **Refresh** to see new messages.
@@ -20,6 +23,7 @@ to post there. For RCS, you need permission to edit the document.
    refresh. An unconfirmed reply may already have reached the customer.
    If only history is unconfirmed, keep AI paused and ask an administrator
    to check the conversation. Sending again can duplicate the message.
+   The same receipt applies when another operator takes over this turn.
 4. Clear any unsent draft and select **Return to AI** when finished.
    Closing your browser leaves the assistant paused.
 

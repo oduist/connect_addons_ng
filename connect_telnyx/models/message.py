@@ -252,6 +252,35 @@ class ConnectMessage(models.Model):
             return {}
         return values
 
+    def _chat_delivery(self, event_type, payload, status):
+        """Only advance an outbound WhatsApp or RCS receipt for this conversation."""
+        self.ensure_one()
+        if (self.message_type not in ('WhatsApp', 'RCS') or self.status in ('received', 'read', 'failed', *FAILED_STATUSES)
+                or (self.status == 'delivered' and status != 'read')
+                or (self.status == 'delivery_unconfirmed' and status == 'sent')
+                or (self.telnyx_sms_profile_sid and payload.get(
+                    'messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid)):
+            return {}
+        if event_type == 'message.sent':
+            if status != 'sent':
+                return {}
+        elif status not in ('delivered', 'read', 'delivery_unconfirmed', *FAILED_STATUSES):
+            return {}
+        # A status-only target is valid. Check every address that was supplied.
+        target = text_target(payload)
+        if not target or self.status == status:
+            return {}
+        channel = payload.get('type', self.message_type)
+        if not isinstance(channel, str) or not channel.isascii():
+            return {}
+        receipt = dict(payload, type=channel.upper(), to=[{'phone_number': self.to_number, **target}])
+        try:
+            check_message_destination(receipt, self.message_type.upper(), self.from_number,
+                                      self.to_number, delivery=True)
+        except ValidationError:
+            return {}
+        return {'status': 'failed' if status in FAILED_STATUSES else status}
+
     @api.model
     def _owned_message_addresses(self):
         numbers = self.env['connect.telnyx.number'].sudo().with_context(active_test=False)
@@ -274,8 +303,7 @@ class ConnectMessage(models.Model):
     def _telnyx_message_values(self, payload):
         """Map a Telnyx v2 message payload to connect.message values."""
         from_info = payload.get('from', {}) or {}
-        to_list = payload.get('to', []) or []
-        to_info = to_list if isinstance(to_list, dict) else (to_list[0] if to_list else {})
+        to_info = text_target(payload)
         media = payload.get('media', []) or []
         is_rcs = self._telnyx_message_type(payload) == 'RCS'
         body = payload.get('body')
@@ -311,6 +339,8 @@ class ConnectMessage(models.Model):
                 sid = payload.get('id')
                 if (not isinstance(sid, str) or not 1 <= len(sid) <= 255 or not sid.isprintable()
                         or sid.strip() != sid or payload.get('direction', 'inbound') != 'inbound'
+                        or payload.get('record_type', 'message') != 'message'
+                        or not isinstance(payload.get('from'), dict) or not text_target(payload)
                         or self.sudo().search_count([('message_sid', '=', sid)], limit=1)):
                     return ''
                 logger.info("Received Telnyx inbound message")
@@ -332,11 +362,13 @@ class ConnectMessage(models.Model):
                     [
                         ('from_number', '=', to_number),
                         ('to_number', '=', from_number),
+                        ('direction', '=', 'outgoing'),
+                        ('status', 'not in', ('draft', 'failed', *FAILED_STATUSES)),
                         ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
                          else (values['message_type'],)),
                         ('res_model', '!=', False), ('res_id', '!=', False),
                     ],
-                    order='create_date desc',
+                    order='create_date desc, id desc',
                     limit=1,
                 )
                 target_msg = last_message
@@ -479,7 +511,7 @@ class ConnectMessage(models.Model):
                     .sudo()
                     .search([('message_sid', '=', payload['id'])], limit=2)
                 )
-                if len(message) != 1:
+                if len(message) != 1 or message.telnyx_received_id:
                     return ''
                 if message.message_type in ('sms', 'mms'):
                     if ((message.telnyx_pooled or message.telnyx_mms_state)
@@ -489,9 +521,9 @@ class ConnectMessage(models.Model):
                     if not updates:
                         return ''
                 else:
-                    if event_type == 'message.sent' and message.status in ('delivered', 'failed'):
+                    updates = message._chat_delivery(event_type, payload, status)
+                    if not updates:
                         return ''
-                    updates = {'status': 'failed' if status in FAILED_STATUSES else status}
                 if status in FAILED_STATUSES:
                     errors = payload.get('errors') or []
                     error = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
@@ -515,7 +547,8 @@ class ConnectMessage(models.Model):
                             'connect.telnyx.whatsapp_sender'
                             if message.message_type == 'WhatsApp'
                             else 'connect.telnyx.rcs_agent')
-                        sender = self.env[sender_model].sudo().search([], limit=1)
+                        address = 'number' if message.message_type == 'WhatsApp' else 'agent_id'
+                        sender = self.env[sender_model].sudo().search([(address, '=', message.from_number)], limit=1)
                         if sender:
                             sender.chatter_post(
                                 message.res_model, message.res_id,
@@ -691,6 +724,11 @@ class ConnectMessage(models.Model):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super().action_retry()
         self._check_retry_provider('telnyx')
+        # A later opt-out must not roll back the ledger after the first SMS has left Odoo.
+        consent = self.env['connect.telnyx.sms.consent']
+        for rec in self:
+            if rec.status in ['failed'] + FAILED_STATUSES:
+                consent._check_send(rec.to_number, rec.from_number)
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue

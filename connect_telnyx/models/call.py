@@ -135,7 +135,7 @@ class Call(models.Model):
     def _telnyx_dial_ended(self, parent_sid):
         # The aggregate status can be "canceled" because of a single child.
         return bool(self and (self.answered_user or self.channels.filtered(
-            lambda leg: (leg.sid == parent_sid and leg.status in ('completed', 'canceled'))
+            lambda leg: (leg.sid == parent_sid and leg.status in CALL_END_STATUSES)
             or (leg.parent_channel and leg.status == 'completed'))))
 
     @api.model
@@ -256,11 +256,13 @@ class Call(models.Model):
 
     @api.model
     def _telnyx_company_event(self, channel, *, byon_company=None):
-        """Snapshot DID, device or document ownership once, at call creation."""
+        """Snapshot DID, device or API origin ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
         company = existing._telnyx_route_company()
+        # The AI wizard seeds an outbound API leg without a PBX employee.
+        api_origin = channel.technical_direction == 'outbound-api' and channel.telnyx_origin_company_id
         if not existing and not channel.parent_sid:
-            if channel.caller_pbx_user:
+            if channel.caller_pbx_user or api_origin:
                 company = channel.telnyx_origin_company_id
             elif byon_company and channel.technical_direction == 'inbound' and self._telnyx_signed_event():
                 company = byon_company
@@ -283,14 +285,14 @@ class Call(models.Model):
                                    default_telnyx_logged=True)
         channel = channel.with_env(scoped.env)
         # A global lookup can choose a private contact in another company.
-        # Resolve the original caller only once, before matching business
+        # Resolve the external party only once, before matching business
         # documents. A late device callback must not change that decision.
         partner = channel.partner
-        # A callback may already carry the contact selected in a permitted document.
-        selected = channel.caller_pbx_user and channel.technical_direction == 'outbound-api' and partner
+        # The document or AI wizard may have selected a specific contact.
+        selected = api_origin and partner
         if not existing and not selected:
             party = channel.caller
-            if channel.caller_pbx_user:
+            if channel.caller_pbx_user or api_origin:
                 party = (channel.called or '').removeprefix('sip:').partition('@')[0]
                 if not re.fullmatch(r'\+?[0-9]{5,15}', party):
                     party = False

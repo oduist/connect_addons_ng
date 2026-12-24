@@ -212,6 +212,14 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertIn('<Hangup', self.advance(2, 'no-answer', parent='completed'))
         self.assertFalse(self.second.telnyx_reserved_call)
 
+    def test_stale_action_after_failed_parent_releases_agents(self):
+        call, xml = self.enter()
+        self.assertIn('<Dial', xml)
+        call.channels.status = 'failed'
+        self.assertIn('<Hangup', self.advance(0, 'busy'))
+        self.assertEqual(call.telnyx_queue_state, 'ended')
+        self.assertFalse(self.queue._roster().telnyx_reserved_call)
+
     def test_fifo_reservation_overflow_and_cancel(self):
         self.queue.write({'capacity': 2, 'paused': [(4, self.second.id)]})
         first, xml = self.enter()

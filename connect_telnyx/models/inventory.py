@@ -77,12 +77,21 @@ def _messaging_capability(item, phone):
     """Only propose a profile where the carrier lists a usable product."""
     if not item or item.get('phone_number') != phone:
         return 'unknown'
-    features = item.get('features') or {}
+    features = item.get('features')
+    if features is None:
+        features = {}
+    if not isinstance(features, dict):
+        return 'unknown'
     if any(isinstance(features.get(kind), dict) and any(
             value is True for value in features[kind].values()) for kind in ('sms', 'mms')):
         return 'available'
-    if any(item.get('eligible_messaging_products') or []):
-        return 'available'
+    products = item.get('eligible_messaging_products')
+    if products is not None:
+        if not isinstance(products, list) or any(
+                p is not None and (not isinstance(p, str) or not p.strip()) for p in products):
+            return 'unknown'
+        if any(products):
+            return 'available'
     return 'unavailable' if 'sms' in features and 'mms' in features else 'unknown'
 
 

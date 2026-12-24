@@ -41,13 +41,15 @@ class Lead(models.Model):
     telnyx_offers = fields.Many2many(
         'connect.message', string='Product offers', compute='_compute_telnyx_offers', groups=ACCESS)
 
-    @api.depends_context('uid', 'company')
+    @api.depends('company_id')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
     def _compute_telnyx_offers(self):
         rows = self.env['connect.message'].search([
-            ('res_model', '=', 'crm.lead'), ('res_id', 'in', self.ids),
+            ('res_model', '=', 'crm.lead'), ('res_id', 'in', self.ids), ('direction', '=', 'outgoing'),
             ('telnyx_offer_company', '=', self.env.company.id), ('telnyx_offer_mode', '!=', False)])
         for lead in self:
-            lead.telnyx_offers = rows.filtered(lambda row: row.res_id == lead.id)
+            lead.telnyx_offers = rows.filtered(
+                lambda row: row.res_id == lead.id and row.telnyx_offer_company == lead.company_id)
 
     def _offer_phone(self):
         self.ensure_one()
@@ -258,6 +260,7 @@ class Offer(models.TransientModel):
             vals.update(num_media=len(details.images), telnyx_mms_until=int(time.time()) + LIFETIME,
                         telnyx_mms_state='saved', telnyx_mms_data=pack(details.images))
         row = self.env['connect.message'].with_context({}).sudo().create(vals)
+        details.lead.invalidate_recordset(['telnyx_offers'])
         super().write({'telnyx_offer_sent': True})
         registry, uid, company = self.env.registry, self.env.uid, self.env.company.id
         receipt, wizard, lang = row.id, self.id, self.env.lang

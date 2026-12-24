@@ -53,7 +53,8 @@ class OrderChannel(models.Model):
             data = leg.telnyx_order_check
             if (data.get('state') in ('waiting', 'approved') and (
                     leg.telnyx_forward_status or leg.parent_sid or leg.parent_channel
-                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call.answered_user
+                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call._telnyx_ai_closed()
+                    or leg.call.caller_user or leg.call.answered_user
                     or data.get('binding') != leg._order_binding(leg.call.telnyx_ai_assistant))):
                 leg._store_order_check({'state': 'blocked'})
 
@@ -139,7 +140,8 @@ class OrderCall(models.Model):
         result = super().write(vals)
         if vals.get('status') in CALL_END_STATUSES:
             self.sudo().mapped('channels').filtered('telnyx_order_check')._store_order_check(False, False)
-        elif {'partner', 'routing_company_id', 'caller', 'answered_user', 'telnyx_ai_assistant',
+        elif {'partner', 'routing_company_id', 'caller', 'caller_user', 'answered_user',
+              'telnyx_ai_assistant', 'telnyx_ai_ended_at', 'telnyx_keypad_state',
               'telnyx_flow_version', 'telnyx_ai_fallback_company', 'telnyx_mailbox_id'}.intersection(vals):
             self.sudo().mapped('channels')._invalidate_order_check()
         return result

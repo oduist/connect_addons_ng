@@ -331,6 +331,8 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
                          {'data': {'phone_number': self.number, 'valid_number': True, 'carrier': {'type': []}}}):
             self.assertEqual(parse_response(response, self.number)['state'], 'unconfirmed')
         data = self.api.return_value['data']
+        failed = dict(data, carrier=dict(data['carrier'], errors=['unavailable']))
+        self.assertEqual(parse_response({'data': failed}, self.number), {'state': 'unconfirmed'})
         for kind, word in [('fixed line', 'unlikely'), ('voip', 'uncertain'), ('fixed line or mobile', 'uncertain')]:
             data['carrier']['type'] = kind
             self.assertIn(word, advice(parse_response({'data': data}, self.number), False))

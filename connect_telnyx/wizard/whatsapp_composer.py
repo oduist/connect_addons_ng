@@ -63,9 +63,9 @@ class TelnyxWhatsappComposer(models.TransientModel):
         if not template_body:
             return False
         try:
-            mapping = json.loads(variables_json) if variables_json else {}
-        except Exception:
-            mapping = {}
+            mapping = self.env['connect.telnyx.whatsapp_template']._variable_mapping(variables_json)
+        except ValidationError:
+            return template_body
 
         def repl(match):
             key = match.group(1).strip()

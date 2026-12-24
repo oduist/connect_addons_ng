@@ -216,7 +216,7 @@ class AIReport(models.Model):
             except UserError:
                 raise UserError('Telnyx did not return this report. Check availability and permissions.') from None
             data = body.get('data', body) if isinstance(body, dict) else None
-            if not isinstance(data, dict):
+            if not isinstance(data, dict) or body.get('errors') or data.get('errors'):
                 raise UserError(problem)
             return data
 
@@ -269,10 +269,12 @@ class AIReport(models.Model):
         try:
             response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'ai/conversations/%s/quality' % conversation, timeout=5)
-        except ValidationError:
+        except UserError:
             _logger.info('No Telnyx quality record yet for call %s', call.id)
             return False
         data = response.get('data', response) if isinstance(response, dict) else None
+        if not isinstance(data, dict) or response.get('errors') or data.get('errors'):
+            return False
         values = quality_values(data, conversation, target.sid if target else assistant.sid)
         if not values or (target and data.get('assistant_version_id') != target.version_id):
             return False

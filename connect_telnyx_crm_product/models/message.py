@@ -146,6 +146,7 @@ class Message(models.Model):
                 or (position and position > len(row.telnyx_offer_items or []))
                 or row.res_model != 'crm.lead' or row.message_type != 'RCS' or not row.message_sid
                 or row.direction != 'outgoing' or payload.get('direction') != 'inbound'
+                or payload.get('record_type', 'message') != 'message' or payload.get('id') == row.message_sid
                 or not isinstance(payload.get('id'), str) or not IDENTIFIER.fullmatch(payload['id'])
                 or payload.get('messaging_profile_id') != row.telnyx_sms_profile_sid
                 or not isinstance(origin, dict) or origin.get('phone_number') != row.to_number

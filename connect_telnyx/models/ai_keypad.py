@@ -505,10 +505,11 @@ class Call(models.Model):
             result = self.env['connect.settings']._telnyx_api_request(
                 'GET', self._keypad_path() + '/Conferences/' + quote(data['room'], safe='') + '/Participants',
                 timeout=4)
-            parties = result.get('participants') if isinstance(result, dict) else None
+            parties = result.get('participants') if isinstance(result, dict) and not result.get('errors') else None
         except UserError:
             parties = None
-        if not isinstance(parties, list) or not all(isinstance(p, dict) for p in parties):
+        if not isinstance(parties, list) or not all(
+                isinstance(p, dict) and isinstance(p.get('call_sid'), str) for p in parties):
             parties = []
         live = {item.get('call_sid') for item in parties if item.get('status') == 'connected'
                 and item.get('conference_sid') == data['room']}

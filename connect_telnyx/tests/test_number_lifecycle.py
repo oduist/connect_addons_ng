@@ -176,6 +176,10 @@ class TestNumberLifecycle(TelnyxTestCommon):
         order.action_reconcile()
         self.assertEqual(order.state, 'review')
         self.assertTrue(self.number.active)
+        self.inventory = [{'id': 'other'}]
+        order.action_reconcile()
+        self.assertFalse(order.absence_checks)
+        self.assertTrue(self.number.active)
         self.inventory = []
         order.action_reconcile()
         order.action_reconcile()

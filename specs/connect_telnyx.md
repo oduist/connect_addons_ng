@@ -89,7 +89,10 @@ and reauthorizes the reviewed installation (ADR-032). Preflight rejects open
 orders, active assistant messaging or test deployments, scheduled call records
 and published flows. Reset detaches final order lines, retires devices locally,
 clears extension fallbacks and removes assistant configuration dependents
-before deleting their targets.
+before deleting their targets. A partial order is final once it has no
+next check. Reset frees local phone locks on successful purchases but
+preserves temporary reservations. Reject a failed identity lookup before
+generating the preview.
 
 Assistant creation, updates and voice retries set
 `telephony_settings.default_texml_app_id` to the Number Calls application.
@@ -782,6 +785,12 @@ Manual SMS, MMS, WhatsApp and RCS check the target via
 mail access policy and the operator identity. RCS requires write access.
 The low-level SMS transport and WhatsApp/RCS chatter helpers are private
 to Python callers. Chatter treats message text as plain text.
+Inbound messages require a single target. Replies follow the latest
+matching outgoing document message, excluding drafts and failures.
+WhatsApp and RCS reports accept case variations of the channel name.
+Supplied addresses and profile must match the receipt when known.
+Final states are stable except for delivered to read.
+SMS retries check consent for the whole selection before dispatch.
 
 ### whatsapp_template.py - `connect.telnyx.whatsapp_template` (ADR-033)
 
@@ -790,7 +799,9 @@ Meta-approved templates synced from `GET whatsapp/message_templates`
 `rejection_reason`, raw `components`, extracted `body`).
 `create_in_telnyx()` submits a body-only template for approval;
 `_as_message_template()` / `_ordered_variable_values()` build the
-send-time payload from `{{n}}` variables.
+send-time payload from a JSON object in numeric `{{n}}` order. Sync can
+adopt a local draft only when exactly one matches the business account,
+name and language.
 
 ### rcs_agent.py - `connect.telnyx.rcs_agent` (ADR-033)
 
@@ -816,7 +827,10 @@ CRUD synchronizes with `texml_applications` (`sid` = app id).
 
 Each domain retains its selected application. A constraint prevents two
 domains sharing that application's single SIP subdomain. Disable linked
-Telnyx phones before deleting a domain. Shared PBX users survive deletion.
+Telnyx phones before deleting a domain, including those of archived users.
+Shared PBX users survive deletion. Only a 404 from the credential connection
+update triggers replacement. A missing TeXML application neither triggers
+replacement nor prevents deletion of the separate connection.
 
 The Twilio SIP-domain analog (ADR-032 §3). One record manages:
 
@@ -856,6 +870,13 @@ are cached in `ir.http._pre_dispatch` before Odoo parses TeXML form data;
 reconstructed or canonicalized form bodies are never accepted. Invalid Dial
 action callbacks fail closed with a silent `<Hangup/>` response so no security
 error is played into a remaining live leg (ADR-053).
+TeXML responses use `application/xml` and disable caching. Custom TeXML
+receives form fields only. Gather reads `attempt` and `silence` from the URL,
+queue and ring group actions read `step`, and `connect.user` reads `attempt_id`.
+Only those three Dial targets and Telnyx call flows are accepted. Unknown
+Dial models and missing TeXML apps or Dial flows return a silent hangup.
+Malformed assistant variable and insight envelopes return HTTP 400.
+Debug payloads mask speech results and message histories.
 
 | Route | Description |
 |-------|-------------|
@@ -909,6 +930,13 @@ caller ID).
 
 ### ai_call_wizard.py - `connect.telnyx.ai_call_wizard`
 
+Lock the wizard before submission and consume it after confirmed success.
+Require an active assistant and a matching current company for any linked
+messaging profile. A selected contact must be readable, active, shared or
+in the current company, with a matching phone or mobile. Validate the
+returned call ID, errors and any echoed endpoints before creating the leg.
+A local rollback after POST cannot guarantee that no call started.
+
 Transient wizard: `assistant` (M2O `connect.telnyx.ai_assistant`,
 required), `caller_id` (M2O `connect.telnyx.outgoing_callerid`,
 required), `to_number` (Char, required), `partner` (M2O `res.partner`,
@@ -919,7 +947,10 @@ app (`get_number_app()` — no SIP domain required), passing the
 assistant SID and the partner-derived dynamic variables
 (`_partner_values()` + `odoo_partner_id`). The returned call SID is
 recorded as an `outbound-api` `connect.channel` and a desktop
-notification confirms the start.
+notification confirms the start. The first status uses the company's
+snapshot on that leg even without a PBX employee. Keep the selected
+contact or resolve a unique match for the called number in that company.
+Later events preserve the original choice.
 
 ---
 
@@ -1068,8 +1099,9 @@ ordinal and `silence=1`. Missing digits and blank speech also count as
 silence. The renderer handles either delivery without external state.
 A match wins on the last attempt. Explicit invalid or silence destinations
 take priority over retries. Exhaustion uses `exhausted_action` and an
-optional message, extension or standard post-menu routing. On completed
-or canceled parents neither menu nor group action may continue.
+optional message, extension or standard post-menu routing. A terminal
+parent leg stops delayed menu, group, queue and voicemail actions even
+when the callback still reports a live call.
 
 ## Named ring groups (ADR-067)
 
@@ -1360,6 +1392,9 @@ snapshot again before running account sync. Automatic updates guard the
 database name, UUID, API key and Connect webhook base. A neutralized
 database cannot be authorized. A clone with identical identity needs
 Odoo neutralization before startup. Contact-center routing edits stay local.
+Caller ID sync requires an authorized installation. Inconclusive SMS
+capability data preserves the existing profile. Release reconciliation
+uses the same complete, validated number inventory as sync.
 DIDs missing from a complete inventory are archived. Ignored rows keep
 their assignments, including when a remote number disappears.
 
@@ -1512,7 +1547,9 @@ includes Odoo presence, with DND and active calls taking precedence.
 formatting through phonenumbers. `telnyx_caller` and
 `telnyx_number_card` resolve contacts as the operator. The card lists
 up to twelve exact-number conversations and opens normal Odoo forms and
-composers. No directory search calls the carrier.
+composers. No directory search calls the carrier. The phone discards
+pending dial results when the digits or country change. A second-line
+directory failure leaves manual dialing available.
 
 ### Operator agenda and manual logging (ADR-075)
 
@@ -1685,7 +1722,9 @@ Commands require the current per-line revision. A separate committed claim
 precedes one form-encoded TeXML request. The client never retries a write
 on an uncertain result. On/off states are per channel. Only sanitized state
 and availability reach peer tabs. Automatic in-progress events do not
-create media. The completed recording callback uses only the signed form,
+create media. An `absent` event retains the capture SID so a late
+`in-progress` event for that SID cannot restart the indicator.
+The completed recording callback uses only the signed form,
 keeps the original call/leg and deduplicates new recordings by unique
 `telnyx_callback_key`. A ringing sibling has no right to the media.
 
@@ -2013,6 +2052,9 @@ foreign keys. A test locks its row, binds an installation-specific keyed
 before submitting a rubric to
 `ai/assistants/tests` and a pinned `destination_version_id` to its `runs`
 endpoint. Commit the verified template ID before the second POST.
+Reject responses with provider errors even when the response also
+contains plausible data. This includes test and rollout updates,
+rollout removal and quality results.
 Read back the exact web chat, destination, duration, description marker,
 scenario and rubric and recheck the version before executing. Each POST
 has its own idempotency key. A refresh never repeats a POST. Verify both
@@ -2053,7 +2095,9 @@ external dispatch. The post-commit callback rechecks access, binding,
 installation, opt-out and sender, then submits an idempotency key and
 `conversation_metadata.connect_event` to
 `ai/assistants/{assistant_id}/scheduled_events`. A move consists of a
-verified cancellation followed by a separate new submission. Validate
+verified cancellation followed by a separate new submission. Before
+DELETE, a move requires the provider's scheduled time to match the
+original Odoo time in UTC. A mismatch leaves the event pending. Validate
 event, channel, assistant and both numbers before applying any response.
 Uncertain writes remain in review. Admin recovery uses a supplied event ID
 or up to five pages of 100 events for this assistant and channel, followed
@@ -2191,6 +2235,8 @@ Helpdesk tool can copy confirmed files to its own matched ticket for the same
 partner and company. Outbound MMS uses a fixed administrator-selected URL
 list and one idempotency key per call. Media receipts in `connect.message`
 are restricted to the call's company and participants.
+Each photo import uses its own savepoint. A user error discards partial
+attachments and temporary URLs for that call and lets the batch continue.
 
 ### Native WhatsApp initiation
 
@@ -2236,6 +2282,8 @@ delegated pause. Check the WhatsApp window and the current conversation again be
 dispatch. Use native WhatsApp or RCS, then append one manual history turn.
 No SMS fallback. Protect the content-free `connect.message` delivery receipt
 with company and admin rules. Reusing the same turn cannot resubmit a reply.
+Direct and delegated operators share one receipt per turn. Check both
+historical keys when reading or reserving a receipt after reassignment.
 
 Under the existing operator profile or template wizard lock,
 `_reserve_chat_receipt` checks the key in a fresh transaction and commits an

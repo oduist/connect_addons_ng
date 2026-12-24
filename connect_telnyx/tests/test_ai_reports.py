@@ -191,6 +191,18 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
             self.assertNotIn('private provider details', str(error.exception))
         self.assertFalse(self.call.telnyx_quality_at)
 
+    def test_quality_error_envelope_never_publishes_metrics(self):
+        self.call.telnyx_logged = True
+        response = {'data': self.quality, 'errors': ['unavailable']}
+        meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                dict(self.conversation, metadata=meta), response, response]) as request:
+            with self.assertRaises(UserError):
+                self.call.action_telnyx_load_quality()
+            self.assertFalse(self.call._telnyx_read_quality())
+            self.assertEqual(request.call_count, 3)
+        self.assertFalse(self.call.telnyx_quality_at)
+
     def test_quality_unavailable_and_invalid_records(self):
         for changes in [{'assistant_id': 'other'}, {'conversation_id': 'other'}, {'error_count': -1},
                         {'loop_detected': 'true'}, {'response_latency_p95_ms': True}]:

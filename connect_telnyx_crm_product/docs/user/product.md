@@ -19,6 +19,7 @@ every photo, label and price. Your note applies to the whole selection.
 - Review the channel, confirm permission and send within five minutes. Check again after edits.
   Carrier charges may apply, especially for multi-part SMS.
 
+Moving a lead to another company hides the previous company's receipts.
 Refresh **Product offers** to see the receipt and the first button reply
 beside each product. On a phone, each offer has a card with the channel,
 delivery status, prices and replies. A customer can ask for details of one item and show
