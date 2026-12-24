@@ -25,6 +25,9 @@ moves and pending SMS reminders for existing appointments. Archiving the
 original Connect employee or booking company also blocks moves, even
 when the organizer still has an active Odoo account. An authorized user
 can still cancel a future appointment.
+For an active company, the same enabled assistant can also take a
+confirmed cancellation after the employee is archived or the working
+calendar changes. The caller number, reference and route must still match.
 
 The assistant offers up to five starts per search, at 15-minute steps in
 the schedule's time zone, up to 60 days ahead. Working hours, public
@@ -57,7 +60,10 @@ Forward the original Telnyx signature, timestamp, call ID and assistant
 token through your proxy. Connect checks these before changing the calendar.
 The assistant requires a matched incoming call routed to the configured
 company. A caller gets one appointment per call and an eight-digit
-reference. Later changes require the same assistant, company, calling
+reference. An unanswered employee call can hand off to the assistant
+while the original incoming line remains active. A failed employee
+connection or an old call ID cannot manage appointments.
+Later changes require the same assistant, company, calling
 number and reference. Refer callers without these details to a human.
 The reference helps locate the request. Do not rely on caller ID for
 high-assurance identity verification.

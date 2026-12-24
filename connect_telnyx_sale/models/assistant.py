@@ -6,6 +6,7 @@ from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFai
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 
@@ -124,7 +125,9 @@ class Assistant(models.Model):
                 or leg.telnyx_forward_status or not E164.fullmatch(leg.caller or '')):
             return Channel
         call = leg.call
-        if (not call or not call.telnyx_logged or call.status != 'in-progress' or call.direction != 'incoming'
+        if (not call or not call.telnyx_logged or call.direction != 'incoming'
+                or (call.status != 'in-progress' and (
+                    call.status not in CALL_END_STATUSES or not call._telnyx_ai_line_active()))
                 or (call.telnyx_call_sid and call.telnyx_call_sid != leg.sid)
                 or call.caller_user or call.answered_user or call._telnyx_ai_closed()
                 or call.caller != leg.caller or call.telnyx_ai_assistant != self

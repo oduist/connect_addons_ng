@@ -127,6 +127,19 @@ class Channel(models.Model):
         if pending.telnyx_forward_status == 'requested':
             pending.telnyx_forward_status = 'answered'
 
+    def _telnyx_link_callback(self):
+        """A child or recording can arrive before click-to-call reports its first status."""
+        self.ensure_one()
+        if (self.call or self.parent_channel or self.parent_sid or self.status
+                or self.technical_direction != 'outbound-api' or not self.telnyx_capture_policy
+                or not self.caller_pbx_user or not self.caller_user):
+            return
+        # Use only the origin saved by originate_call. A recording does not
+        # establish a call status, an answer, or a conversation duration.
+        calls, root = self.env['connect.call']._telnyx_company_event(self)
+        calls.process_call_event(root)
+        root.call.write({'telnyx_logged': True, 'telnyx_call_sid': root.sid})
+
     @api.model
     def _on_telnyx_call_status(self, params, *, byon=False):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
@@ -168,7 +181,7 @@ class Channel(models.Model):
             history = leg.sudo().telnyx_events or []
             if event not in history:
                 leg.sudo().telnyx_events = (history + [event])[-24:]
-        return leg.with_context(telnyx_replay=replay)
+        return leg.with_context(telnyx_replay=replay, telnyx_repeat_initiated=before == status == 'initiated')
 
     def _map_telnyx_params(self, params):
         """Map Telnyx TeXML webhook params (Twilio-compatible) to the

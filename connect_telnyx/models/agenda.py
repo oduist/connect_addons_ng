@@ -146,7 +146,9 @@ class Agenda(models.Model):
             # This private integer survives the normal deletion of the activity.
             candidates = self.env['connect.call'].sudo().search([
                 ('telnyx_agenda_ref', 'in', activities.ids),
-                '|', ('caller_user', '=', self.env.uid), ('answered_user', '=', self.env.uid),
+                # An unanswered incoming manual entry has no answering user.
+                '|', '|', ('caller_user', '=', self.env.uid), ('answered_user', '=', self.env.uid),
+                '&', ('telnyx_manual', '=', True), ('create_uid', '=', self.env.uid),
             ], order='id desc')
             accessible = self.env['connect.call'].search([('id', 'in', candidates.ids)], order='id desc')
             for call in accessible:

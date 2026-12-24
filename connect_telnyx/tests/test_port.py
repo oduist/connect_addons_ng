@@ -164,6 +164,9 @@ class TestNumberPort(TelnyxTestCommon):
             'destination': 'user', 'user': self.employee.id})
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'ready')
+        self.employee.user.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
         self.assertTrue(all(method == 'GET' for method, _ in self.api))
 
     def enable(self):

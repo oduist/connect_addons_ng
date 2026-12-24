@@ -19,7 +19,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
 function phone() {
     return Object.assign(Object.create(Phone.prototype), {
         state: {phoneNumber: '2025550100', country: 'US', health: {}},
-        lines: new PhoneLines(), props: {token_data: {voiceCheck: true}},
+        lines: new PhoneLines(), props: {token_data: {voiceCheck: true, scope: 'alice'}},
         peers: {owner: true}, sipRegistered: true, status: {},
         destroyCallCounter() {}, createCallCounter() {}, bus: {trigger() {}}, _forgetConsultation() {},
     })
@@ -79,7 +79,8 @@ test('second line directory failures warn only for the current search', async ()
 test('token renewal stops advertising registration while the old SDK disconnects', async () => {
     const p = phone()
     let release
-    p.orm = {call: async () => ({token: 'local'})}
+    p.orm = {call: async (_, method) => method === 'telnyx_phone_context' ?
+        {scope: 'alice'} : {token: 'local'}}
     p.userAgent = {disconnect: () => new Promise(resolve => { release = resolve })}
     let starts = 0
     p.initUserAgent = () => starts++
@@ -123,10 +124,15 @@ test('a call arriving during a token refresh keeps its registered client', async
     p.userAgent = old
     p.token = 'current'
     let requests = 0, restarts = 0
-    p.orm = {call: async () => { requests++; return {token: 'replacement'} }}
+    p.orm = {call: (_, method) => {
+        if (method === 'telnyx_phone_context') return {scope: 'alice'}
+        requests++
+        return {token: 'replacement'}
+    }}
     p.initUserAgent = () => restarts++
     const pending = p.updateToken(true)
     const concurrent = p.updateToken(true)
+    await Promise.resolve()
     p.lines.active = {incoming: true}
     await Promise.all([pending, concurrent])
     assert.equal(requests, 1)
@@ -333,14 +339,17 @@ test('WhatsApp stays closed on an invalid form and opens after a successful save
 test('restoring the page starts a fresh registration independent of the old token request', async () => {
     const p = phone()
     const requests = [], starts = []
-    p.orm = {call: () => new Promise(resolve => requests.push(resolve))}
+    p.orm = {call: (_, method) => method === 'telnyx_phone_context' ?
+        {scope: 'alice'} : new Promise(resolve => requests.push(resolve))}
     p.initUserAgent = () => starts.push(p.token)
     p.mini = {close() {}}
     p.peers.close = function () { this.owner = false }
     const previous = p.updateToken(true)
+    await Promise.resolve()
     p._leavePhone()
     p.peers = {owner: true}
     const current = p.updateToken(true)
+    await Promise.resolve()
     requests[0]({token: 'old'})
     await previous
     assert.deepEqual(starts, [])
@@ -438,4 +447,74 @@ test('returning to Contacts after Forward invalidates pending transfer results a
     assert.equal(c.isForward, false)
     assert.equal(c.isContact, true)
     assert.equal(c.state.users.length, 0)
+})
+
+test('Contacts Enter dials the typed extension even when only an external substring matches', async () => {
+    const Contacts = component('phone/contacts/contacts', 'Contacts')
+    const dialed = []
+    const c = Object.assign(Object.create(Contacts.prototype), {
+        state: {}, isContact: true, contactSearch: 'all',
+        orm: {call: async () => ({users: [], partners: [{phone_sanitized: '+12025550123'}]})},
+        bus: {trigger() {}}, _onClickMakeCall: number => dialed.push(number),
+    })
+    for (const value of ['501', 'Alice']) {
+        await c._onSearchContact({type: 'input', target: {value}})
+        c._onSearchContact({key: 'Enter', target: {value}})
+    }
+    assert.deepEqual(dialed, ['501', '+12025550123'])
+})
+
+test('a Telnyx SIP choice cannot originate a callback through another provider', async () => {
+    const p = phone()
+    const calls = [], errors = []
+    const device = {id: 'sip', name: 'Desk'}
+    let telnyx = false
+    p.dialog = {pick: () => device}
+    p.orm = {async call(_, method, args, kwargs) {
+        if (method === 'telnyx_call_methods') return args?.[0] && !telnyx ? [] : [device]
+        calls.push([method, args[0], kwargs.telnyx_method])
+    }}
+    p.notifyError = message => errors.push(message)
+    p.notification = {add() {}}
+    await p.prepareCall({phone: '501', choose: true})
+    assert.deepEqual(calls, [])
+    assert.equal(errors.length, 1)
+    telnyx = true
+    await p.prepareCall({phone: '501', choose: true})
+    assert.deepEqual(calls, [['originate_call', '501', 'sip']])
+})
+
+test('reconnect after another tab switches employees retires the idle SDK and rejects the new identity', async () => {
+    const p = phone()
+    let disconnected = 0, starts = 0
+    p.userAgent = {disconnect() { disconnected++ }}
+    p.initUserAgent = () => starts++
+    const requests = []
+    p.orm = {call: async (_, method) => {
+        requests.push(method)
+        return method === 'telnyx_phone_context' ? {scope: 'bob'} : {token: 'bob-token'}
+    }}
+    await p.updateToken(true)
+    assert.equal(starts, 0)
+    assert.deepEqual(requests, ['telnyx_phone_context'])
+    assert.equal(disconnected, 1)
+    assert.equal(p.sipRegistered, false)
+    assert.equal(p.userAgent, null)
+    assert.equal(p.token, null)
+    assert.equal(p.state.health.status, 'error')
+})
+
+test('a delayed first contact cannot open over the last selected number card', async () => {
+    const p = phone()
+    p.state.isDisplay = true
+    const cards = []
+    p.dialog = {add: (_, props) => cards.push(props.card.number)}
+    let resolve
+    p.orm = {call: (_, method, [number]) => number === '101' ?
+        new Promise(done => { resolve = done }) : Promise.resolve({number})}
+    const first = p._showNumberCard('101', 1)
+    await p._showNumberCard('102', 2)
+    resolve({number: '101'})
+    await first
+    assert.deepEqual(cards, ['102'])
 })

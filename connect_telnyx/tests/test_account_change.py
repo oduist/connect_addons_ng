@@ -230,6 +230,22 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertTrue(self.remote.media_url)
         self.url.assert_not_called()
 
+    def test_rotate_key_with_document_verification_enabled(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
+        self.settings.write({
+            'telnyx_verify_requests': True, 'telnyx_verify_documents': True,
+            'telnyx_verify_profile': '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a',
+        })
+        self.request.return_value = {'data': {'organization_id': 'old'}}
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(self.change())
+        self.assertEqual(self.settings._telnyx_binding_state(), 'ready')
+        self.assertEqual(self.settings.telnyx_api_key, self.key)
+        self.assertTrue(self.settings.telnyx_verify_requests)
+        self.assertTrue(self.settings.telnyx_verify_documents)
+        self.assertFalse(self.settings.telnyx_verify_profile)
+
     def test_wizard_sync_archives_a_ported_number_even_for_key_rotation(self):
         numbers = self.env['connect.telnyx.number'].with_context(telnyx_switch_account=True)
         ported = numbers.create({'phone_number': '+15550000003', 'sid': 'old-ported',

@@ -202,6 +202,22 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(replacement.line_ids.reserved_phone, self.phone)
         self.assertFalse(replacement.line_ids.number_id)
 
+    def test_release_of_imported_special_before_line_setup(self):
+        order, data = self.special(1)
+        self.assertTrue(order._apply_result(data))
+        order.action_collect_special()
+        self.assertEqual(order.line_ids.carrier_status, 'success')
+        self.assertFalse(order.line_ids.number_id)
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.inventory = [dict(self.remote, id='new-did')]
+        order.line_ids.action_setup()
+        self.assertEqual(order.line_ids.number_id, self.number)
+        self.assertTrue(order.line_ids.number_id.released_at)
+        self.assertFalse(self.did.search([('phone_number', '=', self.phone)]))
+
     def test_lost_release_requires_distinct_checks(self):
         order = self.release()
         self.assertTrue(order._claim())

@@ -213,12 +213,13 @@ class User(models.Model):
                     'Set this user as Manager or allow all users to choose the assistant.'
                 ))
 
+    def _telnyx_can_ring(self, company):
+        return (self.active and self.user.active and not self.user.share
+                and (not company or company in self.sudo().user.company_ids))
+
     def _telnyx_eligible_for_call(self, call):
         company = call._telnyx_route_company()
-        if not company:
-            return self
-        return self.filtered(lambda agent: agent.active and agent.user.active and not agent.user.share
-                             and company in agent.sudo().user.company_ids)
+        return self.filtered(lambda agent: agent._telnyx_can_ring(company))
 
     def _telnyx_get_fallback_assistant(self):
         self.ensure_one()
@@ -317,6 +318,7 @@ class User(models.Model):
             return self.browse()
         username = match.group(1)
         primary = self.search([
+            ('active', '=', True), ('user.active', '=', True), ('user.share', '=', False),
             '|',
             '&', ('telnyx_sip_enabled', '=', True),
                  ('telnyx_sip_username', '=', username),
@@ -352,6 +354,8 @@ class User(models.Model):
 
     def _telnyx_usernames(self, channel, company=None):
         self.ensure_one()
+        if not self._telnyx_can_ring(company):
+            return []
         result = []
         if self[f'telnyx_{channel}_enabled'] and self[f'telnyx_{channel}_username']:
             result.append(self[f'telnyx_{channel}_username'])

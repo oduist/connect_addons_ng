@@ -209,6 +209,12 @@ the deletion. Two complete absence checks at least a minute apart are
 required to resolve an uncertain release. Keep the archived row for history.
 Confirmed release also frees the number for a future purchase when account
 sync imported it before you selected **Set up**.
+The fulfilled special request stays with the released number. If you buy
+the same digits again, use the new assignment for setup and reputation checks.
+
+Before porting a number to an employee, check that the Connect employee and
+the internal Odoo login are active and have access to the routing company.
+An archived employee or login cannot receive calls even on an unscoped route.
 
 ### Companies and transfers
 

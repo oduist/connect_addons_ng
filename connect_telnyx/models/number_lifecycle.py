@@ -201,12 +201,13 @@ class OrderLifecycle(models.Model):
         lines = self.env[LINE].sudo().with_context(telnyx_order_internal=INTERNAL)
         lines.search([('number_id', '=', number.id), ('reserved_phone', '!=', False)]).write({
             'reserved_phone': False})
-        # Account sync can import a purchase before anyone clicks Set up.
-        # Keep that line on the released DID so a later purchase starts clean.
+        # Sync may import a DID before setup. Special requests receive the
+        # digits only at fulfillment, so their lines have no reservation.
         lines.search([
-            ('reserved_phone', '=', number.phone_number), ('number_id', '=', False),
-            ('carrier_status', '=', 'success'), ('order_id.mode', '=', 'purchase'),
-            ('order_id.customer_account', '=', self.customer_account),
+            ('phone', '=', number.phone_number), ('number_id', '=', False),
+            ('carrier_status', '=', 'success'), ('order_id.customer_account', '=', self.customer_account),
+            '|', ('order_id.mode', '=', 'special'),
+            '&', ('order_id.mode', '=', 'purchase'), ('reserved_phone', '=', number.phone_number),
         ]).write({'number_id': number.id, 'reserved_phone': False})
         self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'carrier_status': 'deleted'})
         cid = self.env[CALLER].sudo().search([('number', '=', number.phone_number), ('sid', '=', self.carrier_id)])

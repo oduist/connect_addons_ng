@@ -98,6 +98,16 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(self.call.telnyx_photo_status, 'pending')
         self.assertEqual(other.telnyx_photo_status, 'waiting')
 
+    def test_failed_dial_does_not_discard_photos_on_the_live_caller_line(self):
+        self.offer()
+        self.call.channels.write({'status': 'in-progress', 'technical_direction': 'inbound'})
+        self.call._on_telnyx_call_status({
+            'CallSid': 'busy-employee', 'ParentCallSid': self.call.telnyx_call_sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'busy',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.signed._receive_telnyx_photos(self.payload)
+        self.assertEqual(self.call.telnyx_photo_status, 'pending')
+
     def test_download_after_hangup_stores_only_private_files(self):
         self.offer()
         self.signed._receive_telnyx_photos(self.payload)

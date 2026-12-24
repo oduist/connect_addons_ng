@@ -154,11 +154,12 @@ class Assistant(models.Model):
         assistant = self.sudo()
         if not assistant.active or not assistant.booking_enabled or not isinstance(payload, dict):
             return {'ok': False, 'error': 'booking_unavailable'}
-        call = self.env['connect.call'].sudo()._telnyx_call_for_sid(call_control_id)
+        call = assistant._voice_tool_call(call_control_id)
         company = assistant.booking_company
         if (not call or call.direction != 'incoming' or call.telnyx_ai_assistant != assistant
                 or call._telnyx_route_company() != company or not E164.fullmatch(call.caller or '')
-                or call.status in ('completed', 'failed', 'no-answer', 'busy', 'canceled')):
+                or (call.telnyx_call_sid and call.telnyx_call_sid != call_control_id)
+                or not call._telnyx_ai_line_active()):
             return {'ok': False, 'error': 'call_not_found'}
         try:
             with self.env.cr.savepoint():
@@ -170,8 +171,14 @@ class Assistant(models.Model):
             return {'ok': False, 'error': 'booking_unavailable'}
 
     def _handle_booking(self, action, data, call):
-        user, schedule, company, minutes = self._booking_config()
-        tz = schedule._get_tz()
+        if action == 'cancel_appointment':
+            # Releasing an existing reservation does not require an available organizer.
+            company = self.booking_company
+            if not company or not company.active:
+                return {'ok': False, 'error': 'booking_unavailable'}
+        else:
+            user, schedule, company, minutes = self._booking_config()
+            tz = schedule._get_tz()
         bookings = self.env[BOOKING]
         if action == 'find_booking_slots':
             day = date.fromisoformat(data.get('date', ''))

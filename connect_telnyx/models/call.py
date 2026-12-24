@@ -166,6 +166,15 @@ class Call(models.Model):
         # A shared contact's chatter does not enforce the call's company rule.
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
 
+    def register_call_post_message(self, obj, **kwargs):
+        previous = self.env.context.get('telnyx_prior_missed_partners')
+        if previous and obj == self and kwargs.get('partner_ids'):
+            recipients = [key for key in kwargs['partner_ids'] if key not in previous]
+            if not recipients:
+                return
+            kwargs['partner_ids'] = recipients
+        return super().register_call_post_message(obj, **kwargs)
+
     @api.model
     @api.private
     def telnyx_on_call_action(self, params):
@@ -324,15 +333,26 @@ class Call(models.Model):
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False
+        repeat_initiated = channel.env.context.get('telnyx_repeat_initiated')
         if channel.env.context.get('telnyx_replay'):
             return channel.call.id
-        if channel.parent_sid and not channel.parent_channel and not channel.call:
+        if channel.parent_channel and not channel.parent_channel.call:
+            channel.parent_channel._telnyx_link_callback()
+        if channel.parent_sid and not channel.parent_channel.call and not channel.call:
             # A Dial callback can arrive before the application's own event.
             # Attach the child once the parent appears. Do not invent a second call.
             return False
 
         # Core call processing
         self, channel = self._telnyx_company_event(channel, byon_company=byon_company)
+        # A queue can report each failed device for the first time after
+        # hangup. Core already notified the users on the closed legs.
+        prior = channel.parent_channel.call
+        if (prior and not channel.call and prior.direction == 'incoming'
+                and channel.status in CALL_END_STATUSES and channel.status != 'completed'
+                and prior.status in CALL_END_STATUSES and prior.status != 'completed'
+                and prior.called_users and all(leg.status in CALL_END_STATUSES for leg in prior.channels)):
+            channel = channel.with_context(telnyx_prior_missed_partners=tuple(prior.called_users.partner_id.ids))
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
@@ -342,7 +362,7 @@ class Call(models.Model):
             if channel.call.telnyx_call_sid != channel.sid:
                 channel.call.telnyx_call_sid = channel.sid
             waiting = self.env['connect.channel'].search([
-                ('parent_sid', '=', channel.sid), ('parent_channel', '=', False),
+                ('parent_sid', '=', channel.sid), ('parent_channel', 'in', [False, channel.id]),
                 ('call', '=', False), ('id', '!=', channel.id)], order='id')
             for child in waiting:
                 child.parent_channel = channel
@@ -375,7 +395,8 @@ class Call(models.Model):
         # Desktop notification for incoming SIP calls
         if (channel.call
                 and channel.call.direction == 'incoming'
-                and params.get('CallStatus') == 'initiated'
+                and params.get('CallStatus') == 'initiated' and not repeat_initiated
+                and channel.parent_channel.status not in CALL_END_STATUSES
                 and params.get('To', '').startswith('sip:') and channel.called_user
                 and not channel.call.channels.filtered(
                     lambda ch: ch.id < channel.id and ch.called_user == channel.called_user

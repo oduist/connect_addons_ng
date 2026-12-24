@@ -41,6 +41,9 @@ This clears old routing and credentials in Odoo and leaves the old Telnyx
 account untouched. Odoo keeps calls, messages, voicemails, summaries and
 saved audio. Audio stored only on the old account stops playing in Odoo.
 Reauthorization turns off automatic sync and paid operations.
+If document verification is required, it stays required. After
+reauthorization, select the Verify profile again and check the delivery
+channel before resuming verification.
 
 Before switching, finish or cancel open number orders, disconnect active
 assistant messaging profiles and resolve active tests or rollouts. Scheduled

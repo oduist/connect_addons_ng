@@ -92,7 +92,9 @@ clears extension fallbacks and removes assistant configuration dependents
 before deleting their targets. A partial order is final once it has no
 next check. Reset frees local phone locks on successful purchases but
 preserves temporary reservations. Reject a failed identity lookup before
-generating the preview.
+generating the preview. Authorize the new installation binding before
+validating Verify settings. Reauthorization clears the Verify profile
+while retaining the document verification requirement.
 
 Assistant creation, updates and voice retries set
 `telephony_settings.default_texml_app_id` to the Number Calls application.
@@ -100,6 +102,12 @@ Account sync repairs that application before publishing assistants, including
 when the number inventory is empty.
 
 ### ai_assistant.py — `connect.telnyx.ai_assistant`
+
+For knowledge, briefings, service photos and the Calendar and Sale bridges,
+`_telnyx_ai_line_active` distinguishes a failed child Dial from a hangup.
+A failed aggregate result requires a matching failed child, a unique live
+root with the current call SID and no answering employee. Each tool still
+checks its own assignment and conversation state.
 
 Manages Telnyx Voice AI Assistants through the v2 API. Odoo is authoritative:
 account sync pushes local assistants and ignores unknown Telnyx assistants;
@@ -673,6 +681,12 @@ User callflow constraints process all records in a batch.
 
 ### number.py - `connect.telnyx.number`
 
+Exclude inactive employees and inactive or shared logins from SIP routing
+and employee port readiness, even on routes without a company. Enforce
+company membership when the route has a company. Release links successful
+unassigned special order lines for the same account and number to the
+retired DID. Reputation checks disregard retired assignments after repurchase.
+
 Same shape as the Twilio number minus per-number webhook URLs: Telnyx
 numbers are attached to the **number-routing TeXML app** (`Number Calls`,
 `get_number_app()`, `phone_numbers.update(connection_id=…)`) and, when the
@@ -687,6 +701,13 @@ of an employee. The public lookup returns records with the caller's own
 rights. WhatsApp voice uses `get_number_app(create_if_missing=False)` and
 requires an existing SID. SIP calls use the normalized Caller or From
 identity for both the personal outgoing number and recording preference.
+
+An early recording completion or child Dial can link a saved outbound
+click-to-call channel to its call before the first parent status. Use
+the recorded origin and capture policy without assigning a synthetic
+status or duration. Subsequent events reuse that call. Duplicate SIP
+initiation and initiation after parent hangup do not ring the desktop.
+Late failed queue legs notify only newly affected recipients.
 
 Inbound calls therefore arrive on that app's webhook
 (`/telnyx/webhook/texml/<app id>` → `route_call()`) and are dispatched by
@@ -1657,7 +1678,9 @@ row lock. Finish writes activity feedback and an optional assigned To Do
 using native Odoo methods. `connect.channel.telnyx_agenda_source` pins
 the server-resolved target on a callback, copied to the source fields and
 applicable installed bridge before number matching. Only administrators
-see the technical `connect.call.telnyx_agenda_ref`.
+see the technical `connect.call.telnyx_agenda_ref`. The creator's manual
+incoming busy and unanswered calls count as existing entries even without
+an answering user, subject to normal call visibility.
 
 `telnyx_log_call` creates an owned, clearly marked `telnyx_manual`
 conversation without channels or provider IDs. A manual entry may
@@ -1699,8 +1722,11 @@ keypad. Device selection and ringer mute flank the idle Call button.
 Active calls expose microphone mute separately from ringer mute. Favorites
 uses a null initial value until the first search returns.
 Contact search invalidates stale results on input, including paste.
-Enter uses the current single match or a numeric destination. A change
-of waiting line invalidates pending cross-tab commands. Closing the audio
+Enter prioritizes a numeric destination over a single substring match.
+The latest number card request supersedes earlier lookups. Recheck
+`telnyx_call_methods(True)` before dispatching a SIP callback and compare
+the current phone scope before obtaining a replacement browser token.
+A change of waiting line invalidates pending cross-tab commands. Closing the audio
 tab disconnects the background line first. The tray follows the phone's
 actual call state and opens the panel when another tab owns controls.
 The number catalog restores the last loaded country if coverage fails.
@@ -2621,6 +2647,11 @@ The message controller propagates verified webhook provenance to
 exact-ID appointment delivery notifications before shared ledger routing.
 
 ### Ordinary SMS profile (ADR-095)
+
+In the shared SMS composer's `numbers` mode, the Telnyx keypad recipient
+is the single normalized number in the current editable input. An empty,
+invalid or multiple recipient entry clears the destination and disables
+submission. Other providers retain the standard numbers handling.
 
 `connect.telnyx.sms.profile` is admin-only. Opening it for the first time
 reads the bound messaging profile and a paginated number inventory. Review

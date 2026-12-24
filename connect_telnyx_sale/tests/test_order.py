@@ -21,6 +21,50 @@ DENIED = {'ok': False, 'error': 'order_unavailable'}
 @tagged('post_install', '-at_install')
 class TestTelnyxOrderStatus(OrderCase):
 
+    def _missed_dial(self, call, root, duration=0):
+        call.telnyx_call_sid = root.sid
+        call._on_telnyx_call_status({
+            'CallSid': root.sid + '-missed', 'ParentCallSid': root.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer', 'CallDuration': duration,
+            'From': call.caller, 'To': 'sip:employee@example.test'})
+        self.assertEqual(call.status, 'no-answer')
+        self.assertEqual(root.status, 'in-progress')
+
+    def test_unanswered_dial_preserves_only_the_original_live_order_request(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertTrue(self.lookup()['ok'])
+        self.assertEqual(self.approve(), 'approved')
+        # A later duration correction must not reset approval or allow a second read.
+        self._missed_dial(self.call, self.leg, 1)
+        self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
+        self._missed_dial(self.call, self.leg, 2)
+        self.assertEqual(self.check(), DENIED)
+        self.leg.status = 'completed'
+        self.assertFalse(self.leg.telnyx_order_check)
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
+    def test_unanswered_dial_does_not_hide_a_second_live_caller(self):
+        other = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id})
+        root = self.env['connect.channel'].create({
+            'sid': 'other-live-caller', 'call': other.id, 'status': 'in-progress',
+            'technical_direction': 'inbound', 'caller': other.caller, 'called': other.called})
+        self._missed_dial(other, root)
+        self.assertEqual(self.check(), DENIED)
+        root.status = 'completed'
+        self.assertEqual(self.approve(), 'approved')
+
+    def test_unanswered_dial_does_not_authorize_an_old_sid(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'replacement-line'
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+        self.assertFalse(self.own._voice_panel())
+
     def test_customer_selects_one_order_and_one_read(self):
         self.assertFalse(self.own._voice_panel())
         first = self.check()

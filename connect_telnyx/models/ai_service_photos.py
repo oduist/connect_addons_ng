@@ -9,7 +9,6 @@ from PIL import Image, ImageOps
 import requests
 
 from odoo import api, fields, models, tools
-from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE
@@ -197,7 +196,7 @@ class Call(models.Model):
                 or not assistant.active or call.telnyx_ai_assistant != assistant
                 or not call.telnyx_ai_conversation_id or not call.telnyx_call_sid
                 or call.telnyx_ai_fallback_user or call.direction != 'incoming'
-                or (not previously_received and call.status in CALL_END_STATUSES)
+                or (not previously_received and not call._telnyx_ai_line_active())
                 or not PHONE.fullmatch(call.caller or '') or call.caller == call.called
                 or call.called != profile.mms_number_id.phone_number
                 or call._telnyx_route_company() != profile.company_id

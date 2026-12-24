@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Calendar',
-    'version': '19.0.1.1.4',
+    'version': '19.0.1.1.5',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Confirmed Telnyx assistant bookings on staff calendars',

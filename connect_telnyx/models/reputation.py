@@ -176,9 +176,11 @@ class CallerReputation(models.Model):
         if not us_line(self.number):
             raise UserError('Telnyx Number Reputation currently supports US numbers only.')
         settings._telnyx_check_binding()
-        assigned = self.env['connect.telnyx.number'].sudo().with_context(active_test=False).search([
-            ('phone_number', '=', self.number)], limit=2)
-        if assigned and (len(assigned) != 1 or not assigned.active
+        routes = self.env['connect.telnyx.number'].sudo().with_context(active_test=False).search([
+            ('phone_number', '=', self.number)])
+        # A released DID is history, not a second assignment after repurchase.
+        assigned = routes.filtered(lambda route: not route.released_at)
+        if routes and (len(assigned) != 1 or not assigned.active
                          or assigned.routing_company_id and assigned.routing_company_id != self.env.company):
             raise UserError('Select the company that owns this number and review duplicate or archived routes.')
         request_id = identifier(self.reputation_request) if self.reputation_request else False

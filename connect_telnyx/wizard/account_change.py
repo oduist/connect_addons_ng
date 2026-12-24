@@ -276,12 +276,14 @@ class TelnyxAccountChange(models.Model):
             settings.with_context(skip_protected_fields=True).write({
                 'telnyx_api_key': key, 'display_telnyx_api_key': '*' * len(key),
                 'telnyx_public_key': public, 'telnyx_account_sid': verified['target'],
-                'telnyx_verify_requests': True,
             })
             try:
                 plan = verified['plan']
                 if verified['switching'] or settings._telnyx_binding_state() != 'ready':
                     settings._telnyx_authorize_installation(plan)
+                # The document verification constraint checks the installation
+                # binding. Validate only after authorizing the replacement key.
+                settings.write({'telnyx_verify_requests': True})
                 reviewed = settings._telnyx_reviewed_settings(plan)
                 warnings = reviewed.with_context(telnyx_switch_account=True)._sync_telnyx_account()
             except Exception:

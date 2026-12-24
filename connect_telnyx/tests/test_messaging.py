@@ -49,6 +49,40 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                 draft.action_send_sms()
             send.assert_not_called()
 
+    def test_keypad_uses_the_edited_number_with_telnyx_as_message_provider(self):
+        wizard = self.env['sms.composer'].with_context(
+            default_composition_mode='numbers', default_numbers='+12025550144',
+        ).create({'body': 'From keypad'})
+        self.assertTrue(wizard.recipient_single_valid)
+        wizard.numbers = '+1 (202) 555-0145'
+        with patch.object(type(self.env['connect.message']), 'send') as send:
+            wizard.action_send_sms()
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[:2], ('+12025550145', wizard.body))
+            send.reset_mock()
+            for value in (False, '   ', '+12', 'invalid', '+12025550144,+12025550145',
+                          '+12025550144,', '+12025550144 +12025550145', '+12025550144 ext 15'):
+                wizard.numbers = value
+                self.assertFalse(wizard.sanitized_numbers, value)
+                self.assertFalse(wizard.recipient_single_valid)
+                with self.assertRaises(UserError):
+                    wizard.action_send_sms()
+            send.assert_not_called()
+            wizard.numbers = '+12025550146'
+            self.assertTrue(wizard.recipient_single_valid)
+            wizard.action_send_sms()
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0], '+12025550146')
+
+    def test_keypad_preserves_other_providers_number_list(self):
+        numbers = '+12025550144,+12025550145'
+        with patch.object(type(self.settings), '_get_message_provider', return_value='twilio'):
+            wizard = self.env['sms.composer'].create({
+                'composition_mode': 'numbers', 'numbers': numbers, 'body': 'Other provider'})
+            self.assertFalse(wizard.telnyx_can_attach)
+            self.assertEqual(wizard.sanitized_numbers, numbers)
+            self.assertFalse(wizard.recipient_single_valid)
+
     def test_provider_change_cannot_submit_an_attachment_or_pool_draft_as_text(self):
         wizard = self.env['sms.composer'].create({'body': 'Sensitive draft', 'composition_mode': 'numbers'})
         pdf = self.env['ir.attachment'].sudo().create({
