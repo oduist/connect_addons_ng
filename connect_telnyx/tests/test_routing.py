@@ -1069,6 +1069,11 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
     """Telnyx answers 403 to sip:<credential>@sip.telnyx.com until the
     connection allows SIP URI calling."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('telnyx_outbound_voice_profile_id', 'sip-voice')
+
     def _client(self, captured):
         class Connections:
             @staticmethod
@@ -1110,6 +1115,7 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
         domain.application.with_context(skip_telnyx_sync=True).write(
             {'sid': 'app-sid'})
         domain.create_telnyx_domain(self._client(captured))
+        self.assertEqual(captured['create']['outbound'], {'outbound_voice_profile_id': 'sip-voice'})
         self.assertEqual(
             captured['create'].get('sip_uri_calling_preference'), 'internal')
 
@@ -1118,5 +1124,6 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
         self.domain.application.with_context(skip_telnyx_sync=True).write(
             {'sid': 'app-sid'})
         self.domain.update_telnyx_domain(self._client(captured))
+        self.assertEqual(captured['update']['outbound'], {'outbound_voice_profile_id': 'sip-voice'})
         self.assertEqual(
             captured['update'].get('sip_uri_calling_preference'), 'internal')

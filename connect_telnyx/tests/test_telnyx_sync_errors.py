@@ -33,6 +33,8 @@ class TestTelnyxSyncErrors(TransactionCase):
         cls.Settings = cls.env['connect.settings']
         # telnyx_sync() guards on a set API key and a secure api_url.
         cls.Settings.set_param('telnyx_api_key', 'KEYtest')
+        cls.Settings.set_param('telnyx_account_sid', False)
+        cls.Settings.set_param('telnyx_outbound_voice_profile_id', False)
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect.api_url', 'https://example.odoo.com')
         cls.env['ir.config_parameter'].sudo().set_param(
@@ -40,11 +42,18 @@ class TestTelnyxSyncErrors(TransactionCase):
 
     def setUp(self):
         super().setUp()
-        # The account and outbound profile are resolved before messaging sync.
-        self.startPatcher(patch.object(type(self.Settings), '_ensure_telnyx_account_sid', return_value='test'))
-        self.startPatcher(patch.object(type(self.Settings), '_ensure_telnyx_outbound_voice_profile',
-                                       return_value='test-profile'))
-        self.startPatcher(patch.object(type(self.Settings), '_check_telnyx_outbound_destinations', return_value=True))
+        # Account discovery precedes the sync step whose failure we exercise.
+        responses = {
+            'whoami': {'organization_id': 'test-org'},
+            'outbound_voice_profiles': [{'id': 'voice-test', 'enabled': True}],
+            'outbound_voice_profiles/voice-test': {'whitelisted_destinations': []},
+        }
+
+        def discovery(method, path, **kwargs):
+            self.assertEqual(method, 'GET')
+            return {'data': responses[path]}
+
+        self.startPatcher(patch.object(Settings, '_telnyx_api_request', side_effect=discovery))
 
     def test_not_authorized_maps_to_friendly_error(self):
         # A 403 raised anywhere in the sync (here: the first sub-step) must
@@ -124,6 +133,8 @@ class TestTelnyxSyncErrors(TransactionCase):
 
             self.Settings.telnyx_sync()
 
+        self.assertEqual(self.Settings.get_param('telnyx_account_sid'), 'test-org')
+        self.assertEqual(self.Settings.get_param('telnyx_outbound_voice_profile_id'), 'voice-test')
         self.assertFalse(self.env['connect.telnyx.whatsapp_sender'].search(
             [('number', '=', '+12025550129')]))
         warning_call = next(

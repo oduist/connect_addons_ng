@@ -12,3 +12,4 @@ from . import test_voiceml_client
 from . import test_webhook_signature
 from . import test_inbound_message_routing
 from . import test_messaging
+from . import test_exten_destination
