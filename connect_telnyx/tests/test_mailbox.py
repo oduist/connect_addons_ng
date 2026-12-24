@@ -228,6 +228,17 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.shared.action_disable_phone()
         self.assertFalse(self.shared.phone_enabled)
 
+    def test_long_mailbox_dial_code_requests_pin(self):
+        self.shared.write({'phone_pin': '020304'})
+        self.call.caller_pbx_user = self.first
+        request = {'CallSid': self.channel.sid, 'Direction': 'inbound',
+                   'From': 'sip:%s@sip.telnyx.com' % self.first.telnyx_client_username}
+        model = self.signed(self.boxes)
+        for size in (16, 18):
+            self.ext.number = '8' * size
+            self.call.telnyx_vm_session = False
+            self.assertIn('Gather', model._mailbox_dial_code('*98*' + self.ext.number, self.domain.subdomain, request))
+
     def test_phone_checks_membership_and_session_expiry(self):
         self.shared.write({'phone_pin': '020304'})
         self.call.caller_pbx_user = self.first

@@ -3071,3 +3071,14 @@ outgoing Telnyx SMS explicitly. An unmarked SMS without a profile, tracker or
 exclusion record cannot identify an old conversation. A failed chat requires
 its own composer, including after provider changes. Singular and plural carrier
 errors both prevent confirmation of messaging responses.
+
+### Routing and reconciliation
+
+- Preserve the caller's source card after device selection and number normalisation.
+  Internal calls cannot select unrelated contacts. Limit directory results after filtering.
+- Keep the parent recording scope across retries and accept confirmed recording downloads only.
+  Replaying an exit must preserve the fallback without duplicating missed attempts.
+  Never offer a queue call back to its originator or route archived local numbers externally.
+- Keep assistant assignments during inventory sync. Pending ports block account changes.
+  Reconcile a missing rollout against the verified account. Reject ambiguous provider
+  responses and reused message identifiers before recording success.

@@ -45,7 +45,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             if captured.get('early'):
                 self.env['connect.call']._on_telnyx_call_status({
                     'CallSid': sid, 'Direction': 'outbound-api', 'From': payload['From'],
-                    'To': payload['To'], 'CallStatus': 'initiated'})
+                    'To': captured.get('early_to', payload['To']), 'CallStatus': 'initiated'})
             return {'sid': sid, 'status': 'queued'}
 
         with patch.object(Settings, 'get_telnyx_client', autospec=True,
@@ -73,6 +73,11 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                 'RecordingDuration': '10'})
         self.assertEqual(recordings.search([('sid', '=', 'early-record')]).channel, leg)
 
+    def test_early_status_rejects_another_phone(self):
+        captured = {'early': True, 'early_to': 'other@sip.telnyx.com'}
+        with self.assertRaisesRegex(UserError, 'Conflicting Telnyx call ID'), self.env.cr.savepoint():
+            self._originate(captured)
+
     def test_concurrent_callback_wins_the_unique_sid_during_rpc(self):
         if release.version_info[0] < 19:
             self.skipTest('Requires the Odoo 19 retry signal')
@@ -84,7 +89,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             event = api.Environment(callback_cr, self.env.uid, {})
             event['connect.call']._on_telnyx_call_status({
                 'CallSid': 'racing-leg', 'Direction': 'outbound-api', 'From': '+15550001234',
-                'To': self.caller._telnyx_credential_uri(self.caller.telnyx_client_username),
+                'To': self.caller._telnyx_credential_uri(self.caller.telnyx_client_username).removeprefix('sip:'),
                 'CallStatus': 'initiated'})
             callback_cr.commit()
 
@@ -163,6 +168,42 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         with self.assertRaisesRegex(ValidationError, 'Save the source record'):
             self._originate(captured, number='0456998877', res_model='hr.applicant', res_id=False)
         self.assertFalse(captured)
+
+    def test_selected_and_default_phones_register_once_on_source_document(self):
+        self.env.company.country_id = self.env.ref('base.dk')
+        self.settings.set_param('telnyx_fetch_call_prices', False)
+        self.caller.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'origin-sip'})
+        if 'hr.applicant' in self.env:
+            self._grant_group(self.caller.user, 'hr_recruitment.group_hr_recruitment_user')
+            source = self.env['hr.applicant'].create({'partner_name': 'DK applicant', 'partner_phone': '32123456'})
+        elif 'crm.lead' in self.env:
+            self._grant_group(self.caller.user, 'sales_team.group_sale_salesman_all_leads')
+            source = self.env['crm.lead'].create({
+                'name': 'DK lead', 'phone': '32123456', 'country_id': self.env.ref('base.dk').id,
+                'user_id': self.caller.user.id})
+        else:
+            source = self.env['res.partner'].create({'name': 'DK contact', 'country_id': self.env.ref('base.dk').id})
+        settings = self.settings.with_user(self.caller.user)
+        for method, number in (('sip', '+4532123456'), ('client', '+4532123456'),
+                               (None, '32123456'), (None, '+4532123456')):
+            sid = f'origin-{method}-{number}'
+            before = source.message_ids
+            with patch.object(Settings, 'get_telnyx_client', return_value=object()), patch.object(
+                    Settings, '_telnyx_api_request', return_value={'sid': sid}) as api:
+                if method:
+                    settings.telnyx_originate_selected(number, source._name, source.id, telnyx_method=method)
+                else:
+                    settings.originate_call(number, source._name, source.id)
+            self.assertFalse(self.caller.sudo()._pop_originate_origin('+4532123457'))
+            payload = api.call_args.kwargs['payload']
+            self.env['connect.call']._on_telnyx_call_status({
+                'CallSid': sid, 'Direction': 'outbound-api', 'From': payload['From'], 'To': payload['To'],
+                'CallStatus': 'completed', 'CallDuration': '10'})
+            call = self.env['connect.channel'].search([('sid', '=', sid)]).call
+            self.assertEqual(call.called, '+4532123456')
+            self.assertEqual(call.origin_ref, source)
+            self.assertEqual(len((source.message_ids - before).filtered(lambda m: 'outgoing call at' in m.body)), 1)
 
     def test_national_number_on_other_documents_uses_native_country_fallback(self):
         self.env.company.country_id = self.env.ref('base.be')
@@ -253,6 +294,15 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         with self.assertRaisesRegex(ValidationError, 'Dial this employee'):
             self._originate(captured, number='8458', telnyx_method='sip')
         self.assertFalse(captured)
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Overflow', 'direct_agents': [(4, self.caller.id)]})
+        ext = self.env['connect.telnyx.exten'].create({'number': '8460', 'dst': f'{queue._name},{queue.id}'})
+        for values in ({'telnyx_busy_action': 'backup', 'telnyx_backup_number': '+12025550130'},
+                       {'telnyx_busy_action': 'extension', 'telnyx_busy_exten': ext.id}):
+            target.write(values)
+            with self.assertRaisesRegex(ValidationError, 'Dial this employee'):
+                self._originate(captured, number='8458', telnyx_method='sip')
+            self.assertFalse(captured)
         target.with_context(no_telnyx_create=True).write({
             'telnyx_dnd_until': False, 'telnyx_sip_enabled': True, 'telnyx_sip_username': 'second-device',
             'telnyx_ring_strategy': 'sequence'})

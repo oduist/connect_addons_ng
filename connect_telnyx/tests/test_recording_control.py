@@ -57,6 +57,17 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             self.registry.enter_test_mode(self.env.cr)
             self.addCleanup(self.registry.leave_test_mode)
 
+    def test_customer_form_keeps_own_call_after_hangup(self):
+        users = self.env['connect.user']
+        identity = {'channel_sid': self.leg.sid}
+        self.assertFalse(users.with_user(self.other.user).telnyx_contact_call(identity))
+        call_id = users.with_user(self.actor.user).telnyx_contact_call(identity)
+        self.assertEqual(call_id, self.call.id)
+        self.leg.status = 'completed'
+        customer = self.env['res.partner'].with_context(connect_call_id=call_id).create({
+            'name': 'New customer', 'phone': self.call.caller})
+        self.assertEqual(self.call.partner, customer)
+
     def test_network_data_opt_in_reports_only_own_leg_once(self):
         key = {'channel_sid': self.leg.sid}
         data = {'samples': 10, 'received': 980, 'lost': 20, 'rtt': 54, 'jitter': 5}

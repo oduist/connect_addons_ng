@@ -133,11 +133,12 @@ class EmployeeCall(models.Model):
             [('is_default', '=', True)], limit=1)
         if (not employee.telnyx_external_transfer or not account or not caller or not E164.fullmatch(phone or '')
                 or phone in (caller.number, self.caller, self.called)
-                or self.env['connect.telnyx.number'].search_count([('phone_number', '=', phone)])):
+                or self.env['connect.telnyx.number']._is_local_destination(phone)):
             return DENIED
         response = VoiceResponse()
         dial = Dial(callerId=caller.number, timeout=30, timeLimit=settings.get_param('call_duration_limit'),
-                    **settings._telnyx_dial_recording(employee.record_calls))
+                    **settings._telnyx_dial_recording(
+                        employee.record_calls, parent=self.channels.filtered(lambda leg: leg.sid == data['root'])[:1]))
         dial.number(phone, statusCallbackEvent='initiated answered completed',
                     statusCallback=callback_url(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
         response.append(dial)

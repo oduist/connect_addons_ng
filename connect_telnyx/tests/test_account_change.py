@@ -273,6 +273,26 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(ported.sid)
         self.assertEqual(ported.texml, app)
 
+    def test_outstanding_port_blocks_account_switch_but_allows_key_rotation(self):
+        case = self.env['connect.telnyx.port'].create({'phone': '+15550000046'})
+        case._update(account='old', pending='draft')
+        with self.assertRaisesRegex(ValidationError, 'outstanding number ports'):
+            self.change()
+        case._update(carrier_id='port-case', state='draft', pending='submit')
+        with self.assertRaisesRegex(ValidationError, 'outstanding number ports'):
+            self.change()
+        self.request.return_value = {'data': {'organization_id': 'old'}}
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(self.change())
+        self.assertEqual(self.settings.telnyx_api_key, self.key)
+        self.assertEqual(case.pending, 'submit')
+        self.request.return_value = {'data': {'organization_id': 'new'}}
+        case._update(state='in-process', pending=False)
+        with self.assertRaisesRegex(ValidationError, 'outstanding number ports'):
+            self.change()
+        case._update(state='ported')
+        self.assertTrue(self.change()['switching'])
+
     def test_only_settled_partial_orders_allow_switching(self):
         order = self.env[ORDER]._new_order('purchase', 'US', 'local', 2, {})
         order._change(state='partial', next_check=order.quoted_until)

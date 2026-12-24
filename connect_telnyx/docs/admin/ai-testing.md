@@ -182,3 +182,7 @@ An uncertain cancellation is checked by its existing ID. An absent
 event after cancellation is recorded as canceled. If you cannot confirm
 the outcome, keep the event on hold. Never duplicate a request to retry
 an ambiguous submission.
+
+If stopping a rollout loses its response, repeat the stop action. Connect can clear
+the local rollout after the provider confirms absence on the verified account.
+Permission errors, ambiguous responses and a different deployment require review.

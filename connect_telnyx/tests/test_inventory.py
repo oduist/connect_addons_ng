@@ -122,6 +122,37 @@ class TestTelnyxInventory(TelnyxTestCommon):
                     self.settings.telnyx_confirm_sync(when, signature, 'apply')
             sync.assert_not_called()
 
+    def test_messaging_inventory_alone_can_reserve_an_assistant_number(self):
+        self.remote['messaging_profiles'].append({'id': 'assistant', 'ai_assistant_id': 'bot'})
+        item = self.remote['phone_numbers/messaging'][0]
+        item.update(messaging_profile_id='assistant', features={'sms': {'domestic_two_way': True}})
+        self.settings.set_param('telnyx_messaging_profile_id', 'profile')
+        client = Mock()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client), \
+                patch.object(type(self.numbers), 'get_number_app', return_value=SimpleNamespace(sid='voice')):
+            plan = self.settings._telnyx_sync_snapshot()
+            row = next(r for r in plan['rows'] if r['id'] == 'first')
+            self.assertEqual((row['profile'], row['messaging'], row['next_profile']), ('assistant',) * 3)
+            self.settings._telnyx_reviewed_settings(plan).env['connect.telnyx.number'].sync()
+            self.remote['phone_numbers'][0]['messaging_profile_id'] = 'profile'
+            with self.assertRaisesRegex(ValidationError, 'Conflicting'):
+                self.settings._telnyx_sync_snapshot()
+            client.phone_numbers.messaging.update.assert_not_called()
+
+    def test_new_assistant_assignment_after_review_stops_sync(self):
+        item = self.remote['phone_numbers/messaging'][0]
+        item['features']['sms'] = {'domestic_two_way': True}
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            plan = self.settings._telnyx_sync_snapshot()
+            numbers = self.settings._telnyx_reviewed_settings(plan).env['connect.telnyx.number']
+            self.remote['messaging_profiles'].append({'id': 'assistant', 'ai_assistant_id': 'bot'})
+            item['messaging_profile_id'] = 'assistant'
+            with self.assertRaisesRegex(ValidationError, 'routing changed'):
+                numbers.sync()
+            update.assert_not_called()
+
     def test_sync_excludes_assistant_profiles_even_with_matching_name(self):
         self.settings.set_param('telnyx_messaging_profile_id', False)
         ai = {'id': 'assistant', 'name': 'Odoo Connect', 'ai_assistant_id': 'agent'}

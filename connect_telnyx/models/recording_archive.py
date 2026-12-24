@@ -11,6 +11,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from . import gcs
+from .utils import has_errors
 
 _logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
@@ -162,13 +163,13 @@ class ArchiveRecording(models.Model):
             raise UserError('Recording does not match the call.')
         result = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings/' + quote(self.telnyx_recording_id, safe=''), timeout=12)
-        item = result.get('data') or {}
-        if (item.get('status') != 'completed' or item.get('id') != self.telnyx_recording_id
+        item = result.get('data') if not has_errors(result) else None
+        if (not isinstance(item, dict) or item.get('status') != 'completed' or item.get('id') != self.telnyx_recording_id
                 or item.get('call_control_id') != self.channel.sid):
             raise UserError('Telnyx did not confirm the recording and channel.')
-        urls = item.get('download_urls') or {}
-        url = urls.get('mp3') or urls.get('wav') or ''
-        if urlsplit(url).scheme != 'https':
+        urls = item.get('download_urls')
+        url = (urls.get('mp3') or urls.get('wav')) if not has_errors(urls) else None
+        if not isinstance(url, str) or urlsplit(url).scheme != 'https':
             raise UserError('No secure provider download available.')
         data = bytearray()
         with requests.get(url, timeout=25, stream=True, allow_redirects=False) as response:

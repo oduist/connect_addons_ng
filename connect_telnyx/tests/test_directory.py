@@ -56,17 +56,68 @@ class TestTelnyxDirectory(TelnyxTestCommon):
 
     def test_long_destination_uses_exact_then_pattern_then_international(self):
         dial = self.directory.telnyx_dial_destination
+        mobile = self.directory.telnyx_mobile_dial_allowed
         extensions = self.env['connect.telnyx.exten']
+        self.assertTrue(mobile('12025550144'))
         self.assertEqual(dial('0012025550144'), '+12025550144')
         extensions.create({'number': '0012025550144'})
+        self.assertFalse(mobile('0012025550144'))
         self.assertEqual(dial('0012025550144'), '0012025550144')
         extensions.create({'number': '120255501[0-9]{2}'})
+        self.assertFalse(mobile('12025550144'))
         self.assertEqual(dial('12025550144'), '12025550144')
         self.assertEqual(self.directory.telnyx_normal_number('12025550144', 'GB'), '12025550144')
         extensions.create({'number': '1202555014[0-9]'})
         with self.assertRaises(ValidationError):
             dial('12025550144')
         self.assertEqual(self.directory.telnyx_normal_number('+12025550144'), '+12025550144')
+
+    def test_same_digits_are_separate_internal_and_external_destinations(self):
+        digits = '12025550144'
+        self.peer.telnyx_exten.number = digits
+        external = self.env['res.partner'].create({'name': 'Outside', 'phone': '+' + digits})
+        self.assertEqual(self.directory.telnyx_caller(digits)['employee']['id'], self.peer.id)
+        self.assertEqual(self.directory.telnyx_caller('+' + digits)['partner']['id'], external.id)
+        inside = self.directory.telnyx_log_call(digits, 'outgoing', 'completed', 5, 'Internal')
+        outside = self.directory.telnyx_log_call('+' + digits, 'outgoing', 'completed', 5, 'External')
+        self.assertFalse(self.env['connect.call'].browse(inside).partner)
+        self.assertEqual(self.env['connect.call'].browse(outside).partner, external)
+        card = self.directory.telnyx_number_card(digits)
+        self.assertFalse(card['partner'])
+        self.assertFalse(card['create'])
+        self.assertEqual([r['id'] for r in card['recent']], [inside])
+        card = self.directory.telnyx_number_card('+' + digits)
+        self.assertEqual(card['partner']['id'], external.id)
+        self.assertEqual([r['id'] for r in card['recent']], [outside])
+
+    def test_directory_follows_pattern_and_full_length_routes(self):
+        self.peer.telnyx_exten.number = '829[0-9]'
+        extensions = self.env['connect.telnyx.exten']
+        extensions.create({'number': '8' * 18})
+        short, long = self.env['res.partner'].create([
+            {'name': 'Directory desk A', 'phone': '8296'},
+            {'name': 'Directory desk B', 'phone': '8' * 18}])
+
+        def matches(query):
+            return {r['id']: r['phone_sanitized'] for r in self.directory.telnyx_directory(query)['partners']}
+
+        for partner in (short, long):
+            for query in ('Directory desk', partner.phone):
+                self.assertEqual(matches(query).get(partner.id), partner.phone)
+        extensions.create({'number': '829[56]'})
+        self.assertNotIn(short.id, matches('Directory desk'))
+
+    def test_internal_webhook_does_not_promote_global_contact_match(self):
+        self.peer.telnyx_exten.number = '12025550144'
+        external = self.env['res.partner'].create({'name': 'Outside', 'phone': '+12025550144'})
+        channels = self.env['connect.channel']
+        for company_id in (False, self.env.company.id):
+            root = channels.create({
+                'sid': f'directory-{company_id}', 'technical_direction': 'inbound',
+                'called': 'sip:12025550144@test-connect.sip.telnyx.com', 'caller_pbx_user': self.operator.id,
+                'partner': external.id, 'telnyx_origin_company_id': company_id})
+            self.env['connect.call']._telnyx_company_event(root)
+            self.assertFalse(root.partner)
 
     def test_internal_contact_requires_a_visible_extension(self):
         office, invalid = self.env['res.partner'].create([

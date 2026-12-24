@@ -14,6 +14,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .ai_messaging import ADMIN, PROFILE
 from .ai_results import IDENTIFIER
 from .message import matches_text_receipt, text_target
+from .utils import has_errors
 
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -230,9 +231,11 @@ class Call(models.Model):
 
     def _photo_ledger(self, sid, count, *, incoming, status='sent', profile=False):
         message = self.env['connect.message'].sudo()
-        if message.search_count([('message_sid', '=', sid)], limit=1):
-            return
-        message.create({
+        try:
+            message._check_new_receipt(sid)
+        except ValidationError:
+            return False
+        return message.create({
             'message_sid': sid, 'message_type': 'mms', 'num_media': count,
             'from_number': self.caller if incoming else self.called,
             'to_number': self.called if incoming else self.caller,
@@ -261,14 +264,15 @@ class Call(models.Model):
         except UserError:
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         item = response.get('data') if isinstance(response, dict) else None
-        if (not isinstance(item, dict) or response.get('errors') or item.get('errors')
+        if (not isinstance(item, dict) or has_errors(response)
                 or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])
                 or not matches_text_receipt(item, 'MMS', self.called, self.caller, profile.profile_sid)):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
+        if not self._photo_ledger(item['id'], len(urls), incoming=False, profile=profile.profile_sid,
+                                  status=text_target(item).get('status', 'sent')):
+            return {'ok': False, 'error': 'delivery_unconfirmed'}
         self.telnyx_diagrams_sid = item['id']
-        self._photo_ledger(item['id'], len(urls), incoming=False, profile=profile.profile_sid,
-                           status=text_target(item).get('status', 'sent'))
         return {'ok': True, 'status': 'submitted', 'count': len(urls)}
 
     def _telnyx_photo_destination(self, ticket_id):
@@ -342,12 +346,11 @@ class Call(models.Model):
             return True
         items = media_items(payload.get('media'))
         if (not items or not call._service_photo_route(profiles.assistant_id)
-                or self.env['connect.message'].sudo().search_count([('message_sid', '=', event)], limit=1)):
+                or not call._photo_ledger(event, len(items), incoming=True)):
             return True
         call.write({'telnyx_photo_request': False, 'telnyx_photo_status': 'pending',
                     'telnyx_photo_expires': now + timedelta(minutes=10),
                     'telnyx_photo_job': dict(call.telnyx_photo_job, items=items)})
-        call._photo_ledger(event, len(items), incoming=True)
         return True
 
     @api.model

@@ -229,7 +229,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
                 self.assertEqual(len(notes), 1)
                 self.assertIn('answered by: ' + owner.user.name, notes[0].kwargs['body'])
 
-    def _check_late_missed_recipient(self, route):
+    def _check_late_missed_recipient(self, route, finished=False):
         first, second = self.agents[1], self.agents[2]
         (first | second).write({'missed_calls_notify': True})
         send = self.calls._on_telnyx_call_status
@@ -241,19 +241,39 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         with patch.object(type(first), '_telnyx_registration_status', return_value={'registered': True}):
             self.assertIn('<Dial', str(route.render(root)))
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
+            if finished:
+                route.on_call_action(route.id, dict(root, step='0', DialCallStatus='no-answer'))
+                send(dict(root, CallStatus='completed'))
             send(dict(root, CallSid='v3:early', ParentCallSid=root['CallSid'],
                       To=self.address(first), CallStatus='no-answer'))
-            send(dict(root, CallStatus='completed'))
+            if not finished:
+                send(dict(root, CallStatus='completed'))
             self.assertTrue(call.telnyx_registration_due)
+            late = dict(root, CallSid='v3:late', ParentCallSid=root['CallSid'],
+                        To=self.address(second), CallStatus='no-answer')
+            if finished:
+                send(late)
             call.telnyx_registration_due = fields.Datetime.now()
             self.calls._expire_telnyx_queues()
             self.assertFalse(call.telnyx_registration_due)
-            send(dict(root, CallSid='v3:late', ParentCallSid=root['CallSid'],
-                      To=self.address(second), CallStatus='no-answer'))
+            if not finished:
+                send(late)
             self.calls._expire_telnyx_queues()
         recipients = [partner for msg in post.call_args_list for partner in msg.kwargs.get('partner_ids', [])]
         self.assertCountEqual(recipients, (first | second).user.partner_id.ids)
-        self.assertEqual(len([msg for msg in post.call_args_list if msg.args[1] == caller]), 1)
+        notes = [msg for msg in post.call_args_list if msg.args[1] == caller]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('No-answer', notes[0].kwargs['body'])
+
+    def test_queue_parent_completed_after_unsuccessful_dial_before_missed_children(self):
+        self._check_late_missed_recipient(self.env['connect.telnyx.queue'].create({
+            'name': 'Queue', 'strategy': 'all',
+            'direct_agents': [(6, 0, [self.agents[i].id for i in (1, 2)])]}), finished=True)
+
+    def test_group_parent_completed_after_unsuccessful_dial_before_missed_children(self):
+        self._check_late_missed_recipient(self.env['connect.telnyx.ring_group'].create({
+            'name': 'Group', 'strategy': 'all',
+            'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}), finished=True)
 
     def test_late_missed_flow_recipient_after_registration_timeout(self):
         self._check_late_missed_recipient(self._parallel_flow())

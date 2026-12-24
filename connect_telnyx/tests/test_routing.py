@@ -264,6 +264,20 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.owner.telnyx_backup_number = self.call.caller
         self.assertNotIn('<Number', self.owner.telnyx_on_call_action(self.owner.id, request))
 
+    def test_archived_incoming_number_is_never_an_external_backup(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550129', 'friendly_name': 'Outbound'})
+        phone = '+12025550166'
+        self.owner.write({
+            'telnyx_busy_action': 'backup', 'telnyx_backup_number': phone, 'telnyx_outgoing_callerid': cid.id,
+            'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        self.assertIn('<Number', self.owner.telnyx_render(self._request()))
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': phone, 'active': False})
+        self.assertNotIn('<Number', self.owner.telnyx_render(self._request()))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.owner.write({'telnyx_backup_number': phone})
+
     def test_invalid_backup_and_timeouts(self):
         self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
             'phone_number': '+12025550166',

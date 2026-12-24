@@ -457,16 +457,23 @@ class Settings(models.Model):
         return bool(route) if policy == 'legacy' else policy == 'mandatory'
 
     @api.model
-    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None):
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None, *, parent=None):
+        if parent:
+            parent = parent.sudo()
+            policy = parent.telnyx_capture_policy or policy
         if not self._telnyx_auto_record(route, policy):
             return {}
         attrs = {
             'record': mode,
             'recordingStatusCallback': callback_url(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
         }
-        scope = self._redaction()
+        # Child channels inherit the parent's redaction scope, including
+        # when settings change between Dial attempts on the same call.
+        scope = (parent and parent.telnyx_redaction_scope) or self._redaction()
         if scope:
             attrs['recordingRedaction'] = scope
+            if parent and not parent.telnyx_redaction_scope:
+                parent.telnyx_redaction_scope = scope
         if mode != 'record-from-start':
             attrs['recordingStatusCallbackEvent'] = 'in-progress completed absent'
         return attrs
@@ -547,7 +554,10 @@ class Settings(models.Model):
                 raise ValidationError("Telnyx did not return MP3 audio for this voice.")
             return {"base64_audio": base64.b64encode(response.content).decode("ascii")}
         try:
-            return response.json()
+            result = response.json()
+            if allow_missing and result is None:
+                raise ValidationError("Telnyx returned an empty result instead of a resource.")
+            return result
         except ValueError as exc:
             raise ValidationError(
                 "Telnyx API returned an invalid JSON response."
@@ -962,19 +972,7 @@ class Settings(models.Model):
         if voice and (exten or method != 'client' or user != self.env.user or voice.phone != number):
             raise ValidationError('Use the confirmed WhatsApp contact and web phone.')
         if exten:
-            if exten.model == 'connect.telnyx.queue':
-                raise ValidationError('Dial the queue extension directly from your phone instead of click-to-call.')
-            if exten.model == 'connect.telnyx.ring_group':
-                raise ValidationError('Dial the ring group extension directly from your phone.')
-            if exten.model == 'connect.telnyx.mailbox':
-                raise ValidationError('Dial the mailbox extension directly from your phone.')
-            if exten.model == 'connect.telnyx.callflow':
-                flow = exten._stored_dst().sudo()
-                if flow.ring_group:
-                    raise ValidationError('Dial the ring group call flow directly from your phone.')
-                version = flow.published_version_id
-                if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
-                    raise ValidationError('Dial the call flow extension directly from your phone.')
+            exten._check_inline_dial()
             number = digits
         else:
             number = strip_number(digits)
@@ -1117,7 +1115,12 @@ class Settings(models.Model):
         agenda = False
         if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
                 and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
-            agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
+            agenda = {'activity': activity.id, 'user': user.id, 'model': res_model,
+                      'id': res_id, 'partner': partner_id}
+        # Selected devices bypass the shared dispatcher, and it may have
+        # captured a local number before country normalization.
+        if obj and not voice:
+            self._remember_originate_origin(number, res_model, res_id, user)
         self.env["connect.channel"].with_context({}).sudo()._telnyx_bind_originate(
             to, {
                 "sid": channel_sid,

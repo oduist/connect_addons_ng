@@ -14,7 +14,7 @@ from .texml_response import VoiceResponse
 from .utils import REGISTRATION_BUDGET
 
 SIGNED_DOMAIN = object()
-AGENT_CODE = re.compile(r'\*(71|72|73|74)\*([0-9]{1,15})')
+AGENT_CODE = re.compile(r'\*(71|72|73|74)\*([0-9]{1,18})')
 ACTIONS = {'71': 'ready', '72': 'out', '73': 'paused', '74': 'ready'}
 
 
@@ -146,7 +146,7 @@ class AgentDesk(models.Model):
                 'since': presence['since'], 'revision': presence['revision'],
                 'admin_paused': agent in queue.paused,
                 'waiting': len(waiting), 'capacity': queue.capacity,
-                'codes': bool(queue.agent_codes and re.fullmatch(r'[0-9]{1,15}', queue.exten.number or '')
+                'codes': bool(queue.agent_codes and re.fullmatch(r'[0-9]{1,18}', queue.exten.number or '')
                               and queue.env['connect.settings'].get_param('telnyx_verify_requests')),
             })
         return result

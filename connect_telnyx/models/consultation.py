@@ -124,7 +124,7 @@ class ConsultChannel(models.Model):
         if not (operator.telnyx_external_transfer and re.fullmatch(r'\+[1-9][0-9]{6,14}', number)):
             return False
         # A local DID could dial straight back into the original route.
-        if self.env['connect.telnyx.number'].search_count([('phone_number', '=', number)], limit=1):
+        if self.env['connect.telnyx.number']._is_local_destination(number):
             return False
         cid = operator.telnyx_outgoing_callerid or self.env['connect.telnyx.outgoing_callerid'].search(
             [('is_default', '=', True)], limit=1)
@@ -138,7 +138,7 @@ class ConsultChannel(models.Model):
         base = settings.get_param('api_url')
         action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
         attrs = settings._telnyx_dial_recording(
-            self.called_pbx_user.record_calls, policy=self.parent_channel.telnyx_capture_policy)
+            self.called_pbx_user.record_calls, parent=self.parent_channel)
         response = VoiceResponse()
         dial = Dial(callerId=cid, action=callback_url(base, action), timeout=30,
                     timeLimit=settings.get_param('call_duration_limit'), **attrs)
@@ -337,7 +337,7 @@ class ConsultChannel(models.Model):
         dial = Dial(timeLimit=settings.get_param('call_duration_limit'))
         attrs = settings._telnyx_dial_recording(
             self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls,
-            'record-from-start', policy=self.parent_channel.telnyx_capture_policy)
+            'record-from-start', parent=self.parent_channel)
         if self.telnyx_hosted:
             attrs['participantLabel'] = 'host' if recipient else 'caller'
         dial.conference(self.telnyx_consult_room, startConferenceOnEnter=self.telnyx_hosted or not recipient,

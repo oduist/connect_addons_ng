@@ -70,7 +70,7 @@ patch(formPhoneField.component.prototype, {
             const methods = await this.env.model.orm.call("connect.user", "telnyx_call_methods", [true])
             if (!current()) return
             if (methods.length) {
-                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods)
+                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods, this.env.model.orm)
                 if (!method || !current()) return
                 kwargs.telnyx_method = method.id
             }

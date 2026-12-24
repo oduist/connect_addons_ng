@@ -186,3 +186,11 @@ year. The initial phone activity falls on that date in the operator's
 time zone, or today if no time was agreed. The activity does not dial.
 Retries reuse the same request, including after closure. Use **Telnyx →
 Callback Requests** to reassign work or inspect the original call.
+
+## Fallback and repeat events
+
+An employee calling a queue is excluded from the agents offered that call.
+A repeated timeout event can replay the exit route. Repeated status events for
+the same completed attempt do not generate additional missed calls.
+Use an external number outside your local inventory for external backup, including
+when your own number has been archived. Queue service codes accept extensions up to 18 digits.

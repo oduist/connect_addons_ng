@@ -96,8 +96,7 @@ class FlowVersion(models.Model):
         return target
 
     def _outgoing(self, number):
-        if not E164.fullmatch(number or '') or self.env['connect.telnyx.number'].sudo().search_count(
-                [('phone_number', '=', number)], limit=1):
+        if not E164.fullmatch(number or '') or self.env['connect.telnyx.number']._is_local_destination(number):
             return False
         cid = self.env['connect.telnyx.outgoing_callerid'].search([('is_default', '=', True)], limit=1)
         return cid.number if cid and cid.number != number else False
