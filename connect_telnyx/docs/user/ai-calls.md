@@ -129,3 +129,7 @@ the SMS requested for this call. Never give a password or reusable PIN.
 The code expires in three minutes and allows three attempts. Sign-in ends
 at transfer, hangup or after 30 minutes at the latest. Your administrator
 chooses which tools you can use. Spoken codes may be recorded or transcribed.
+
+If your company enables Sales Desk, enter your personal PIN on the
+website before starting the call. Keep it private. The assistant will
+not ask you to read it aloud. Phone sign-in still uses SMS.

@@ -67,3 +67,30 @@ receive signed POST requests. A site admits up to 30 attempts per minute,
 with up to eight per network address and four per browser session.
 If you use a reverse proxy, ensure Odoo receives the visitor's real network
 address. Otherwise visitors can share the proxy's limit.
+
+## Enable Sales Desk
+
+1. Configure the guest connection and website number above. Install
+   **Oduist Connect Telnyx Sales** for quotation tools. Use HTTPS and
+   ensure that the proxy forwards the real client IP. Disable request
+   body logging and third-party scripts that collect form input.
+2. On each **Connect User**, choose **Issue PIN**. Deliver the eight digits
+   privately to the employee. The administrator sees them once. Use **Replace
+   PIN** or **Revoke PIN** to invalidate a PIN and disable further assistant
+   actions on that session. An already connected customer call continues.
+3. Publish a dedicated Employee Assistant with **Website PIN** sign-in.
+   Set the company and allowed employees. Enable quotation listing and
+   customer calls. For each salesperson check Sales rights, external transfer
+   permission, a valid outgoing caller ID and the Telnyx application's
+   outbound permissions. Keep the guest connection parked.
+4. Choose this **Sales Desk assistant** on the website number. Open
+   `/telnyx/sales-desk` on that site. This separate staff route goes
+   directly to the assistant even outside visitor opening hours. Clearing
+   this field disables the route. The public button still follows the
+   number's normal incoming route.
+
+A PIN is a reusable single factor. Whoever knows it can read that employee's
+sent quotations and request customer calls. Revoke a suspected leak
+immediately. Five failed attempts per address or twelve per site in fifteen
+minutes block further attempts. Fifty failures across the database in a
+rolling day also pause access. Regular visitor calls retain their own route.

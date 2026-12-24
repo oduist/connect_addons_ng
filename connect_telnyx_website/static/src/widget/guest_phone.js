@@ -5,8 +5,11 @@ let currentPhone;
 const MISSED = ["busy", "no-answer", "failed"];
 const TERMINAL = ["hangup", "destroy", "purge"];
 
-async function post(action, ticket, signal) {
+async function post(action, ticket, signal, pin) {
     const body = new URLSearchParams({ csrf_token: window.odoo.csrf_token });
+    if (action === "desk") {
+        body.set("pin", pin);
+    }
     if (ticket) {
         body.set("ticket", ticket);
     }
@@ -33,17 +36,35 @@ export class GuestPhone {
         this.abort = new AbortController();
     }
 
-    async start(loadSDK) {
+    async start(loadSDK, pin) {
         if (currentPhone) {
             this.update("occupied");
             return;
         }
         currentPhone = this;
-        this.update("microphone");
+        let session;
         if (!window.isSecureContext || !window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
             this.stop("unsupported");
             return;
         }
+        if (pin !== undefined) {
+            this.update("checking");
+            try {
+                session = await post("desk", null, this.abort.signal, pin);
+                pin = undefined;
+            } catch {
+                this.stop("failed");
+                return;
+            }
+            if (this.finished) {
+                return;
+            }
+            if (!session.ticket || !session.token) {
+                this.stop(["invalid_pin", "rate"].includes(session.error) ? session.error : "failed");
+                return;
+            }
+        }
+        this.update("microphone");
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             if (this.finished) {
@@ -62,7 +83,7 @@ export class GuestPhone {
             if (this.finished) {
                 return;
             }
-            const result = await post("session", null, this.abort.signal);
+            const result = session || await post("session", null, this.abort.signal);
             if (this.finished) {
                 return;
             }

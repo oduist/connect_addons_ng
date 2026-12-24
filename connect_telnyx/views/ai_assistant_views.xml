@@ -174,11 +174,13 @@
                         <page string="Employee Access" name="employee_access" invisible="receptionist_mode != 'employee'">
                             <group>
                                 <field name="employee_company_id" required="receptionist_mode == 'employee'" options="{'no_create': True}"/>
-                                <field name="employee_profile" required="receptionist_mode == 'employee'" placeholder="Telnyx Verify profile UUID"/>
+                                <field name="employee_login" invisible="1"/>
+                                <field name="employee_profile" invisible="employee_login != 'sms'"
+                                       required="receptionist_mode == 'employee' and employee_login == 'sms'" placeholder="Telnyx Verify profile UUID"/>
                                 <field name="employee_ids" widget="many2many_tags" options="{'no_create': True}"
-                                       domain="[('telnyx_employee_phone', '!=', False)]"/>
+                                       domain="[('telnyx_employee_phone', '!=', False)] if employee_login == 'sms' else []"/>
                             </group>
-                            <p>Only listed employees can sign in. Set their verification numbers under Connect Users.
+                            <p invisible="employee_login != 'sms'">Only listed employees can sign in. Set their verification numbers under Connect Users.
                                SMS codes expire after three minutes and allow three attempts. A session lasts up to
                                30 minutes on the same call. Spoken codes may appear in Telnyx transcripts and recordings.</p>
                         </page>

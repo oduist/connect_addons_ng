@@ -62,3 +62,18 @@ logged incoming visitor calls after site deletion. It controls the plain
 text caller field, redial and `_get_contact_number()`. No guest session
 access is needed to read the marker. Contacts, leads and tickets skip phone
 matching and phone defaults for these calls.
+
+### Sales Desk (ADR-131)
+
+A number's optional desk_assistant_id enables GET /telnyx/sales-desk and
+CSRF-protected POST /telnyx/website/desk on its assigned sites. The latter
+accepts only a personal eight-digit PIN besides CSRF. Validate a unique
+database-salted scrypt digest against active employees in the assistant
+allowlist before issuing a parked guest credential. Only Connect admins can
+issue, rotate or revoke the PIN on connect.user. A user change invalidates it.
+Keep failed reservations on the existing admin-only session for throttling.
+Tie successful attempts to the installation, route, ticket, browser, assistant,
+employee, user and credential revision. Bind the signed root SID and call
+before rendering the assistant. Recheck all bindings on tool dispatch for up
+to 30 minutes. Use the normal employee transfer path. The visitor label is
+preserved, and the staff route bypasses the public inbound plan.

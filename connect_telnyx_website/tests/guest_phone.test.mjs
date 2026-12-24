@@ -187,3 +187,31 @@ for (const outcome of ["busy", "no-answer"]) {
         assert.equal(phases.at(-1), outcome);
     });
 }
+
+test("staff PIN is only sent to Sales Desk and checked before microphone access", async (t) => {
+    const { phone, phases, requests } = fixture(t);
+    const microphone = t.mock.fn();
+    navigator.mediaDevices.getUserMedia = microphone;
+    globalThis.fetch = async (url, opts) => {
+        requests.push([url, opts.body.toString()]);
+        return { ok: true, json: async () => ({ error: "invalid_pin" }) };
+    };
+    await phone.start(() => assert.fail("unexpected SDK load"), "01234567");
+    assert.deepEqual(requests, [["/telnyx/website/desk", "csrf_token=site&pin=01234567"]]);
+    assert.deepEqual(phases, ["checking", "invalid_pin"]);
+    assert.equal(microphone.mock.callCount(), 0);
+});
+
+test("staff invitation sends the ticket without the PIN", async (t) => {
+    const { phone, listeners, requests } = fixture(t);
+    const post = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+        if (url.endsWith("/desk")) {
+            return { ok: true, json: async () => ({ ticket: "staff", token: "jwt" }) };
+        }
+        return post(url, opts);
+    };
+    await phone.start(async () => {}, "01234567");
+    await listeners["telnyx.ready"]();
+    assert.deepEqual(requests, [["/telnyx/website/invite", "csrf_token=site&ticket=staff"]]);
+});

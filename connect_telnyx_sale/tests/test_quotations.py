@@ -67,6 +67,19 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         return {'data': {'response_code': 'accepted' if payload['code'] == code else 'rejected',
                          'phone_number': self.call.caller}}
 
+    def test_list_filters_and_tool_defaults(self):
+        tool = next(t['webhook'] for t in self.assistant._employee_tools()
+                    if t['webhook']['name'] == 'list_pending_quotations')
+        self.assertEqual(set(tool['body_parameters']['required']), {'minimum_days', 'sort'})
+        for days, sort in [(None, None), ('', ''), ('0', 'oldest'), (0, 'highest')]:
+            result = self.tool('list_pending_quotations', minimum_days=days, sort=sort)
+            self.assertEqual([q['reference'] for q in result['quotations']], [self.order.name])
+        self.assertEqual(self.tool('list_pending_quotations', minimum_days='7')['quotations'], [])
+        for bad in [True, False, -1, 3651, '3651', '1.0', '1e2', [], {}]:
+            self.assertFalse(self.tool('list_pending_quotations', minimum_days=bad)['ok'])
+        self.assertFalse(self.tool('list_pending_quotations', sort='unsorted')['ok'])
+        self.assertFalse(self.tool('list_pending_quotations', user_id=self.env.uid)['ok'])
+
     def test_customer_tool_isolation_and_stale_selection(self):
         self.assertFalse(self.tool('lookup_catalog_product', reference='CH-42')['ok'])
         self.assertTrue(self.tool('list_pending_quotations')['ok'])

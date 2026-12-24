@@ -9,9 +9,9 @@
                     <group string="Employee sales tools" invisible="receptionist_mode != 'employee'">
                         <field name="employee_quotes"/>
                         <field name="employee_quote_calls" invisible="not employee_quotes"/>
-                        <field name="employee_quote_email" invisible="not employee_quotes"/>
+                        <field name="employee_quote_email" invisible="not employee_quotes or employee_login != 'sms'"/>
                         <p colspan="2">Employees can review up to five of their own unexpired sent quotations.
-                            Calls require external transfer permission. Email requires a fresh SMS code.</p>
+                            Calls require external transfer permission. Email requires phone sign-in and a fresh SMS code.</p>
                     </group>
                     <group name="sales_scope" invisible="receptionist_mode == 'employee'">
                         <field name="sales_company_id" required="catalog_enabled or order_status_enabled" options="{'no_create': True}"/>

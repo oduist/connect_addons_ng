@@ -44,6 +44,12 @@ class TestEmployeeAssistant(TelnyxTestCommon):
     def tool(self, name, **values):
         return self.assistant._employee_dispatch(name, values, self.leg.sid)
 
+    def test_webhook_greeting_keeps_login_setting_private(self):
+        assistant = self.assistant.with_user(self.env.ref('connect.user_connect_webhook'))
+        self.assertIn('SMS', assistant._employee_variables()['odoo_initial_greeting'])
+        with self.assertRaises(AccessError):
+            assistant.read(['employee_login'])
+
     def test_only_employee_tools_and_single_sign_in(self):
         remote = self.assistant._remote_payload()
         self.assertEqual({t['webhook']['name'] for t in remote['tools'] if t['type'] == 'webhook'},

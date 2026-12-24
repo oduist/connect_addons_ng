@@ -28,3 +28,15 @@ If you transfer the call to a colleague, their phone also shows **Website
 visitor**. Each visitor is anonymous. A new contact, lead or ticket starts
 with an empty phone field. Ask the visitor for a return number if you need
 to call them back.
+
+## Sales Desk for employees
+
+Open **/telnyx/sales-desk** on your company website. Enter your personal
+eight-digit PIN, choose **Start call** and allow microphone access. No Odoo
+login is required. Keep your PIN private. Never say it aloud. Ask your
+administrator for a replacement if you lose it.
+
+Ask “Which quotes are waiting for a reply? Call the first one.” Check the
+customer's name before saying yes. The assistant leaves and your browser
+stays connected while the customer rings. Keep the page open and choose
+**End call** when finished. Start a new call to ask the assistant again.
