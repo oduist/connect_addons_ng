@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.4
+- **Version:** 19.0.1.6.19
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -2936,3 +2936,11 @@ channel. Serialize on call before invoking the provider. SMS lifetime 180s,
 three attempts, session 1800s. Each action rebuilds a non-superuser environment.
 Redirect the existing TeXML leg once after closing tools. Skip importing
 employee AI conversation text into ordinary recordings.
+
+The signed variables webhook reads the restricted login mode internally
+and returns only the initial greeting. The webhook user retains no direct
+access to the mode. Employee sign-in defaults to SMS. Telnyx Website extends employee_login
+with a separate preauthenticated mode and resolves _employee_identity
+from a verified guest root. Bind the proof and mode into the session.
+Only phone mode publishes verification tools. Both modes recheck the
+employee's eligibility and operate under that user's Odoo rights.

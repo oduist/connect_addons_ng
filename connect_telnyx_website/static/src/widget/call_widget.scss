@@ -256,3 +256,32 @@
         button { transition: none; }
     }
 }
+
+.o_tnx_desk {
+    background: linear-gradient(120deg, #f8faf6, #e4f5ef);
+    color: #103c32;
+    padding: clamp(48px, 12vh, 156px) 0;
+    .container { max-width: 1080px; }
+    .o_tnx_eyebrow {
+        font-size: .85rem;
+        letter-spacing: .14em;
+        text-transform: uppercase;
+        color: #186450;
+    }
+    h1 {
+        font-size: clamp(2.4rem, 5vw, 4.5rem);
+        letter-spacing: -.05em;
+        line-height: 1;
+        font-weight: 700;
+        margin: 20px 0;
+        color: inherit;
+    }
+    p { max-width: 38ch; font-size: 1.2rem; }
+    .o_tnx_call.is-inline .o_tnx_panel {
+        --call-accent: #186450;
+        --call-ink: white;
+        box-shadow: 0 16px 48px rgba(16, 60, 50, .09);
+        padding: 28px;
+        input { font-size: 1.25rem; min-height: 48px; }
+    }
+}

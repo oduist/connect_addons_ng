@@ -1,4 +1,5 @@
 import base64
+import json
 from datetime import timedelta
 import re
 import time
@@ -416,3 +417,171 @@ class TestWebsiteCallHTTP(HttpCase):
             finish.assert_called_once()
             routed = finish.call_args.args[0]
             self.assertEqual((routed['From'], routed['Caller'], routed['To']), (VISITOR, VISITOR, self.phone))
+
+    def _desk(self):
+        user = new_test_user(self.env, login='desk-manager', groups='base.group_user,connect.group_user')
+        employee = self.env['connect.user'].create({'user': user.id, 'telnyx_external_transfer': True})
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Staff', 'sid': 'desk-assistant', 'receptionist_mode': 'employee', 'transfer_enabled': False,
+            'employee_company_id': self.site.company_id.id, 'employee_login': 'website',
+            'employee_ids': [(4, employee.id)]})
+        self.number.desk_assistant_id = assistant
+        pin = employee.action_issue_desk_pin()['params']['message']
+        self.assertRegex(pin, r'^[0-9]{8}$')
+        self.assertNotEqual(employee.desk_digest, pin)
+        return employee, assistant, pin
+
+    def test_staff_pin_page_and_public_isolation(self):
+        self.assertEqual(self.url_open('/telnyx/sales-desk').status_code, 404)
+        employee, assistant, pin = self._desk()
+        with self.assertRaises(AccessError):
+            employee.with_user(employee.user).action_issue_desk_pin()
+        with self.assertRaises(AccessError):
+            employee.with_user(employee.user).read(['desk_digest'])
+        page = self.url_open('/telnyx/sales-desk')
+        self.assertIn('Who should I call next?', page.text)
+        self.assertNotIn(pin, page.text)
+        csrf = re.search(r"""csrf_token:\s*['"]([^'"]+)""", page.text).group(1)
+        with patch.object(type(self.settings), '_telnyx_api_request') as provider:
+            url = '/telnyx/website/desk'
+            data = {'pin': pin, 'csrf_token': csrf}
+            for key in ('phone', 'employee', 'ticket', 'assistant'):
+                self.assertEqual(self.url_open(url, data=dict(data, **{key: '1'})).status_code, 400)
+            self.assertEqual(self.url_open('/telnyx/website/session', data=data).status_code, 400)
+            wrong = '00000000' if pin != '00000000' else '11111111'
+            self.assertEqual(self.url_open(url, data=dict(data, pin=wrong)).json(), {'error': 'invalid_pin'})
+            provider.assert_not_called()
+        self.assertNotIn('AIAssistant', self.hook('voice', self.params))
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        self.assertFalse(call.telnyx_ai_assistant)
+        call.telnyx_ai_assistant = assistant
+        self.assertFalse(assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)['ok'])
+
+    def test_desk_prevents_reuse_on_a_new_account_or_route(self):
+        employee, assistant, pin = self._desk()
+        self.assertIsNone(self.guest._desk_sign_in(pin))
+        self.assertTrue(self.guest._desk_authorized())
+        self.guest.browser = 'changed'
+        self.assertFalse(self.guest._desk_authorized())
+        self.guest.browser = 'browser'
+        assistant.employee_ids = False
+        self.assertFalse(self.guest._desk_authorized())
+        assistant.employee_ids = employee
+        self.assertTrue(self.guest._desk_authorized())
+        replacement = new_test_user(self.env, login='desk-replacement', groups='base.group_user,connect.group_user')
+        employee.user = replacement
+        self.assertFalse(employee.desk_enabled)
+        self.assertFalse(self.guest._desk_authorized())
+        self.assertIn('Hangup', self.hook('voice', self.params))
+
+    def test_staff_revocation_and_binding(self):
+        employee, assistant, pin = self._desk()
+        self.assertIsNone(self.guest._desk_sign_in(pin))
+        self.assertIn('desk-assistant', self.hook('voice', self.params))
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        self.assertEqual(call.caller, VISITOR)
+        self.assertFalse(call.partner)
+
+        def status():
+            return assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)
+        self.assertTrue(status()['authenticated'])
+        self.assertNotIn(pin, call.telnyx_employee_audit)
+        self.assertFalse(assistant._employee_dispatch('request_employee_verification', {}, self.guest.sid)['ok'])
+        self.assertFalse(assistant._employee_dispatch('verify_employee_code', {'code': pin}, self.guest.sid)['ok'])
+        self.assertNotIn('request_employee_verification', str(assistant._remote_payload()['tools']))
+        self.number.desk_assistant_id = False
+        self.assertFalse(status()['ok'])
+        self.number.desk_assistant_id = assistant
+        self.assertTrue(status()['ok'])
+        employee.action_revoke_desk_pin()
+        self.assertFalse(status()['ok'])
+        self.assertFalse(employee.desk_enabled)
+        employee.action_issue_desk_pin()
+        self.assertFalse(status()['ok'])
+        self.assertFalse(self.guest._desk_authorized())
+
+    def test_pin_rate_limit_across_browsers(self):
+        employee, assistant, pin = self._desk()
+        for i in range(5):
+            attempt = self.guest.copy({'browser': str(i), 'ticket': str(i)})
+            self.assertEqual(attempt._desk_sign_in('invalid'), 'invalid_pin')
+        self.assertEqual(self.guest._desk_sign_in(pin), 'rate')
+        self.assertFalse(self.guest.desk_proof)
+
+    def test_staff_signed_website_to_confirmed_quotation_dial(self):
+        if 'employee_quotes' not in self.env['connect.telnyx.ai_assistant']._fields:
+            self.skipTest('Optional Telnyx Sales bridge is not installed')
+        employee, assistant, pin = self._desk()
+        group = self.env.ref('sales_team.group_sale_salesman')
+        employee.user.write({'group_ids' if 'group_ids' in employee.user._fields else 'groups_id': [(4, group.id)]})
+        assistant.write({'employee_quotes': True, 'employee_quote_calls': True, 'employee_quote_email': True})
+        self.assertNotIn('send_quotation', str(assistant._employee_tools()))
+        customer = self.env['res.partner'].create({
+            'name': 'Desk buyer', 'phone': '+12025550114', 'country_id': self.env.ref('base.us').id})
+        order = self.env['sale.order'].create({'partner_id': customer.id, 'user_id': employee.user.id})
+        order.state = 'sent'
+        order.copy({'user_id': self.env.user.id, 'state': 'sent'})
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550113', 'friendly_name': 'Sales Desk'})
+        employee.telnyx_outgoing_callerid = caller
+        page = self.url_open('/telnyx/sales-desk')
+        csrf = re.search(r"""csrf_token:\s*['"]([^'"]+)""", page.text).group(1)
+        with patch.object(type(self.guest), '_issue', autospec=True) as issue, \
+                patch.object(type(self.settings), 'get_telnyx_client') as client, \
+                patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:desk'}) as api:
+            def register(guest):
+                guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})
+                return 'desk-credential'
+            issue.side_effect = register
+            client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
+            session = self.url_open('/telnyx/website/desk', data={'pin': pin, 'csrf_token': csrf}).json()
+            self.assertEqual(set(session), {'ticket', 'token'})
+            invite = self.url_open('/telnyx/website/invite', data={
+                'ticket': session['ticket'], 'csrf_token': csrf}).json()
+            self.assertIn('invite', invite)
+            self.assertNotIn(pin, str(api.call_args))
+        self.assertIn('desk-assistant', self.hook('voice', dict(self.params, CallSid='v3:desk')))
+        self.env.invalidate_all()
+
+        def webhook(path, args):
+            body = json.dumps(args).encode()
+            stamp = str(int(time.time()))
+            signature = self.key.sign(stamp.encode() + b'|' + body).signature
+            headers = {'Content-Type': 'application/json', 'x-telnyx-call-control-id': 'v3:desk',
+                       'telnyx-timestamp': stamp, 'telnyx-signature-ed25519': base64.b64encode(signature).decode(),
+                       'X-Odoo-Telnyx-Token': assistant.tool_token}
+            return self.url_open(f'/telnyx/webhook/assistant/{assistant.id}/{path}', data=body, headers=headers)
+
+        def tool(name, **args):
+            return webhook('tool/' + name, args).json()
+
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={}) as api:
+            response = webhook('variables', {'data': {'payload': {
+                'assistant_id': assistant.sid, 'call_control_id': 'v3:desk', 'conversation_id': 'desk-conversation'}}})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['dynamic_variables'], {
+                'odoo_initial_greeting': 'Welcome to your Odoo sales assistant. How can I help?'})
+            self.assertTrue(tool('get_employee_session')['authenticated'])
+            result = tool('list_pending_quotations', minimum_days=None, sort=None)
+            self.assertEqual([q['reference'] for q in result['quotations']], [order.name])
+            selection = {'selection': result['selection'], 'position': 1}
+            self.assertFalse(tool('send_quotation', **selection)['ok'])
+            self.assertFalse(tool('call_quotation_customer', phone='+12025550115', **selection)['ok'])
+            selection['position'] = '1'
+            confirmation = tool('call_quotation_customer', confirmation=None, **selection)['confirmation']
+            self.assertEqual(tool('call_quotation_customer', confirmation='', **selection)['status'], 'confirm_call')
+            api.assert_not_called()
+            self.assertEqual(tool('call_quotation_customer', confirmation=confirmation, **selection)['status'],
+                             'dial_requested')
+            self.assertFalse(tool('call_quotation_customer', confirmation=confirmation, **selection).get('ok'))
+            api.assert_called_once()
+            self.assertEqual(api.call_args.args, ('POST', f'texml/Accounts/{ACCOUNT}/Calls/v3%3Adesk'))
+            dial = ET.fromstring(api.call_args.kwargs['payload']['Texml']).find('Dial')
+            self.assertEqual(dial.findtext('Number'), customer.phone_sanitized)
+            self.assertEqual(dial.get('callerId'), caller.number)
+        self.env.invalidate_all()
+        call = self.env['connect.call']._telnyx_call_for_sid('v3:desk')
+        self.assertEqual(call.telnyx_dial_quotation_id, order)
+        self.assertTrue(call.telnyx_employee_session['closed'])

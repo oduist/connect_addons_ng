@@ -10,7 +10,8 @@
                 <div class="o_tnx_identity">
                     <img t-if="config?.logo" t-att-src="config.logo" alt="" class="o_tnx_logo"/>
                     <i t-else="" class="fa fa-headphones" aria-hidden="true"/>
-                    <strong t-if="config" t-esc="config.team"/>
+                    <strong t-if="props.desk">Sales assistant</strong>
+                    <strong t-elif="config" t-esc="config.team"/>
                     <strong t-else="">Call us</strong>
                     <button t-if="!props.inline" type="button" class="o_tnx_close" t-on-click="toggle"
                             t-att-aria-label="closeLabel" t-att-title="closeLabel">
@@ -48,14 +49,23 @@
                     </div>
                 </t>
                 <t t-else="">
-                    <button t-if="state.phase !== 'unsupported'" type="button" class="o_tnx_start"
+                    <form t-if="props.desk" t-on-submit.prevent="start" autocomplete="off">
+                        <label class="fw-semibold mb-2" for="desk-pin">Personal PIN</label>
+                        <input id="desk-pin" type="password" inputmode="numeric" pattern="[0-9]{8}"
+                               required="required" maxlength="8" t-ref="pin" placeholder="8 digits"
+                               class="form-control mb-3" autocomplete="off" dir="ltr"/>
+                        <button class="o_tnx_start" type="submit">
+                            <i class="fa fa-phone" aria-hidden="true"/>Start call
+                        </button>
+                    </form>
+                    <button t-elif="state.phase !== 'unsupported'" type="button" class="o_tnx_start"
                             t-on-click="start" t-att-disabled="preview">
                         <i class="fa fa-phone" aria-hidden="true"/>
                         <t t-if="state.phase === 'idle'">Start call</t>
                         <t t-elif="state.phase === 'ended'">Call again</t>
                         <t t-else="">Try again</t>
                     </button>
-                    <a t-if="config" class="o_tnx_number" t-att="preview ? {} : {href: 'tel:' + config.number}">
+                    <a t-if="config and !props.desk" class="o_tnx_number" t-att="preview ? {} : {href: 'tel:' + config.number}">
                         <span>Dial by phone</span>
                         <bdi dir="ltr" t-esc="config.number"/>
                     </a>

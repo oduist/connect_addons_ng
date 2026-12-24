@@ -18,13 +18,17 @@ function inkColor(hex) {
 
 export class CallWidget extends Component {
     static template = "connect_telnyx_website.CallWidget";
-    static props = { inline: { type: Boolean, optional: true } };
+    static props = {
+        inline: { type: Boolean, optional: true },
+        desk: { type: Boolean, optional: true },
+    };
     static preview = false;
 
     setup() {
         this.preview = this.constructor.preview;
         this.config = document.getElementById("o_telnyx_website_call")?.dataset;
         this.audio = useRef("audio");
+        this.pin = useRef("pin");
         this.button = useRef("button");
         this.panel = useRef("panel");
         this.state = useState({
@@ -64,12 +68,26 @@ export class CallWidget extends Component {
     }
 
     get inCall() {
-        return this.connected || ["microphone", "connecting"].includes(this.state.phase);
+        return this.connected || ["checking", "microphone", "connecting"].includes(this.state.phase);
     }
 
     get message() {
         if (this.preview && !this.config) {
             return _t("Choose this website on a Telnyx number to publish the button.");
+        }
+        if (this.props.desk) {
+            const prompt = {
+                idle: _t("Enter your personal PIN to start a voice call."),
+                checking: _t("Checking PIN…"),
+                invalid_pin: _t("PIN not accepted. Check your PIN or contact your administrator."),
+                rate: _t("Too many attempts. Please try again later."),
+                denied: _t("Allow microphone access and try again."),
+                unsupported: _t("Use a supported browser over HTTPS."),
+                failed: _t("Sales Desk is unavailable. Please try again later."),
+            }[this.state.phase];
+            if (prompt) {
+                return prompt;
+            }
         }
         return {
             idle: _t("Use your microphone to talk with us."),
@@ -98,6 +116,14 @@ export class CallWidget extends Component {
         if (this.preview || this.inCall) {
             return;
         }
+        let pin;
+        if (this.props.desk) {
+            if (!this.pin.el?.reportValidity()) {
+                return;
+            }
+            pin = this.pin.el.value;
+            this.pin.el.value = "";
+        }
         this.phone?.stop();
         Object.assign(this.state, { muted: false, keypad: false, digits: "", elapsed: "00:00" });
         this.phone = new GuestPhone(this.audio.el, (phase) => {
@@ -109,7 +135,7 @@ export class CallWidget extends Component {
                 clearInterval(this.interval);
             }
         });
-        this.phone.start(() => loadJS("/connect_telnyx/static/src/lib/telnyx-webrtc.js?v=2.29.0"));
+        this.phone.start(() => loadJS("/connect_telnyx/static/src/lib/telnyx-webrtc.js?v=2.29.0"), pin);
     }
 
     startClock() {
@@ -129,7 +155,7 @@ export class CallWidget extends Component {
     digit(key) {
         if (this.connected && this.keys.includes(key)) {
             this.phone.call.dtmf(key);
-            this.state.digits = (this.state.digits + key).slice(-16);
+            this.state.digits = (this.state.digits + (this.props.desk ? "•" : key)).slice(-16);
         }
     }
 

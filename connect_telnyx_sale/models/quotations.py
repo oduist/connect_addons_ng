@@ -1,5 +1,7 @@
 """Follow up on the signed-in salesperson's sent quotations."""
 from datetime import timedelta
+import logging
+import re
 import secrets
 
 from odoo import api, fields, models, tools
@@ -7,6 +9,7 @@ from odoo.addons.connect_telnyx.models.ai_employee import ADMIN, DENIED, stamp
 from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 
+_logger = logging.getLogger(__name__)
 LIST = 'list_pending_quotations'
 DETAIL = 'get_quotation_details'
 CALL = 'call_quotation_customer'
@@ -34,8 +37,11 @@ class QuotationAssistant(models.Model):
         result.extend([
             self._webhook_tool(LIST, 'List my valid sent quotations, oldest by quotation date first. '
                                'Sent status does not establish whether the buyer replied.', {
-                                   'minimum_days': {'type': 'integer'},
-                                   'sort': {'type': 'string', 'enum': ['oldest', 'highest']}}),
+                                   'minimum_days': {'type': 'integer', 'minimum': 0, 'maximum': 3650,
+                                                    'description': 'Use 0 unless an age in days was requested.'},
+                                   'sort': {'type': 'string', 'enum': ['oldest', 'highest'],
+                                            'description': 'Use oldest unless asked for highest total.'}},
+                               ['minimum_days', 'sort']),
             self._webhook_tool(DETAIL, 'Read one quotation.', selection, list(selection)),
         ])
         if self.employee_quote_calls:
@@ -43,7 +49,7 @@ class QuotationAssistant(models.Model):
                 CALL, 'First omit confirmation. Read the customer back, wait for a new spoken yes, then '
                 'repeat with the returned confirmation token to connect this call. Never read tokens aloud.',
                 dict(selection, confirmation={'type': 'string'}), list(selection)))
-        if self.employee_quote_email:
+        if self.employee_quote_email and self.employee_login == 'sms':
             result.append(self._webhook_tool(
                 SEND, 'Preview the recipient first. After consent repeat with request_code true. '
                 'Then repeat with the new SMS code as digits, omitting request_code.',
@@ -54,15 +60,25 @@ class QuotationAssistant(models.Model):
         if name not in (LIST, DETAIL, CALL, SEND):
             return super()._employee_action(name, payload, env, employee, call, data)
         if not self.employee_quotes or not env.user.has_group('sales_team.group_sale_salesman'):
+            _logger.info('Telnyx quotation access denied for call %s', call.id)
             return DENIED
         orders = env['sale.order']
         domain = [('user_id', '=', env.uid), ('company_id', '=', env.company.id), ('state', '=', 'sent'),
                   '|', ('validity_date', '=', False), ('validity_date', '>=', fields.Date.context_today(orders))]
         if name == LIST:
-            days = payload.get('minimum_days', 0)
-            sort = payload.get('sort', 'oldest')
-            if (set(payload) - {'minimum_days', 'sort'} or type(days) is not int or not 0 <= days <= 3650
-                    or sort not in ('oldest', 'highest')):
+            # Older tools may omit optional filters or send empty placeholders.
+            days = payload.get('minimum_days')
+            sort = payload.get('sort')
+            if days in (None, ''):
+                days = 0
+            elif isinstance(days, str) and re.fullmatch('[0-9]{1,4}', days):
+                days = int(days)
+            if sort in (None, ''):
+                sort = 'oldest'
+            unknown = set(payload) - {'minimum_days', 'sort'}
+            if unknown or type(days) is not int or not 0 <= days <= 3650 or sort not in ('oldest', 'highest'):
+                _logger.warning('Invalid Telnyx quotation filters for call %s (days=%s, sort=%s, extra=%s)',
+                                call.id, type(days).__name__, type(sort).__name__, bool(unknown))
                 return DENIED
             if days:
                 domain.append(('date_order', '<=', fields.Datetime.now() - timedelta(days=days)))
@@ -75,6 +91,8 @@ class QuotationAssistant(models.Model):
                     'quotations': [self._quote_values(order, i) for i, order in enumerate(rows[:5], 1)]}
 
         index = payload.get('position')
+        if isinstance(index, str) and re.fullmatch('[1-5]', index):
+            index = int(index)
         if (not data.get('selection') or payload.get('selection') != data['selection']
                 or type(index) is not int or not 1 <= index <= len(data['orders'])):
             return DENIED
@@ -91,7 +109,9 @@ class QuotationAssistant(models.Model):
             target = order.partner_id.phone_sanitized
             if not E164.fullmatch(target or '') or extra - {'confirmation'}:
                 return DENIED
-        elif name == SEND and self.employee_quote_email and order.has_access('write'):
+            if payload.get('confirmation') in (None, ''):
+                extra.discard('confirmation')
+        elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and order.has_access('write'):
             target = tools.email_normalize(order.partner_id.email or '')
             if not target or extra not in (set(), {'request_code'}, {'code'}):
                 return DENIED
