@@ -1,7 +1,7 @@
 # Number orders
 
 Open **Connect → Twilio → Number orders** as a Connect administrator on
-US1. Each order changes one number or address. Under **Twilio Settings → Routing**,
+US1. Each order changes one number or address. Under **Twilio → Configuration → Settings → Routing**,
 address changes, purchases and releases have separate switches. They start disabled and reset on an account or region change.
 You can search and review while they are off.
 
@@ -30,6 +30,10 @@ You can search and review while they are off.
 5. The same administrator can select **Purchase exact number** within 15
    minutes of review. Availability is checked again. Results are not
    reservations. Connect never substitutes a number or buys by area code.
+
+![Draft order for a local number with search results, a proposed label and an approval reference](../images/number-purchase.png)
+
+*Check the selected number, capabilities and charges in the review before approving a purchase.*
 
 ## Check the registration requirements
 
@@ -94,6 +98,10 @@ custom routes, add-ons, linked addresses, bundles, identities and toll-free
 registrations also block release. Use the account Auth Token to verify
 WhatsApp dependencies. An incomplete dependency check stops the operation.
 
+![Number release blocked by an existing Messaging Service dependency](../images/number-release.png)
+
+*A blocked release names the dependency in the review. Resolve it and review the order again.*
+
 ## If confirmation is interrupted
 
 Refresh the order. **Queued** can be cancelled before dispatch. **Stopped
@@ -111,7 +119,7 @@ off when done.
 ## Transfer a US number to Twilio
 
 [Twilio PortIn](https://www.twilio.com/docs/phone-numbers/port-in)
-is in Public Beta. Confirm access in US1. Under **Twilio Settings →
+is in Public Beta. Confirm access in US1. Under **Twilio → Configuration → Settings →
 Routing** enable **US number porting (Public Beta)** to read the porting
 API. **Allow port submissions and cancellations** is a separate switch.
 Both reset on account or region changes. Disabling writes does not stop

@@ -14,18 +14,15 @@ Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 |-------|-------------|
 | **Phone Number** | The DID in E.164. |
 | **Friendly Name** | Label from Twilio. |
-| **SID** | Twilio Phone Number SID (populated by sync). |
 | **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, **Queue** or **TwiML**. |
 | **User / Call Flow / Queue / TwiML** | The target record for the chosen destination. |
-| **Ignore** | Skip this number during sync. |
-| **Voice / Message URLs** | Proposed webhook URLs. |
+| **Ignored** | Skip this number during import. |
 
-![New Twilio number form](images/number-form.png)
+![Incoming phone number routed to the Customer care queue](images/number-form.png)
 
-*A Twilio number — set **Destination** to User, Call Flow, Queue or TwiML to route
-inbound calls.*
+*The number sends calls to Customer care. Configure incoming messages separately in [Message Configuration](messaging.md#message-configuration-inbound-routing).*
 
-Use **Twilio → Settings → Import** to preview numbers and DID caller IDs,
+Use **Twilio → Configuration → Settings → Import** to preview numbers and DID caller IDs,
 then apply the local changes. Saving a destination updates the Odoo dial
 plan. If the number already points to `/twilio/webhook/number`, the next
 inbound call uses the new destination. Otherwise [compare and publish the
@@ -39,6 +36,10 @@ individually.
 3. Select agents with a SIP phone or browser phone enabled. **Ring all** calls every enabled endpoint. **Round robin** rotates agents. **Longest idle** starts with the agent who last connected longest ago. Both individual strategies ring all enabled endpoints of the selected agent.
 4. Choose a ring timeout from 5 to 60 seconds. Enable recording only where appropriate. Optional TwiML apps run while waiting, on the caller just before connection and on exit. The default wait response speaks a prompt and pauses.
 5. Save, then use **Create Extension** or choose **Queue** on the inbound number. Test on a dedicated route before switching an existing number.
+
+![Customer care queue with extension 200, agent assignments and queue history](images/queue-routing.png)
+
+*In this example each attempt rings for 20 seconds. The caller can wait up to 90 seconds across attempts.*
 
 Operators can open assigned queues and read **Queue history** for all agents
 in those queues. Open a row for the caller, timestamps and connection result.
@@ -74,7 +75,7 @@ the call ends. Test each route with a dedicated caller first.
 
 ### Inspect or manage a Twilio queue
 
-1. Open **Twilio → Settings → Call queues → List Queues**. The first 200
+1. Open **Twilio → Configuration → Settings → Call queues → List Queues**. The first 200
    entries show the SID, name and current size against capacity.
 2. On the local queue use the exact same name. Under **Twilio**, enter
    the SID and use **Link Queue**. A first signed wait can also establish
@@ -147,9 +148,9 @@ Manage the numbers your users present on outbound external calls under
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 
-![New outgoing caller ID form](images/callerid-form.png)
+![External Service desk caller ID awaiting validation](images/callerid-form.png)
 
-*Adding an outgoing caller ID. Only one caller ID can be the default.*
+*The external caller ID is still awaiting validation. Confirm ownership before selecting it as the default.*
 
 ### Validating a caller ID
 

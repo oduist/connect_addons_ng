@@ -1,7 +1,6 @@
-
 # Twilio recordings
 
-In **Twilio → Settings → Recordings**, choose both tracks, inbound to Twilio or
+In **Twilio → Configuration → Settings → Recordings**, choose both tracks, inbound to Twilio or
 outbound from Twilio for click-to-call and manual REST capture. A single side
 uses mono. Both sides default to dual channels unless mixed. Dial plans,
 voicemail and conferences choose their own recording options. Observe the
@@ -94,6 +93,10 @@ checks the same ID. A confirmed missing profile closes the local entry without
 a second deletion. Avoid resubmission when the outcome is uncertain.
 Unlink dependants and the active capture selection before updates or removal.
 Review dependencies outside Odoo separately.
+
+![Draft Voice configuration for recording both sides with an impact and fee review](../images/recording-configuration.png)
+
+*Check the track and processing options before applying a recording configuration.*
 
 For REST capture choose a verified **Capture profile** on the **Recordings** tab.
 With no selection, local options and the public HTTPS Odoo callback are sent. Selecting a named
