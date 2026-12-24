@@ -17,7 +17,7 @@ SD for a termination domain, IL for an IP record and IB for a mapping.
 Changes require a reference such as a ticket number. Use **Review change**.
 The same administrator can confirm the exact revision within 15 minutes.
 Enable **Allow routing changes in Twilio** and **Allow BYOC route changes**
-in **Twilio Settings → Routing** for publication. Review one change per
+in **Twilio → Configuration → Settings → Routing** for publication. Review one change per
 submission. Turn publication off when finished.
 
 ## Connect outbound calls
@@ -44,6 +44,10 @@ submission. Turn publication off when finished.
    Calls to internal extensions, the employee's SIP and Client legs and
    WhatsApp remain independent. Choose **Return to default routing** to stop
    using this trunk. Switching the Twilio account or region resets selection.
+
+![BYOC policy with an existing SIP target and a second target under review](../images/byoc-target.png)
+
+*The current target has priority 10. The proposed backup has priority 20, so Twilio tries it later.*
 
 ## Receive carrier traffic
 

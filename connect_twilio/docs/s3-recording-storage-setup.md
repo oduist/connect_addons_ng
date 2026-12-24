@@ -1,7 +1,11 @@
-# Setup
+# S3 storage setup
 
-Everything below happens on one page: **Connect → Configuration → S3 Storage**.
-Tick *Store recordings in S3* to reveal the settings.
+Open **Connect → Configuration → S3 Storage**. Select **Store recordings in S3**
+to reveal the settings. Keep the form open while you configure AWS and Twilio.
+
+![S3 Storage settings with bucket prefix and the generated IAM policy](images/s3-storage.png)
+
+*Choose the bucket prefix first. Copy the policy from your own Odoo form so its resource names match that prefix.*
 
 ## 1. Create the AWS IAM user
 

@@ -17,6 +17,10 @@ The lookup requires a configured US1 account. It is read-only in Twilio.
    rules or mobile networks can apply. Keep the sender type, carrier and
    direction in mind when reading the result.
 
+![Voice country rate lookup with time, currency, direction and pricing unit](../images/country-rates.png)
+
+*These are sample rates. Use Get current rates for the selected account and destination.*
+
 Administrators share this draft. A successful lookup clears entered phone
 numbers and shows only their last four digits. Clear unfinished drafts
 manually. Changing the account, region or filters clears the result.

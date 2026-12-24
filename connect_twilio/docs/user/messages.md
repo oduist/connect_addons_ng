@@ -1,7 +1,7 @@
 # Sending and checking messages
 
-Open **Connect → Twilio → Messages** to review your messages. A file can
-be downloaded from **Attachments** when you can read both the message and
+Open **Connect → Twilio → Messages → Messages** to review your messages.
+Download files from **Attachments** when you can read both the message and
 its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
@@ -41,7 +41,7 @@ SMS. A failed scheduled message needs a new time in the composer. For
 attachments, review and select the files again. Phone shortcuts are hidden
 on old-account and unconfirmed receipts.
 
-### Request less storage at Twilio
+## Request less storage at Twilio
 
 If your administrator has enabled SMS redaction for the selected US1
 service, open **Delivery options** on an immediate text SMS.
@@ -59,7 +59,7 @@ keeps the original requests and checks the service again. If a submission
 is **unconfirmed**, ask an administrator to review it at Twilio before any
 new send. A partial phone number cannot identify a message.
 
-### When a send is blocked
+## When a send is blocked
 
 An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
 including fallback and retry. The warning on a failed receipt replaces
@@ -81,12 +81,20 @@ Review the message and select **Send**. With no contact template configured,
 the composer offers editable text. A text response by itself grants no
 permission to call.
 
+![WhatsApp message showing a business-scoped customer ID and Request contact info](../images/whatsapp-contact.png)
+
+*Keep the business-scoped ID when replying. Request contact info if you need the phone number.*
+
 Once a message from the phone number is available, choose **Request calling
 permission**. Send the request during the 24 hours after a customer message
 to that business number. Check **WhatsApp calling** and reopen the card if
 a response has just arrived. With **Allowed**, choose **Call via WhatsApp**
 and confirm. The call uses the card's original business number even if
 your default is different. Answer on your own browser or SIP phone.
+
+![Incoming WhatsApp message with calling permission set to Allowed and the Call via WhatsApp button](../images/whatsapp-call.png)
+
+*Check that WhatsApp calling shows Allowed for this business sender.*
 
 If the administrator enables WhatsApp calls from the dial pad, enter the
 international number on the web phone. Choose the WhatsApp icon labelled
@@ -101,6 +109,10 @@ and decimal latitude and longitude, using a decimal point. Enter an optional
 address or delivery instruction. Review the recipient, choose **Share
 location**, and confirm. Connect uses the point you enter. It does not read
 your device's location.
+
+![WhatsApp reply with a place name, coordinates and directions to the entrance](../images/whatsapp-location.png)
+
+*Verify the recipient and the meeting point before sharing the location.*
 
 Your company must enable this feature. Use an active conversation within
 24 hours of a verified message to the selected business sender. Send files,
@@ -125,6 +137,10 @@ A file send is submitted after Odoo saves the attachments. If it stays
 **unconfirmed**, check Twilio with your administrator before sending again.
 The original file remains available on the Odoo message. Use **Refresh from
 Twilio** to check an existing receipt when delivery updates are delayed.
+
+![MMS with two available PDF attachments and a pending sender confirmation](../images/mms-attachments.png)
+
+*The two files are available in Odoo. The overall status is still accepted, so delivery is pending.*
 
 ## Sending later
 
@@ -194,6 +210,10 @@ Use **Refresh from Twilio** to see the reported send time and number of
 SMS segments when available. They are also optional list columns.
 The segment count can take time to appear after the service accepts a send.
 
+![SMS composer showing delivery options, a queue limit, Smart Encoding and the estimated segment count](../images/sms-delivery-options.png)
+
+*Here the SMS can wait in the Twilio queue for up to 120 seconds. Check the estimated segments below the draft.*
+
 ## Short links
 
 When enabled for your company, select **Shorten links**
@@ -245,6 +265,10 @@ up to 25 seconds. The action does not send the reply for you.
    after delivery to check the file count. You can also enable **Reported
    channel** and **Messaging Service** in the message list.
 
+![Delivered message with RCS as the requested channel and SMS as the reported channel](../images/rcs-fallback.png)
+
+*The channel changed from RCS to SMS. The delivered status belongs to the same send.*
+
 Do not resend to force fallback. If the result is unconfirmed, ask an
 administrator to check the Twilio logs. An explicit retry of a failed
 message is a new send. It requires the same service and routing selection.
@@ -266,6 +290,10 @@ and check that its status changes to **Canceled**. Twilio can keep it in
 the schedule after an opt-out. A rejected message with code 21610 stays
 closed even after consent is restored.
 
+![Opt-out warning on a scheduled message with the Cancel scheduled message action](../images/scheduled-opt-out.png)
+
+*The recipient opted out while this message was scheduled. Cancel the scheduled message and verify the result.*
+
 Twilio handles automatic keyword replies. A verified STOP, START or HELP
 may be visible on a received message. Do not send a second confirmation.
 
@@ -284,3 +312,7 @@ provider status, a comparison and the delivery delay in seconds.
 **Ledger advanced** means the local status is already further along.
 **Check status** means the observations disagree. The message and its linked document must both be accessible. Refresh the message before considering a retry.
 The administrator can investigate the technical event.
+
+![Message card showing a delivered event, Check status and the delay next to a sent message](../images/message-status-check.png)
+
+*Here the event reports delivery while the message still shows sent. Refresh the message before considering a retry.*

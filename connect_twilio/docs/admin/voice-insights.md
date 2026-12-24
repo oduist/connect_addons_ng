@@ -109,6 +109,10 @@ Record the approval, review and submit once. **Fetch report** checks that
 job. An empty number result can be checked again. It does not confirm zero
 calls. Check Twilio before ordering another report after an uncertain submission.
 
+![Voice Insights report in Ready state with JSON and CSV downloads](../images/insights-report.png)
+
+*Check the report period and call count before downloading a file.*
+
 Download JSON or the phone CSV summary as an administrator. The CSV prefixes
 numbers with an apostrophe to keep international numbers as spreadsheet text.
 Download access expires five days after submission. The hourly cleanup clears
