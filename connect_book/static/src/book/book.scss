@@ -187,7 +187,7 @@
             cursor: pointer;
         }
 
-        // MkDocs admonitions (`!!! note "Title"`).
+        // Markdown admonitions (`!!! note "Title"`).
         .o_book_admonition {
             margin: 1rem 0;
             padding: 0.75rem 1rem;
@@ -240,7 +240,7 @@
             background: rgba(112, 72, 232, 0.05);
         }
 
-        // MkDocs content tabs (`=== "Label"`). Rendered as stacked labelled
+        // Markdown content tabs (`=== "Label"`). Rendered as stacked labelled
         // panels -- there is no JavaScript in a documentation page, and in a
         // manual every variant is worth reading anyway.
         .o_book_tabs {
