@@ -217,8 +217,6 @@ class TelnyxWhatsappSender(models.Model):
         self.ensure_one()
         # Retain the legacy cutoff for rows without a carrier timestamp.
         cutoff = fields.Datetime.now() - timedelta(hours=24)
-        if not self.active:
-            raise ValidationError('Sync WhatsApp senders and choose an available number.')
         messages = self.env['connect.message'].sudo()
         if not messages.search_count(messages._telnyx_history_domain() + [
             ('message_type', '=', 'WhatsApp'),
@@ -252,6 +250,8 @@ class TelnyxWhatsappSender(models.Model):
         """
         self.ensure_one()
         self.check_access('read')
+        if not self.active:
+            raise ValidationError('Sync WhatsApp senders and choose an available number.')
         messages = self.env['connect.message']
         messages.check_access('create')
         messages._telnyx_message_document(res_model, res_id)

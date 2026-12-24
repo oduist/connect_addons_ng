@@ -1208,7 +1208,7 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
             partner.company_id = False
             with patch.object(type(self.assistant), '_messaging_profile') as profile:
                 profile.return_value.company_id = office
-                with self.assertRaisesRegex(ValidationError, 'profile company'):
+                with self.assertRaisesRegex(ValidationError, 'calling company'):
                     wizard.action_call()
             request.assert_not_called()
             for receipt in ({}, {'data': None}, {'id': 42}, {'id': 'wrong', 'To': '+12025550137'},

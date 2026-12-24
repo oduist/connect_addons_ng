@@ -148,6 +148,10 @@ class Message(models.Model):
                 and (not self.telnyx_offer_items or self.telnyx_offer_items[0].get(
                     'partner_id', self.partner.id) == lead.partner_id.id))
 
+    def _telnyx_allow_reply_fallback(self):
+        # Never rematch a stale offer to the lead via general CRM routing.
+        return not self.telnyx_offer_mode and super()._telnyx_allow_reply_fallback()
+
     def _telnyx_document_exists(self):
         return super()._telnyx_document_exists() and (not self.telnyx_offer_mode or self._current_offer_lead())
 

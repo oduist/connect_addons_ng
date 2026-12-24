@@ -411,6 +411,9 @@ class ConnectMessage(models.Model):
         return (self.res_id and self.res_model and self.res_model in self.env
                 and self.env[self.res_model].browse(self.res_id).exists())
 
+    def _telnyx_allow_reply_fallback(self):
+        return True
+
     @api.model
     def _telnyx_history_domain(self):
         # Ported numbers can retain other providers' documents at the same address.
@@ -505,7 +508,7 @@ class ConnectMessage(models.Model):
                 if not message:
                     return ''
                 # Message destination handling
-                if not target_msg and not (last_message and last_message.res_model and last_message.res_id):
+                if not target_msg and (not last_message or last_message._telnyx_allow_reply_fallback()):
                     target_msg = message
                     config = self.env[
                         'connect.telnyx.message_configuration'

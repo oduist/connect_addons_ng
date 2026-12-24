@@ -371,7 +371,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         mailing = self._marketing_campaign()
         audience = self.env['mailing.list'].create({'name': 'Pickup news'})
         contact = self.env['mailing.contact'].create({
-            'name': 'Subscriber', 'phone': self.contact.phone, 'list_ids': [(4, audience.id)]})
+            'name': 'Subscriber', 'mobile': self.contact.phone, 'list_ids': [(4, audience.id)]})
         mailing.write({'mailing_model_id': self.env.ref('mass_mailing.model_mailing_list').id,
                        'contact_list_ids': [(4, audience.id)]})
         mailing.action_send_sms(res_ids=contact.ids)
