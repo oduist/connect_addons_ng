@@ -137,3 +137,21 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(profiles.update.call_args.kwargs['webhook_url'],
                          'https://odoo.example.test/telnyx/webhook/message')
         profiles.create.assert_not_called()
+
+    def test_batch_caller_ids_validate_every_number_and_preserve_explicit_default(self):
+        numbers = self.env['connect.telnyx.outgoing_callerid']
+        first, second = numbers.create([
+            {'number': '+12025550180', 'friendly_name': 'Desk', 'is_default': True},
+            {'number': '+12025550181', 'friendly_name': 'Sales'},
+        ])
+        self.assertTrue(first.is_default)
+        second.is_default = True
+        first.friendly_name = 'New desk'
+        self.assertEqual(numbers.search([('is_default', '=', True)]), second)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            numbers.create([
+                {'number': '+12025550182', 'friendly_name': 'Support'},
+                {'number': '+1 202 555 0183', 'friendly_name': 'Invalid'},
+            ])
+        self.assertFalse(numbers.search([('number', '=', '+12025550182')]))
+        self.assertTrue(second.is_default)

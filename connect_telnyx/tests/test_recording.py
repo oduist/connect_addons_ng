@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
@@ -34,6 +35,28 @@ class TestTelnyxRecording(TelnyxTestCommon):
             'status': 'completed',
             'call_type': 'phone',
         })
+
+    def test_recording_import_prefers_control_id_and_falls_back_to_leg_and_wav(self):
+        resource = SimpleNamespace(
+            id='carrier-recording', call_control_id=self.channel.sid, call_leg_id='other-leg',
+            duration_millis=12999, source='Dial', status='completed',
+            download_urls=SimpleNamespace(mp3='https://example.test/a.mp3', wav='https://example.test/a.wav'))
+        prepare = self.env['connect.recording'].telnyx_prepare_data
+        values = prepare(resource)
+        self.assertEqual(values['telnyx_recording_id'], resource.id)
+        self.assertEqual(values['media_url'], resource.download_urls.mp3)
+        self.assertEqual(values['duration'], 12)
+        self.assertEqual(values['call'], self.call.id)
+        self.assertEqual(values['channel'], self.channel.id)
+        resource.call_control_id = None
+        resource.call_leg_id = self.channel.sid
+        resource.download_urls.mp3 = None
+        fallback = prepare(resource)
+        self.assertEqual(fallback['call_sid'], self.channel.sid)
+        self.assertEqual(fallback['media_url'], resource.download_urls.wav)
+        unknown = prepare(SimpleNamespace(id='unlinked', call_leg_id='unknown-leg'))
+        self.assertFalse({'call', 'call_sid', 'channel'}.intersection(unknown))
+        self.assertFalse(unknown['media_url'])
 
     def test_unlinked_recording_keeps_core_permissions(self):
         user = self._create_connect_user('telnyx_recording_reader').user
