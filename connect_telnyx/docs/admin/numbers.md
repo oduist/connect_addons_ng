@@ -302,3 +302,9 @@ to resolve uncertainty. A transfer never triggers automatic activation, release 
 Odoo checks the reference and the numbers when recovering a draft.
 Neutralizing a database copy clears temporary forms, including uploaded
 documents and subscriber details. The porting case stays in the copy.
+
+When you first save allowed destinations, Connect keeps your selection
+after discovering the voice profile. Confirm changes in the carrier portal
+if Telnyx returns errors alongside a successful reservation or linked
+order. A subscriber change stays under review until all submitted customer
+and address fields match the response.

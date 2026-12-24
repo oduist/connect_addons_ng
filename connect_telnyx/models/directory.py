@@ -67,6 +67,29 @@ class Directory(models.Model):
                 for row in countries if row.code in phonenumbers.SUPPORTED_REGIONS]
 
     @api.model
+    def _dial_extension(self, digits):
+        extensions = self.env['connect.telnyx.exten']
+        exact = extensions.search([('number', '=', digits)], limit=1)
+        if exact or not re.fullmatch('[0-9]{1,18}', digits):
+            return exact
+        matches = extensions.search([]).filtered(lambda line: line._matches_number(digits))
+        if len(matches) > 1:
+            raise ValidationError('Several extensions match this number. Check the dial plan.')
+        return matches
+
+    @api.model
+    def telnyx_dial_destination(self, digits):
+        self._telnyx_operator()
+        if not isinstance(digits, str) or not re.fullmatch('[0-9]{9,18}', digits):
+            raise ValidationError('Check the phone number.')
+        if self._dial_extension(digits):
+            return digits
+        external = digits[2:] if digits.startswith('00') else digits
+        if not re.fullmatch('[1-9][0-9]{0,14}', external):
+            raise ValidationError('Check the international number.')
+        return '+' + external
+
+    @api.model
     def _telnyx_normal_number(self, value, country=None):
         if not isinstance(value, str) or len(value) > 60:
             raise ValidationError('Enter an extension or a phone number.')
@@ -75,8 +98,7 @@ class Directory(models.Model):
             return number
         if not re.fullmatch(r'\+?[0-9]{1,18}', number):
             raise ValidationError('Select a contact or enter a phone number.')
-        if number.isdigit() and (len(number) <= 4 or self.env['connect.telnyx.exten'].search_count(
-                [('number', '=', number)], limit=1)):
+        if number.isdigit() and (len(number) <= 4 or self._dial_extension(number)):
             return number
         if number.startswith('00'):
             number = '+' + number[2:]

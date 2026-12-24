@@ -86,7 +86,10 @@ class RingGroup(models.Model):
             if current.get('finished') or call._telnyx_dial_ended(request.get('CallSid')):
                 return hangup()
             return self._ring(request, call, current, replay=True)
-        step = {'order': self.members.ids, 'parallel': self.strategy == 'all',
+        parent = call.sudo().channels.filtered(lambda line: line.sid == request.get('CallSid'))[:1]
+        step = {'capture_policy': parent.telnyx_capture_policy or self.env['connect.settings'].sudo().get_param(
+                    'telnyx_recording_policy') or 'legacy',
+                'order': self.members.ids, 'parallel': self.strategy == 'all',
                 'deadline': int(time.time()) + self.timeout, 'index': 0}
         if call and call.telnyx_queue_state in ('timeout', 'overflow'):
             step['after_queue'] = (call.telnyx_queue_step or {}).get('parent')
@@ -120,7 +123,7 @@ class RingGroup(models.Model):
                 response.append(adapter._build_dial(
                     api_url, caller, uris,
                     f'telnyx/webhook/{self._name}/call_action/{self.id}?step={index}',
-                    timeout=timeout, record_calls=self.record_calls))
+                    timeout=timeout, record_calls=self.record_calls, capture_policy=step.get('capture_policy')))
                 return response
             if replay or step['parallel']:
                 break
@@ -149,7 +152,8 @@ class RingGroup(models.Model):
         if key != str(step['index']) and ('previous' not in step or key != str(step['previous'])):
             return hangup()
         if key == str(step['index']) and request.get('DialCallStatus') == 'completed':
-            group._save_step(call, {'finished': True, 'answered_parent': request['CallSid'],
+            group._save_step(call, {'finished': True, 'registered': step.get('registered', False),
+                                    'answered_parent': request['CallSid'],
                                     'answer_sid': request.get('DialCallSid')})
             call._telnyx_confirm_dial_answer()
             return hangup()

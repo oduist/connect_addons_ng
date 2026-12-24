@@ -742,6 +742,21 @@ class TestTelnyxRouting(TelnyxTestCommon):
         self.assertIn('<Dial', result)
         self.assertNotIn('loop', result.lower())
 
+    def test_callflow_handles_both_sip_formats_and_a_lone_caller_id(self):
+        line = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Main', 'is_default': True})
+        flow = self.env['connect.telnyx.callflow'].create({'name': 'Accounts', 'ring_users': [(4, self.user.id)]})
+        self.env['connect.telnyx.exten'].create({'number': '9876', 'dst': f'connect.telnyx.callflow,{flow.id}'})
+        to = '9876@' + self.domain.domain_name
+        address = self.user.telnyx_client_username + '@sip.telnyx.com'
+        for source, expected in (({'Caller': address}, line.number), ({'Caller': 'sip:' + address}, line.number),
+                                 ({'CallerId': '+12025550132'}, '+12025550132')):
+            request = {'To': to, 'Called': to, 'Direction': 'inbound', 'CallSid': 'flow-caller',
+                       'CallStatus': 'initiated', **source}
+            with self.subTest(source=source), patch.object(type(self.env['connect.call']), '_on_telnyx_call_status'):
+                xml = str(self.env['connect.telnyx.domain'].route_call(request))
+                self.assertEqual(ElementTree.fromstring(xml).find('Dial').get('callerId'), expected)
+
     def test_messaging_failure_does_not_abort_the_number_update(self):
         class Messaging:
             @staticmethod
@@ -989,6 +1004,30 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         self.assertEqual(captured['path'], 'outbound_voice_profiles/ovp-1')
         self.assertEqual(
             captured['payload'], {'whitelisted_destinations': ['PL', 'DE', 'US']})
+
+    def test_first_destination_save_keeps_admin_choice_after_profile_discovery(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_outbound_voice_profile_id', False)
+        profile = {'id': 'ovp-1', 'name': 'Default', 'whitelisted_destinations': ['US', 'CA']}
+        calls = []
+
+        def api_response(_self, method, path, **kwargs):
+            calls.append((method, path))
+            if path == 'outbound_voice_profiles':
+                self.assertEqual(method, 'GET')
+                return {'data': [dict(profile)]}
+            self.assertEqual(path, 'outbound_voice_profiles/ovp-1')
+            if method == 'PATCH':
+                profile.update(kwargs['payload'])
+            return {'data': dict(profile)}
+
+        with patch.object(Settings, '_telnyx_api_request', autospec=True, side_effect=api_response):
+            settings.search([], limit=1).write({'telnyx_outbound_destinations': 'GB'})
+        self.assertEqual(calls[0], ('GET', 'outbound_voice_profiles'))
+        self.assertEqual(calls.count(('PATCH', 'outbound_voice_profiles/ovp-1')), 1)
+        self.assertEqual(profile['whitelisted_destinations'], ['GB'])
+        settings.invalidate_model()
+        self.assertEqual(settings.get_param('telnyx_outbound_destinations'), 'GB')
 
     def test_empty_destinations_allow_everything(self):
         settings = self.env['connect.settings'].sudo()

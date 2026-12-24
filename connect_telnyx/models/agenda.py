@@ -238,7 +238,12 @@ class Agenda(models.Model):
             partner = self.env['res.partner'].browse(row['partner_id'])
             row['can_create_task'] = bool(self._agenda_task_action(call, partner))
             row['can_follow'] = (row['model'], row['res_id']) in allowed
-        return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': self.telnyx_call_methods(True)}
+        try:
+            methods = self.telnyx_call_methods(True)
+        except UserError:
+            # Missing provider selection disables calls, not activity management.
+            methods = []
+        return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': methods}
 
     @api.model
     def telnyx_agenda_reschedule(self, key, revision, deadline):

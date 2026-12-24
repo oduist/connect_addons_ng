@@ -214,7 +214,8 @@ class TelnyxWhatsappSender(models.Model):
     def _check_conversation_window(self, recipient):
         """Only a customer's inbound message to this sender opens a reply window."""
         self.ensure_one()
-        # Older installations have the webhook author but no receipt key.
+        # Retain the legacy cutoff for rows without a carrier timestamp.
+        cutoff = fields.Datetime.now() - timedelta(hours=24)
         messages = self.env['connect.message'].sudo()
         if not messages.search_count(messages._telnyx_history_domain() + [
             ('message_type', '=', 'WhatsApp'),
@@ -222,7 +223,8 @@ class TelnyxWhatsappSender(models.Model):
             ('to_number', '=', self.number),
             ('direction', '=', 'incoming'),
             ('message_sid', '!=', False),
-            ('create_date', '>', fields.Datetime.now() - timedelta(hours=24)),
+            ('create_date', '>', cutoff),
+            '|', ('telnyx_received_at', '=', False), ('telnyx_received_at', '>', cutoff),
             '|', ('telnyx_received_id', '!=', False),
                  ('create_uid', '=', self.env.ref('connect.user_connect_webhook').id),
         ], limit=1):

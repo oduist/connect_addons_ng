@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from psycopg2.errors import UniqueViolation
 
-from odoo import SUPERUSER_ID, api, fields, models, release
+from odoo import SUPERUSER_ID, api, fields, models, release, tools
 from odoo.exceptions import UserError
 from odoo.addons.sms.tools.sms_api import SmsApiBase
 
@@ -24,17 +24,32 @@ class SmsDispatch(models.Model):
     _rec_name = 'sms_uuid'
 
     sms_uuid = fields.Char(required=True)
+    intent_key = fields.Char()
+    mailing_ref = fields.Integer(index=True)
 
     if release.version_info[0] >= 19:
+        _intent_unique = Constraint('UNIQUE(intent_key)', REPLAY)
         _dispatch_unique = Constraint('UNIQUE(sms_uuid)', REPLAY)
     else:
-        _sql_constraints = [('dispatch_unique', 'UNIQUE(sms_uuid)', REPLAY)]
+        _sql_constraints = [('dispatch_unique', 'UNIQUE(sms_uuid)', REPLAY),
+                            ('intent_unique', 'UNIQUE(intent_key)', REPLAY)]
 
     @api.model
     def _reserve(self, recipient, profile):
         if self.env.context.get('telnyx_batch') is not MASS_SMS:
             return None
         uuid = self.env.context['telnyx_sms_uuid']
+        # Retrying the whole composer action or a failed marketing campaign
+        # recreates sms.sms with a new UUID. Keep a stable per-recipient key.
+        mailing = self.env.context.get('telnyx_mailing')
+        composer = self.env.context.get('telnyx_composer')
+        scope = ('mailing', mailing) if mailing else ('composer', composer)
+        key = False
+        if mailing or composer:
+            key = tools.hmac(self.sudo().env, 'connect.telnyx.sms.dispatch', (scope, recipient))
+        domain = [('sms_uuid', '=', uuid)]
+        if key:
+            domain = ['|', ('intent_key', '=', key)] + domain
         # The native batch shares one snapshot. See newly committed STOPs and
         # commit the guard independently before making the billable request.
         try:
@@ -42,9 +57,9 @@ class SmsDispatch(models.Model):
                 env = api.Environment(cr, SUPERUSER_ID, {})
                 if env['connect.telnyx.sms.consent']._send_blocked(recipient, profile):
                     raise UserError('The recipient opted out of SMS.')
-                if not uuid or env[self._name].search_count([('sms_uuid', '=', uuid)], limit=1):
+                if not uuid or env[self._name].search_count(domain, limit=1):
                     raise UserError(REPLAY)
-                env[self._name].create({'sms_uuid': uuid})
+                env[self._name].create({'sms_uuid': uuid, 'intent_key': key, 'mailing_ref': mailing})
         except UniqueViolation:
             raise UserError(REPLAY) from None
         return uuid
@@ -53,8 +68,12 @@ class SmsDispatch(models.Model):
     def _gc_dispatch(self):
         # No foreign key because an immediate send may still be uncommitted.
         active = self.env['sms.sms']._search([('uuid', '!=', False)]).select('uuid')
-        self.search([('create_date', '<', fields.Datetime.now() - timedelta(days=1)),
-                     ('sms_uuid', 'not in', active)], limit=5000).unlink()
+        domain = [('create_date', '<', fields.Datetime.now() - timedelta(days=1)),
+                  ('sms_uuid', 'not in', active)]
+        if 'mailing.mailing' in self.env:
+            mailings = self.env['mailing.mailing'].with_context(active_test=False)._search([])
+            domain += ['|', ('mailing_ref', '=', False), ('mailing_ref', 'not in', mailings)]
+        self.search(domain, limit=5000).unlink()
 
 
 class TelnyxSmsApi(SmsApiBase):
@@ -101,6 +120,8 @@ class SmsSms(models.Model):
         # check its current route and honor STOP received while queued.
         env = self.with_user(user).with_context(
             {}, allowed_company_ids=[route['company']], telnyx_batch=MASS_SMS,
+            telnyx_composer=route.get('composer'), telnyx_mailing=route.get('mailing') or (
+                self.sudo().mailing_id.id if 'mailing_id' in self._fields else False),
             telnyx_sms_uuid=self.uuid, telnyx_tracker_id=self.sudo().sms_tracker_id.id).env
         profile = env['connect.telnyx.sms.profile']._current()
         if (env['connect.settings']._get_message_provider() != 'telnyx'

@@ -3005,12 +3005,30 @@ rechecking device registration. Normalize only the SIP scheme for captions.
 Keep the Telnyx route on all native queue rows including exclusions.
 Before each billable bulk request, recheck consent in a new cursor and
 commit a unique reservation for the native SMS UUID. Use the same UUID
-as the request idempotency key. Retain the reservation while the queue
-row exists. Vacuum orphan reservations after one day.
+as the request idempotency key. Also reserve a recipient digest scoped
+to the original composer or SMS campaign, independent of queue UUIDs.
+Retain reservations while the queue row or campaign exists and vacuum
+orphans after one day. Release the campaign digest on signed delivery
+failure. Connect Retry opens the native campaign, subject to read access.
 
-Signed final results without a visible SID wait in a private model.
+Signed sent, final and read results without a visible SID wait in a private model.
 Store only routing metadata, recipient digests, status and error code.
 The Odoo scheduler reconciles results with the original installation,
 recipient and normal channel checks, including calendar reminders and CRM
 offers. Expire unmatched receipts after an hour. Never submit a new SMS
 from reconciliation.
+
+The phone resolves exact and pattern extensions before international conversion. Device selection checks the provider in the originating RPC. Agenda keeps manual actions available without a provider. Supervision actions are bound to the displayed mode and request. Deferred receipts retain their event type, including sent and read. WhatsApp uses the carrier receipt time for the reply window.
+
+Ring groups retain the initial recording policy. Queue and group registration
+records the winning leg once, including a late Dial result or absent child SID.
+An unknown registration leaves a device eligible. Replays exclude revoked
+devices. The default web phone uses Connect's installed provider selection.
+Reassigning two provisioned phones requires separate revocations. Incomplete
+participant rosters and contradictory cost records require reconciliation.
+
+Scheduled and immediate assistant calls check the employee role and messaging
+company. Scheduled calls revalidate archived lines before dispatch. Copies of
+WhatsApp templates have no external approval. The composer verifies its saved
+preview against current template text. Verify subscriber changes, reservation
+responses and linked purchases before accepting them as confirmed.

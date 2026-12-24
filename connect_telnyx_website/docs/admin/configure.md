@@ -102,3 +102,7 @@ Include any public path prefix in the API URL. Both website callbacks preserve i
 Guest tokens require confirmation of the requested ten-minute expiry.
 Check unresolved credentials with the provider if cleanup cannot confirm
 the identifier returned by a deletion.
+
+Connection or invitation responses containing errors cannot confirm a
+guest call. The widget checks the final outcome after releasing the
+microphone so a queue timeout can be superseded by an answered call.

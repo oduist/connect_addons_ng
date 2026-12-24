@@ -89,6 +89,25 @@ class MessagingCase(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxMessagingProfile(MessagingCase):
 
+    def test_copy_of_approved_template_does_not_inherit_provider_approval(self):
+        templates = self.env['connect.telnyx.whatsapp_template']
+        item = {'id': 'order-template', 'template_id': 'meta-order', 'name': 'order_update',
+                'language': 'en_US', 'category': 'UTILITY', 'status': 'APPROVED',
+                'whatsapp_business_account': {'id': self.wa.waba_id},
+                'components': [{'type': 'BODY', 'text': 'Order received.'}]}
+        self.provider['whatsapp/message_templates'] = [item]
+        templates.sync()
+        template = templates.search([('telnyx_id', '=', item['id'])]).ensure_one()
+        draft = template.copy()
+        item['status'] = 'PAUSED'
+        templates.sync()
+        self.assertEqual(templates.search([('telnyx_id', '=', item['id'])]), template)
+        self.assertEqual(template.status, 'PAUSED')
+        self.assertFalse(draft.telnyx_id or draft.template_id)
+        self.assertEqual(draft.status, 'unsubmitted')
+        draft.body = 'Order dispatched.'
+        self.assertEqual(template.body, 'Order received.')
+
     def test_approved_template_text_follows_sync_and_receipt(self):
         templates = self.env['connect.telnyx.whatsapp_template']
         item = {'id': 'order-template', 'name': 'order_update', 'status': 'APPROVED',
@@ -100,11 +119,18 @@ class TestTelnyxMessagingProfile(MessagingCase):
         with self.assertRaises(UserError):
             template.body = 'Order {{1}} cancelled.'
         self.assertEqual(template.body, 'Order {{1}} confirmed.')
-        item['components'][0]['text'] = 'Order {{1}} shipped.'
-        templates.sync()
         composer = self.env['connect.telnyx.whatsapp_composer'].create({
             'phone': '+12025550120', 'whatsapp_sender_id': self.wa.id,
             'template_id': template.id, 'template_variables': '{"1": "42"}'})
+        composer._onchange_template_variables()
+        self.assertEqual(composer.body, 'Order 42 confirmed.')
+        item['components'][0]['text'] = 'Order {{1}} shipped.'
+        templates.sync()
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            with self.assertRaises(UserError):
+                composer.action_send_whatsapp()
+            client.return_value.with_options.return_value.messages.whatsapp.assert_not_called()
+        self.assertEqual(composer.body, 'Order 42 confirmed.')
         composer._onchange_template_variables()
         self.assertEqual(composer.body, 'Order 42 shipped.')
         with patch.object(type(self.settings), 'get_telnyx_client') as client:

@@ -40,9 +40,7 @@ class TelnyxAICallWizard(models.TransientModel):
         self.assistant._require_ai_admin()
         if not self.assistant.active or not self.assistant.sid:
             raise ValidationError('Synchronize the AI assistant first.')
-        profile = self.assistant._messaging_profile()
-        if profile and profile.company_id != self.env.company:
-            raise ValidationError('Use this assistant in its messaging profile company.')
+        self.assistant._check_outbound_assistant(self.env.company)
         if not self.caller_id.active or not self.caller_id.number:
             raise ValidationError('Select a valid Telnyx caller ID.')
         number = self.to_number.strip()

@@ -838,6 +838,24 @@ class TestTelnyxBooking(TransactionCase):
                    'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
         return api, row, webhook, payload
 
+    def test_duplicate_submission_id_leaves_the_original_delivery_owner(self):
+        from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
+
+        self._mock_sms()
+        row = self._sms_booking()
+        original = self.env['connect.message'].sudo().create({
+            'message_sid': 'calendar-message', 'message_type': 'sms', 'status': 'sent',
+            'from_number': row.sms_sender, 'to_number': '+12025550142', 'sender_user': self.env.uid})
+        _, token = self.Booking.sudo()._claim_sms(row.sms_due)
+        self._dispatch_sms(row, token, row.sms_due)
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(row.sms_sid)
+        signed = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+            'id': original.message_sid, 'to': [{'phone_number': original.to_number, 'status': 'delivered'}]}}})
+        self.assertEqual(original.status, 'delivered')
+
     def test_early_delivery_reconciles_after_submission(self):
         from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
 

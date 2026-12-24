@@ -234,6 +234,53 @@ class TestNumberPort(TelnyxTestCommon):
             self.reviewed().action_submit_port()
         self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
 
+    def _stage_subscriber(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('subscriber')
+        wizard.write({
+            'entity': 'Workshop', 'signer': 'Sam Jones', 'billing_phone': self.phone,
+            'account_number': 'ACC-123', 'street': '10 Bridge Road', 'city': 'London',
+            'region': 'Greater London', 'postal_code': 'SE1 2AB', 'country_id': self.env.ref('base.uk').id,
+        })
+        payload = wizard._payload()
+        wizard.action_send()
+        self.assertFalse(wizard.exists())
+        self.assertEqual(self.port.pending, 'subscriber')
+        return payload
+
+    def test_newer_port_order_with_stale_postcode_needs_review(self):
+        self.order['end_user']['location'] = {'postal_code': 'SE1 2AA'}
+        payload = self._stage_subscriber()
+
+        def stale(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'PATCH':
+                result['data']['updated_at'] = '2026-03-20T14:01:00Z'
+                result['data']['end_user']['location']['postal_code'] = 'SE1 2AA'
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=stale):
+            with self.assertRaises(UserError):
+                self.port._send_once(self.port.request_ref, 'subscriber', payload)
+        self.assertEqual(self.port.pending, 'subscriber')
+        self.assertTrue(self.port.request_ref)
+        self.assertEqual(self.api.count(('PATCH', 'porting_orders/case-120')), 1)
+
+    def test_matching_port_subscriber_details_can_include_carrier_fields(self):
+        payload = self._stage_subscriber()
+
+        def confirmed(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'PATCH':
+                result['data']['end_user']['admin']['id'] = 'provider-admin'
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=confirmed):
+            self.port._send_once(self.port.request_ref, 'subscriber', payload)
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.api.count(('PATCH', 'porting_orders/case-120')), 1)
+
     def test_preflight_change_does_not_leave_an_unsent_reply_pending(self):
         self.enable()
         self.port.action_refresh()

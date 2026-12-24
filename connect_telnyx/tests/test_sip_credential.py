@@ -79,21 +79,25 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertEqual(self.user.telnyx_sip_username, 'new-username')
         self.assertFalse(self.user.get_user_by_telnyx_uri('old-username@sip.telnyx.com'))
 
-    def test_reassignment_second_phone_timeout_keeps_both_old_credentials(self):
-        new_owner = new_test_user(self.env, login='new_owner_timeout')
+    def test_only_enable_the_browser_by_default_without_another_provider(self):
+        users = self.env['connect.user']
+        with patch.object(type(users._fields['originate_provider']), 'get_values', return_value=['telnyx']) as providers:
+            self.assertTrue(users.default_get(['telnyx_client_enabled'])['telnyx_client_enabled'])
+            providers.return_value = ['telnyx', 'infobip']
+            self.assertFalse(users.default_get(['telnyx_client_enabled'])['telnyx_client_enabled'])
+            self.assertFalse(self.user.telnyx_only_provider)
+
+    def test_reassignment_requires_separate_revocation_with_two_active_credentials(self):
+        new_owner = new_test_user(self.env, login='new_owner_dual')
         owner = self.user.user
         self.user.write({'telnyx_client_enabled': True, 'telnyx_client_username': 'old-web',
                          'telnyx_client_credential_sid': 'old-browser'})
         self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
-        deleted = []
-        client = self._client(deleted)
-        replacement = client.telephony_credentials.create()
-        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
-                client.telephony_credentials, 'create', side_effect=[replacement, TimeoutError('timeout')]):
+        with patch.object(Settings, 'get_telnyx_client') as client:
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.user.write({'user': new_owner.id})
+            client.assert_not_called()
         self.assertEqual(self.user.user, owner)
-        self.assertEqual(deleted, ['new-credential'])
         self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
         self.assertEqual(self.user.telnyx_client_credential_sid, 'old-browser')
 

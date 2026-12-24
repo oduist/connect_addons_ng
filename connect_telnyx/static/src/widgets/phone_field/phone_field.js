@@ -54,7 +54,8 @@ patch(formPhoneField.component.prototype, {
                 kwargs.telnyx_method = method.id
             }
         }
-        const action = await this.env.model.orm.call("connect.settings", "originate_call", args, kwargs)
+        const rpc = kwargs.telnyx_method ? "telnyx_originate_selected" : "originate_call"
+        const action = await this.env.model.orm.call("connect.settings", rpc, args, kwargs)
         if (action?.type) {
             return this.action.doAction(action)
         }

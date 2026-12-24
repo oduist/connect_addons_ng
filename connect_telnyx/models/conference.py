@@ -6,6 +6,7 @@ from urllib.parse import quote
 from odoo import api, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .utils import has_errors
 from .consultation import complete_participants
 
 
@@ -42,7 +43,7 @@ class HostedConference(models.Model):
             quote(account, safe=''), quote(self.telnyx_conference_sid, safe=''))
 
     def _conference_member(self, member):
-        return bool(isinstance(member, dict) and member.get('conference_sid') == self.telnyx_conference_sid
+        return bool(not has_errors(member) and member.get('conference_sid') == self.telnyx_conference_sid
                     and member.get('account_sid') == self.env['connect.settings'].get_param('telnyx_account_sid')
                     and isinstance(member.get('call_sid'), str) and LEG.fullmatch(member['call_sid'])
                     and member.get('status') in ('connected', 'connecting', 'completed'))

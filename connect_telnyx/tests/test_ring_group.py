@@ -69,6 +69,28 @@ class TestRingGroup(TelnyxTestCommon):
         self.assertIn('<Hangup', self.action(1, 'no-answer'))
         self.assertIn('<Hangup', self.action(0, 'busy'))
 
+    def _check_recording_change_while_ringing(self, initial, changed):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_recording_policy', initial)
+        self.channel._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertIn(self.first.telnyx_client_username, str(self.ext.render(self.request)))
+        settings.set_param('telnyx_recording_policy', changed)
+        dial = ElementTree.fromstring(self.action(0, 'no-answer')).find('Dial')
+        self.assertIsNotNone(dial)
+        self.assertIn(self.second.telnyx_client_username, dial.findtext('Sip'))
+        self.assertEqual(bool(dial.get('record')), initial == 'mandatory')
+        leg = self.env['connect.channel'].create({
+            'call': self.call.id, 'parent_channel': self.channel.id, 'sid': 'group-answer',
+            'status': 'in-progress', 'called_pbx_user': self.second.id, 'called_user': self.second.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if dial.get('record') else 'off')
+
+    def test_second_member_keeps_mandatory_recording(self):
+        self._check_recording_change_while_ringing('mandatory', 'off')
+
+    def test_second_member_does_not_start_recording_an_unrecorded_call(self):
+        self._check_recording_change_while_ringing('off', 'mandatory')
+
     def test_parallel_from_number_and_caller_hangup(self):
         self.group.write({'strategy': 'all', 'record_calls': True})
         number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({

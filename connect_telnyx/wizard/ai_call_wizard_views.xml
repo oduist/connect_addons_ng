@@ -6,7 +6,7 @@
         <field name="arch" type="xml">
             <form string="Call with Assistant">
                 <group>
-                    <field name="assistant"/>
+                    <field name="assistant" domain="[('receptionist_mode', '!=', 'employee')]"/>
                     <field name="caller_id"/>
                     <field name="to_number"/>
                     <field name="partner"/>

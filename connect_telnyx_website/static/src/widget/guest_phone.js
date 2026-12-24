@@ -194,7 +194,7 @@ export class GuestPhone {
         if (TERMINAL.includes(call.state)) {
             const reason = call.causeCode === 17 ? "busy" : "no-answer";
             this.stop(this.outcome || (this.connected ? "ended" : reason));
-            if (this.connected && !this.answered && !this.outcome) {
+            if (this.connected && !this.answered) {
                 // The WebRTC hangup can beat the carrier's final status callback.
                 // Release the microphone first and only refine the displayed reason.
                 this.poll = setTimeout(() => this.checkOutcome(), 850);
@@ -238,7 +238,9 @@ export class GuestPhone {
         const timeout = setTimeout(() => request.abort(), 3000);
         try {
             const { state } = await post("state", this.ticket, request.signal);
-            if (!request.signal.aborted && MISSED.includes(state)) {
+            if (!request.signal.aborted && state === "answered") {
+                this.update("ended");
+            } else if (!request.signal.aborted && MISSED.includes(state)) {
                 this.update(state);
             }
         } catch {

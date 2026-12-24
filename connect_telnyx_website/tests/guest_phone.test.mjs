@@ -184,6 +184,28 @@ test("the voice menu can enter a queue before an employee answers", async (t) =>
     assert.equal(requests.length, 3);
 });
 
+test("an overflow answer between polls supersedes the queue timeout at hangup", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { phone, phases, progress, track, listeners, call, requests } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    progress.state = "no-answer";
+    guest.state = "active";
+    phone.onCall(guest);
+    await new Promise(setImmediate);
+    assert.equal(phases.at(-1), "active");
+    progress.state = "answered";
+    guest.state = "hangup";
+    phone.onCall(guest);
+    assert.equal(track.stop.mock.callCount(), 1);
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+    assert.equal(requests.filter(([url]) => url.endsWith("/state")).length, 2);
+    assert.equal(phases.at(-1), "ended");
+});
+
 for (const outcome of ["busy", "no-answer"]) {
     test(`a late ${outcome} result is shown after audio has stopped`, async (t) => {
         t.mock.timers.enable({ apis: ["setTimeout"] });

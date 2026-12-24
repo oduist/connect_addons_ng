@@ -7,6 +7,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import UserError
 
 from .order_requirement import _identifier, _previous, _request
+from .utils import has_errors
 from .port import PORT, INTERNAL, TERMINAL, INVALID, _instant
 
 
@@ -245,6 +246,14 @@ class Port(models.Model):
             if data.get('customer_reference') != reference:
                 raise UserError(PENDING)
         values = self._validated(data)
+        if task == 'subscriber':
+            customer = data.get('end_user')
+            if has_errors(result) or not isinstance(customer, dict):
+                raise UserError(PENDING)
+            for group, requested in payload['end_user'].items():
+                actual = customer.get(group)
+                if not isinstance(actual, dict) or any(actual.get(k) != v for k, v in requested.items()):
+                    raise UserError(PENDING)
         if task == 'date' and values['requested_at'] != _instant(payload['activation_settings']['foc_datetime_requested']):
             raise UserError(PENDING)
         self._apply(values)

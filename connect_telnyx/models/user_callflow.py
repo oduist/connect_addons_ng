@@ -43,7 +43,13 @@ class UserCallflowCall(models.Model):
                 # Replaying the webhook may not add an offline or newly paired phone.
                 current = pending.callflow.user._telnyx_usernames('sip', call._telnyx_route_company())
                 reachable['sip'] = [name for name in pending.sip_phones if name in current]
-            return pending
+                client = ('client' in (pending.parallel_devices or '').split(',')
+                          and 'client' in callflows.mapped('callflow_type')
+                          and pending.callflow.user._telnyx_usernames('client', call._telnyx_route_company()))
+                if not reachable['sip'] and not client:
+                    pending.outcome = 'offline'
+            if not pending.outcome:
+                return pending
         if any(self.mapped('parallel_devices')):
             return self.browse()
         deadline = monotonic() + REGISTRATION_BUDGET

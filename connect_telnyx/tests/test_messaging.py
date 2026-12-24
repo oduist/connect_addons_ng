@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
+from datetime import timedelta
 from unittest.mock import Mock, patch
 
-from odoo import release
+from odoo import fields, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
@@ -908,6 +909,20 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             with self.assertRaises(AccessError):
                 self.draft.with_user(user).create_in_telnyx()
             request.assert_not_called()
+
+    def test_delayed_whatsapp_receipt_does_not_extend_reply_window(self):
+        phone = '+12025550146'
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        for hours in (25, 23):
+            at = fields.Datetime.now() - timedelta(hours=hours)
+            payload = {'type': 'WHATSAPP', 'id': 'delayed-%s' % hours, 'received_at': at.isoformat() + 'Z',
+                       'from': {'phone_number': phone}, 'to': [{'phone_number': self.wa.number}], 'text': 'Hello'}
+            messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': payload}})
+            if hours == 25:
+                with self.assertRaises(ValidationError):
+                    self.wa._check_conversation_window(phone)
+            else:
+                self.wa._check_conversation_window(phone)
 
     def test_only_a_received_message_to_the_selected_sender_opens_the_window(self):
         messages = self.env['connect.message']

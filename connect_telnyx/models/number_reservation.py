@@ -333,6 +333,6 @@ class Reservation(models.Model):
         try:
             response = settings._telnyx_api_request('POST', path, payload=body, timeout=12)
             self._record_reservation(self._reservation_receipt(
-                response.get('data') if isinstance(response, dict) else None))
+                response.get('data') if not has_errors(response) else None))
         except UserError:
             self._log('unclear_hold', user=self.env.uid)

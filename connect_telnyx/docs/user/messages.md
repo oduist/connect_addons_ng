@@ -9,6 +9,10 @@ Compose a new message only after confirming the original was never sent.
 Use individual messages for private profiles because Odoo stores queued
 numbers and message text.
 
+For a failed campaign message, **Retry** opens the original SMS Marketing
+campaign. Use its recipient checks before retrying. If Telnyx acceptance
+is uncertain, recreating the queue row does not send the message again.
+
 Before sending a WhatsApp template, review each value in the preview.
 Fill in any cleared values. Sending no longer restores hidden examples.
 
@@ -225,3 +229,10 @@ uses your normal phone app. Internal notes have no Telnyx reply menu.
 To change an approved WhatsApp message, submit a new template or sync
 the updated provider version. Sample variables remain editable. SMS
 replies to RCS use your SMS sender. Disabled RCS agents are skipped.
+
+WhatsApp counts the 24-hour reply window from the carrier's receipt time
+when available. A delayed notification does not extend that period.
+
+Duplicating a WhatsApp template makes an unsubmitted draft. If a sync
+changes the text while you are composing a message, review the updated
+preview before sending.

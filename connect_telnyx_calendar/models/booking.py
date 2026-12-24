@@ -534,6 +534,8 @@ class Booking(models.Model):
         if (isinstance(item, dict) and not result.get('errors') and not item.get('errors')
                 and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
+                and not self.env['connect.message'].sudo().search_count([('message_sid', '=', item['id'])], limit=1)
+                and not self.sudo().search_count([('sms_sid', '=', item['id'])], limit=1)
                 and matches_text_receipt(item, 'SMS', self.sms_sender, self.phone, self.sms_profile)):
             super().write({'sms_sid': item['id'], 'sms_state': 'submitted'})
 

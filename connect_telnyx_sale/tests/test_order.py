@@ -285,6 +285,28 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         self.assertEqual(self._tool().json(), DENIED)
         self.assertNotIn('id="voice-status"', self.url_open(path).text)
 
+    def test_portal_withdrawal_survives_an_overlapping_inbound_call(self):
+        code = self._tool().json()['pairing_code']
+        path = '/my/orders/%d' % self.order.id
+        self.authenticate(self.portal.login, 'synthetic-order-client')
+
+        def csrf(page):
+            return html.fromstring(page.content).xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
+
+        approved = self.url_open(path + '/voice-status', allow_redirects=False, data={
+            'csrf_token': csrf(self.url_open(path)), 'decision': 'approve', 'pairing_code': code, 'allow': 'yes'})
+        self.assertEqual(approved.status_code, 303)
+        second = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True})
+        self.assertIn('Withdraw permission', self.url_open(path).text)
+        page = self.url_open(path)
+        self.assertIn('Withdraw permission', page.text)
+        result = self.url_open(path + '/voice-status', data={'csrf_token': csrf(page), 'decision': 'revoke'})
+        self.assertIn('You withdrew permission', result.text)
+        second.status = 'completed'
+        self.assertEqual(self._tool().json(), DENIED)
+
     def test_signed_in_non_owner_cannot_reuse_form_for_another_order(self):
         code = self._tool().json()['pairing_code']
         stranger = self.env['res.partner'].create({'name': 'Different customer'})

@@ -37,3 +37,6 @@ appears as delivered immediately.
 ## SMS delivery
 
 A delayed SMS offer can still receive a final delivery update. Only RCS offers can show a read receipt.
+
+An early read receipt can update the offer after submission. A receipt
+listing an additional recipient cannot confirm a single-customer offer.

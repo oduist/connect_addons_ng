@@ -22,7 +22,7 @@ IDLE = ('failed', 'ended', 'canceled')
 
 def complete_participants(result):
     """A partial roster cannot prove that a participant is alone."""
-    if (isinstance(result, dict) and not result.get('errors') and not result.get('next_page_uri')
+    if (not has_errors(result) and not result.get('next_page_uri')
             and not result.get('previous_page_uri') and isinstance(result.get('participants'), list)):
         return result['participants']
     return None
@@ -392,7 +392,7 @@ class ConsultChannel(models.Model):
                         f'{quote(sid, safe="")}/Participants')
                 result = settings._telnyx_api_request('GET', path, timeout=4)
                 members = complete_participants(result)
-                if members and all(isinstance(item, dict) and isinstance(item.get('call_sid'), str)
+                if members and all(not has_errors(item) and isinstance(item.get('call_sid'), str)
                                    and item.get('conference_sid') == sid for item in members):
                     parties = members
             except UserError:
