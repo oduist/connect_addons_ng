@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
+from odoo.tests.common import new_test_user
 from odoo.tests import tagged
 
 from ..models.queue_agent import SIGNED_DOMAIN
@@ -40,6 +41,12 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def _composer(self, channel, **values):
         return self.env[f'connect.telnyx.{channel}_composer'].with_user(self.employee).with_context(
             active_model='res.partner', active_id=self.contact.id, default_phone=self.contact.phone).create(values)
+
+    def test_contact_shortcuts_require_a_connect_account(self):
+        settings = self.env['connect.settings']
+        plain = new_test_user(self.env, login='plain_contact', groups='base.group_user,connect.group_user')
+        self.assertFalse(settings.with_user(plain)._telnyx_shortcuts())
+        self.assertEqual(settings.with_user(self.employee)._telnyx_shortcuts(), {'call': True, 'whatsapp': True})
 
     def test_submit_template_once_with_body_examples_and_business_account(self):
         self.api.return_value = {'data': {'id': 'telnyx-template', 'template_id': 'meta-template'}}

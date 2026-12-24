@@ -6,6 +6,7 @@ import {_t} from "@web/core/l10n/translation"
 import {patch} from "@web/core/utils/patch"
 import {status} from "@odoo/owl"
 import {formPhoneField} from "@web/views/fields/phone/phone_field"
+import {session} from "@web/session"
 import {useService} from "@web/core/utils/hooks"
 
 // Only web.FormPhoneField has these buttons. Other providers may patch the
@@ -18,7 +19,12 @@ patch(formPhoneField.component.prototype, {
         this.telnyxDialog = useService("dialog")
     },
 
+    get telnyxShortcuts() {
+        return session.connect_telnyx_shortcuts || {}
+    },
+
     async _onClickCallButton(e) {
+        if (!this.telnyxShortcuts.call) return
         e.preventDefault()
         // The root model may be the parent company of a contact dialog.
         const {record, name} = this.props
@@ -56,6 +62,7 @@ patch(formPhoneField.component.prototype, {
 
     async _onClickTelnyxWhatsappMessageButton(e) {
         e.preventDefault()
+        if (!this.telnyxShortcuts.whatsapp) return
         const {record, name} = this.props
         const recordId = record.resId
         const current = id => status(this) === "mounted" && this.props.record === record &&

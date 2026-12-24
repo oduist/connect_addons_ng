@@ -8,8 +8,10 @@ import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone
 // Exercise the Owl handlers without loading Odoo, the SDK or a media device.
 const source = readFileSync(new URL('../static/src/components/phone/phone/phone.js', import.meta.url), 'utf8')
 const ringtone = {}
+const session = {connect_telnyx_shortcuts: {call: true, whatsapp: true}}
+const localStorage = {getItem(key) { return this[key] }, setItem(key, value) { this[key] = value }}
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
-    document: {getElementById: id => id === '_ringtone' && ringtone}, localStorage: {setItem() {}},
+    document: {getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
@@ -26,6 +28,22 @@ function phone() {
         destroyCallCounter() {}, createCallCounter() {}, bus: {trigger() {}}, _forgetConsultation() {},
     })
 }
+
+test('another tab or popup updates ringing and desktop alerts without re-registering', () => {
+    const p = phone()
+    p.alertKey = 'connect_telnyx_alerts:demo:1'
+    const client = p.userAgent = {}
+    for (const enabled of [true, false]) {
+        localStorage.setItem('connect_is_sound_mute', String(enabled))
+        localStorage.setItem(p.alertKey, enabled ? '1' : '0')
+        p._syncAlertSettings({key: 'connect_is_sound_mute', storageArea: localStorage})
+        p._syncAlertSettings({key: p.alertKey, storageArea: localStorage})
+        assert.equal(p.state.health.desktop, enabled)
+        assert.equal(ringtone.muted, enabled)
+        assert.equal(Boolean(client.ringtoneFile), !enabled)
+        assert.equal(p.userAgent, client)
+    }
+})
 
 test('mute and restore ringing without replacing the registered client', () => {
     const p = phone()
@@ -332,9 +350,19 @@ test('tray hangup reflects the surviving call or opens controls on a non-control
     assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
 })
 
+test('without a Connect account the form keeps tel links and never saves for WhatsApp', async () => {
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session: {}, formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
+    })
+    const widget = Object.create(field)
+    await widget._onClickCallButton({preventDefault() { assert.fail('blocked tel link') }})
+    await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+    assert.equal(widget.telnyxShortcuts.whatsapp, undefined)
+})
+
 test('WhatsApp stays closed on an invalid form and opens after a successful save', async () => {
     const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
-        formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
+        session, formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
     })
     let valid = false
     const actions = []
@@ -717,7 +745,7 @@ function formWidget(twilioLast = false, mobile = true) {
     class PhoneField {}
     const formPhoneField = {component: class extends PhoneField {}}
     const globals = {
-        PhoneField, formPhoneField, session: {}, patch: Object.assign, status: widget => widget.lifecycle,
+        PhoneField, formPhoneField, session, patch: Object.assign, status: widget => widget.lifecycle,
         mobileDialer: () => mobile, chooseCallingDevice: dialog => dialog.pick(),
     }
     const twilio = () => component('../../../../connect_twilio/static/src/widgets/phone_field/phone_field',
@@ -799,7 +827,7 @@ test('Telnyx WhatsApp remains identifiable next to Infobip in either patch order
     for (const telnyxFirst of [true, false]) {
         class PhoneField {}
         const formPhoneField = {component: class extends PhoneField {}}
-        const globals = {PhoneField, formPhoneField, patch: Object.assign, status: () => 'mounted'}
+        const globals = {PhoneField, formPhoneField, session, patch: Object.assign, status: () => 'mounted'}
         const paths = ['../widgets/phone_field/phone_field',
             '../../../../connect_infobip/static/src/widgets/phone_field/phone_field']
         for (const path of telnyxFirst ? paths : paths.reverse()) component(path, 'PhoneField.prototype', globals)

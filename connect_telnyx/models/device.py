@@ -47,6 +47,19 @@ class Settings(models.Model):
         'Additional phones per employee', default=3, groups=ADMIN,
         help='Count active phones, outstanding invitations and unresolved setups. Zero disables new invitations.')
 
+    @api.model
+    def _telnyx_shortcuts(self):
+        user = self.env.user
+        if not (user.has_group('connect.group_user') or user.has_group(ADMIN)) or not user.sudo().connect_user:
+            return {}
+        # Click-to-call uses the shared provider dispatcher. The WhatsApp action is Telnyx-specific.
+        flags = {'call': True}
+        try:
+            flags['whatsapp'] = self._get_message_provider() == 'telnyx'
+        except UserError:
+            flags['whatsapp'] = False
+        return flags
+
     @api.constrains('telnyx_device_limit')
     def _check_telnyx_device_limit(self):
         for rec in self:

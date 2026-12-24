@@ -49,6 +49,15 @@ test("SMS inheritance preserves the three native body positions when another pro
     assert.deepEqual(editors.map(([, path, position]) => [path, position]), [[target, "after"]])
 })
 
+test("internal comments and unlinked SMS have no Telnyx reply commands", () => {
+    for (const definition of actions.values()) {
+        assert.equal(definition.condition({message: {message_type: "comment"}}), false)
+        assert.equal(definition.condition({props: {message: {message_type: "comment"}}}), false)
+        assert.equal(definition.condition({message: {message_type: "sms", telnyx_can_reply: false}}), false)
+        assert.equal(definition.condition({message: {message_type: "sms", telnyx_can_reply: true}}), true)
+    }
+})
+
 test("Odoo 19 message actions open replies on the source thread even in the inbox", async () => {
     for (const channel of ["sms", "whatsapp", "rcs"]) {
         let opened
@@ -61,7 +70,7 @@ test("Odoo 19 message actions open replies on the source thread even in the inbo
             action: {doAction(options) { opened = options }},
         }
         const definition = actions.get(`telnyx-${channel}-reply`)
-        const message = {id: 91, thread: {model: "res.partner", id: 38}, message_type: channel}
+        const message = {id: 91, thread: {model: "res.partner", id: 38}, message_type: channel, telnyx_can_reply: true}
         const params = {message, owner: {env: {services}}, action: {definition}, thread: {model: "mail.box", id: "inbox"}}
         assert.ok(definition.name)
         assert.ok(definition.condition(params))
