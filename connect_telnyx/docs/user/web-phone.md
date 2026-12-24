@@ -328,3 +328,7 @@ Refreshing the agenda shows the current deadline if another person moved it.
 Review the new date before rescheduling.
 
 Mute Sound and Desktop alerts follow changes in other tabs and the phone popup. Desktop alerts still require browser permission.
+
+Use direct dialing for ring groups. If Odoo cannot confirm a call, check
+the call log before dialing again. The assistant wizard has one Call
+button using your selected assistant and outgoing number.

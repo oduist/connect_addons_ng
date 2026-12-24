@@ -3,15 +3,20 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {runInNewContext} from "node:vm"
 
-const actions = new Map()
-const registry = {category: () => ({
-    add(name, action) {
-        actions.set(name, action)
-        return this
-    },
-})}
 const source = readFileSync(new URL("../static/src/services/mail/message_actions.js", import.meta.url), "utf8")
-runInNewContext(source.replace(/^import .*$/gm, "").replace("export const", "const"), {registry, _t: text => text})
+function loadActions(session) {
+    const actions = new Map()
+    const registry = {category: () => ({
+        add(name, action) {
+            actions.set(name, action)
+            return this
+        },
+    })}
+    runInNewContext(source.replace(/^import .*$/gm, "").replace("export const", "const"),
+        {registry, session, _t: text => text})
+    return actions
+}
+const actions = loadActions({connect_telnyx_shortcuts: {call: true, whatsapp: true}})
 
 test("Telnyx chat replies pass the original chatter ID, SMS still uses the phone number", async () => {
     const numbers = {from_number: "+12025550144", to_number: "+12025550145"}
@@ -21,7 +26,7 @@ test("Telnyx chat replies pass the original chatter ID, SMS still uses the phone
         assert.equal(ids[0], 91)
         return numbers
     }}
-    const message = {id: 91, model: "res.partner", res_id: 38}
+    const message = {id: 91, model: "res.partner", res_id: 38, message_type: "sms", telnyx_can_reply: true}
     for (const channel of ["sms", "whatsapp", "rcs"]) {
         let context
         const action = {doAction: options => { context = options.context }}
@@ -33,6 +38,33 @@ test("Telnyx chat replies pass the original chatter ID, SMS still uses the phone
         } else {
             assert.equal(context.default_phone, numbers.from_number)
             assert.equal(context.telnyx_reply_mail_id, message.id)
+        }
+    }
+})
+
+test("replying to an RCS via SMS never selects the RCS agent as caller ID", async () => {
+    const message = {id: 91, model: "res.partner", res_id: 38, message_type: "RCS", telnyx_can_reply: true}
+    const numbers = {from_number: "+12025550144", to_number: "service@rbm.goog"}
+    let opened
+    const services = {
+        orm: {call: async () => numbers},
+        action: {doAction(options) { opened = options }},
+    }
+    await actions.get("telnyx-sms-reply").onSelected({message, owner: {env: {services}}})
+    assert.equal(opened.res_model, "sms.composer")
+    assert.equal(opened.context.default_recipient_single_number_itf, numbers.from_number)
+    assert.equal(opened.context.default_recipient_single_number, numbers.from_number)
+    assert.ok(!opened.context.default_outgoing_callerid)
+})
+
+test("staff without a Connect account see no reply commands on linked messages", () => {
+    const message = {id: 91, message_type: "sms", telnyx_can_reply: true}
+    for (const session of [{}, {connect_telnyx_shortcuts: {}}]) {
+        const unavailable = loadActions(session)
+        for (const channel of ["sms", "whatsapp", "rcs"]) {
+            const name = `telnyx-${channel}-reply`
+            assert.ok(!unavailable.get(name).condition({message}))
+            assert.ok(actions.get(name).condition({message}))
         }
     }
 })

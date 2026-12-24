@@ -216,3 +216,9 @@ SMS Marketing, even after Odoo clears the queue.
 
 Contact shortcuts require a Connect account. Without one, the Call link
 uses your normal phone app. Internal notes have no Telnyx reply menu.
+
+## Approved templates and replies
+
+To change an approved WhatsApp message, submit a new template or sync
+the updated provider version. Sample variables remain editable. SMS
+replies to RCS use your SMS sender. Disabled RCS agents are skipped.

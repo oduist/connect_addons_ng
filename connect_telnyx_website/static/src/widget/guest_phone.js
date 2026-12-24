@@ -130,17 +130,19 @@ export class GuestPhone {
                 return;
             }
             this.nonce = result.invite;
-            if (this.pending) {
-                const { call, nonce } = this.pending;
-                this.pending = null;
-                // The SDK may already have discarded the invitation headers on hangup.
-                if (TERMINAL.includes(call.state)) {
-                    if (nonce !== this.nonce) {
-                        return;
-                    }
-                    this.call = call;
+            const candidates = this.pending || [];
+            this.pending = [];
+            const match = candidates.find(({ nonce }) => nonce === this.nonce);
+            for (const candidate of candidates) {
+                if (candidate !== match && !TERMINAL.includes(candidate.call.state)) {
+                    Promise.resolve(candidate.call.hangup()).catch(() => {});
                 }
-                this.onCall(call);
+            }
+            if (match) {
+                if (TERMINAL.includes(match.call.state)) {
+                    this.call = match.call;
+                }
+                this.onCall(match.call);
             }
         } catch {
             this.stop("failed");
@@ -152,13 +154,19 @@ export class GuestPhone {
             const headers = (call.options.customHeaders || []).filter(
                 (header) => header.name?.toLowerCase() === "x-connect-website"
             );
-            if (!this.requested || headers.length !== 1 || (this.pending && this.pending.call !== call)) {
+            if (!this.requested || headers.length !== 1) {
                 call.hangup();
                 return;
             }
             // The SIP invitation can beat the HTTP response that confirms it.
             if (!this.nonce) {
-                this.pending = { call, nonce: headers[0].value };
+                this.pending ??= [];
+                if (this.pending.some((item) => item.call === call)) return;
+                if (this.pending.length >= 8) {
+                    call.hangup();
+                    return;
+                }
+                this.pending.push({ call, nonce: headers[0].value });
                 return;
             }
             if (headers[0].value !== this.nonce) {
@@ -260,7 +268,11 @@ export class GuestPhone {
         if (currentPhone === this) {
             currentPhone = null;
         }
-        const call = this.call || this.pending?.call;
+        for (const { call } of this.pending || []) {
+            if (!TERMINAL.includes(call.state)) Promise.resolve(call.hangup()).catch(() => {});
+        }
+        this.pending = [];
+        const call = this.call;
         if (call && !TERMINAL.includes(call.state)) {
             Promise.resolve(call.hangup()).catch(() => {});
         }

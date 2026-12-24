@@ -8,6 +8,7 @@ from uuid import uuid4
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .utils import has_errors
 from .number_order import INTERNAL, LINE, ORDER, REF
 
 
@@ -32,7 +33,7 @@ def expiry(value):
 def receipt(data, reference, sid, phones):
     # The guide uses failed/partial_success where the API schema says
     # failure. Never infer a hold from the batch status alone.
-    if not isinstance(data, dict) or data.get('customer_reference') != reference:
+    if has_errors(data) or data.get('customer_reference') != reference:
         raise UserError(INVALID)
     remote = data.get('id')
     state = data.get('status')
@@ -209,10 +210,10 @@ class Reservation(models.Model):
             raise UserError('Reserve numbers before checking a reservation.')
         if self.reservation_sid:
             response = settings._telnyx_api_request('GET', 'number_reservations/' + self.reservation_sid, timeout=9)
-            return self._reservation_receipt(response.get('data') if isinstance(response, dict) else None)
+            return self._reservation_receipt(response.get('data') if not has_errors(response) else None)
         response = settings._telnyx_api_request('GET', 'number_reservations', params={
             'filter[customer_reference]': self.reservation_ref, 'page[size]': 2}, timeout=9)
-        rows = response.get('data') if isinstance(response, dict) else None
+        rows = response.get('data') if not has_errors(response) else None
         meta = response.get('meta') if isinstance(response, dict) else None
         if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(meta, dict)
                 or meta.get('total_results') != 1 or meta.get('total_pages') != 1):

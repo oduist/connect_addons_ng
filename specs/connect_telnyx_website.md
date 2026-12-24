@@ -81,3 +81,7 @@ preserved, and the staff route bypasses the public inbound plan.
 ## Callback paths and cleanup
 
 Rotate limited cleanup batches by last check, including skipped sessions. Only clear verified deleted or missing credentials. Preserve the deployment prefix in voice and status URLs.
+
+Match pending invitations by nonce after the HTTP response. Validate the
+credential expiry as a UTC instant. Keep the credential ID on ambiguous
+deletion or expiry so the next cleanup can reconcile it.

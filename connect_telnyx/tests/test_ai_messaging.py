@@ -1,3 +1,4 @@
+import base64
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -87,6 +88,33 @@ class MessagingCase(TelnyxAssistantCommon):
 
 @tagged('post_install', '-at_install')
 class TestTelnyxMessagingProfile(MessagingCase):
+
+    def test_approved_template_text_follows_sync_and_receipt(self):
+        templates = self.env['connect.telnyx.whatsapp_template']
+        item = {'id': 'order-template', 'name': 'order_update', 'status': 'APPROVED',
+                'language': 'en_US', 'category': 'UTILITY', 'whatsapp_business_account': {'id': self.wa.waba_id},
+                'components': [{'type': 'BODY', 'text': 'Order {{1}} confirmed.'}]}
+        self.provider['whatsapp/message_templates'] = [item]
+        templates.sync()
+        template = templates.search([('telnyx_id', '=', item['id'])]).ensure_one()
+        with self.assertRaises(UserError):
+            template.body = 'Order {{1}} cancelled.'
+        self.assertEqual(template.body, 'Order {{1}} confirmed.')
+        item['components'][0]['text'] = 'Order {{1}} shipped.'
+        templates.sync()
+        composer = self.env['connect.telnyx.whatsapp_composer'].create({
+            'phone': '+12025550120', 'whatsapp_sender_id': self.wa.id,
+            'template_id': template.id, 'template_variables': '{"1": "42"}'})
+        composer._onchange_template_variables()
+        self.assertEqual(composer.body, 'Order 42 shipped.')
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            send = client.return_value.with_options.return_value.messages.whatsapp
+            send.return_value.data = SimpleNamespace(id='shipped-order', errors=[])
+            composer.action_send_whatsapp()
+            send.assert_called_once()
+            self.assertEqual(send.call_args.kwargs['whatsapp_message']['template']['name'], item['name'])
+        receipt = self.env['connect.message'].search([('message_sid', '=', 'shipped-order')]).ensure_one()
+        self.assertEqual(receipt.body, composer.body)
 
     def test_outbound_voice_is_bound_before_messaging_assistant_initializes(self):
         self.enable()
@@ -212,6 +240,35 @@ class TestTelnyxMessagingProfile(MessagingCase):
             self.number.update_telnyx_number(client)
         client.phone_numbers.update.assert_called_once()
         client.phone_numbers.messaging.update.assert_not_called()
+
+    def _check_missing_inbound_sender(self, linked):
+        from ..models.queue_agent import SIGNED_DOMAIN
+        from .test_whatsapp_routing import event, inventory, route_fixture
+
+        self.settings.set_param('telnyx_public_key', base64.b64encode(b'a' * 32).decode())
+        sender = route_fixture(self.env)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=inventory):
+            sender.action_check_byon()
+        if linked:
+            self.profile.whatsapp_id = sender
+            self.assertEqual(self.profile.state, 'draft')
+        self.assertEqual(sender.byon_status, 'active')
+        self.provider['whatsapp/phone_numbers'] = []
+        sender.sync()
+        self.assertTrue(sender.exists())
+        self.assertEqual(sender.byon_status, 'paused')
+        if linked:
+            self.assertEqual(self.profile.whatsapp_id, sender)
+        hook = sender.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        self.assertIn('Reject', hook._byon_event(event(), progress=False))
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', event()['CallSid'])]))
+
+    def test_missing_inbound_sender_pauses_with_messaging_draft(self):
+        self._check_missing_inbound_sender(True)
+
+    def test_missing_inbound_sender_pauses_without_messaging_draft(self):
+        self._check_missing_inbound_sender(False)
 
     def test_missing_sender_sync_keeps_link_and_rechecks_status(self):
         self.enable()

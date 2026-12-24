@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -49,6 +49,23 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.assertIn('SMS', assistant._employee_variables()['odoo_initial_greeting'])
         with self.assertRaises(AccessError):
             assistant.read(['employee_login'])
+
+    def test_messaging_draft_cannot_disable_employee_login(self):
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({
+            'number': '+12025550146', 'phone_number_id': 'wa46', 'waba_id': 'business46'})
+        profiles = self.env['connect.telnyx.ai.messaging'].sudo()
+        values = {'name': 'Customer service', 'profile_sid': 'customer-profile', 'whatsapp_id': sender.id}
+        with self.assertRaises(UserError):
+            profiles.create(dict(values, assistant_id=self.assistant.id))
+        customer = self.env['connect.telnyx.ai_assistant'].sudo().with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Customer service', 'instructions': 'Help customers.', 'sid': 'customer-assistant'})
+        draft = profiles.create(dict(values, assistant_id=customer.id))
+        with self.assertRaises(UserError):
+            draft.assistant_id = self.assistant
+        self.assertEqual(draft.assistant_id, customer)
+        self.assertFalse(self.assistant._messaging_profile())
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='019358')['ok'])
 
     def test_only_employee_tools_and_single_sign_in(self):
         remote = self.assistant._remote_payload()

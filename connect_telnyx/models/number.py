@@ -123,7 +123,10 @@ class Number(models.Model):
         )
         if not app and create_if_missing:
             self.env['connect.settings']._telnyx_require_admin()
-            app = self.env['connect.telnyx.texml'].create(
+            # Only the fixed built-in route can be restored without Settings rights.
+            app = self.env['connect.telnyx.texml'].with_context(
+                {}, allowed_company_ids=self.env.companies.ids,
+                install_mode=self.env.su and self.env.context.get('install_mode')).sudo().create(
                 {
                     'model': 'connect.telnyx.number',
                     'method': 'route_call',
@@ -132,7 +135,7 @@ class Number(models.Model):
                     'description': 'Required application!',
                 }
             )
-        return app
+        return app.with_env(self.env)
 
     @api.private
     def update_telnyx_number(self, client):

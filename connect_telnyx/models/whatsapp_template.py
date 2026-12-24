@@ -11,6 +11,8 @@ from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
 
+TEMPLATE_SYNC = object()
+
 WHATSAPP_CATEGORIES = [
     ('MARKETING', 'Marketing'),
     ('UTILITY', 'Utility'),
@@ -53,6 +55,15 @@ class TelnyxWhatsappTemplate(models.Model):
     status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
     rejection_reason = fields.Char(readonly=True)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
+
+    def write(self, vals):
+        protected = {'name', 'language', 'category', 'waba_id', 'body', 'components'}
+        if self.env.context.get('telnyx_template_sync') is not TEMPLATE_SYNC and protected.intersection(vals):
+            for template in self:
+                if (template.telnyx_id or template.status == 'APPROVED') and any(
+                        template[key] != vals[key] for key in protected.intersection(vals)):
+                    raise ValidationError('Create a new template or sync the approved version from Telnyx.')
+        return super().write(vals)
 
     @api.constrains('variables')
     def _check_variables_json(self):
@@ -213,7 +224,7 @@ class TelnyxWhatsappTemplate(models.Model):
                 if len(rec) > 1:
                     rec = self.browse()
             if rec:
-                rec.write(vals)
+                rec.with_context(telnyx_template_sync=TEMPLATE_SYNC).write(vals)
                 debug(self, 'Updated WhatsApp template {}'.format(rec.name))
             else:
                 self.create([vals])

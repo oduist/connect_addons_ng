@@ -356,6 +356,30 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertTrue(order.line_ids.number_id.released_at)
         self.assertFalse(self.did.search([('phone_number', '=', self.phone)]))
 
+    def _check_conflicting_number_before_release(self, nested):
+        order = self.release()
+        self.assertTrue(order._claim())
+
+        def conflicting(method, path, **kwargs):
+            if method == 'GET' and path == 'phone_numbers/did-38':
+                result = {'data': dict(self.remote)}
+                target = result['data'] if nested else result
+                target['errors'] = [{'code': 'stale'}]
+                return result
+            return self.carrier(method, path, **kwargs)
+
+        with patch.object(type(self.s), '_telnyx_api_request', side_effect=conflicting):
+            order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(self.number.active)
+        self.assertFalse(self.deleted)
+
+    def test_number_envelope_error_stops_release(self):
+        self._check_conflicting_number_before_release(False)
+
+    def test_number_resource_error_stops_release(self):
+        self._check_conflicting_number_before_release(True)
+
     def test_conflicting_release_receipt_needs_reconciliation(self):
         self.release_errors = [{'code': 'rejected'}]
         order = self.release()

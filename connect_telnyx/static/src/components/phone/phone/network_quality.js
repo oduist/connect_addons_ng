@@ -121,7 +121,7 @@ export async function finishQuality(phone, line) {
         : line.call.id && {rtc_id: line.call.id}
     if (!identity) return
     try {
-        await phone.orm.call('connect.channel', 'telnyx_save_quality', [identity, counters], {silent: true})
+        await phone.orm.silent.call('connect.channel', 'telnyx_save_quality', [identity, counters])
     } catch { /* Diagnostics cannot delay call cleanup. */ }
 }
 

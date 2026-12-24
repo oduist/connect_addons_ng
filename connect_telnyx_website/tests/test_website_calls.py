@@ -189,6 +189,20 @@ class TestWebsiteCalls(TelnyxTestCommon):
                     self.guest._issue()
                 api.assert_called_once_with('GET', 'credential_connections/' + CONNECTION, timeout=5)
 
+    def test_guest_expiry_must_match_requested_instant(self):
+        now = self.guest.create_date
+        valid = {'id': 'guest-1', 'sip_username': 'visitor', 'resource_id': 'connection:' + CONNECTION}
+        with patch.object(type(self.settings), '_check_guest_connection', return_value=CONNECTION), \
+                patch.object(type(self.settings), '_telnyx_api_request') as api, \
+                patch.object(fields.Datetime, 'now', return_value=now):
+            for value in (None, 'invalid', (now + timedelta(days=1)).isoformat() + 'Z'):
+                api.return_value = {'data': dict(valid, expires_at=value)}
+                self.assertFalse(self.guest._issue())
+                self.assertEqual(self.guest.credential_id, 'guest-1')
+            expiry = (now + timedelta(hours=1, minutes=10)).isoformat() + '+01:00'
+            api.return_value = {'data': dict(valid, expires_at=expiry)}
+            self.assertEqual(self.guest._issue(), 'guest-1')
+
     def test_expired_credential_cleanup_checks_ownership(self):
         guest = self.guest
         guest.write({'credential_id': 'case-123', 'connection': CONNECTION, 'sip_username': 'guest-A'})
@@ -204,6 +218,10 @@ class TestWebsiteCalls(TelnyxTestCommon):
                     guest._remove_expired_credentials()
                     api.assert_called_once_with('GET', 'telephony_credentials/case-123', timeout=4, allow_missing=True)
                     api.reset_mock()
+                api.side_effect = [{'data': valid}, {'data': {'id': 'other'}}]
+                guest._remove_expired_credentials()
+                self.assertEqual(guest.credential_id, 'case-123')
+                api.side_effect = None
                 api.return_value = {'data': valid}
                 guest._remove_expired_credentials()
                 api.assert_called_with('DELETE', 'telephony_credentials/case-123', timeout=4)

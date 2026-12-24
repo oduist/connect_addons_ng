@@ -170,11 +170,11 @@ class TelnyxWhatsappSender(models.Model):
         missing = self.search([('no_sync', '=', False), ('number', 'not in', list(items))])
         # Retain AI endpoints and configured inbound routes for review.
         linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
-        missing -= linked
         byon = missing.sudo().filtered('byon_flow_id')
         if byon:
             byon.write({'calling_enabled': False})
             missing -= byon
+        missing -= linked
         if missing:
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(', '.join(
                 [k.number for k in missing])))

@@ -2978,3 +2978,15 @@ messaging webhooks without changing destination permissions.
 Server actions with a list of records use the Odoo SMS queue and keep one note per recipient. Persist the native tracker on batch receipts and relay signed final outcomes once. Bind AI WhatsApp starts to their sending profile. Only reviewed changes may reassign messaging on rename or order setup.
 
 Use browser storage events to keep the active ringtone and desktop alerts in sync. Keep native tel links for staff without Connect. In Odoo 19 expose a reply flag for incoming Connect posts without including numbers in the mail store.
+
+## Synchronization and web phone checks
+
+Check reservation and DID errors before purchase or release. Restore only
+the fixed Number Calls route under elevated rights. Mirror the outbound
+country list. Block edits to submitted WhatsApp content outside sync.
+Suspend missing BYON routes even with an AI profile. Reject employee
+assistants on customer profiles and conflicting quality report versions.
+
+Use the payment country for national numbers and require a confirmed
+call SID. Poll delayed recording state while connected, use the silent
+ORM service for quality, and gate reply actions on messaging access.

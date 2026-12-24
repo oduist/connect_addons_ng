@@ -350,6 +350,14 @@ test('tray hangup reflects the surviving call or opens controls on a non-control
     assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
 })
 
+test('the assistant call wizard has only the assistant-specific call action', () => {
+    const arch = readFileSync(new URL('../wizard/ai_call_wizard_views.xml', import.meta.url), 'utf8')
+    const target = arch.match(/<field\b[^>]*name="to_number"[^>]*>/)?.[0]
+    assert.ok(target)
+    assert.doesNotMatch(target, /widget="phone"/)
+    assert.match(arch, /<button\b[^>]*name="action_call"[^>]*type="object"/)
+})
+
 test('without a Connect account the form keeps tel links and never saves for WhatsApp', async () => {
     const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
         session: {}, formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
