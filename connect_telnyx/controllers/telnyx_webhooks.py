@@ -453,6 +453,8 @@ class ConnectTelnyxController(Controller):
             if not assistant._messaging_call_allowed(origin):
                 return request.make_json_response(assistant._messaging_variables())
         call = calls._telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
+        if assistant.receptionist_mode == 'employee':
+            return request.make_json_response({'dynamic_variables': assistant._employee_variables()})
         shared = assistant.receptionist_mode == 'personal' and assistant.share_for_unanswered_calls
         if shared and not call:
             # A delayed or conflicting webhook must never expose the direct manager.
@@ -540,7 +542,10 @@ class ConnectTelnyxController(Controller):
         try:
             # A failed tool must not commit partial CRM or activity changes.
             with request.env.cr.savepoint():
-                result = assistant._execute_tool(tool_name, payload, call_control_id=call_id)
+                if assistant.receptionist_mode == 'employee':
+                    result = assistant._employee_dispatch(tool_name, payload, call_id)
+                else:
+                    result = assistant._execute_tool(tool_name, payload, call_control_id=call_id)
         except Exception as exc:
             # A voice model may repeat the response verbatim. Keep record labels,
             # remote error bodies and SQL details out of the conversation.

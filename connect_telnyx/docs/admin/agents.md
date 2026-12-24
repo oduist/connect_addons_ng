@@ -439,3 +439,26 @@ Use signed POST callbacks, as for a regular visual menu.
 If the form contains more than one status or result, the call follows
 **Incomplete** without storing any answers. A conflicting caller, destination,
 account or application stops that request without advancing the call.
+
+## Set up an Employee Assistant
+
+Use a new Odoo-managed assistant on a dedicated inbound number with an
+explicit company, a bound installation and signed callbacks. Keep customer
+memory, workflows, specialists, messaging, intake and recording redaction off.
+
+1. Create a Telnyx Verify profile for employee SMS. Enforce a positive daily
+   spending limit, allow your countries and select 6–10 digits.
+2. On each Connect user set **Employee verification phone** to their unique
+   international number with +. Enable **Allow external transfers** and
+   configure an outgoing caller ID only for people allowed to dial customers.
+3. On the assistant select **Calling → Employee Assistant**. Under **Employee
+   Access** choose the routing company, Verify profile ID and allowed employees.
+   Under **Sales** enable only the required tools, then publish to Telnyx.
+4. Test with your own enrolled line. Verify the phone, permissions and
+   company before troubleshooting sign-in. Review **Employee Actions** on
+   the call as a Connect administrator.
+
+SMS and external calls can incur charges. Three requests per hour are allowed,
+with one minute between requests except the first email approval after login.
+Spoken disposable codes and sales data may be retained by Telnyx in transcripts
+and recordings. Check retention and call access before enabling this mode.
