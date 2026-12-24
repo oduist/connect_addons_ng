@@ -320,10 +320,11 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search(
                     [('sms_uuid', 'in', uuids)]).unlink()
 
-    def _marketing_campaign(self):
+    def _marketing_campaign(self, shared_cursor=True):
         if 'mailing_id' not in self.env['sms.composer']._fields:
             self.skipTest('Requires the optional SMS Marketing integration')
-        self._share_cursor()
+        if shared_cursor:
+            self._share_cursor()
         self._grant_group(self.employee, 'mass_mailing.group_mass_mailing_user')
         return self.env['mailing.mailing'].with_user(self.employee).create({
             'name': 'Collection', 'subject': 'Pickup', 'mailing_type': 'sms',
@@ -331,7 +332,16 @@ class TestTelnyxComposers(TelnyxTestCommon):
             'mailing_model_id': self.env.ref('base.model_res_partner').id})
 
     def test_campaign_retry_cannot_repeat_an_unconfirmed_submission(self):
-        mailing = self._marketing_campaign()
+        # A shared test cursor would roll back the reservation with the
+        # send savepoint, unlike the independent transaction used in production.
+        mailing = self._marketing_campaign(shared_cursor=False)
+
+        def cleanup_dispatch():
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search(
+                    [('mailing_ref', '=', mailing.id)]).unlink()
+
+        self.addCleanup(cleanup_dispatch)
         send = self.sdk.messages.send
         send.side_effect = ValidationError('Acceptance unknown')
         queue = self.env['sms.sms'].sudo()
