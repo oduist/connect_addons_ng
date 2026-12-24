@@ -32,27 +32,18 @@ class CallDetail extends Component {
     }
 
     async getCall(id) {
-        const fields = [
-            "id",
-            "duration_human",
-            "called",
-            "caller",
-            "caller_user",
-            "called_users",
-            "partner",
-            "direction",
-            "started_at"
-        ]
-        const [call] = await this.orm.searchRead("connect.call", [["id", "=", id]], fields)
+        const [call] = await this.orm.call("connect.call", "get_widget_calls",
+            [[["id", "=", id]], 1], {fields: ["duration_human"]})
         this.state.call = call
     }
 
     async _createPartner() {
-        const phone = this.state.call.called_users[0] === this.user ? this.state.call.caller : this.state.call.called
-        let context = {
-            connect_call_id: this.state.call.id,
-            default_phone: phone,
-            default_name: `Partner ${phone}`
+        const call = this.state.call
+        const context = {connect_call_id: call.id}
+        if (call.has_contact_number) {
+            const phone = call.called_users[0] === this.user ? call.caller : call.called
+            context.default_phone = phone
+            context.default_name = `Partner ${phone}`
         }
         this.action.doAction({
             context,

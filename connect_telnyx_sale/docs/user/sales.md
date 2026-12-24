@@ -45,3 +45,20 @@ does not carry over to the new connection.
 If the option is missing, check that you signed in as the buyer and that
 the call is still active. A shared phone number, a call from a different
 number or a second call can prevent approval. Ask a salesperson for help.
+
+## Follow up on your quotations
+
+After signing in by phone ask “Which quotations are waiting for a reply?”
+You hear up to five of your unexpired sent quotations, oldest quotation date
+first. A buyer may already have replied. You can ask for quotations at least
+seven days old or sort by highest total (without currency conversion).
+
+Ask for details by position or say “Call the first one”. Confirm the customer
+before the assistant connects your existing line and ends the session.
+If nobody answers, call the assistant again. To resend a quotation, check
+the recipient, request a new SMS and say that code. Odoo queues the email.
+Check delivery in Odoo before repeating the request.
+
+With Sales Desk enabled, you can also enter your PIN on the company website
+and ask the same quotation questions. Confirm the customer to call them in
+the browser. Email requires a separate phone call with SMS verification.

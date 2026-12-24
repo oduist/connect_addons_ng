@@ -52,3 +52,21 @@ entries close the request. The assistant never requests a login code.
 Odoo sends no SMS, updates no order and shares no order number, amount,
 line item, address or invoice. Tell customers that the carrier handles
 the spoken reply under the call's existing recording and retention policy.
+
+## Enable employee follow-up
+
+On a dedicated **Employee Assistant**, use **Sales** to enable reading
+quotations, calls and email separately. The employee needs Sales access
+and the routed company. For calls also enable external transfers on the
+Connect user. For email check outgoing mail and the standard Sales quotation
+template. Verify the mail queue and quotation chatter with a test address.
+On the call, **Employee Actions** links to the dialled quotation when
+you have permission to read it. A dial request does not prove an answer.
+
+Republish existing employee assistants to update their quotation tool.
+The assistant now supplies both filters even for a general request, using
+zero days and oldest first by default.
+
+For browser calls enable quotation listing and calling on a Website PIN
+employee assistant. Use a valid external caller ID. The email tool is
+available only with Phone and SMS sign-in.

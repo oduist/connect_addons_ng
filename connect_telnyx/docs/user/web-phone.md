@@ -5,6 +5,10 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+Some calls display a name without a return number. The phone hides
+**Number details** for these calls. You can still create a contact and
+enter a number the caller gives you.
+
 When you open a saved contact inside a company form, **Call** uses that
 person's number and links the call to that contact. On mobile, keep the
 contact open while choosing the calling device. Closing the form or

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -6,6 +8,18 @@ from .common import ConnectCrmTestCommon
 
 @tagged('post_install', '-at_install', 'connect_crm_autocreate')
 class TestAutoCreateLead(ConnectCrmTestCommon):
+
+    def test_display_only_caller_does_not_match_or_fill_a_phone(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(caller='Anonymous caller')
+        with patch.object(type(call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['crm.lead']), 'get_lead_by_number') as lookup:
+            call._match_call_records()
+            self.assertNotIn('default_phone', call.create_lead_button()['context'])
+            lookup.assert_not_called()
+            self.assertTrue(call._auto_create_lead())
+        self.assertEqual(call.lead.name, call.caller)
+        self.assertFalse(call.lead.phone)
 
     def test_scoped_calls_use_the_route_company_on_both_directions(self):
         office = self.env['res.company'].create({'name': 'Customer response team'})
