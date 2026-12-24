@@ -6,11 +6,9 @@ documentation: headings, paragraphs, lists (including nested ones), code
 blocks, blockquotes, tables, horizontal rules and inline formatting (bold,
 italic, code, links, images).
 
-On top of that it understands the two MkDocs constructs the documentation in
-this repository actually uses, so the Book renders the same pages the site
-does: ``!!! note "Title"`` admonitions (pymdownx.details) and ``=== "Label"``
-content tabs (pymdownx.tabbed). Both are block constructs whose body is
-indented four spaces; the body is rendered recursively as Markdown.
+The Book and Fumadocs support ``!!! note "Title"`` admonitions and
+``=== "Label"`` content tabs. Both use a four-space indent for the body,
+which the Book renders recursively as Markdown.
 
 Implemented "from scratch" so that the Book works in any Odoo image without
 installing extra packages. All text is escaped, so no raw markup from the

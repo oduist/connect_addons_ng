@@ -97,10 +97,9 @@ readable to more people because someone forgot to classify it.
 
 ## Cross-references between pages
 
-Pages link to each other by file name, the way MkDocs expects:
-`[Security](security.md)`, `[Firewall](admin/firewall.md#troubleshooting)`. The
-site resolves those into URLs; the Book resolves them into page jumps within
-the right-hand pane.
+Link to pages by relative file name, for example `[Security](security.md)`
+or `[Firewall](admin/firewall.md#troubleshooting)`. Fumadocs generates the
+public URLs. The Book opens each page in the right-hand pane.
 
 A link that resolves outside the module's `docs/` folder is rendered inert
 rather than followed, and a link to a page the reader's book does not hold does
@@ -110,8 +109,8 @@ nothing. Links to external addresses are left untouched and open in a new tab.
 
 The Book renders Markdown itself, with no third-party package, so it works in
 any Odoo image. It covers headings, paragraphs, nested lists, fenced code,
-blockquotes, tables, horizontal rules and inline formatting, plus the two
-MkDocs constructs this repository uses:
+blockquotes, tables, horizontal rules and inline formatting. Both readers
+also support the following Markdown extensions.
 
 - **Admonitions** — `!!! note "Title"` and the `info`, `tip`, `warning`,
   `danger`, `example` kinds, with a four-space-indented body.
@@ -120,8 +119,7 @@ MkDocs constructs this repository uses:
   readable.
 
 Anything outside that subset degrades to plain text rather than breaking the
-page. A page's YAML front matter is stripped before rendering — it configures
-the site, not the Book.
+page. Both readers strip YAML front matter before rendering.
 
 !!! warning "One oversized page is skipped, not truncated"
     A Markdown file larger than 1 MB is left out of the book, with a warning in
