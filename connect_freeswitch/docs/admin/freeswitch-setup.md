@@ -28,7 +28,7 @@ local stack that also starts Odoo 19 and PostgreSQL.
 ```yaml
 services:
   freeswitch:
-    image: oduist/freeswitch:2.1.2
+    image: oduist/freeswitch:2.2.5
     network_mode: host
     environment:
       - ODOO_URL=http://localhost:8069
@@ -368,7 +368,7 @@ TTS settings are in `autoload_configs/piper_tts.conf.xml`:
 | `voice-name-as-language` | `true` | Use voice name field as language code |
 
 The stock `2.1.2` image caches by text alone. To switch voices without editing
-the prompt, deploy a FreeSWITCH image built with the language cache patch.
+the prompt, deploy `oduist/freeswitch:2.2.5` or later.
 It ignores old text-only files, so you can leave the cache in place.
 
 ## TLS/SSL Certificates

@@ -37,7 +37,7 @@ services:
     # The curated bootstrap configuration is part of this image. Do not bind
     # mount a host configuration directory over it; Odoo supplies the dynamic
     # directory/dialplan/configuration sections through mod_xml_curl.
-    image: oduist/freeswitch:2.1.2
+    image: oduist/freeswitch:2.2.5
     container_name: freeswitch
     hostname: freeswitch
     network_mode: host
