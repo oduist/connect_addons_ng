@@ -324,9 +324,12 @@ class Booking(models.Model):
             return True
         day = local(start, row.schedule_id._get_tz()).date()
         calendar_company = row.schedule_id.calendar_id.company_id
-        if ((calendar_company and calendar_company != row.company_id)
-                or not row.user_id.active or row.company_id not in row.user_id.company_ids or
-                start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
+        # The assistant may have a different employee now. Check the original organizer.
+        if (not row.company_id.active or (calendar_company and calendar_company != row.company_id)
+                or not row.user_id.active or row.company_id not in row.user_id.company_ids
+                or not row.env['connect.user'].search_count([
+                    ('user', '=', row.user_id.id), ('active', '=', True)], limit=1)
+                or start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
             raise ValidationError(CONFLICT)
         stop = start + timedelta(minutes=row.minutes)
         try:

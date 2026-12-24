@@ -578,6 +578,9 @@ class NumberOrder(models.Model):
 
     def action_reconcile(self):
         self._lock()
+        if self.state == 'partial' and not self.next_check:
+            # A manual refresh cannot reopen a settled mixed order on a timeout.
+            return self._open()
         if self.state not in POLL:
             raise UserError('Only submitted or uncertain orders can be reconciled.')
         settings = self.env['connect.settings']

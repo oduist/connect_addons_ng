@@ -32,7 +32,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
         super().setUp()
         settings = type(self.env['connect.settings'])
         self.api = self.startPatcher(patch.object(settings, '_telnyx_api_request'))
-        self.sdk = self.startPatcher(patch.object(settings, 'get_telnyx_client')).return_value
+        self.client = self.startPatcher(patch.object(settings, 'get_telnyx_client')).return_value
+        self.sdk = self.client.with_options.return_value
         self.messages = self.env['connect.message']
 
     def _composer(self, channel, **values):
@@ -83,6 +84,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         send = self.sdk.messages.whatsapp
         send.return_value.data = SimpleNamespace(id='wa-order', errors=[])
         composer.action_send_whatsapp()
+        self.client.with_options.assert_called_once_with(max_retries=0)
         send.assert_called_once_with(
             from_=self.wa.number, to=self.contact.phone, type='WHATSAPP',
             whatsapp_message={'type': 'template', 'template': {
@@ -112,6 +114,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         send = self.sdk.messages.rcs.send
         send.return_value.data = SimpleNamespace(id='rcs-price')
         composer.action_send_rcs()
+        self.client.with_options.assert_called_once_with(max_retries=0)
         send.assert_called_once_with(
             agent_id=self.agent.agent_id, to=self.contact.phone, messaging_profile_id=self.agent.profile_id,
             type='RCS', agent_message={'content_message': {'text': composer.body}})

@@ -395,6 +395,48 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'delivered')
         self.assertFalse(receipt.has_error)
 
+    def test_offer_delivery_uses_shared_recipient_formats(self):
+        _, card = self.send()
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
+        with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+            _, sms = self.send(sms_fallback=True, sms_fallback_from='+12025550055')
+        for row in (card, sms):
+            payload = {'type': row.message_type.upper(), 'id': row.message_sid,
+                       'messaging_profile_id': self.agent.profile_id,
+                       'to': {'phone_number': '+12025550049', 'status': 'delivered'}}
+            event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+            self.signed._telnyx_receive(event)
+            self.assertEqual(row.status, 'queued')
+            payload['to'] = [{'status': 'delivery_unconfirmed'}]
+            self.signed._telnyx_receive(event)
+            self.assertEqual(row.status, 'delivery_unconfirmed')
+            payload['to'] = {'phone_number': self.phone, 'status': 'delivered'}
+            self.signed._telnyx_receive(event)
+            self.signed._telnyx_receive(event)
+            self.assertEqual(row.status, 'delivered')
+
+    def test_read_requires_signed_original_profile_and_rcs(self):
+        _, card = self.send()
+        payload = {'type': 'rcs', 'id': card.message_sid, 'to': [{'status': 'read'}]}
+        event = {'data': {'event_type': 'message.read', 'payload': payload}}
+        self.signed._telnyx_receive(event)
+        self.assertEqual(card.status, 'queued')
+        payload['messaging_profile_id'] = 'another'
+        self.signed._telnyx_receive(event)
+        self.assertEqual(card.status, 'queued')
+        payload['messaging_profile_id'] = self.agent.profile_id
+        self.messages._telnyx_receive(event)
+        self.assertEqual(card.status, 'queued')
+        self.signed._telnyx_receive(event)
+        self.assertEqual(card.status, 'read')
+
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
+        with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+            _, sms = self.send(sms_fallback=True, sms_fallback_from='+12025550055')
+        payload.update(id=sms.message_sid, type='SMS')
+        self.signed._telnyx_receive(event)
+        self.assertEqual(sms.status, 'queued')
+
     def test_text_or_unavailable(self):
         self.features = {'features': ['SUGGESTED_ACTION_DIAL']}
         wizard, receipt = self.send()

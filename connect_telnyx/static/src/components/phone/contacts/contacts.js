@@ -49,7 +49,8 @@ export class Contacts extends Component {
         useExternalListener(this.bus, 'busContactSearchQuery', ({detail}) => this._busContactSearchQuery(detail))
     }
 
-    _busContactSetState({isTransfer = false, isForward = false, isContact = false, isContactMode = false}) {
+    _busContactSetState({isTransfer = false, isForward = false, isContact = false, isContactMode = false, restore = false}) {
+        if (restore && this.isContact && this.state.isContactMode) return
         this.state.isContactMode = isContactMode
         this.isTransfer = isTransfer
         this.isContact = isContact
@@ -112,6 +113,10 @@ export class Contacts extends Component {
 
     _contactCall() {
         let phoneNumber
+        // Forward searches by substring, including chargeable external contacts.
+        const input = this.searchQuery.replace(/[().\s-]/g, "")
+        const numeric = /^\+?\d{1,15}$/.test(input)
+        if (this.isForward && numeric) return this._onClickMakeForward(input)
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
@@ -120,8 +125,8 @@ export class Contacts extends Component {
                 phoneNumber = this.state.users[0].exten_number
             }
         } else {
-            phoneNumber = this.searchQuery.replace(/[().\s-]/g, "")
-            if (!/^\+?\d{1,15}$/.test(phoneNumber)) {
+            phoneNumber = input
+            if (!numeric) {
                 this.notification.add(_t("Enter a number or choose a contact."), {type: 'info'})
                 return
             }

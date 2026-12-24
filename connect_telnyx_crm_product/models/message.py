@@ -197,18 +197,13 @@ class Message(models.Model):
                 if value.startswith('offer.'):
                     self._receive_offer_reply(payload, TOKEN.fullmatch(value))
                     return ''
-        if (isinstance(payload, dict) and data.get('event_type') in ('message.sent', 'message.finalized')
+        if (isinstance(payload, dict) and data.get('event_type') in ('message.sent', 'message.finalized', 'message.read')
                 and isinstance(payload.get('id'), str) and payload['id']):
             offer = self.sudo().search([
                 ('message_sid', '=', payload['id']), ('telnyx_offer_mode', '!=', False)], limit=1)
-            if offer:
-                if (not self.env['connect.call']._telnyx_signed_event()
-                        or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
-                    return ''
-                try:
-                    receipt = dict(payload, type='RCS') if is_rcs else payload
-                    check_message_destination(receipt, offer.message_type.upper(), offer.from_number,
-                                              offer.to_number, delivery=True)
-                except ValidationError:
-                    return ''
+            # The shared delivery handlers validate channel, direction and every
+            # supplied address for both single-object and list recipients.
+            if offer and (not self.env['connect.call']._telnyx_signed_event()
+                          or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
+                return ''
         return super()._telnyx_receive(event)

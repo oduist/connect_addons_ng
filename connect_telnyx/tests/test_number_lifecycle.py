@@ -127,6 +127,23 @@ class TestNumberLifecycle(TelnyxTestCommon):
             self.number.action_review_release()
         self.assertFalse(self.deleted)
 
+    def test_scheduled_caller_blocks_release_before_delete(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Scheduled sender', 'number': self.phone, 'sid': self.number.sid})
+        order = self.release()
+        self.assertTrue(order._claim())
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Scheduled assistant', 'instructions': 'Confirm the appointment.'})
+        self.env['connect.telnyx.scheduled_call'].create({
+            'name': 'Appointment reminder', 'user_id': self.staff.id, 'assistant_id': assistant.id,
+            'caller_id': caller.id, 'scheduled_at': fields.Datetime.now() + timedelta(days=2),
+            'to_number': '+12025550039'})
+        order._send_claimed()
+        self.assertFalse(self.deleted)
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(caller.exists())
+        self.assertTrue(self.number.active)
+
     def test_disabling_or_changing_a_release(self):
         order = self.release()
         with self.assertRaises(UserError):
@@ -167,6 +184,23 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertNotEqual(replacement.id, self.number.id)
         self.assertFalse(replacement.inbound_paused)
         self.assertEqual(purchase.line_ids.number_id.id, self.number.id)
+
+    def test_release_of_imported_purchase_before_line_setup(self):
+        purchase = self.purchase()
+        self.assertFalse(purchase.line_ids.number_id)
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.assertFalse(purchase.line_ids.reserved_phone)
+        self.assertEqual(purchase.line_ids.number_id, self.number)
+        self.assertTrue(purchase.line_ids.number_id.released_at)
+        replacement = self.orders._new_order('purchase', 'US', 'local', 1, {
+            'line_ids': [(0, 0, {'phone': self.phone})]})
+        replacement._claim_numbers()
+        replacement.line_ids.flush_recordset(['reserved_phone'])
+        self.assertEqual(replacement.line_ids.reserved_phone, self.phone)
+        self.assertFalse(replacement.line_ids.number_id)
 
     def test_lost_release_requires_distinct_checks(self):
         order = self.release()

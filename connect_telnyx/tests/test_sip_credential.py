@@ -49,6 +49,11 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         class Client:
             telephony_credentials = Credentials()
 
+            def with_options(self, *, max_retries):
+                if max_retries != 0:
+                    raise AssertionError('Credential creation cannot be retried automatically')
+                return self
+
         return Client()
 
     def test_disable_revokes_only_the_configured_phone(self):
@@ -118,6 +123,39 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertEqual(self.user.telnyx_sip_credential_sid, 'new-credential')
         self.assertEqual(self.user.telnyx_sip_username, 'new-username')
         self.assertEqual(self.user.telnyx_sip_password, 'new-password')
+
+    def test_creation_timeout_keeps_the_working_phone(self):
+        deleted = []
+        client = self._client(deleted)
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'create', side_effect=TimeoutError('timeout')) as create:
+            with self.assertRaises(ValidationError):
+                self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        create.assert_called_once()
+        self.assertFalse(deleted)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+        self.assertEqual(self.user.telnyx_sip_password, 'old-password')
+
+    def test_failed_revocation_retires_only_the_replacement(self):
+        client = self._client([])
+        denied = Exception('403 request 404123')
+        denied.status_code = 403
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'delete', side_effect=[denied, True]) as delete:
+            with self.assertRaises(ValidationError):
+                self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        self.assertEqual([call.args[0] for call in delete.call_args_list], ['old-credential', 'new-credential'])
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+
+    def test_lost_delete_receipt_checks_the_old_login(self):
+        client = self._client([])
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'delete', side_effect=TimeoutError('timeout')) as delete, patch.object(
+                Settings, '_telnyx_api_request', return_value=None) as read, patch.object(CoreSettings, 'connect_notify'):
+            self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        delete.assert_called_once_with('old-credential')
+        read.assert_called_once_with('GET', 'telephony_credentials/old-credential', allow_missing=True)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'new-credential')
 
     def test_regenerate_requires_an_administrator(self):
         plain = self._create_connect_user('telnyx_sip_plain')

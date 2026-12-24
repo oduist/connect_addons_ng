@@ -369,7 +369,7 @@ class User(models.Model):
             username = rec.telnyx_sip_username or rec.telnyx_client_username
             rec.telnyx_uri = '{}@sip.telnyx.com'.format(username) if username else ''
 
-    def _create_telnyx_credential(self, channel, client=None):
+    def _create_telnyx_credential(self, channel, client=None, *, replace=False):
         """Create one telephony credential (channel: 'sip' or 'client')."""
         self.ensure_one()
         if self.telnyx_practice:
@@ -382,7 +382,8 @@ class User(models.Model):
         if not self.env.cr.fetchone():
             raise ValidationError('The phone account no longer exists.')
         self.invalidate_recordset([sid_field])
-        if self[sid_field]:
+        old_sid = self[sid_field]
+        if old_sid and not replace:
             return
         if not self.telnyx_domain or not self.telnyx_domain.sid:
             raise ValidationError(
@@ -390,11 +391,15 @@ class User(models.Model):
         self.env['connect.settings']._telnyx_check_binding()
         client = client or self.env['connect.settings'].get_telnyx_client()
         try:
-            credential = client.telephony_credentials.create(
+            # A lost create response must not trigger an automatic second POST.
+            credential = client.with_options(max_retries=0).telephony_credentials.create(
                 connection_id=self.telnyx_domain.sid,
                 name='odoo-{}-{}'.format(channel, self.id),
             )
             data = credential.data
+            if (not data.id or data.id == old_sid or not data.sip_username
+                    or (channel == 'sip' and not data.sip_password)):
+                raise ValidationError('Check the new credential in Telnyx. The response was incomplete.')
             vals = {
                 'telnyx_{}_credential_sid'.format(channel): data.id,
                 'telnyx_{}_username'.format(channel): data.sip_username,
@@ -402,10 +407,35 @@ class User(models.Model):
             if channel == 'sip':
                 vals['telnyx_sip_password'] = data.sip_password
             self.with_context(skip_telnyx_sync=True).write(vals)
+            if old_sid:
+                try:
+                    self._revoke_telnyx_credential(client, old_sid)
+                except ValidationError:
+                    # Rollback will restore the old local login. Retire the unused replacement.
+                    self._revoke_telnyx_credential(client, data.id)
+                    raise
             debug(self, 'Created Telnyx {} credential for user {}.'.format(
                 channel, self.name))
         except Exception as e:
             raise ValidationError(format_connect_response(e))
+
+    def _revoke_telnyx_credential(self, client, sid):
+        try:
+            client.telephony_credentials.delete(sid)
+        except Exception as exc:
+            if getattr(exc, 'status_code', None) == 404:
+                return
+            # A timeout can follow a successful DELETE. Only a confirmed
+            # absence permits forgetting the credential in Odoo.
+            if getattr(exc, 'status_code', None) is None:
+                try:
+                    result = self.env['connect.settings']._telnyx_api_request(
+                        'GET', 'telephony_credentials/' + quote(sid, safe=''), allow_missing=True)
+                    if result is None:
+                        return
+                except ValidationError:
+                    pass
+            raise ValidationError('Telnyx did not confirm credential revocation. Check Mission Control.') from exc
 
     def _ensure_telnyx_credentials(self, client=None):
         """Create the missing credentials for the enabled channels."""
@@ -421,9 +451,8 @@ class User(models.Model):
 
         Telnyx generates the SIP username and password itself and accepts
         neither on create nor on update, so a password cannot be changed
-        in place: the only way to rotate it is to drop the credential and
-        ask for a new one. The username changes as well, which is why the
-        hardphone has to be reconfigured afterwards.
+        in place. Obtain a usable replacement before revoking the old login.
+        The new username and password must be configured on the phone.
         """
         self.ensure_one()
         if not self.env.user.has_group('connect.group_admin'):
@@ -436,21 +465,8 @@ class User(models.Model):
                     self.name))
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
-        old_sid = self.telnyx_sip_credential_sid
-        if old_sid:
-            try:
-                client.telephony_credentials.delete(old_sid)
-            except Exception as e:
-                if 'not found' not in str(e).lower() and '404' not in str(e):
-                    raise ValidationError(format_connect_response(e))
-                logger.warning(
-                    'Telnyx credential %s was not present in Telnyx.', old_sid)
-        self.with_context(skip_telnyx_sync=True).write({
-            'telnyx_sip_credential_sid': False,
-            'telnyx_sip_username': False,
-            'telnyx_sip_password': False,
-        })
-        self._create_telnyx_credential('sip', client=client)
+        with self.env.cr.savepoint():
+            self._create_telnyx_credential('sip', client=client, replace=True)
         self.env['connect.settings'].connect_notify(
             'A new SIP username and password were issued for {}. '
             'Configure the hardphone again.'.format(self.name),
@@ -467,11 +483,7 @@ class User(models.Model):
             if revoke and sid:
                 self.env['connect.settings']._telnyx_check_binding()
                 client = client or self.env['connect.settings'].get_telnyx_client()
-                try:
-                    client.telephony_credentials.delete(sid)
-                except Exception as exc:
-                    if 'not found' not in str(exc).lower() and '404' not in str(exc):
-                        raise ValidationError(format_connect_response(exc))
+                self._revoke_telnyx_credential(client, sid)
             keys = ['credential_sid', 'username']
             if channel == 'sip':
                 keys.append('password')

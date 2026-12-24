@@ -285,7 +285,8 @@ class Call(models.Model):
             return self.telnyx_photo_ticket == ticket.id
         self.telnyx_photo_ticket = ticket.id
         for image in self.telnyx_service_photos:
-            image.copy({'res_model': ticket._name, 'res_id': ticket.id, 'public': False, 'access_token': False})
+            image.copy({'res_model': ticket._name, 'res_id': ticket.id, 'company_id': ticket.company_id.id,
+                        'public': False, 'access_token': False})
         ticket.message_post(body='The caller confirmed the attached service photos.', subtype_xmlid='mail.mt_note')
         return True
 
@@ -369,6 +370,7 @@ class Call(models.Model):
             else:
                 images = self.env['ir.attachment'].sudo().create([{
                     'name': 'service-%s-%s.jpg' % (self.id, index), 'res_model': self._name,
+                    'company_id': profile.company_id.id,
                     'res_id': self.id, 'mimetype': 'image/jpeg', 'raw': image, 'public': False,
                 } for index, image in enumerate(contents, 1)])
                 vals.update(telnyx_photo_status='saved', telnyx_service_photos=[(6, 0, images.ids)])

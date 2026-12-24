@@ -44,7 +44,8 @@ Reauthorization turns off automatic sync and paid operations.
 
 Before switching, finish or cancel open number orders, disconnect active
 assistant messaging profiles and resolve active tests or rollouts. Scheduled
-call records and published flows prevent a reset because they require the
+call records, Telnyx Calendar appointment history and published flows
+prevent a reset because they require the
 original configuration. Keep a backup of assistant knowledge and tests.
 A confirmed reset removes them along with assistant messaging profiles,
 clears queue and ring group fallback routes and retires additional phones

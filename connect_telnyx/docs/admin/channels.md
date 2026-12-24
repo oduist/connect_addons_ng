@@ -21,6 +21,11 @@ Odoo marks the message failed. A delivery report that includes an error
 alongside success leaves the previous status in place until a consistent
 report arrives.
 
+Odoo disables automatic SDK retries when sending SMS, WhatsApp and RCS
+messages. A timeout can still mean Telnyx accepted the message. Check the
+carrier log before sending again. A matching read receipt updates WhatsApp
+and RCS messages to **Read**.
+
 Message routing to Odoo records is configured under Connect > Telnyx >
 Messages > Message Configuration.
 

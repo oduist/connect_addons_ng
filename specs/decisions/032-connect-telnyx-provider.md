@@ -106,13 +106,24 @@ decided up front:
 9. **Messaging.** One messaging profile ("Odoo Connect") with
    `webhook_url` → `/telnyx/webhook/message`. Telnyx message webhooks are
    v2 JSON envelopes (`data.event_type` = `message.received` /
-   `message.sent` / `message.finalized`), parsed natively (not
+   `message.sent` / `message.finalized` / `message.read`), parsed natively (not
    Twilio-form-shaped). Sending uses `client.messages.send()`.
    The SMS composer, sender list, retry and `connect.message.send()`
    delegate by the user's selected transport (ADR-031). This includes
    the co-installed Twilio adapter. Reject a provider change for an MMS
    or pool draft, and prohibit plain retries of masked or media receipts.
    Both adapters contribute owned addresses to the direction fallback.
+
+   **Partial SMS retries.** A carrier may accept a paid send before its
+   response is lost. Disable SDK retries on message submission. Validate
+   the full selection before retrying. If a later submission raises a
+   business error, stop at that row and return an Odoo warning action
+   identifying the uncertain row. Raising through the RPC would also
+   discard the receipts of earlier submissions. Use a savepoint for each
+   retry and leave the transaction commit to Odoo. The first failure still
+   raises when no earlier send succeeded. Database errors propagate.
+   This cannot guarantee delivery or survive an outer rollback. Reconcile
+   uncertain submissions with Telnyx before trying again.
 
    **Concurrent inbound retries.** Keep a unique, nullable Telnyx receipt
    key on the existing ledger row. A search alone is insufficient when

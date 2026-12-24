@@ -83,6 +83,8 @@ that a colleague has promised to make, use **Callback Requests**.
   duration is missing. Refresh never calls or texts the recipient.
   The event lists attempts in UTC. If you have access to a linked call,
   **Telnyx → Attempted at** shows the time in your Odoo time zone.
+  The call history places each attempt at that time, even if Odoo imported
+  it the next day.
   Use **Operator notes** to record any follow-up.
 - **Reschedule** cancels an unattempted event and reopens its draft.
   If the time in Telnyx differs from Odoo, the event stays scheduled.

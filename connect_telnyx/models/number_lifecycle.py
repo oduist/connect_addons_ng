@@ -105,6 +105,10 @@ class Number(models.Model):
         cid = env[CALLER].search([('number', '=', number)])
         if cid.filtered('is_default') or cid.callerid_users:
             blocked.append('default or assigned caller ID')
+        # Scheduled events restrict caller ID deletion even after completion.
+        # Check before the irreversible DELETE, including events in other companies.
+        if cid and env['connect.telnyx.scheduled_call'].search_count([('caller_id', 'in', cid.ids)], limit=1):
+            blocked.append('scheduled calls or messages')
         if env['connect.telnyx.message_configuration'].search_count([('number', '=', self.id)], limit=1):
             blocked.append('message routing')
         if env['connect.telnyx.whatsapp_sender'].search_count([
@@ -194,8 +198,16 @@ class OrderLifecycle(models.Model):
             return False
         number.with_context(telnyx_order_internal=INTERNAL, skip_telnyx_sync=True).write({
             'active': False, 'released_at': fields.Datetime.now(), 'inbound_paused': True})
-        self.env[LINE].sudo().with_context(telnyx_order_internal=INTERNAL).search([
-            ('number_id', '=', number.id), ('reserved_phone', '!=', False)]).write({'reserved_phone': False})
+        lines = self.env[LINE].sudo().with_context(telnyx_order_internal=INTERNAL)
+        lines.search([('number_id', '=', number.id), ('reserved_phone', '!=', False)]).write({
+            'reserved_phone': False})
+        # Account sync can import a purchase before anyone clicks Set up.
+        # Keep that line on the released DID so a later purchase starts clean.
+        lines.search([
+            ('reserved_phone', '=', number.phone_number), ('number_id', '=', False),
+            ('carrier_status', '=', 'success'), ('order_id.mode', '=', 'purchase'),
+            ('order_id.customer_account', '=', self.customer_account),
+        ]).write({'number_id': number.id, 'reserved_phone': False})
         self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'carrier_status': 'deleted'})
         cid = self.env[CALLER].sudo().search([('number', '=', number.phone_number), ('sid', '=', self.carrier_id)])
         if cid and not cid.callerid_users and not cid.is_default:

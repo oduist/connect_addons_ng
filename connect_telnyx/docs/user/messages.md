@@ -4,6 +4,10 @@
 message log in Telnyx before retrying an uncertain submission. To retry a
 failed SMS, use its original messaging profile. If part of a batch failed,
 check which recipients already received a message before selecting rows.
+When a batch retry stops after one or more successful submissions, the
+warning shows how many were submitted and which original message to check.
+Later messages in that batch were skipped. Check the uncertain message
+in Telnyx before retrying it.
 **Delivery unconfirmed** can still change when Telnyx reports the result.
 If the original document or app was removed, incoming replies follow the
 usual routing rules. A later delivery failure remains in the message log.
@@ -33,6 +37,8 @@ even when the second placeholder appears first in the text.
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
    Use **Refresh** to see up to 30 recent messages. Chats managed by an
    archived assistant are hidden.
+   If another chat is reassigned during a refresh, your current draft stays
+   open. Losing access to the current chat clears its draft.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.

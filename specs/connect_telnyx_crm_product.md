@@ -18,7 +18,12 @@ Do not bind a reused provider ID or a failed submission. On small screens the
 same access-filtered receipts appear as cards in the lead's embedded kanban.
 
 Recognize ASCII RCS channel names case-insensitively for both replies
-and delivery callbacks. Keep the profile and address checks unchanged.
+and delivery callbacks. Require the original profile and signed event before
+delegating SMS and RCS delivery to the shared handlers. Accept a recipient
+object or a one-item list, including a status without an address. Reject
+conflicting addresses and multiple recipients. Apply the same signature and
+profile checks to `message.sent`, `message.finalized` and `message.read`.
+Only an RCS offer can advance to `read`.
 
 On signed message.received the bridge accepts a bounded base64-encoded or decoded suggestion containing
 a server-generated choice signature. Only the first matching answer from the same subscriber and

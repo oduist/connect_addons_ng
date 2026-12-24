@@ -160,6 +160,8 @@ text. Send up to ten JPEG, PNG or WebP images within ten minutes during
 the call. The total limit is 5 MiB. Keep sensitive documents out of photos.
 On this dedicated endpoint, Odoo skips unmatched MMS and private results.
 A background job validates and stores the complete set on the original call.
+The photos belong to the messaging profile's company. Copies on a Helpdesk
+ticket belong to the ticket's company.
 Links must come from `media.telnyx.com`. An unsupported or unavailable image
 rejects the set. The stored copies follow Odoo attachment access on the
 call. Include these files and any copies on tickets in your retention plan.

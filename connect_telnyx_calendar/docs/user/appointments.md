@@ -33,6 +33,8 @@ the visit created from that particular call.
 
 - To move a visit, agree on a new time, enter **New time**, then choose
   **Move Appointment**. Odoo rechecks availability before moving the meeting.
+  If the original Connect employee or company is archived, you can
+  cancel the visit but cannot reserve another time for it.
 - To release a slot, choose **Cancel Appointment** before it begins.
 - After the scheduled end, enter any staff notes and choose **Mark Completed**.
 

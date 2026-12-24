@@ -1138,6 +1138,9 @@ export class Phone extends Component {
         this.state.inIncoming = false
         this.state.isKeypad = this.lastActiveTab === this.tabs.phone
         this.state.isContacts = this.lastActiveTab === this.tabs.contacts
+        if (this.state.isContacts) {
+            this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true, restore: true})
+        }
         this.state.isFavorites = this.lastActiveTab === this.tabs.favorites
         this.state.isCalls = this.lastActiveTab === this.tabs.calls
         this.state.isTransfer = false

@@ -250,7 +250,8 @@ class TelnyxWhatsappSender(models.Model):
                 raise ValidationError('Select an approved template for this WhatsApp Business Account.')
         else:
             self._check_conversation_window(recipient)
-        client = self.env['connect.settings'].get_telnyx_client()
+        # A lost response can follow acceptance. Do not replay a billable POST.
+        client = self.env['connect.settings'].get_telnyx_client().with_options(max_retries=0)
         if template:
             whatsapp_message = {
                 'type': 'template',

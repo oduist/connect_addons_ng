@@ -236,3 +236,32 @@ class Assistant(models.Model):
         return {'ok': True, 'reference': row.reference, 'state': row.state,
                 'sms_reminder': row.sms_state,
                 'start': local(row.start_at, row.schedule_id._get_tz()).isoformat()}
+
+
+class AccountChange(models.Model):
+    _inherit = 'connect.settings'
+
+    def _check_telnyx_booking_history(self):
+        # Account reset removes all assistants across companies, including archived ones.
+        if self.env[BOOKING].sudo().search_count([], limit=1):
+            raise ValidationError(self.env._(
+                'Appointment history requires the original Telnyx assistants. '
+                'Account switching is unavailable in this database.'))
+
+    def _telnyx_account_preview(self, key, public):
+        result = super()._telnyx_account_preview(key, public)
+        if result[0]['switching']:
+            self._check_telnyx_booking_history()
+        return result
+
+    def _telnyx_reset_bindings(self):
+        self.ensure_one()
+        self._check_telnyx_booking_history()
+        # Numbers go before assistants. Disable booking on these retiring assistants
+        # so an obsolete staff assignment cannot prevent clearing the sender.
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(
+            active_test=False, skip_telnyx_ai_sync=True, skip_telnyx_sync=True)
+        assistants.search([('booking_sms_sender', '!=', False)]).write({
+            'booking_enabled': False, 'booking_sms_sender': False,
+        })
+        return super()._telnyx_reset_bindings()

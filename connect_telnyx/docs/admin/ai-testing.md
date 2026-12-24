@@ -161,6 +161,8 @@ late conversation ID. A conflicting identity stops the import. The call
 keeps any recording restrictions that applied at submission. **Linked calls**
 lists each identified attempt in your Odoo time zone. Open a row for its
 call record. The attempt time comes from Telnyx and can precede import.
+Call history and reports use the attempt time. Refresh an older event to
+correct the start time on linked calls without changing their creation dates.
 
 Enable the optional **Check retry policy** column to find calls where
 Telnyx reported a different retry count or interval. The event also

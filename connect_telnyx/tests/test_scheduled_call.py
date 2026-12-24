@@ -232,6 +232,10 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.call_ids)
 
     def test_submit_once_retry_ledger_and_conversation_match(self):
+        self.when = self.when.replace(hour=23, minute=55, second=0)
+        self.event.scheduled_at = self.when
+        self.pending = dict(self.pending, scheduled_at_fixed_datetime=self.when.isoformat() + 'Z')
+        self.provider.return_value = self.pending
         self.submit(self.event.with_user(self.employee))
         self.assertEqual(self.event.state, 'pending')
         params = self.provider.call_args.kwargs
@@ -251,6 +255,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
                                           scheduled_at_fixed_datetime=(self.when + timedelta(minutes=10)).isoformat() + 'Z')
         self.event.action_refresh()
         self.assertEqual(self.event.call_ids.status, 'busy')
+        self.assertEqual(self.event.call_ids.started_at, self.when)
         self.assertEqual(self.event.next_attempt_at, self.when + timedelta(minutes=10))
         with self.assertRaises(UserError):
             self.event.action_prepare_move()
@@ -269,6 +274,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(call.duration, 23)
         self.assertEqual(call.scheduled_datetime, self.when)
         self.assertEqual(call.telnyx_attempt_at, self.when + timedelta(minutes=10))
+        self.assertEqual(call.started_at, call.telnyx_attempt_at)
         self.assertIn(fields.Datetime.to_string(call.telnyx_attempt_at), call.with_context(tz='UTC').name)
         self.assertEqual(call.company_id, self.env.company)
         self.assertFalse(call.caller_user)
@@ -548,11 +554,16 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         call = self.event.call_ids
         self.assertTrue(call)
         self.assertFalse(call.telnyx_ai_conversation_id)
+        # Older imports used the sync time in the shared call history.
+        created = call.create_date
+        call.sudo().started_at = created
         attempt.update(call_duration=31)
         self.provider.return_value.update(conversation_id='conversation-late')
         owned.action_refresh()
         owned.action_refresh()
         self.assertEqual(self.event.call_ids, call)
+        self.assertEqual(call.started_at, self.when)
+        self.assertEqual(call.create_date, created)
         self.assertEqual(call.duration, 31)
         self.assertEqual(call.channels.duration, 31)
         self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-late')
