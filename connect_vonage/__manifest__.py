@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '18.0.1.1.3',
+    'version': '18.0.1.1.4',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Vonage integration for Oduist Connect',
