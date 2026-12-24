@@ -2,6 +2,8 @@
     'name': 'Oduist Connect',
     'version': '19.0.4.6.5',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Shared call history, contact matching, recordings and messages across providers',
     'depends': ['base', 'mail', 'contacts', 'sms', 'resource'],

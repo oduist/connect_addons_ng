@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Identify staff calls by work phone or mobile number',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'hr'],
     'data': [
         'security/webhook.xml',

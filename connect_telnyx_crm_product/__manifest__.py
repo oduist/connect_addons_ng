@@ -2,6 +2,8 @@
     'name': 'Oduist Connect RCS Product Offers',
     'version': '19.0.1.1.11',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Share RCS product cards from CRM and track interest by variant',
     'depends': ['connect_telnyx_crm', 'product'],

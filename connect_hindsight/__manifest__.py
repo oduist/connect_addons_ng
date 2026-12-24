@@ -26,6 +26,8 @@ Domain modules (``connect_hindsight_sale``, …) depend on it and add capture of
 their own data.
     """,
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'website': 'https://oduist.com',
     'license': 'Other proprietary',
     'images': ['static/description/banner.png'],

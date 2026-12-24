@@ -2,6 +2,8 @@
     'name': 'Oduist Connect LiveKit',
     'version': '19.0.1.0.3',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Host video rooms, connect SIP trunks and run LiveKit voice agents',
     'depends': ['connect'],

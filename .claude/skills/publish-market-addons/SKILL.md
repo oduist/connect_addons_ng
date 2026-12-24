@@ -9,6 +9,8 @@ Run from the root of the 19.0 development repository with Python 3.10+, Git, a G
 
 ## Preview
 
+Every public module must explicitly declare `'price': 0` and `'currency': 'EUR'`. The shared listing check stops the entire release if either value is missing or incorrect.
+
 ```sh
 python3 tools/publish_market.py
 ```

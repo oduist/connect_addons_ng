@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Link calls to open tickets and create follow-ups from missed calls',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'helpdesk'],
     'data': [
         'security/webhook.xml',

@@ -2,6 +2,8 @@
     'name': 'Oduist Connect Twilio',
     'version': '19.0.2.53.1',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'category': 'Phone',
     'summary': 'Run Twilio calls, queues, conferences, SMS, WhatsApp and RCS from Odoo',
     'depends': ['connect'],

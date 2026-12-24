@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Link calls to open customer invoices in Odoo',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'account'],
     'data': [
         'security/webhook.xml',

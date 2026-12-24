@@ -1,4 +1,5 @@
 """Offline release tests. Use only disposable repositories, including for pushes."""
+import ast
 import contextlib
 import io
 from pathlib import Path
@@ -41,6 +42,7 @@ class MarketRelease(unittest.TestCase):
                 git(self.source, "checkout", "-q", "-b", "20.0")
             (module / "__manifest__.py").write_text(repr({
                 "version": version + ".0.1.0.0", "depends": ["base"],
+                "price": 0, "currency": "EUR",
                 "images": ["static/description/banner.png"],
             }))
             listing = module / "static/description/index.html"
@@ -85,6 +87,24 @@ class MarketRelease(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "LICENSE"):
             self.release()
         self.assertEqual(self.original, self.heads())
+
+    def test_price_and_currency_required_before_any_push(self):
+        manifest = self.source / "connect/__manifest__.py"
+        original = ast.literal_eval(manifest.read_text())
+        cases = {"price": [None, False, "0", -1, 0.01], "currency": [None, "USD", "eur"]}
+        for key, values in cases.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    changed = original.copy()
+                    if value is None:
+                        del changed[key]
+                    else:
+                        changed[key] = value
+                    manifest.write_text(repr(changed))
+                    self.commit()
+                    with self.assertRaisesRegex(ValueError, f"20.0 connect listing .*{key}"):
+                        self.release()
+                    self.assertEqual(self.original, self.heads())
 
     def test_rejection_is_atomic(self):
         hook = self.market / "hooks/update"

@@ -4,6 +4,8 @@
     'category': 'Phone',
     'summary': 'Find sales orders and start quotations from customer calls',
     'author': 'Oduist',
+    'price': 0,
+    'currency': 'EUR',
     'depends': ['connect', 'sale'],
     'data': [
         'security/webhook.xml',
