@@ -75,12 +75,11 @@ class TestTelnyxOffers(TransactionCase):
 
     def test_offer_for_imported_foreign_lead(self):
         self.env.company.country_id = self.env.ref('base.fr')
-        self.settings.set_param('disable_phone_format', False)
         self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877'})
         self.phone = self.lead._phone_format(fname='phone')
         self.assertEqual(self.phone, '+32456998877')
         self.assertEqual(self.send()[1].to_number, self.phone)
-        self.features = {'features': []}
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
         with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
             self.assertEqual(self.send(sms_fallback=True, sms_fallback_from='+12025550055')[1].to_number, self.phone)
 

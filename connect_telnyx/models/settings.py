@@ -1146,12 +1146,14 @@ class Settings(models.Model):
         cr = self.env.cr
         position = cr.postrollback.data.get('telnyx_call', 0)
         cr.postrollback.data['telnyx_call'] = position + 1
-        key = ('connect_telnyx.call', position)
+        # Transaction.clear() also clears cr.cache. Keep this request-local
+        # state on the cursor itself, outside the ORM's transaction cache.
+        accepted = vars(cr).setdefault('_connect_telnyx_accepted_calls', {})
         intent = hashlib.sha256(json.dumps(
             [account, payload, user_id, company_id, bool(voice)], sort_keys=True).encode()).digest()
-        cr.postcommit.add(lambda: cr.cache.pop(key, None))
-        if key in cr.cache:
-            previous, sid = cr.cache[key]
+        cr.postcommit.add(accepted.clear)
+        if position in accepted:
+            previous, sid = accepted[position]
             if previous != intent:
                 raise ValidationError('The call changed during a retry. Check Telnyx before dialing again.')
             return sid
@@ -1172,7 +1174,7 @@ class Settings(models.Model):
             return False
         if not isinstance(sid, str) or not re.fullmatch(r'[A-Za-z0-9._+/:=-]{1,256}', sid):
             raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
-        cr.cache[key] = (intent, sid)
+        accepted[position] = (intent, sid)
         return sid
 
     @api.model

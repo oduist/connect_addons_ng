@@ -43,7 +43,6 @@ class TestTelnyxCRMIntake(TransactionCase):
 
     def test_imported_local_number_uses_lead_country(self):
         self.env.company.country_id = self.env.ref('base.fr')
-        self.env['connect.settings'].sudo().set_param('disable_phone_format', False)
         self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877', 'mobile': '0456998876'})
         for suffix in ('7', '6'):
             self.assertEqual(self.lead.get_lead_by_number('+3245699887' + suffix), self.lead)

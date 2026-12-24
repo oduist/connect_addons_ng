@@ -86,13 +86,16 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             attempts = []
 
             def call():
+                if len(attempts) == 1:
+                    attempts.append(True)
+                    raise ConcurrencyError('Intervening retry before submission')
                 env['connect.settings'].originate_call('+15559998888', user=self.caller.user.with_env(env))
                 attempts.append(True)
                 if len(attempts) == 1:
                     raise ConcurrencyError('Retry after submission')
 
             retrying(call, env)
-            self.assertEqual(len(attempts), 2)
+            self.assertEqual(len(attempts), 3)
             submit.assert_called_once()
             self.assertEqual(env['connect.channel'].search([('sid', '=', 'retry-leg')]).caller_user,
                              self.caller.user)
