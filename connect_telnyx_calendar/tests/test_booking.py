@@ -512,9 +512,10 @@ class TestTelnyxBooking(TransactionCase):
         self.staff.active = False
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         settings.set_param('telnyx_auto_sync', True)
-        with patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
-                patch.object(type(settings), 'get_telnyx_client', side_effect=AssertionError), \
-                patch.object(type(self.assistant), '_update_remote', side_effect=AssertionError):
+        # A bare MagicMock advertises _ondelete when Odoo first discovers unlink hooks.
+        with patch.object(type(settings), '_telnyx_api_request', autospec=True, side_effect=AssertionError), \
+                patch.object(type(settings), 'get_telnyx_client', autospec=True, side_effect=AssertionError), \
+                patch.object(type(self.assistant), '_update_remote', autospec=True, side_effect=AssertionError):
             settings._telnyx_reset_bindings()
         self.assertFalse(sender.exists())
         self.assertFalse(self.assistant.exists())
