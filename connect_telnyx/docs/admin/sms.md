@@ -181,10 +181,13 @@ deployment prefix in the public API URL.
 
 Before each paid request, Connect reads the latest committed opt-out and
 reserves the Odoo SMS identifier separately from the queue transaction.
+A second check uses the recipient and original composer or campaign, so
+a new queue identifier cannot repeat the same uncertain request.
+For campaigns, a signed delivery failure permits a new campaign attempt.
 An interrupted request can leave a failed row even when Telnyx received
 the SMS. Check Telnyx before composing a replacement. Retry cannot reuse
 a reserved identifier or send an excluded row through another provider.
 
 The **Reconcile early Telnyx delivery receipts** scheduled action checks
-signed final results that arrived before Odoo saved the message ID.
+signed sent, final and read results that arrived before Odoo saved the message ID.
 It retries matching for up to one hour. It does not send messages.

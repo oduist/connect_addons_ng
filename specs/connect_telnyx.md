@@ -3005,10 +3005,13 @@ rechecking device registration. Normalize only the SIP scheme for captions.
 Keep the Telnyx route on all native queue rows including exclusions.
 Before each billable bulk request, recheck consent in a new cursor and
 commit a unique reservation for the native SMS UUID. Use the same UUID
-as the request idempotency key. Retain the reservation while the queue
-row exists. Vacuum orphan reservations after one day.
+as the request idempotency key. Also reserve a recipient digest scoped
+to the original composer or SMS campaign, independent of queue UUIDs.
+Retain reservations while the queue row or campaign exists and vacuum
+orphans after one day. Release the campaign digest on signed delivery
+failure. Connect Retry opens the native campaign, subject to read access.
 
-Signed final results without a visible SID wait in a private model.
+Signed sent, final and read results without a visible SID wait in a private model.
 Store only routing metadata, recipient digests, status and error code.
 The Odoo scheduler reconciles results with the original installation,
 recipient and normal channel checks, including calendar reminders and CRM

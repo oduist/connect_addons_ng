@@ -9,6 +9,10 @@ Compose a new message only after confirming the original was never sent.
 Use individual messages for private profiles because Odoo stores queued
 numbers and message text.
 
+For a failed campaign message, **Retry** opens the original SMS Marketing
+campaign. Use its recipient checks before retrying. If Telnyx acceptance
+is uncertain, recreating the queue row does not send the message again.
+
 Before sending a WhatsApp template, review each value in the preview.
 Fill in any cleared values. Sending no longer restores hidden examples.
 

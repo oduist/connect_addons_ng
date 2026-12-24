@@ -301,6 +301,73 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search(
                     [('sms_uuid', '=', uuid)]).unlink()
 
+    def test_mass_now_action_retry_with_recreated_rows_is_not_a_new_dispatch(self):
+        composer = self._batch(shared_cursor=False)
+        send = self.sdk.messages.send
+        send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
+            id='accepted-' + kw['to'][1:], errors=[], media=[]))
+        try:
+            with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+                composer.action_send_sms_mass_now()
+                self.assertEqual(send.call_count, 2)
+                raise RuntimeError('simulate a transaction retry after the provider response')
+            composer.action_send_sms_mass_now()
+            self.assertCountEqual([c.kwargs['to'] for c in send.call_args_list],
+                                  [self.contact.phone, '+12025550132'])
+        finally:
+            uuids = [c.kwargs['extra_headers']['Idempotency-Key'] for c in send.call_args_list]
+            with self.registry.cursor() as cr:
+                api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search(
+                    [('sms_uuid', 'in', uuids)]).unlink()
+
+    def _marketing_campaign(self):
+        if 'mailing_id' not in self.env['sms.composer']._fields:
+            self.skipTest('Requires the optional SMS Marketing integration')
+        self._share_cursor()
+        self._grant_group(self.employee, 'mass_mailing.group_mass_mailing_user')
+        return self.env['mailing.mailing'].with_user(self.employee).create({
+            'name': 'Collection', 'subject': 'Pickup', 'mailing_type': 'sms',
+            'body_plaintext': 'Pickup today', 'sms_force_send': False,
+            'mailing_model_id': self.env.ref('base.model_res_partner').id})
+
+    def test_campaign_retry_cannot_repeat_an_unconfirmed_submission(self):
+        mailing = self._marketing_campaign()
+        send = self.sdk.messages.send
+        send.side_effect = ValidationError('Acceptance unknown')
+        queue = self.env['sms.sms'].sudo()
+        mailing.action_send_sms(res_ids=self.contact.ids)
+        first = queue.search([('mailing_id', '=', mailing.id)])
+        first.send()
+        self.assertEqual(first.state, 'error')
+        mailing.action_retry_failed_sms()
+        self.assertFalse(first.exists())
+        mailing.action_send_sms(res_ids=self.contact.ids)
+        second = queue.search([('mailing_id', '=', mailing.id)])
+        self.assertTrue(second)
+        second.send()
+        self.assertEqual(second.state, 'error')
+        send.assert_called_once()
+        self.env['connect.telnyx.sms.dispatch'].sudo()._gc_dispatch()
+
+    def test_campaign_retry_opens_original_mailing_even_after_opt_out(self):
+        mailing = self._marketing_campaign()
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='marketing-retry', errors=[], media=[])
+        mailing.action_send_sms(res_ids=self.contact.ids)
+        self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).send()
+        receipt = self.messages.search([('message_sid', '=', 'marketing-retry')])
+        self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)._telnyx_receive({'data': {
+                'event_type': 'message.finalized', 'payload': {
+                    'id': 'marketing-retry', 'to': [{'status': 'delivery_failed'}]}}})
+        self.assertEqual(receipt.status, 'failed')
+        for blocked in (False, True):
+            if blocked:
+                self.env['phone.blacklist'].create({'number': self.contact.phone})
+            action = receipt.with_user(self.employee).action_retry()
+            self.assertEqual((action['res_model'], action['res_id']), (mailing._name, mailing.id))
+        send.assert_called_once()
+
     def test_signed_early_receipts_apply_once_without_storing_recipient_or_text(self):
         self._batch().action_send_sms()
         rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])

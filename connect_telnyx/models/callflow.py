@@ -378,7 +378,7 @@ class CallFlow(models.Model):
             response.append_response(self.ring_group.render(request=request))
             return response
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        caller_id = request.get('Caller') or request.get('From')
+        caller_id = self.env['connect.user']._telnyx_caller(request)
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id,
                                    company=call._telnyx_route_company())

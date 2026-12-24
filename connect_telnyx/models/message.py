@@ -29,7 +29,7 @@ FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'i
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
-                  'telnyx_tracker_id', 'telnyx_received_at'}
+                  'telnyx_tracker_id', 'telnyx_received_at', 'telnyx_mailing_ref'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
@@ -160,6 +160,8 @@ class ConnectMessage(models.Model):
     telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
     telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
+    # A native campaign retry can remove both the queue row and its tracker.
+    telnyx_mailing_ref = fields.Integer(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_tracker_id = fields.Many2one('sms.tracker', readonly=True, copy=False, ondelete='set null',
                                         groups='base.group_no_one')
     telnyx_received_at = fields.Datetime(readonly=True, copy=False, groups='base.group_no_one')
@@ -185,7 +187,7 @@ class ConnectMessage(models.Model):
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
             self.check_access('write')
             webhook = self.env.ref('connect.user_connect_webhook')
-            if any(row.telnyx_received_id or row.telnyx_tracker_id or (
+            if any(row.telnyx_received_id or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
                    for row in self.sudo()):
                 raise AccessError('The routing of a received message cannot be edited.')
@@ -620,6 +622,11 @@ class ConnectMessage(models.Model):
                     if message.status == 'delivered':
                         message.telnyx_tracker_id._action_update_from_sms_state('sent')
                     elif message.status == 'failed':
+                        # Only an authenticated delivery failure releases the campaign
+                        # retry. A timeout with unknown acceptance must stay reserved.
+                        self.env['connect.telnyx.sms.dispatch'].sudo().search([
+                            ('sms_uuid', '=', message.telnyx_tracker_id.sms_uuid),
+                            ('mailing_ref', '!=', False)]).write({'intent_key': False})
                         message.telnyx_tracker_id._action_update_from_sms_state('error', failure_type='sms_server')
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
@@ -711,6 +718,7 @@ class ConnectMessage(models.Model):
             }
         )
         if batch:
+            message_data['telnyx_mailing_ref'] = self.env.context.get('telnyx_mailing')
             message_data['telnyx_tracker_id'] = self.env.context.get('telnyx_tracker_id')
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         if batch:
@@ -802,10 +810,22 @@ class ConnectMessage(models.Model):
                 'The Telnyx API did not return a message ID.')
         return message
 
+    def _telnyx_mailing(self):
+        self.ensure_one()
+        receipt = self.sudo()
+        if receipt.telnyx_mailing_ref:
+            return receipt.telnyx_mailing_ref
+        tracker = receipt.telnyx_tracker_id
+        if tracker and 'mailing_trace_id' in tracker._fields:
+            return tracker.mailing_trace_id.mass_mailing_id.id
+        return False
+
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
         # Check restricted receipt markers only after the ledger ACL check.
         for rec in self.sudo():
+            if rec._telnyx_mailing():
+                raise ValidationError('Review and retry campaign messages in SMS Marketing.')
             if rec.telnyx_masked or rec.telnyx_pooled or rec.telnyx_mms_state:
                 raise ValidationError('Start a new message using the SMS composer.')
             if rec.telnyx_operator_request or rec.telnyx_service_call_id:
@@ -819,6 +839,16 @@ class ConnectMessage(models.Model):
                     raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
+        self.check_access('read')
+        campaigns = {rec._telnyx_mailing() for rec in self}
+        if any(campaigns):
+            if len(campaigns) != 1 or 'mailing.mailing' not in self.env:
+                raise ValidationError('Review and retry each campaign in SMS Marketing.')
+            mailing = self.env['mailing.mailing'].browse(campaigns.pop()).exists()
+            if not mailing:
+                raise ValidationError('The original SMS campaign is no longer available.')
+            mailing.check_access('read')
+            return mailing.get_formview_action()
         if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):
             self._check_retry_provider(False)
             return super().action_retry()
