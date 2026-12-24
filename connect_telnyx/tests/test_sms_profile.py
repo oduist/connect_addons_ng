@@ -435,7 +435,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with patch.object(Settings, '_telnyx_api_request', return_value=empty), patch.object(
                 type(self.settings), '_telnyx_inventory', return_value=inventory):
             report = get_report(self.settings, 'ordinary')
-        self.assertEqual([line['phone'] for line in report['lines']], ['+12025550120', '+12025550121'])
+        self.assertEqual([line['number'] for line in report['lines']], ['+12025550120', '+12025550121'])
         self.assertTrue(all(line['status'] == 'UNASSIGNED' for line in report['lines']))
 
     def test_ten_dlc_preserves_previous_report_if_partial_or_unauthorized(self):
