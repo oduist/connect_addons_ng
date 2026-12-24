@@ -5,6 +5,7 @@ import re
 import secrets
 from time import monotonic
 
+from psycopg2.errors import UniqueViolation
 from psycopg2.extensions import TransactionRollbackError
 
 from odoo import api, fields, models, release, tools
@@ -42,6 +43,11 @@ class GuestSession(models.Model):
     sid = fields.Char(copy=False, index=True)
     routed = fields.Boolean(copy=False)
     call_id = fields.Many2one('connect.call', ondelete='set null', copy=False)
+
+    if release.version_info[0] >= 19:
+        _guest_sid_unique = models.Constraint('UNIQUE(sid)', 'Website call already assigned.')
+    else:
+        _sql_constraints = [('guest_sid_unique', 'UNIQUE(sid)', 'Website call already assigned.')]
 
     @api.autovacuum
     def _expire_guests(self):
@@ -221,7 +227,14 @@ class GuestSession(models.Model):
         sid = receipt.get('sid') if isinstance(receipt, dict) else None
         if not isinstance(sid, str) or not SID.fullmatch(sid):
             return {'error': 'unavailable'}
-        self.sid = sid
+        if self.sudo().search_count([('sid', '=', sid)], limit=1):
+            return {'error': 'unavailable'}
+        try:
+            with self.env.cr.savepoint():
+                self.sid = sid
+                self.flush_recordset(['sid'])
+        except UniqueViolation:
+            return {'error': 'unavailable'}
         return {'invite': nonce}
 
     def _state(self):
@@ -327,3 +340,13 @@ class GuestSession(models.Model):
     def _inbound(self, params, phone):
         return dict(params, Direction='inbound', Caller=VISITOR, From=VISITOR, CallerId=VISITOR,
                     Called=phone, To=phone)
+
+
+class Website(models.Model):
+    _inherit = 'website'
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_guest_credentials(self):
+        if self.env['connect.telnyx.website.session'].sudo().search_count([
+                ('website_id', 'in', self.ids), ('credential_id', '!=', False)], limit=1):
+            raise UserError(self.env._('Wait for guest phone cleanup before deleting this website.'))

@@ -86,8 +86,10 @@ export class CallAgenda extends Component {
 
     select(row) {
         this.state.selected = row?.id
-        if (row && !this.draft) {
+        const target = row && JSON.stringify([row.model, row.res_id, row.partner_id, row.number])
+        if (row && this.draft?.target !== target) {
             this.state.drafts[row.id] = {
+                target,
                 date: row.date, originalDate: row.date, result: row.call?.summary || "", follow: false, task: "", deadline: this.state.today,
             }
         }
@@ -157,7 +159,7 @@ export class CallAgenda extends Component {
             const {model, context} = await this.orm.call("connect.user", "telnyx_agenda_task", [
                 row.id, row.revision, row.call.id,
             ])
-            if (this.current?.id !== row.id) return
+            if (this.current?.id !== row.id || this.draft !== draft) return
             this.dialog.add(FormViewDialog, {
                 resModel: model, context, title: _t("New task"), preventCreate: true,
                 onRecordSaved: record => {

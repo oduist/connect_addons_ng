@@ -9,7 +9,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .ai_results import IDENTIFIER
-from .utils import complete_page
+from .utils import complete_page, has_errors
 
 
 _logger = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ SCENARIO = {'name', 'version_id', 'scenario', 'criterion', 'duration_limit'}
 
 def _release_data(response):
     data = response.get('data', response) if isinstance(response, dict) else response
-    if any(isinstance(item, dict) and item.get('errors') for item in (response, data)):
+    if not isinstance(response, list) and has_errors(response):
         raise ValidationError('Telnyx reported a release error. Check the result in Telnyx.')
     return data
 
@@ -97,7 +97,7 @@ class Assistant(models.Model):
             raise ValidationError('Unexpected Telnyx version catalog.')
         catalog = {}
         for position, v in enumerate(versions, 1):
-            if not isinstance(v, dict) or v.get('errors') or v.get('id') != sid:
+            if has_errors(v) or v.get('id') != sid:
                 raise ValidationError('Unexpected assistant in the version catalog.')
             key = identifier(v.get('version_id'))
             if key in catalog:
@@ -300,7 +300,7 @@ class AITest(models.Model):
         return settings
 
     def _record_run(self, data):
-        if (not isinstance(data, dict) or data.get('errors') or data.get('test_id') != self.test_sid
+        if (has_errors(data) or data.get('test_id') != self.test_sid
                 or data.get('status') not in RUN_STATES
                 or data.get('destination_version_id', self.version_id.sid) != self.version_id.sid
                 or (self.run_sid and self.run_sid != data.get('run_id'))):

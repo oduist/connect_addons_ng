@@ -191,6 +191,7 @@ class Booking(models.Model):
     ], string='SMS reminder', default='off', required=True, readonly=True, index=True, copy=False)
     sms_due = fields.Datetime('Send at', readonly=True, copy=False, index=True)
     sms_for_start = fields.Datetime('Appointment time in SMS', readonly=True, copy=False)
+    sms_planned_at = fields.Datetime(readonly=True, copy=False)
     sms_source = fields.Selection([('caller', 'Caller confirmed'), ('admin', 'Recorded by administrator')],
                                   string='SMS permission', readonly=True, copy=False)
     sms_sender = fields.Char('Reminder number', readonly=True, copy=False, groups=ADMIN)
@@ -396,7 +397,7 @@ class Booking(models.Model):
         profile = assistant._sms_profile()
         minutes = assistant.booking_sms_minutes
         due = self.start_at - timedelta(minutes=minutes)
-        values = {'sms_source': source, 'sms_for_start': self.start_at,
+        values = {'sms_source': source, 'sms_planned_at': fields.Datetime.now(), 'sms_for_start': self.start_at,
                   'sms_sender': assistant.booking_sms_sender.phone_number,
                   'sms_profile': profile, 'sms_minutes': minutes}
         if (not profile or not self._matches_service() or not 15 <= minutes <= 10080
@@ -622,10 +623,18 @@ class SmsConsent(models.Model):
 
     def _stop_sending(self):
         super()._stop_sending()
-        self.env[BOOKING].sudo().search([
+        self._pending_reminders()._withdraw_sms()
+
+    def _late_stop(self):
+        super()._late_stop()
+        self._pending_reminders().filtered(
+            lambda row: (row.sms_planned_at or row.create_date) <= self.occurred_at)._withdraw_sms()
+
+    def _pending_reminders(self):
+        return self.env[BOOKING].sudo().search([
             ('sms_profile', '=', self.profile_sid), ('phone', '=', self.recipient),
             ('sms_state', 'in', ('scheduled', 'review')),
-        ])._withdraw_sms()
+        ])
 
 
 class Message(models.Model):

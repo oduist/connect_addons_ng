@@ -233,6 +233,11 @@ class TelnyxAccountChange(models.Model):
         # and no user edits or remote links. Sync runs after the new key is set.
         convert_file(env, 'connect_telnyx', 'data/texml.xml', {}, mode='init')
 
+    def _telnyx_rotate_pending(self, previous, current):
+        # Only verified rotations on this deployment can carry pending work forward.
+        self.env['connect.telnyx.delivery'].sudo().search([
+            ('installation', '=', previous)]).write({'installation': current})
+
     @api.model
     def telnyx_change_account(self, api_key, public_key, preview=None, *, confirmed=False):
         self._check_telnyx_admin()
@@ -261,6 +266,8 @@ class TelnyxAccountChange(models.Model):
             raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
 
         with _account_savepoint(self.env):
+            previous = (settings._telnyx_installation_key() if not verified['switching']
+                        and verified['current'] and settings.telnyx_api_key != key else False)
             if verified['switching']:
                 # Retire only provider links. Keep the history, transcripts, IDs
                 # and any local audio. Never request old media with the new key.
@@ -284,6 +291,8 @@ class TelnyxAccountChange(models.Model):
                 # The document verification constraint checks the installation
                 # binding. Validate only after authorizing the replacement key.
                 settings.write({'telnyx_verify_requests': True})
+                if previous:
+                    settings._telnyx_rotate_pending(previous, settings._telnyx_installation_key())
                 reviewed = settings._telnyx_reviewed_settings(plan)
                 warnings = reviewed.with_context(telnyx_switch_account=True)._sync_telnyx_account()
             except Exception:

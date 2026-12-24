@@ -589,6 +589,22 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         with self.assertRaises(UserError):
             service.telnyx_complete_consultation(payload)
 
+    def test_transfer_and_conference_preserve_initial_recording_policy(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550144', 'friendly_name': 'Outbound'})
+        self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
+        for initial, changed in [('mandatory', 'off'), ('off', 'mandatory')]:
+            self.parent.telnyx_capture_policy = initial
+            self.child.telnyx_capture_policy = initial
+            self.settings.set_param('telnyx_recording_policy', changed)
+            for response, path in [(self.child._telnyx_transfer_dial(self.target), 'Dial'),
+                                   (self.child._external_transfer_dial('+12025550148'), 'Dial'),
+                                   (self.child._conference_texml(False), 'Dial/Conference')]:
+                verb = ElementTree.fromstring(str(response)).find(path)
+                self.assertEqual(bool(verb.get('record')), initial == 'mandatory')
+            self.assertEqual(self.child._telnyx_capture_snapshot()['state'],
+                             'automatic' if initial == 'mandatory' else 'off')
+
     def test_external_forward_requires_permission_and_owned_caller_id(self):
         cid = self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550144', 'friendly_name': 'Outbound'})

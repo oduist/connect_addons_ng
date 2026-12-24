@@ -310,3 +310,9 @@ order. A subscriber change stays under review until all submitted customer
 and address fields match the response.
 
 If a response contains errors, check the price, balance, port documents or routing before proceeding. A re-purchased number can be scheduled once there is exactly one active record.
+
+## Editing a live number
+
+Keep one active entry per phone number. Archive an obsolete entry before activating its replacement. If older data contains conflicting entries, reconcile them before routing calls. Editing the friendly name with Auto Sync updates only the label. Review and apply the routing change separately. Reassign SIP domains before deleting an application.
+
+For order documents, addresses and comments, an error in a success response still requires review. Check the order in Telnyx before submitting again. Keep the original file until registration is confirmed.

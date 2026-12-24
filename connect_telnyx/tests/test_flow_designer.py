@@ -323,6 +323,19 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertFalse(self.queue.timeout_exten)
         self.assertFalse(other.telnyx_mailbox_id)
 
+    def test_external_destination_preserves_recording_policy(self):
+        caller_ids = self.env['connect.telnyx.outgoing_callerid']
+        caller_ids.search([('is_default', '=', True)]).write({'is_default': False})
+        caller_ids.create({'number': '+12025550149', 'friendly_name': 'PBX', 'is_default': True})
+        version = self.publish(route({'id': 'dest', 'type': 'number', 'number': '+12025550155', 'exits': {}}))
+        parent = self.env['connect.channel'].create({'sid': 'policy-parent', 'caller': '+12025550129'})
+        for initial, changed in [('mandatory', 'off'), ('off', 'mandatory')]:
+            parent.telnyx_capture_policy = initial
+            self.settings.set_param('telnyx_recording_policy', changed)
+            xml = version._dial_number('+12025550155', parent)
+            self.assertEqual(bool(ElementTree.fromstring(str(xml)).find('Dial').get('record')),
+                             initial == 'mandatory')
+
     def test_number_and_contact_require_caller_id_and_recheck_live_target(self):
         target = '+12025550155'
         caller_ids = self.env['connect.telnyx.outgoing_callerid']

@@ -21,7 +21,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
         domain="[('no_sync', '=', False)]"
     )
     phone = fields.Char(string='To', required=True)
-    template_id = fields.Many2one('connect.telnyx.whatsapp_template', string='Template',
+    # A removed template must invalidate its preview, even without a UI onchange.
+    template_id = fields.Many2one('connect.telnyx.whatsapp_template', string='Template', ondelete='cascade',
                                   domain="[('status', '=', 'APPROVED')]")
     template_variables = fields.Text(string='Template Variables (JSON)')
     body = fields.Text(string='Message')
@@ -111,6 +112,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
 
     def action_send_whatsapp(self):
         self.ensure_one()
+        if not self.exists():
+            raise UserError('Reopen the WhatsApp composer and select a current template or write a new message.')
         self.check_access('write')
         if self.sudo().ai_profile_id:
             raise UserError('Use Start WhatsApp with AI for this request.')

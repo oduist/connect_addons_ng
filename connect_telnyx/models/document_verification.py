@@ -14,6 +14,7 @@ from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .contact_lookup import normalized
 from .recording_control import UUID
+from .utils import has_errors
 
 
 _logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def reference_hash(env, value):
 
 
 def checked_profile(response, profile, phone, channel='sms'):
-    data = response.get('data') if isinstance(response, dict) else None
+    data = response.get('data') if not has_errors(response) else None
     if (not isinstance(data, dict) or data.get('id') != profile
             or not isinstance(channel, str) or channel not in DELIVERY):
         raise UserError(PROFILE)
@@ -65,7 +66,7 @@ def checked_profile(response, profile, phone, channel='sms'):
 
 
 def checked_delivery(response, profile, phone, channel='sms'):
-    body = response.get('data') if isinstance(response, dict) else None
+    body = response.get('data') if not has_errors(response) else None
     if (isinstance(channel, str) and channel in DELIVERY and isinstance(body, dict)
             and body.get('status') == 'pending' and body.get('type') == channel
             and body.get('phone_number') == phone and body.get('verify_profile_id') == profile
@@ -394,7 +395,7 @@ class VerificationLeg(models.Model):
         except UserError:
             leg._end_verification()
             return False
-        result = response.get('data') if isinstance(response, dict) else None
+        result = response.get('data') if not has_errors(response) else None
         if not isinstance(result, dict) or result.get('phone_number') != phone:
             leg._end_verification()
             return False

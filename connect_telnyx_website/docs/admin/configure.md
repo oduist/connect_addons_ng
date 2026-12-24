@@ -108,3 +108,7 @@ guest call. The widget checks the final outcome after releasing the
 microphone so a queue timeout can be superseded by an answered call.
 
 Expired guest credentials are checked against their original connection even after a connection change. Earlier sessions without an installation identifier still require the original connection to be selected.
+
+## Removing a website
+
+Wait until the guest phone cleanup has completed before deleting the site. Changing the key for the same verified account preserves pending cleanup. A repeated call identifier cannot replace another visitor's invitation.

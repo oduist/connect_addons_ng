@@ -3047,3 +3047,11 @@ needed for that guard. Batch dispatch rechecks native exclusions and list
 membership in the fresh consent transaction. A signed campaign failure
 retains or restores an excluded error row linked to the original trace
 so native SMS Marketing Retry can re-evaluate the recipient.
+
+## Receipt ownership and repeated actions
+
+* Keep the capture policy of the parent leg across transfers and menu exits. Multi-device offers defer registration. The restricted registration snapshot on the call remembers recipients already processed at timeout. Late events notify only additional recipients. An exhausted parallel attempt remains exhausted on replay.
+* An inline dial cannot use a mailbox without a live leg. Registration errors yield unknown device status. The phone guards against concurrent clicks, changed inputs, stale voice previews and closing an unrelated line's alert. Agenda matches partner and phone as well as activity.
+* A contact batch stores its exclusion preference on the receipt. Retry reserves the failed receipt ID in the existing dispatch ledger before the paid request. Individual document SMS link the recipient notification to a native SMS tracker. Reject reused submission IDs, including calendar reminders. The account wizard migrates pending delivery and extension work only on a verified same-account key rotation.
+* Reassignment resets the verification phone. Verify, order submissions, rollouts and WhatsApp profile changes reject explicit errors at either response level. Template deletion invalidates saved composers.
+* Validate active DID uniqueness during normal ORM edits and keep existing ambiguity checks. Auto Sync renames do not change connections. TeXML deletion checks local references first. Only HTTP 404 permits missing-application recovery.

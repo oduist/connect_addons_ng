@@ -14,6 +14,7 @@ from .ai_results import IDENTIFIER
 from .flow_graph import E164
 from .message import sdk_receipt
 from .settings import format_connect_response
+from .utils import has_errors
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ class TelnyxWhatsappSender(models.Model):
             # these endpoints are called through the settings helper.
             response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/phone_numbers/{}/profile'.format(self.number))
-            profile = response.get('data') if isinstance(response, dict) and not response.get('errors') else None
+            profile = response.get('data') if not has_errors(response) else None
             if not isinstance(profile, dict):
                 raise ValidationError('Invalid WhatsApp profile response.')
             if self.phone_number_id and profile.get('phone_number_id', self.phone_number_id) != self.phone_number_id:
@@ -134,12 +135,14 @@ class TelnyxWhatsappSender(models.Model):
             return res
         for rec in self.filtered(lambda sender: not sender.no_sync):
             try:
-                self.env['connect.settings']._telnyx_api_request(
+                response = self.env['connect.settings']._telnyx_api_request(
                     'PATCH',
                     'whatsapp/phone_numbers/{}/profile'.format(rec.number),
                     payload={key.removeprefix('profile_'): rec[key] or ''
                              for key in profile_fields.intersection(vals)},
                 )
+                if has_errors(response):
+                    raise ValidationError('Telnyx did not confirm the WhatsApp profile update.')
                 debug(self, 'WhatsApp profile for {} updated.'.format(rec.number))
             except Exception as e:
                 raise ValidationError(format_connect_response(e))

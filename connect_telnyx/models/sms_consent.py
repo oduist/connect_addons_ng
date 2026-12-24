@@ -212,8 +212,17 @@ class SmsConsent(models.Model):
             if not (exc.diag.constraint_name or '').endswith('message_unique'):
                 raise
             return True
-        if blocked and log._latest(recipient, profile) == event:
-            event._stop_sending()
+        if blocked:
+            if log._latest(recipient, profile) == event:
+                event._stop_sending()
+            else:
+                event._late_stop()
+
+        return True
+
+    def _late_stop(self):
+        # Extensions can revoke work scheduled before an out-of-order STOP.
+        self.ensure_one()
         return True
 
     @api.model

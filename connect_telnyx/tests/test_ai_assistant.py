@@ -80,7 +80,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         numbers = self.env['connect.telnyx.number']
         self.assertFalse(numbers.get_number_app(create_if_missing=False))
         client = MagicMock()
-        client.texml_applications.create.return_value.data.id = 'restored-app'
+        client.texml_applications.create.side_effect = self._create_application
         with patch.object(type(self.env['connect.settings']), 'get_telnyx_client', return_value=client), \
                 patch.object(type(self.env['connect.settings']), '_ensure_telnyx_outbound_voice_profile',
                              return_value='existing-profile'):

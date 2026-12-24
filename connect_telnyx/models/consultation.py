@@ -137,7 +137,8 @@ class ConsultChannel(models.Model):
         settings = self.env['connect.settings']
         base = settings.get_param('api_url')
         action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
-        attrs = settings._telnyx_dial_recording(self.called_pbx_user.record_calls)
+        attrs = settings._telnyx_dial_recording(
+            self.called_pbx_user.record_calls, policy=self.parent_channel.telnyx_capture_policy)
         response = VoiceResponse()
         dial = Dial(callerId=cid, action=callback_url(base, action), timeout=30,
                     timeLimit=settings.get_param('call_duration_limit'), **attrs)
@@ -336,7 +337,7 @@ class ConsultChannel(models.Model):
         dial = Dial(timeLimit=settings.get_param('call_duration_limit'))
         attrs = settings._telnyx_dial_recording(
             self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls,
-            'record-from-start')
+            'record-from-start', policy=self.parent_channel.telnyx_capture_policy)
         if self.telnyx_hosted:
             attrs['participantLabel'] = 'host' if recipient else 'caller'
         dial.conference(self.telnyx_consult_room, startConferenceOnEnter=self.telnyx_hosted or not recipient,

@@ -372,7 +372,7 @@ export class Phone extends Component {
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
         this.mini.close()
-        this.desktopAlert?.close()
+        this._closeAlert()
         this.peers?.close()
         this.state.health.retrying = false
         const client = this.userAgent
@@ -539,7 +539,7 @@ export class Phone extends Component {
             const health = this.state.health
             health.desktop = localStorage.getItem(this.alertKey) === '1' && window.Notification?.permission === 'granted'
             health.denied = window.Notification?.permission === 'denied'
-            if (!health.desktop) this.desktopAlert?.close()
+            if (!health.desktop) this._closeAlert()
         }
     }
 
@@ -547,7 +547,7 @@ export class Phone extends Component {
         const health = this.state.health
         if (health.desktop) {
             health.desktop = false
-            this.desktopAlert?.close()
+            this._closeAlert()
         } else {
             try {
                 health.desktop = (await Notification.requestPermission()) === "granted"
@@ -559,18 +559,25 @@ export class Phone extends Component {
         localStorage.setItem(this.alertKey, health.desktop ? "1" : "0")
     }
 
+    _closeAlert(line) {
+        if (!this.desktopAlert || (line && this.alertLine !== line)) return
+        this.desktopAlert.close()
+        this.desktopAlert = this.alertLine = null
+    }
+
     _ringAlert(line) {
         if (!document.hidden || !this.state.health.desktop || line.headers.get("autoAnswer") === "yes") return
         try {
-            this.desktopAlert?.close()
+            this._closeAlert()
             this.desktopAlert = new Notification(this.practice ? _t("Practice call") : _t("Incoming call"), {
                 body: _t("Open the Connect phone to answer."), tag: this.alertKey, silent: true,
             })
+            this.alertLine = line
             this.desktopAlert.onclick = () => {
-                if (line.ended || line.accepted) return
+                if (this.alertLine !== line || line.ended || line.accepted) return
                 window.focus()
                 this.state.isDisplay = true
-                this.desktopAlert.close()
+                this._closeAlert(line)
             }
         } catch {
             this.state.health.denied = true
@@ -790,7 +797,7 @@ export class Phone extends Component {
                 syncHold(this, line, true)
                 break
             case 'active':
-                this.desktopAlert?.close()
+                this._closeAlert(line)
                 if (!line.accepted) {
                     clearTimeout(line.answerTimeout)
                     line.accepted = true
@@ -868,7 +875,7 @@ export class Phone extends Component {
         forgetRoom(line)
         if (active) showLineQuality(this, null)
         void finishQuality(this, line)
-        this.desktopAlert?.close()
+        this._closeAlert(line)
         if (!this.state.handoff) this._forgetConsultation()
         if (!active) {
             this._showLines()
@@ -1239,6 +1246,7 @@ export class Phone extends Component {
         this.state.isWhatsapp = false
         this.state.callerId = {}
         this.state.phoneNumber = ''
+        this.state.normalized = ''
         this.state.xPhoneInfoDisplay = ''
         this.phoneInput.el.value = this.state.phoneNumber
         this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
@@ -1343,6 +1351,7 @@ export class Phone extends Component {
                 this.state.isKeypad = false
                 this.state.isDialingPanel = true
                 this.state.isContacts = false
+                this.state.isFavorites = false
                 this.state.isCalls = false
                 this.state.activeTab = this.tabs.phone
                 this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})

@@ -127,7 +127,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.domain.application.sid = 'old-app'
         self.inventory.clear()
         self.client.texml_applications.list.return_value = []
-        self.client.texml_applications.create.return_value.data.id = 'new-app'
+        self.client.texml_applications.create.side_effect = self._create_application
         self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
         self.url.side_effect = AssertionError('The old key is unavailable')
 
@@ -215,6 +215,18 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertEqual(self.domain.sid, 'connection-test')
         self.assertFalse(self.remote.recording_attachment)
         self.assertTrue(self.remote.media_url)
+
+    def test_key_rotation_preserves_pending_receipts_only_for_same_installation(self):
+        self.request.return_value = {'data': {'organization_id': 'old'}}
+        previous = self.settings._telnyx_installation_key()
+        delivery = self.env['connect.telnyx.delivery'].sudo()
+        row, foreign = delivery.create([{'installation': key, 'sid': key, 'payload': {'id': key}}
+                                        for key in (previous, 'foreign')])
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(self.change())
+        self.assertNotEqual(previous, self.settings._telnyx_installation_key())
+        self.assertEqual(row.installation, self.settings._telnyx_installation_key())
+        self.assertEqual(foreign.installation, 'foreign')
 
     def test_key_rotation_skips_reset(self):
         self.request.return_value = {'data': {'organization_id': 'old'}}
@@ -367,7 +379,7 @@ class TestAccountChange(TelnyxTestCommon):
         rule = self.env['connect.telnyx.message_configuration'].create({'number': matched.id})
         self.settings.set_param('telnyx_auto_sync', True)
         self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
-        self.client.texml_applications.create.return_value.data.id = 'new-app'
+        self.client.texml_applications.create.side_effect = self._create_application
         self.request.side_effect = lambda method, path, **kw: {
             'whoami': {'data': {'organization_id': 'new'}},
             'outbound_voice_profiles': {'data': [{'id': 'new-voice'}]},
@@ -419,7 +431,7 @@ class TestAccountChange(TelnyxTestCommon):
                       'originate_provider', 'message_provider'):
             self.assertFalse(user[field], field)
         self.assertFalse(self.env['connect.telnyx.user_callflow'].search([('user', '=', user.id)]))
-        self.assertEqual(self.env.ref('connect_telnyx.number_route_call').sid, 'new-app')
+        self.assertEqual(self.env.ref('connect_telnyx.number_route_call').sid, 'restored-app')
         self.assertEqual(self.env['connect.telnyx.texml'].search_count([]), 4)
         new = numbers.search([])
         self.assertEqual(new.sid, 'new-id')

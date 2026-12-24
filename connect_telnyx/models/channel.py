@@ -84,7 +84,8 @@ class Channel(models.Model):
         response = VoiceResponse()
         caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
         response.append(adapter._build_dial(
-            api_url, caller or parent.caller, uris, action, timeout=timeout, record_calls=employee.record_calls))
+            api_url, caller or parent.caller, uris, action, timeout=timeout,
+            record_calls=employee.record_calls, capture_policy=parent.telnyx_capture_policy))
         return response
 
     @api.model

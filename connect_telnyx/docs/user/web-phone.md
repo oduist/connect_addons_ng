@@ -343,3 +343,9 @@ selected you can still reschedule Agenda tasks. When a supervisor changes
 the requested mode, review the new request before approving it.
 
 When another tab controls the conversation, Hang up in the audio tab’s tray opens the controls. Opening the keypad or forwarding closes Favorites. Set your own extension before calling another extension and dial mailbox-only flows directly.
+
+## Checking the destination
+
+Wait for Call to finish processing. A second click while it is pending is ignored. Editing the phone again during validation cancels the pending dial. In Contacts, Enter keeps the entered extension even for long internal numbers. Changing the customer or number in Agenda starts a fresh note. Rescheduling alone keeps your draft.
+
+A waiting call keeps its desktop alert when the first line ends. Reopening the phone during a call returns to the call controls. My Queues shows Unknown when the device check reports an error. Dial a mailbox flow directly if no employee can take a click-to-call connection.

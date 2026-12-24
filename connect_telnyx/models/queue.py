@@ -60,6 +60,14 @@ class QueueCall(models.Model):
 
     telnyx_queue_last_active = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
 
+    telnyx_registration_snapshot = fields.Json(copy=False, readonly=True, groups=ADMIN)
+
+    def _telnyx_prepare_offer(self, sid, phones):
+        """Carry the parent policy and wait for siblings on any multi-phone Dial."""
+        if self and len(phones) > 1 and not self.telnyx_parallel_flow:
+            self.telnyx_parallel_flow = 'offered'
+        return self.channels.filtered(lambda leg: leg.sid == sid)[:1].telnyx_capture_policy
+
     def _telnyx_confirm_dial_answer(self):
         # A failed sibling can be the only known child when Dial already
         # confirmed the bridge. Do not invent a winner or change any leg.
@@ -75,6 +83,12 @@ class QueueCall(models.Model):
 
     def register_call(self, channel, params):
         call = channel.call.sudo()
+        if call.telnyx_registration_snapshot:
+            # The grace period already elapsed. Only notify newly reported
+            # missed recipients, without replaying the customer's history.
+            if call.status != 'completed' and not call.answered_user:
+                call._telnyx_register_timeout(channel, params)
+            return
         step = call.telnyx_queue_step or {}
         groups = call.telnyx_group_steps or {}
         group_id = next((key for key, value in groups.items() if value.get('answered_parent')), None)
@@ -107,6 +121,18 @@ class QueueCall(models.Model):
             call.telnyx_registration_due = False
         return super().register_call(channel, params)
 
+    def _telnyx_register_timeout(self, channel, params):
+        self.ensure_one()
+        prior = self.telnyx_registration_snapshot
+        partners = self.called_users.partner_id.ids
+        if prior:
+            if not set(partners).difference(prior['partners']):
+                return
+            channel = channel.with_context(telnyx_late_missed=True,
+                                           telnyx_prior_missed_partners=tuple(prior['partners']))
+        super(QueueCall, self).register_call(channel, params)
+        self.telnyx_registration_snapshot = {'partners': partners}
+
     def _match_call_records(self):
         # Core has just aggregated the legs. Registration and the CRM and
         # Helpdesk rules must see the confirmed outcome before they run.
@@ -124,7 +150,7 @@ class QueueCall(models.Model):
                     and not any(step.get('answer_sid') for step in (call.telnyx_group_steps or {}).values())):
                 if call.telnyx_parallel_flow:
                     call.telnyx_parallel_flow = 'registered'
-                super(QueueCall, call).register_call(call.channels[:1], {})
+                call._telnyx_register_timeout(call.channels[:1], {})
         for call in self.sudo().search([
                 ('telnyx_queue_state', 'in', OPEN),
                 ('telnyx_queue_deadline', '<', fields.Datetime.now() - timedelta(seconds=30))

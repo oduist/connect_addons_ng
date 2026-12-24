@@ -191,8 +191,41 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertTrue(self.app.exists())
         self.assertFalse(self.domain.exists())
 
+    def test_domain_reference_blocks_the_entire_application_delete(self):
+        spare = self.app.with_context(install_mode=True).create({'name': 'Spare', 'sid': 'spare'})
+        self.settings.set_param('telnyx_auto_sync', True)
+        with self.assertRaisesRegex(ValidationError, 'SIP domain'):
+            (spare | self.app).unlink()
+        self.apps.delete.assert_not_called()
+        self.assertTrue(self.domain.application.exists())
+        spare.unlink()
+        self.apps.delete.assert_called_once_with('spare')
+        self.assertFalse(spare.exists())
+
+    def test_app_recovery_requires_a_confirmed_404(self):
+        spare = self.app.with_context(install_mode=True).create({'name': 'Spare', 'sid': 'spare'})
+        self.settings.set_param('telnyx_auto_sync', True)
+        denied = RuntimeError('403 request 404123')
+        denied.status_code = 403
+        self.apps.update.side_effect = denied
+        with self.assertRaisesRegex(RuntimeError, '403'):
+            spare.update_telnyx_app(self.client)
+        self.apps.create.assert_not_called()
+        self.apps.list.assert_not_called()
+        self.apps.delete.side_effect = denied
+        with self.assertRaisesRegex(RuntimeError, '403'), self.env.cr.savepoint():
+            spare.unlink()
+        self.assertEqual(spare.exists().sid, 'spare')
+        missing = RuntimeError('Gone')
+        missing.status_code = 404
+        self.apps.delete.side_effect = missing
+        spare.unlink()
+        self.assertFalse(spare.exists())
+
     def test_missing_app_adopts_exact_remote_name_and_rebinds_callbacks(self):
-        self.apps.update.side_effect = [RuntimeError('404 not found'), Mock(data=Mock(id='existing'))]
+        missing = RuntimeError('Gone')
+        missing.status_code = 404
+        self.apps.update.side_effect = [missing, Mock(data=Mock(id='existing'))]
         self.apps.create.side_effect = RuntimeError('10015 already in use')
         self.apps.list.return_value = [
             SimpleNamespace(id='other', friendly_name=self.app.name + ' copy'),

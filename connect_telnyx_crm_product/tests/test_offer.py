@@ -271,6 +271,19 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(self.lead.stage_id, stage)
         self.assertFalse(self.env['connect.message'].search([('message_sid', '=', 'suggestion-test')]))
 
+    def test_existing_reply_stays_with_original_buyer(self):
+        _, receipt = self.send()
+        self._reply(receipt.sudo()._suggestion('yes', 'Interested')['reply']['postback_data'])
+        self.assertEqual(receipt.telnyx_offer_reply, 'yes')
+        self.assertIn(receipt, self.lead.telnyx_offers)
+        self.lead.phone = '+12025550176'
+        self.assertNotIn(receipt, self.lead.telnyx_offers)
+        self.lead.phone = self.phone
+        self.assertIn(receipt, self.lead.telnyx_offers)
+        self.lead.partner_id = self.env['res.partner'].create({'name': 'Replacement', 'phone': self.phone})
+        self.assertNotIn(receipt, self.lead.telnyx_offers)
+        self.assertEqual(receipt.telnyx_offer_reply, 'yes')
+
     def test_early_card_reply_precedes_later_choice_only_after_submission(self):
         wizard = self.composer()
         wizard.action_check_device()
@@ -285,6 +298,9 @@ class TestTelnyxOffers(TransactionCase):
         self.assertFalse(receipt.message_sid)
         self.assertFalse(receipt.telnyx_offer_reply)
         wizard._submit_offer(receipt.id)
+        delivery.search([('sid', '=', receipt.sudo().telnyx_offer_key)]).write({'installation': 'old-key'})
+        settings = self.env['connect.settings'].sudo()
+        settings._telnyx_rotate_pending('old-key', settings._telnyx_installation_key())
         self._reply(later, 'response-b')
         self.assertEqual(receipt.telnyx_offer_reply, 'details')
         delivery._reconcile()
@@ -499,6 +515,8 @@ class TestTelnyxOffers(TransactionCase):
                     continue
                 _, row = self.send(sms_fallback=True, sms_fallback_from='+12025550055')
                 self.assertEqual(row.status, status)
+                with self.assertRaises(ValidationError):
+                    row.copy()
                 self.assertTrue(row.message_sid)
                 payload = {'type': 'SMS', 'id': row.message_sid, 'to': [{'status': 'delivered'}],
                            'messaging_profile_id': self.agent.profile_id}

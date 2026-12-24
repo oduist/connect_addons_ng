@@ -242,3 +242,9 @@ A missing WhatsApp sender retained for configuration is unavailable until it rea
 If a send or assistant call was interrupted, check Telnyx before starting
 over. Each saved SMS, WhatsApp, RCS or assistant call dialog can submit
 only once. Opening a new dialog starts a separate request.
+
+## Checking delivery and retrying
+
+For an individual SMS, the document history tracks delivery against the recipient. If Retry reports an uncertain result, check the Telnyx log before composing another SMS. Retry keeps the exclusion list setting from a contact batch even after Odoo removes the queue entry. An already assigned message ID cannot confirm a second submission.
+
+If a WhatsApp template disappears during a sync, reopen the composer and select a current template or type a new message. A profile sync error leaves the previous settings in place.

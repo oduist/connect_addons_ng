@@ -142,3 +142,5 @@ Withdrawing access to an order takes effect even when another call is active.
 The portal exposes withdrawal for the current owner and approved order during overlapping calls without enabling a second approval or disclosure.
 
 The approval form binds the displayed scope to the call, order and signed-in buyer. Withdrawal is independent of the current call. A transfer response with errors consumes the confirmation without reporting success.
+
+Revocation checks the original portal owner, approval and call binding independently of current phone matching. Disclosure still requires a unique match. Quotation timestamps use the employee context before conversion to dates.

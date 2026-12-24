@@ -115,7 +115,11 @@ export class Contacts extends Component {
         let phoneNumber
         // Both directories match substrings, including chargeable external contacts.
         const input = this.searchQuery.replace(/[().\s-]/g, "")
-        const numeric = /^\+?\d{1,15}$/.test(input)
+        const numeric = /^(?:\+\d{1,15}|\d{1,18})$/.test(input)
+        if (!numeric && /^\+?\d+$/.test(input)) {
+            this.notification.add(_t("Check the phone number."), {type: 'warning'})
+            return
+        }
         if (this.isForward && numeric) return this._onClickMakeForward(input)
         if (this.isContact && numeric) return this._onClickMakeCall(input)
         if (this.state.partners.length + this.state.users.length === 1) {

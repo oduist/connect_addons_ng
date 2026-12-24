@@ -1100,9 +1100,11 @@ class TestTelnyxWebhookSignature(HttpCase):
         self._direct_number_setup()
         prompt = self._browser_inbound('did-once')
         url = urlsplit(prompt.find('Gather').get('action')).path
-        second = self.env['connect.telnyx.number'].create({
-            'phone_number': self.number.phone_number, 'destination': 'callflow',
-            'routing_company_id': self.env.company.id, 'callflow': self.callflow.id})
+        # Simulate a legacy conflict that predates the active route constraint.
+        with patch.object(type(self.number), 'search_count', return_value=0):
+            second = self.env['connect.telnyx.number'].create({
+                'phone_number': self.number.phone_number, 'destination': 'callflow',
+                'routing_company_id': self.env.company.id, 'callflow': self.callflow.id})
         result = self._post_body(url, urlencode({'CallSid': 'did-once', 'Digits': '1'}))
         self.assertIsNotNone(ElementTree.fromstring(result.content).find('Hangup'))
         self.assertIsNotNone(self._browser_inbound('did-twice').find('Reject'))

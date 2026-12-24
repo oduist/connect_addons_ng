@@ -131,3 +131,7 @@ Without appointments, a confirmed reset clears reminder sender links
 on active and archived assistants before removing the old local numbers.
 This step makes no changes to the old Telnyx account. Configure reminders
 again on the new assistant after the switch.
+
+## Delayed SMS keywords
+
+An earlier STOP received after START still cancels reminders planned before the STOP. The meeting and subsequent permission remain valid. A reminder planned under the new permission is unaffected.

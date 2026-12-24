@@ -98,15 +98,11 @@ class QueueAgent(models.Model):
                     status = self._telnyx_registration_status(username, timeout=remaining)
                 except ValidationError:
                     status = None
-                if isinstance(status, dict):
-                    if status.get('registered') is True or status.get('sip_registration_status') == 'registered':
-                        states.add('online')
-                        break
-                    if status.get('registered') is False or status.get('sip_registration_status') in (
-                            'not_registered', 'unregistered'):
-                        states.add('offline')
-                        continue
-                states.add('unknown')
+                state = self._registration_state(status)
+                if state == 'registered':
+                    states.add('online')
+                    break
+                states.add(state)
             devices[kind] = next(key for key in ('online', 'unknown', 'offline') if key in states)
         return devices
 

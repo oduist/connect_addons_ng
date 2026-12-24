@@ -221,6 +221,17 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertNotIn('<Dial', result)
         self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, request), result)
 
+    def test_offline_parallel_retry_does_not_offer_a_newly_online_device(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'newly-registered',
+            'telnyx_ring_strategy': 'parallel', 'telnyx_unreachable_action': 'voicemail'})
+        self.registration.side_effect = [{'registered': value} for value in (False, False, True)]
+        for _ in range(2):
+            xml = self.owner.telnyx_render(self._request())
+            self.assertIn('<Record', xml)
+            self.assertNotIn('<Dial', xml)
+        self.assertEqual(self.registration.call_count, 2)
+
     def test_parallel_ignores_offline_device(self):
         self.owner.with_context(no_telnyx_create=True).write({
             'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
@@ -361,6 +372,16 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.call.telnyx_ai_conversation_id = 'conversation-already-started'
         self.assertIsNone(ElementTree.fromstring(
             self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
+
+    def test_menu_and_salesperson_keep_the_incoming_recording_policy(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Operators', 'route_to_salesperson': True, 'ring_users': [(4, self.owner.id)]})
+        for initial, changed in [('mandatory', 'off'), ('off', 'mandatory')]:
+            self.channel.telnyx_capture_policy = initial
+            self.env['connect.settings'].sudo().set_param('telnyx_recording_policy', changed)
+            for response in (flow.render(self._request()), flow._finish_menu(self._request(), 'continue', None)):
+                dial = ElementTree.fromstring(str(response)).find('Dial')
+                self.assertEqual(bool(dial.get('record')), initial == 'mandatory')
 
     def _check_personal_recording_policy(self, initial, changed):
         self.owner.with_context(no_telnyx_create=True).write({

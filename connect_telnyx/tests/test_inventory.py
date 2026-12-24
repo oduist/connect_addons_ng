@@ -96,7 +96,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
         self.settings.set_param('telnyx_outbound_voice_profile_id', 'existing-profile')
         settings = self.settings.with_user(admin)
         client = Mock()
-        client.texml_applications.create.return_value.data.id = 'restored-app'
+        client.texml_applications.create.side_effect = self._create_application
         with patch.object(type(settings), '_telnyx_api_request', side_effect=self.carrier), \
                 patch.object(type(settings), 'get_telnyx_client', return_value=client):
             plan = settings._telnyx_sync_snapshot()
@@ -136,9 +136,12 @@ class TestTelnyxInventory(TelnyxTestCommon):
             reviewed = self.settings._telnyx_reviewed_settings(plan)
             self.settings.set_param('telnyx_messaging_profile_id', 'profile')
             self.settings.set_param('telnyx_auto_sync', True)
-            with patch.object(type(self.number), 'get_number_app', return_value=Mock(sid='voice')):
+            with patch.object(type(self.number), 'get_number_app') as app:
                 self.number.friendly_name = 'Renamed'
-            client.phone_numbers.update.assert_called_once()
+                self.number.is_ignored = True
+                self.number.is_ignored = False
+            app.assert_not_called()
+            client.phone_numbers.update.assert_called_once_with(self.number.sid, customer_reference='Renamed')
             client.phone_numbers.messaging.update.assert_not_called()
             self.settings.set_param('telnyx_messaging_profile_id', False)
             profiles[1]['ai_assistant_id'] = 'another'
@@ -285,6 +288,22 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.numbers.sudo().sync()
             self.assertTrue(self.number.active)
             update.assert_called_once()
+
+    def test_only_one_active_route_after_copy_create_edit_or_unarchive(self):
+        phone = self.number.phone_number
+        with self.assertRaisesRegex(ValidationError, 'active route'), self.env.cr.savepoint():
+            self.number.copy()
+        with self.assertRaisesRegex(ValidationError, 'active route'), self.env.cr.savepoint():
+            self.numbers.with_context(active_test=False).create({'phone_number': phone})
+        other = self.numbers.create({'phone_number': '+12025550002'})
+        with self.assertRaisesRegex(ValidationError, 'active route'), self.env.cr.savepoint():
+            other.phone_number = phone
+        self.number.active = False
+        replacement = self.numbers.create({'phone_number': phone, 'sid': 'repurchased'})
+        with self.assertRaisesRegex(ValidationError, 'active route'), self.env.cr.savepoint():
+            self.number.action_unarchive()
+        self.assertEqual(self.numbers.search([('phone_number', '=', phone)]), replacement)
+        self.assertFalse(self.number.active)
 
     def test_sync_does_not_restore_archive_over_manual_route(self):
         self.number.active = False

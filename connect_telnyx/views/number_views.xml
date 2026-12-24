@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.number.tree</field>
         <field name="model">connect.telnyx.number</field>
         <field name="arch" type="xml">
-            <list>
+            <list duplicate="0">
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
                 <field name="routing_company_id" groups="connect.group_admin" optional="hide"/>
@@ -24,7 +24,7 @@
         <field name="name">connect.telnyx.number.form</field>
         <field name="model">connect.telnyx.number</field>
         <field name="arch" type="xml">
-            <form>
+            <form duplicate="0">
                 <header groups="connect.group_admin">
                     <field name="release_enabled" invisible="1"/>
                     <button type="object" name="action_pause_inbound" string="Pause incoming calls"

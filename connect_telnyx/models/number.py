@@ -74,6 +74,14 @@ class Number(models.Model):
     closed_message = fields.Text(
         help='A holiday message takes priority. Leave empty to hang up silently.')
 
+    @api.constrains('phone_number', 'active')
+    def _check_active_number(self):
+        for number in self.sudo().filtered('active'):
+            if number.search_count([
+                    ('active', '=', True), ('phone_number', '=', number.phone_number),
+                    ('id', '!=', number.id)], limit=1):
+                raise ValidationError('An active route already exists for this phone number.')
+
     @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
     def _check_schedule_ranges(self):
         check_ranges(self)
@@ -138,7 +146,7 @@ class Number(models.Model):
         return app.with_env(self.env)
 
     @api.private
-    def update_telnyx_number(self, client):
+    def update_telnyx_number(self, client, *, name_only=False):
         """Attach the number to the number-routing TeXML app (voice) and
         to the Odoo messaging profile (SMS). Telnyx numbers carry no
         per-number webhook URLs — routing happens in Odoo by the To
@@ -152,15 +160,14 @@ class Number(models.Model):
             )
             return
         self.env['connect.settings']._telnyx_check_binding()
-        app = self.get_number_app()
-        if not app.sid:
-            app.update_telnyx_app(client)
+        values = {'customer_reference': self.friendly_name or ''}
+        if not name_only:
+            app = self.get_number_app()
+            if not app.sid:
+                app.update_telnyx_app(client)
+            values['connection_id'] = app.sid
         try:
-            client.phone_numbers.update(
-                self.sid,
-                connection_id=app.sid,
-                customer_reference=self.friendly_name or '',
-            )
+            client.phone_numbers.update(self.sid, **values)
             debug(
                 self,
                 'Number {} updated.'.format(self.phone_number),
@@ -168,6 +175,8 @@ class Number(models.Model):
         except Exception as e:
             logger.exception('Number Update Exception:')
             raise ValidationError(format_connect_response(str(e)))
+        if name_only:
+            return
         # A reviewed sync can change messaging only on eligible numbers.
         reviewed = self.env.context.get('telnyx_reviewed_messaging')
         if reviewed is not None and self.sid not in reviewed:
@@ -240,7 +249,7 @@ class Number(models.Model):
                     vals.update({field: None})
         res = super().write(vals)
         # Local routing and scheduling do not change the carrier binding.
-        if not {'friendly_name', 'is_ignored'}.intersection(vals) or self.env.context.get('skip_telnyx_sync'):
+        if 'friendly_name' not in vals or self.env.context.get('skip_telnyx_sync'):
             return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
@@ -248,8 +257,8 @@ class Number(models.Model):
         if linked:
             client = self.env['connect.settings'].get_telnyx_client()
             for rec in linked:
-                # Auto Sync edits carry no reviewed messaging assignment.
-                rec.with_context(telnyx_reviewed_messaging=()).update_telnyx_number(client)
+                # Only a reviewed sync may reassign voice or messaging.
+                rec.update_telnyx_number(client, name_only=True)
         return res
 
     @api.model
