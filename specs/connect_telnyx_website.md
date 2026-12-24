@@ -77,3 +77,7 @@ employee, user and credential revision. Bind the signed root SID and call
 before rendering the assistant. Recheck all bindings on tool dispatch for up
 to 30 minutes. Use the normal employee transfer path. The visitor label is
 preserved, and the staff route bypasses the public inbound plan.
+
+## Callback paths and cleanup
+
+Rotate limited cleanup batches by last check, including skipped sessions. Only clear verified deleted or missing credentials. Preserve the deployment prefix in voice and status URLs.

@@ -63,7 +63,7 @@ class TestNumberOrder(TelnyxTestCommon):
         if path == 'number_orders':
             return {'data': self.found}
         if path == 'number_orders/order-19':
-            return {'data': self.found[0]}
+            return self.found[0] if 'data' in self.found[0] else {'data': self.found[0]}
         if path == 'advanced_orders':
             return {'data': self.found}
         self.fail('Unexpected provider request: %s' % path)
@@ -205,8 +205,8 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(order.state, 'review')
         self.assertTrue(all(order.line_ids.mapped('reserved_phone')))
         order._change(carrier_id=result['id'])
-        with patch.object(type(self.settings), '_telnyx_api_request', return_value=self.payment_result):
-            order.action_reconcile()
+        self.found = [self.payment_result]
+        order.action_reconcile()
         self.assertEqual(order.state, 'review')
         self.found = [result]
         order.action_reconcile()

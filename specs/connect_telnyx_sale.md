@@ -132,3 +132,7 @@ and dispatch for all non-SMS sign-in modes.
 
 The assistant directs signed-in buyers of cancelled orders to their
 original link or to staff. Native portal list filters remain unchanged.
+
+## Quotation expiry
+
+Use the Sales server date for the quotation list and recheck it before acting on a selection.

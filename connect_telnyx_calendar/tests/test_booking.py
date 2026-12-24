@@ -688,7 +688,7 @@ class TestTelnyxBooking(TransactionCase):
         claim = self.Booking.sudo()._claim_sms(due)
         self._keyword()
         self._keyword('START', '2026-03-10T12:16:00Z')
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         api.assert_not_called()
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
@@ -701,8 +701,8 @@ class TestTelnyxBooking(TransactionCase):
         due = row.sms_due
         claim = self.Booking.sudo()._claim_sms(due)
         self.assertFalse(self.Booking.sudo()._claim_sms(due))
-        row._send_claimed_sms(claim[1], due)
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         api.assert_called_once()
         data = api.call_args.kwargs['payload']
         self.assertEqual(data['to'], self.call.caller)
@@ -723,6 +723,26 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_for_start, self.start)
         self.assertEqual(row.sms_state, 'delivered')
 
+    def _dispatch_sms(self, row, token, due):
+        if row._begin_sms_dispatch(token):
+            row._submit_sms(token, due)
+
+    def test_rollback_after_post_and_move_cannot_repeat_sms(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        _, token = self.Booking.sudo()._claim_sms(due)
+        self.assertTrue(row._begin_sms_dispatch(token))
+        with self.assertRaises(RuntimeError), self.env.cr.savepoint():
+            row._submit_sms(token, due)
+            self.assertEqual(row.sms_state, 'submitted')
+            raise RuntimeError('Failed to persist the accepted message')
+        row._change_time(self.start + timedelta(minutes=45))
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(self.Booking.sudo()._claim_sms(due + timedelta(minutes=45)))
+        self._dispatch_sms(row, token, due)
+        api.assert_called_once()
+
     def test_move_before_dispatch_replaces_claim_without_sending_twice(self):
         api = self._mock_sms()
         row = self._sms_booking()
@@ -731,10 +751,10 @@ class TestTelnyxBooking(TransactionCase):
         row._change_time(self.start + timedelta(minutes=45))
         self.assertEqual(row.sms_state, 'scheduled')
         self.assertEqual(row.sms_due, due + timedelta(minutes=45))
-        row._send_claimed_sms(old, due)
+        self._dispatch_sms(row, old, due)
         api.assert_not_called()
         _, new = self.Booking.sudo()._claim_sms(row.sms_due)
-        row._send_claimed_sms(new, row.sms_due)
+        self._dispatch_sms(row, new, row.sms_due)
         api.assert_called_once()
         self.assertEqual(row.sms_state, 'submitted')
 
@@ -744,7 +764,7 @@ class TestTelnyxBooking(TransactionCase):
         due = row.sms_due
         claim = self.Booking.sudo()._claim_sms(due)
         api.return_value = {'data': {'id': 'ambiguous'}, 'errors': [{'code': '40300'}]}
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
         row._change_time(self.start + timedelta(minutes=45))
@@ -756,8 +776,8 @@ class TestTelnyxBooking(TransactionCase):
         due = row.sms_due
         claim = self.Booking.sudo()._claim_sms(due)
         api.return_value = {'data': {'id': 'wrong-number', 'to': [{'phone_number': '+12025550142'}]}}
-        row._send_claimed_sms(claim[1], due)
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         api.assert_called_once()
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
@@ -769,7 +789,7 @@ class TestTelnyxBooking(TransactionCase):
         row = self._sms_booking()
         due = row.sms_due
         claim = self.Booking.sudo()._claim_sms(due)
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         webhook = self.Booking.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
             telnyx_signed_domain=SIGNED_DOMAIN)
         target = {'phone_number': row.phone, 'status': 'delivery_unconfirmed'}
@@ -828,8 +848,8 @@ class TestTelnyxBooking(TransactionCase):
         row = self._sms_booking()
         due = row.sms_due
         claim = self.Booking.sudo()._claim_sms(due)
-        row._send_claimed_sms(claim[1], due)
-        row._send_claimed_sms(claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
+        self._dispatch_sms(row, claim[1], due)
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(self.Booking.sudo()._claim_sms(due))
         api.assert_called_once()

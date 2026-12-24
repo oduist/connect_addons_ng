@@ -81,3 +81,7 @@ again. Odoo will not send a second reminder.
 Moving a visit updates its reminder even if a worker has already selected
 it for sending. If delivery may already have started, check the existing
 receipt before arranging another reminder.
+
+## Moving reminders
+
+Moving a meeting reschedules a pending reminder. Once sending starts, a reminder in Review needs a delivery check before any manual resend.

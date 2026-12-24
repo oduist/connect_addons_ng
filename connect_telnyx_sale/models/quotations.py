@@ -64,7 +64,7 @@ class QuotationAssistant(models.Model):
             return DENIED
         orders = env['sale.order']
         domain = [('user_id', '=', env.uid), ('company_id', '=', env.company.id), ('state', '=', 'sent'),
-                  '|', ('validity_date', '=', False), ('validity_date', '>=', fields.Date.context_today(orders))]
+                  '|', ('validity_date', '=', False), ('validity_date', '>=', fields.Date.today())]
         if name == LIST:
             # Older tools may omit optional filters or send empty placeholders.
             days = payload.get('minimum_days')

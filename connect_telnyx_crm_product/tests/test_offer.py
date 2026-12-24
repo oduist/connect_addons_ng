@@ -406,6 +406,23 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'delivered')
         self.assertFalse(receipt.has_error)
 
+    def test_initial_sms_fallback_statuses(self):
+        self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
+        with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+            for status in ('deferred', 'delivery_unconfirmed', 'read'):
+                self.receipt_data = {'to': [{'phone_number': self.phone, 'status': status}]}
+                if status == 'read':
+                    with self.assertRaises(ValidationError):
+                        self.send(sms_fallback=True, sms_fallback_from='+12025550055')
+                    continue
+                _, row = self.send(sms_fallback=True, sms_fallback_from='+12025550055')
+                self.assertEqual(row.status, status)
+                self.assertTrue(row.message_sid)
+                payload = {'type': 'SMS', 'id': row.message_sid, 'to': [{'status': 'delivered'}],
+                           'messaging_profile_id': self.agent.profile_id}
+                self.signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': payload}})
+                self.assertEqual(row.status, 'delivered')
+
     def test_offer_delivery_uses_shared_recipient_formats(self):
         _, card = self.send()
         self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}

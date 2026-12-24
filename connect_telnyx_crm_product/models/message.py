@@ -8,7 +8,7 @@ from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
-from odoo.addons.connect_telnyx.models.message import check_message_destination, text_target
+from odoo.addons.connect_telnyx.models.message import check_message_destination, matches_text_receipt, text_target
 from odoo.addons.connect_telnyx.models.mms import media_base
 
 
@@ -132,7 +132,11 @@ class Message(models.Model):
                 or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid
                 or self.search_count([('message_sid', '=', data['id'])], limit=1)):
             raise ValidationError('Review the unconfirmed offer in Telnyx.')
-        check_message_destination(data, payload['type'], self.from_number, self.to_number)
+        if payload['type'] == 'SMS':
+            if not matches_text_receipt(data, 'SMS', self.from_number, self.to_number, self.telnyx_sms_profile_sid):
+                raise ValidationError('Review the unconfirmed offer in Telnyx.')
+        else:
+            check_message_destination(data, 'RCS', self.from_number, self.to_number)
         self.write({'message_sid': data['id'], 'status': text_target(data).get('status', 'queued')})
 
     def _receive_offer_reply(self, payload, matched):
