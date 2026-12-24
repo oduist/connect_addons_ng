@@ -192,15 +192,22 @@ class Recording(models.Model):
                 ('recording_id', '=', rid)], limit=1)):
             return True
         existing = self.search([('telnyx_recording_id', '=', rid)], limit=1)
-        if existing and (existing.telnyx_media_purged or existing._uses_provider_transcript() or existing.channel != channel
-                         or existing.status == 'completed' and existing.media_url):
+        if existing and (existing.telnyx_media_purged or existing._uses_provider_transcript()
+                         or existing.channel != channel):
             return True
-        channel._telnyx_recording_event(rid, status)
+        delivered = existing and existing.status == 'completed' and existing.media_url
+        if not delivered:
+            channel._telnyx_recording_event(rid, status)
         if status != 'completed':
             return True
         try:
             duration = max(0, int(params.get('RecordingDuration') or 0))
         except (ValueError, TypeError):
+            return True
+        if delivered:
+            # A retry may supply the missing duration without restarting capture or analysis.
+            if duration and not existing.duration and existing.telnyx_callback_key == rid and existing.call == call:
+                existing.duration = duration
             return True
         # A ringing sibling may be a different employee. Only a connected
         # child can own a recording made on its parent.

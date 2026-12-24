@@ -11,7 +11,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    syncHold, toggleHold, _t: text => text, ConfirmationDialog: {},
+    syncHold, toggleHold, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false,
 })
@@ -243,4 +243,88 @@ test('tray hangup reflects the surviving call or opens controls on a non-control
     p.lines.active = {}
     tray._onClickHangUp()
     assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
+})
+
+test('WhatsApp stays closed on an invalid form and opens after a successful save', async () => {
+    const field = component('../widgets/phone_field/phone_field', 'PhoneField.prototype', {
+        PhoneField: class {}, patch: Object.assign,
+    })
+    let valid = false
+    const actions = []
+    const widget = Object.assign(Object.create(field), {
+        props: {name: 'phone', record: {data: {phone: '123'}, save: async () => valid}},
+        action: {doAction: action => actions.push(action)},
+    })
+    const click = () => widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+    await click()
+    assert.equal(actions.length, 0)
+    valid = true
+    await click()
+    assert.equal(actions[0].context.default_phone, '123')
+})
+
+test('restoring the page starts a fresh registration independent of the old token request', async () => {
+    const p = phone()
+    const requests = [], starts = []
+    p.orm = {call: () => new Promise(resolve => requests.push(resolve))}
+    p.initUserAgent = () => starts.push(p.token)
+    p.mini = {close() {}}
+    p.peers.close = function () { this.owner = false }
+    const previous = p.updateToken(true)
+    p._leavePhone()
+    p.peers = {owner: true}
+    const current = p.updateToken(true)
+    requests[0]({token: 'old'})
+    await previous
+    assert.deepEqual(starts, [])
+    assert.equal(p.state.health.retrying, true)
+    requests[1]({token: 'new'})
+    await current
+    assert.deepEqual(starts, ['new'])
+    assert.equal(p.state.health.retrying, false)
+})
+
+test('a late number card never hides an incoming or replacement line', async () => {
+    const p = phone()
+    const cards = []
+    p.dialog = {add: (_, props, options) => cards.push(options)}
+    p.orm = {call: async () => ({})}
+    for (const before of [null, {number: '123'}]) {
+        p.lines.active = before
+        const loading = p._showNumberCard('123')
+        p.lines.active = {number: '456'}
+        p.state.inIncoming = p.state.isDisplay = true
+        await loading
+        assert.equal(p.state.isDisplay, true)
+        assert.equal(cards.length, 0)
+    }
+    p.state.inIncoming = false
+    await p._showNumberCard('456')
+    assert.equal(p.state.isDisplay, false)
+    p.lines.active = {number: '789'}
+    cards[0].onClose()
+    assert.equal(p.state.isDisplay, false)
+})
+
+test('cancelling an outgoing practice call before answer is not a call failure', () => {
+    const p = phone()
+    const warnings = []
+    p.practice = true
+    p.notification = {add: message => warnings.push(message)}
+    p._finishLine = () => {}
+    p.lines.lines.set('practice-1', {incoming: false, accepted: false})
+    p._onTelnyxNotification({type: 'callUpdate', call: {id: 'practice-1', state: 'hangup'}})
+    assert.deepEqual(warnings, [])
+})
+
+test('closing number details while the same line rings restores the answer buttons', async () => {
+    const p = phone()
+    p.lines.active = {number: '456'}
+    p.state.inIncoming = p.state.isDisplay = true
+    let close
+    p.dialog = {add: (_, props, options) => { close = options.onClose }}
+    p.orm = {call: async () => ({})}
+    await p._showNumberCard('456')
+    close()
+    assert.equal(p.state.isDisplay, true)
 })

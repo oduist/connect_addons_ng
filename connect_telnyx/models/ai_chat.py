@@ -153,7 +153,20 @@ class Chat(models.Model):
         if type(count) is not int or not 0 <= count <= 100000:
             raise UserError('Chat history is incomplete. Check this conversation in Telnyx.')
         if count > 1:
-            messages += rows(page(count))[:50]
+            last = rows(page(count))[:50]
+            # Read adjacent pages at the recent end. Combining the two extremes
+            # can hide the customer's previous turns when the final page is short.
+            if count > 2:
+                def newest(items):
+                    times = (timestamp(item.get('sent_at')) or timestamp(item.get('created_at'))
+                             for item in items if isinstance(item, dict))
+                    return max(filter(None, times), default=datetime.min.replace(tzinfo=timezone.utc))
+
+                if newest(messages) > newest(last):
+                    last = rows(page(2))[:50]
+                else:
+                    messages = rows(page(count - 1))[:50]
+            messages += last
         turns = []
         for turn in messages:
             if not isinstance(turn, dict) or turn.get('role') not in ('user', 'assistant') or turn.get('tool_calls'):

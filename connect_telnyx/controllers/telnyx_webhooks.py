@@ -113,6 +113,10 @@ class ConnectTelnyxController(Controller):
         params = request.httprequest.form.to_dict()
         if 'DeepfakeResult' in params or 'DeepfakeError' in params:
             return ''
+        # Caption callbacks also carry the current CallStatus. Replaying a
+        # fragment here must not create or advance a phone leg.
+        if 'Transcript' in params or 'TranscriptionText' in params:
+            return ''
         if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
             # Telnyx falls back to StatusCallback when the dedicated URL is absent.
             return ''
@@ -436,6 +440,10 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'assistant_mismatch'}, status=403)
         calls = self._domain_model('connect.call')
+        # An old initialization URL can outlive the local call. Keep existing
+        # calls on the normal conversation and assistant matching path.
+        if not assistant.active and not calls._telnyx_call_for_sid(payload.get('call_control_id')):
+            return request.make_json_response({'error': 'assistant_not_found'}, status=404)
         if assistant._messaging_profile():
             channel = payload.get('telnyx_conversation_channel')
             if channel and channel != 'phone_call':

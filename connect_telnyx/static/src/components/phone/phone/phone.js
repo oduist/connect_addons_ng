@@ -357,6 +357,7 @@ export class Phone extends Component {
         this.mini.close()
         this.desktopAlert?.close()
         this.peers?.close()
+        this.state.health.retrying = false
         const client = this.userAgent
         this.userAgent = null
         this.sipRegistered = false
@@ -520,11 +521,13 @@ export class Phone extends Component {
         if (!force && now - this.lastTokenRefresh < 10000) {
             return
         }
+        // A page restored from the back-forward cache has a new PhoneTabs instance.
+        const peers = this.peers
         this.lastTokenRefresh = now
         this.state.health.retrying = true
         try {
             const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
-            if (this.session || !this.peers?.owner) return
+            if (this.session || this.peers !== peers || !peers.owner) return
             if (!token) {
                 this._health("error", error || _t("The web phone is disabled. Reload after checking your settings."))
                 return
@@ -539,12 +542,13 @@ export class Phone extends Component {
                     await old.disconnect()
                 } catch { /* The socket may already be closed. */ }
             }
-            if (!this.peers?.owner) return
+            if (this.peers !== peers || !peers.owner) return
             this.initUserAgent()
         } catch {
+            if (this.peers !== peers || !peers.owner) return
             this._health("error", _t("Could not reach Odoo. Check your connection and retry."))
         } finally {
-            this.state.health.retrying = false
+            if (this.peers === peers) this.state.health.retrying = false
         }
     }
 
@@ -730,7 +734,7 @@ export class Phone extends Component {
                 break
             case 'hangup':
             case 'destroy':
-                if (!line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
+                if (!this.practice && !line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
                 this._finishLine(line)
                 break
         }
@@ -1267,12 +1271,17 @@ export class Phone extends Component {
 
     async _showNumberCard(number, partner = false, country = '') {
         if (!number || String(number).startsWith('*')) return
+        const line = this.session
+        const other = this.lines.other
+        const remote = this.state.remote?.id
+        const current = () => this.session === line && this.lines.other === other && this.state.remote?.id === remote
         const card = await this.orm.call('connect.user', 'telnyx_number_card', [number, partner, country])
+        if (!current()) return
         const displayed = this.state.isDisplay
         this.state.isDisplay = false
         this.dialog.add(NumberCard, {card, busy: Boolean(this.session),
             call: phone => this.prepareCall({phone}),
-        }, {onClose: () => { if (!this.state.inIncoming) this.state.isDisplay = displayed }})
+        }, {onClose: () => { if (current()) this.state.isDisplay = displayed }})
     }
 
     _countryChanged(event) {

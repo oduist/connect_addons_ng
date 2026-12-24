@@ -33,9 +33,14 @@ class TelnyxWhatsappComposer(models.TransientModel):
         res_model = ctx.get('active_model') or ctx.get('default_res_model')
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
-        sender = self.env['connect.telnyx.whatsapp_sender'].get_default_sender(self.env.user)
-        if sender and not vals.get("ai_profile_id"):
-            vals['whatsapp_sender_id'] = sender.id
+        if not vals.get('ai_profile_id'):
+            sender_id = self.env['mail.message']._telnyx_reply_sender_id('WhatsApp')
+            if sender_id is not None:
+                vals['whatsapp_sender_id'] = sender_id
+            else:
+                sender = self.env['connect.telnyx.whatsapp_sender'].get_default_sender(self.env.user)
+                if sender:
+                    vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
         try:
             if not phone and res_model and res_id and res_model in self.env:
@@ -128,6 +133,21 @@ class TelnyxWhatsappComposer(models.TransientModel):
 
     ai_profile_id = fields.Many2one('connect.telnyx.ai.messaging', readonly=True, groups='connect.group_admin')
     ai_opt_in = fields.Boolean('The customer agreed to WhatsApp contact', groups='connect.group_admin')
+
+    @api.onchange('phone', 'whatsapp_sender_id', 'ai_profile_id')
+    def _onchange_ai_destination(self):
+        if self.env.user.has_group('connect.group_admin'):
+            self.ai_opt_in = False
+
+    def write(self, vals):
+        if ('ai_opt_in' not in vals and {'phone', 'whatsapp_sender_id', 'ai_profile_id'}.intersection(vals)
+                and (self.env.su or self.env.user.has_group('connect.group_admin'))):
+            for wizard in self.filtered('ai_opt_in'):
+                if (vals.get('phone', wizard.phone) != wizard.phone
+                        or vals.get('whatsapp_sender_id', wizard.whatsapp_sender_id.id) != wizard.whatsapp_sender_id.id
+                        or vals.get('ai_profile_id', wizard.ai_profile_id.id) != wizard.ai_profile_id.id):
+                    super(TelnyxWhatsappComposer, wizard).write({'ai_opt_in': False})
+        return super().write(vals)
 
     def action_start_assistant(self):
         """One native template submission. Never forward the admin's instructions as the message."""

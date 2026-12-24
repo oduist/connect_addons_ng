@@ -192,7 +192,8 @@ class ChatAssignment(models.Model):
         result = []
         # Fetch the active list once per profile. No transcript is read here.
         for profile, records in mine.sudo().grouped('profile_id').items():
-            if profile.company_id not in self.env.companies or profile.state != 'active':
+            if (profile.company_id not in self.env.companies or profile.state != 'active'
+                    or not profile.assistant_id.active):
                 continue
             current = profile.with_context({}, allowed_company_ids=[profile.company_id.id])
             by_sid = {r.conversation_sid: r for r in records}

@@ -36,7 +36,10 @@ Use one medium-width carousel with an individually signed media link and
 three signed options per card. Unsupported carousels fall back to the
 reviewed text while unsupported RCS still requires separate SMS consent.
 
-Private `telnyx_offer_items` freezes the receipt. Each carousel token adds
+Private `telnyx_offer_items` freezes the receipt. The first item stores
+the original CRM partner ID for the entire offer. Compare it with the
+current lead and receipt on reply, even when contact removal or a merge
+changed both links together. Older snapshots retain the live link check. Each carousel token adds
 its one-based index and signs the corresponding item. Under the message
 row lock preserve the first reply overall and the first valid answer for
 each index in `telnyx_offer_answers`. The CRM list displays authorized

@@ -179,6 +179,8 @@ class Offer(models.TransientModel):
         if not lead or lead._offer_phone() != self.phone:
             raise ValidationError('Reopen the offer from the matching CRM record.')
         items = self._catalog()
+        # Both live partner links can be cleared or reassigned together.
+        items[0]['partner_id'] = lead.partner_id.id
         title, price = items[0]['title'], items[0]['price']
         if len(items) > 1:
             title = '%s + %d' % (title, len(items) - 1)

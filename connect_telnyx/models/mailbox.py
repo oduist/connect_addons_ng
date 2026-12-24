@@ -145,7 +145,6 @@ class Mailbox(models.Model):
     def _accept_recording(self, call, params):
         self.ensure_one()
         if (call.telnyx_mailbox_id != self or call._telnyx_route_company() != self.company_id
-                or call.telnyx_mailbox_received
                 or params.get('RecordingStatus', 'completed') != 'completed'
                 or not re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', params.get('RecordingSid') or '')):
             return
@@ -156,6 +155,14 @@ class Mailbox(models.Model):
         if duration < 0 or duration > 14400:
             return
         messages = self.env['connect.telnyx.voicemail'].sudo()
+        if call.telnyx_mailbox_received:
+            if duration:
+                message = messages.search([
+                    ('mailbox_id', '=', self.id), ('call_id', '=', call.id),
+                    ('recording_id', '=', params['RecordingSid'])], limit=1)
+                if message and not message.duration:
+                    message.duration = duration
+            return
         values = {'mailbox_id': self.id, 'call_id': call.id, 'caller': call.caller,
                   'recording_id': params['RecordingSid'], 'duration': duration}
         try:

@@ -103,6 +103,18 @@ class TestTelnyxRecording(TelnyxTestCommon):
                       debug_record.message)
         self.assertNotIn('X-Amz-Signature', debug_record.message)
 
+    def test_completed_retry_fills_missing_duration_without_restarting_capture(self):
+        recordings = self.env['connect.recording']
+        event = {'CallSid': self.channel.sid, 'RecordingSid': 'retry-duration', 'RecordingStatus': 'completed'}
+        recordings._on_telnyx_recording_status(event)
+        rec = recordings.search([('telnyx_callback_key', '=', event['RecordingSid'])])
+        self.assertEqual(rec.duration, 0)
+        with patch.object(type(self.channel), '_telnyx_recording_event') as capture:
+            for seconds in ('17', '0', '8'):
+                recordings._on_telnyx_recording_status(dict(event, RecordingDuration=seconds))
+                self.assertEqual(rec.duration, 17)
+            capture.assert_not_called()
+
     def test_voicemail_retries_preserve_duration_only_for_same_recording(self):
         event = {'CallSid': self.channel.sid, 'RecordingSid': 'vm-first', 'RecordingStatus': 'completed'}
         deliver = self.call.on_telnyx_vm_recording_status

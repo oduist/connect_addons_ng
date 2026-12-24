@@ -258,6 +258,22 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(self.lead.stage_id, stage)
         self.assertFalse(self.env['connect.message'].search([('message_sid', '=', 'suggestion-test')]))
 
+    def test_deleted_contact_cannot_turn_offer_into_contactless_reply(self):
+        partner = self.env['res.partner'].create({'name': 'Original customer', 'phone': self.phone})
+        self.lead.partner_id = partner
+        _, receipt = self.send()
+        self.assertEqual(receipt.partner, partner)
+        token = self.requests[0][1]['agent_message']['content_message']['rich_card'][
+            'standalone_card']['card_content']['suggestions'][0]['reply']['postback_data']
+        self.lead.write({'partner_id': False, 'phone': self.phone})
+        partner.unlink()
+        receipt.invalidate_recordset(['partner'])
+        self.assertFalse(receipt.partner)
+        self.assertFalse(self.lead.partner_id)
+        self.assertEqual(self.lead.phone_normalized, self.phone)
+        self._reply(token)
+        self.assertFalse(receipt.telnyx_offer_reply)
+
     def test_lost_or_changed_permission(self):
         wizard = self.composer()
         wizard.action_check_device()

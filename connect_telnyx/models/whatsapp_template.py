@@ -154,9 +154,15 @@ class TelnyxWhatsappTemplate(models.Model):
         except Exception as e:
             raise ValidationError('Template submit error: {}'.format(
                 format_connect_response(e)))
-        data = response.get('data') or response
+        data = response.get('data', response) if isinstance(response, dict) else None
+        account = data.get('whatsapp_business_account') if isinstance(data, dict) else None
+        if (not isinstance(data, dict) or response.get('errors') or data.get('errors')
+                or not isinstance(data.get('id'), str) or not data['id'].strip()
+                or (account is not None and (not isinstance(account, dict) or account.get('id', waba_id) != waba_id))
+                or data.get('name', self.name) != self.name or data.get('language', self.language) != self.language):
+            raise ValidationError('Template submission unconfirmed. Sync templates in Telnyx before retrying.')
         self.write({
-            'telnyx_id': data.get('id', False),
+            'telnyx_id': data['id'],
             'template_id': data.get('template_id', False),
             'status': data.get('status') or 'PENDING',
             'waba_id': waba_id,

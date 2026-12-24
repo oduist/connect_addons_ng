@@ -13,6 +13,7 @@ if release.version_info[0] >= 19:
 
 from .number_catalog import FEATURES, NUMBER, TYPES, money
 from .queue_agent import SIGNED_DOMAIN
+from .utils import complete_page
 
 _logger = logging.getLogger(__name__)
 ORDER = 'connect.telnyx.number.order'
@@ -351,7 +352,7 @@ class NumberOrder(models.Model):
         return self._open()
 
     def _quote_matches(self, settings):
-        if not self.quoted_until or self.quoted_until < fields.Datetime.now():
+        if not self.quoted_until or self.quoted_until <= fields.Datetime.now():
             return False
         if self.mode == 'special':
             return True
@@ -443,7 +444,6 @@ class NumberOrder(models.Model):
         try:
             settings, _account = self._allow_paid()
             if (self.confirmed_installation != settings._telnyx_installation_key()
-                    or fields.Datetime.now() > self.quoted_until
                     or (self.reservation_ref and not self._check_held(settings))):
                 self._invalidate_quote()
                 return
@@ -451,9 +451,20 @@ class NumberOrder(models.Model):
                 if not self._release_matches(settings):
                     self._invalidate_quote()
                     return
-                response = settings._telnyx_api_request('DELETE', 'phone_numbers/' + self.carrier_id, timeout=18)
             else:
                 path, payload = self._submission()
+            # Reservation and release checks may outlast the quote.
+            if fields.Datetime.now() >= self.quoted_until:
+                self._invalidate_quote()
+                return
+        except (UserError, KeyError, TypeError, ValueError, AttributeError):
+            # No paid request was attempted. There is nothing to reconcile.
+            self._invalidate_quote()
+            return
+        try:
+            if self.mode == 'release':
+                response = settings._telnyx_api_request('DELETE', 'phone_numbers/' + self.carrier_id, timeout=18)
+            else:
                 response = settings._telnyx_api_request('POST', path, payload=payload, timeout=18)
             result = response.get('data', response)
             if not self._apply_result(result):
@@ -553,7 +564,16 @@ class NumberOrder(models.Model):
             return response.get('data', response)
         params = {} if self.mode == 'special' else {'filter[customer_reference]': self.reference}
         response = settings._telnyx_api_request('GET', path, params=params)
-        matches = [r for r in response.get('data') or [] if r.get('customer_reference') == self.reference]
+        rows = response.get('data')
+        if response.get('errors') or not isinstance(rows, list):
+            return False
+        if not complete_page(response, rows):
+            if self.mode != 'special':
+                return False
+            # Advanced orders are listed without a reference filter. Verify
+            # uniqueness across the whole inventory after a lost POST result.
+            rows = settings._telnyx_inventory(path).values()
+        matches = [r for r in rows if r.get('customer_reference') == self.reference]
         return matches[0] if len(matches) == 1 else False
 
     def action_reconcile(self):

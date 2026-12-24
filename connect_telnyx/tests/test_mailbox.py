@@ -155,8 +155,10 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertFalse(self.call.telnyx_mailbox_received)
         with self.assertRaises(AccessError):
             self.call.with_user(self.first.user).on_telnyx_vm_recording_status(self.payload)
+        callback(dict(self.payload, RecordingDuration='0'))
+        callback(dict(self.payload, RecordingSid='replacement', RecordingDuration='18'))
         callback(self.payload)
-        callback(self.payload)
+        callback(dict(self.payload, RecordingDuration='0'))
         callback(dict(self.payload, RecordingSid='replacement'))
         self.assertTrue(self.call.telnyx_mailbox_received)
         self.call.status = 'completed'

@@ -223,6 +223,20 @@ class TestNumberPort(TelnyxTestCommon):
             self.reviewed().action_submit_port()
         self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
 
+    def test_preflight_change_does_not_leave_an_unsent_reply_pending(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('reply')
+        wizard.body = 'Please check the cutover'
+        payload = wizard._payload()
+        wizard.action_send()
+        self.order['status']['value'] = 'exception'
+        self.port._send_once(self.port.request_ref, 'reply', payload)
+        self.assertNotIn(('POST', 'porting_orders/case-120/comments'), self.api)
+        self.assertFalse(self.port.pending or self.port.request_ref or self.port.request_digest)
+        self.port.action_refresh()
+        self.assertTrue(self.form('reply').can_send)
+
     def test_neutralization_removes_unsubmitted_port_documents(self):
         self.enable()
         self.port.action_refresh()

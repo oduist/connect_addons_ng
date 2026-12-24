@@ -172,6 +172,29 @@ class TestNumberRequirements(TelnyxTestCommon):
         self.assertIn('correction', self.order.event_ids.mapped('kind'))
         self.assertNotIn('restricted example', str(self.order.event_ids.read()))
 
+    def test_stale_group_acknowledgement_preserves_corrected_answer(self):
+        self.complete()
+        self.answer.answer = 'corrected response'
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=[
+                {'data': {'organization_id': 'org-19'}}, self.group, self.group]):
+            self.order.action_send_group()
+        self.assertTrue(self.answer.dirty)
+        self.assertEqual(self.answer.answer, 'corrected response')
+        with self.assertRaises(UserError):
+            self.order._check_requirements(self.settings)
+        self.order.action_send_group()
+        self.assertFalse(self.answer.dirty or self.answer.answer)
+
+    def test_group_accepts_equivalent_utc_timestamp(self):
+        self.complete()
+        self.answer._update(kind='datetime')
+        self.answer.date_value = fields.Datetime.to_datetime('2026-03-20 14:00:00')
+        self.group['regulatory_requirements'][0]['field_value'] = '2026-03-20T14:00:00+00:00'
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=[
+                {'data': {'organization_id': 'org-19'}}, self.group, self.group]):
+            self.order.action_send_group()
+        self.assertFalse(self.answer.dirty or self.answer.date_value)
+
     def test_generated_orders_attach_documents_only_to_pending_numbers(self):
         self.complete()
         self.group['status'] = 'approved'

@@ -364,6 +364,20 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'succeeded')
         self.assertFalse(order.next_check)
 
+    def test_failed_first_child_does_not_hide_late_delivery(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, orders=['child-1'])))
+        self.child(1, 'failure')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'submitted')
+        self.assertTrue(order.next_check)
+        self.details['advanced_orders/adv-1'] = data
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(set(order.line_ids.mapped('carrier_status')), {'failure', 'success'})
+        self.assertFalse(order.next_check)
+
     def test_invalid_or_reassigned_lines_do_not_replace_known_results(self):
         order, data = self.special()
         for refs in (['child-1'] * 2, ['adv-1'], ['../child-1'], ['a', 'b', 'c'], False, [{}]):

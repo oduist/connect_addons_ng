@@ -294,6 +294,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertIn('<Connect>', xml)
         self.assertIn('<AIAssistant id="assistant-test"', xml)
 
+        self.assistant.active = False
+        self.assertIn('<Hangup', number.render())
+        response = MagicMock()
+        self.assistant._append_texml_assistant(response)
+        response.append.assert_not_called()
+        self.assistant.active = True
+        self.assertIn('<AIAssistant id="assistant-test"', number.render())
+
     def test_extension_renders_ai_assistant_texml(self):
         extension = self.env['connect.telnyx.exten'].create({
             'number': '710',

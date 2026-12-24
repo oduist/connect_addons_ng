@@ -61,6 +61,17 @@ def service_time(env, dt, tz):
     return label
 
 
+def window_boundary(instant, tz):
+    """Clamp a nonexistent working-hour boundary to the end of the clock gap."""
+    wall = instant.replace(tzinfo=None)
+    candidate = utc(instant)
+    # Special opening hours have minute precision. Keep valid repeated times intact.
+    while local(candidate, tz).replace(tzinfo=None) != wall:
+        wall += timedelta(minutes=1)
+        candidate = utc(tz.localize(wall))
+    return candidate
+
+
 def free_times(env, schedule, user, minutes, day, exclude=None):
     """Use UTC for interval arithmetic, with the schedule's local date as the search key."""
     tz = schedule._get_tz()
@@ -71,7 +82,9 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     windows = []
     for row in schedule.sudo().get_day_data(day, 2):
         for start, stop in row['windows']:
-            start, stop = utc(start), utc(stop)
+            start, stop = window_boundary(start, tz), window_boundary(stop, tz)
+            if start >= stop:
+                continue
             if windows and windows[-1][1] + timedelta(microseconds=1) >= start:
                 windows[-1][1] = max(stop, windows[-1][1])
             else:

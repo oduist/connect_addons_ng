@@ -195,6 +195,19 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(self.posts[0][1]['customer_reference'], second.reference)
         self.assertEqual(self.posts[0][1]['phone_numbers'], [{'phone_number': n} for n in self.phones])
 
+    def test_failure_before_payment_releases_claim(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        self.settings.set_param('telnyx_allow_orders', False)
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertFalse(order.next_check or order.line_ids.filtered('reserved_phone'))
+        self.assertFalse(self.posts)
+        order.action_refresh_quote()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+
     def test_timeout_after_payment_only_reconciles(self):
         order = self.cart()
         self.confirm(order)
@@ -264,6 +277,33 @@ class TestNumberOrder(TelnyxTestCommon):
         service._on_order_notification(payload)
         service._on_order_notification(payload)
         self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
+        self.assertEqual(order.state, 'submitted')
+        self.assertEqual(len(self.posts), 1)
+
+    def test_special_timeout_checks_all_pages_before_linking(self):
+        order = self.orders.browse(self.orders.create_request('US', 'local', 1)['res_id'])
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        order._send_claimed()
+        self.assertEqual(order.state, 'review')
+        match = {'id': 'adv-2', 'customer_reference': order.reference, 'status': 'processing'}
+        first = {'id': 'adv-1', 'customer_reference': order.reference, 'status': 'processing'}
+
+        def pages(method, path, params=None, **kw):
+            self.assertEqual(method, 'GET')
+            if path == 'whoami':
+                return self.carrier(method, path)
+            self.assertEqual(path, 'advanced_orders')
+            page = params.get('page[number]', 1)
+            return {'data': [first if page == 1 else match], 'meta': {
+                'page_number': page, 'page_size': 1, 'total_pages': 2, 'total_results': 2}}
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=pages):
+            order.action_reconcile()
+            self.assertFalse(order.carrier_id)
+            first['customer_reference'] = 'another'
+            order.action_reconcile()
+        self.assertEqual(order.carrier_id, 'adv-2')
         self.assertEqual(order.state, 'submitted')
         self.assertEqual(len(self.posts), 1)
 

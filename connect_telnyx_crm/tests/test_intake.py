@@ -179,6 +179,20 @@ class TestTelnyxCRMIntake(TransactionCase):
         self.assertFalse(call.lead)
         self.assertEqual(self.lead.message_ids, before)
 
+    def test_digits_only_mobile_match_links_the_updated_lead(self):
+        call = self.call('digits')
+        self.lead.write({'phone': False, 'mobile': call.caller[1:]})
+        self.lead.flush_recordset(['phone_normalized', 'mobile_normalized'])
+        # Simulate a stored international number from an unformatted import.
+        self.lead.mobile_normalized = call.caller[1:]
+        before = self.lead.message_ids
+        for _ in range(2):
+            result = self.assistant._execute_tool(
+                'upsert_crm_lead', {'title': 'Request', 'note': 'One request'}, 'leg-digits')
+            self.assertEqual(result['lead_id'], self.lead.id)
+            self.assertEqual(call.lead, self.lead)
+        self.assertEqual(len(self.lead.message_ids - before), 1)
+
     def test_tool_link_comes_from_call_party(self):
         call = self.call('quoted')
         result = self.assistant._execute_tool('upsert_crm_lead', {'title': 'Request'}, 'leg-quoted')
