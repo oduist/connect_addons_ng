@@ -104,7 +104,7 @@ class TestMarkdown(BaseCase):
         self.assertIn("<li>plain</li>", html)
         self.assertNotIn("<p>plain</p>", html)
 
-    # -- MkDocs constructs -------------------------------------------------
+    # -- Shared extensions -------------------------------------------------
 
     def test_admonition_with_title(self):
         html = md_to_html('!!! warning "Careful"\n    Do not do this.\n')

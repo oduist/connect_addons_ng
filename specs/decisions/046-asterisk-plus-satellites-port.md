@@ -218,7 +218,7 @@ Asterisk-по-AMI; реальной IP ~150 строк. Вливаем в `conne
 - `specs/` — добавить `specs/connect_account.md` и аналоги (по образцу
   `specs/connect_crm.md`), обновить AGENTS.md список модулей.
 - `docs/user` + `docs/admin` — где меняется UI/установка.
-- `mkdocs.yml` — навигация под новые модули.
+- `<module>/mkdocs.yml` — навигация под новые модули.
 
 ---
 

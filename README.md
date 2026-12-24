@@ -172,8 +172,8 @@ product version; the head marks the target Odoo series.
 `oduist/livekit-agent`, `oduist/dograh-api`) are built from each module's
 `deploy/` folder.
 
-Full setup lives in the [Admin Guide](docs/admin/installation.md); end-user
-workflows in the [User Guide](docs/user/getting-started.md).
+Full setup lives in the [Admin Guide](connect/docs/admin/installation.md). See the
+[User Guide](connect/docs/user/getting-started.md) for everyday tasks.
 
 ---
 

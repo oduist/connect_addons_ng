@@ -158,7 +158,7 @@ Every construct with a Markdown body of its own — list item, blockquote,
 admonition, tab — recurses through `md_to_html`, so one `_MAX_BLOCK_DEPTH`
 guard (12) covers them all.
 
-Plus the two MkDocs constructs this repository uses:
+The Book also renders the Markdown extensions shared with Fumadocs.
 
 | Construct | Source | Rendered as |
 |-----------|--------|-------------|
