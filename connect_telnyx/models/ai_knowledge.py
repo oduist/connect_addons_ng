@@ -218,9 +218,9 @@ class Assistant(models.Model):
                 or not call._telnyx_ai_line_active()):
             return {'ok': False, 'error': 'call_not_found'}
         source = source.with_context({}, allowed_company_ids=[company.id])
-        partner, count = source._strict_partner_match(
-            call.called if call.direction == 'outgoing' else call.caller, company)
-        values = source._language_values(partner if count == 1 else None)
+        partner, _, _ = source._call_partner_match(
+            call.called if call.direction == 'outgoing' else call.caller, call)
+        values = source._language_values(partner)
         code = values['conversation_language'].replace('-', '_')
         lang = source.env['res.lang'].search([('code', '=', code)], limit=1)
         return {'ok': True, 'language': code, 'answers': source.env[ARTICLE]._answers(

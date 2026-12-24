@@ -5,6 +5,11 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+When you open a saved contact inside a company form, **Call** uses that
+person's number and links the call to that contact. On mobile, keep the
+contact open while choosing the calling device. Closing the form or
+changing the number cancels the pending selection.
+
 In **Contacts**, Enter dials the number or extension you typed. For example,
 typing 501 and pressing Enter calls 501 even if a single contact has 501
 inside a longer number. Click the contact's call button to use that number.

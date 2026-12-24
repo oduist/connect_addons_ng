@@ -298,7 +298,10 @@ is selected and clears itself when you move to another provider. Both values
 are stored in Odoo and published by automatic sync and **Push to Telnyx**.
 
 - **Enable Contact Tools** allows strict contact lookup and adding internal
-  notes.
+  notes. If someone moves the number to a different contact during a call,
+  the assistant keeps the original call link, skips personalization and
+  history, and declines to write to either contact, CRM or Helpdesk.
+  Record the request on the call and check the contact before following up.
 - **Register Call Request** is always available to save the qualified reason,
   context, and agreed next step as an internal note on the current call.
 - **Enable CRM Tools** allows creation/update of an open CRM lead when CRM is

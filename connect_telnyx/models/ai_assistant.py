@@ -1323,6 +1323,10 @@ class TelnyxAIAssistant(models.Model):
                 )):
             return res
         for rec in self:
+            # Archiving is local. Publishing rejects inactive messaging
+            # assistants and would invalidate the reviewed version on restore.
+            if set(vals) == {"active"} and rec._messaging_profile():
+                continue
             rec._update_remote()
         return res
 
@@ -1643,10 +1647,17 @@ class TelnyxAIAssistant(models.Model):
             return channel.call.called or channel.called
         return channel.call.caller or channel.caller
 
+    def _call_partner_match(self, phone, call):
+        """A reassigned number must not switch customers during a live call."""
+        partner, count = self._strict_partner_match(phone, call._telnyx_route_company())
+        if partner and call.partner and partner != call.partner:
+            return self.env["res.partner"].sudo(), 0, True
+        return partner, count, False
+
     def _resolve_partner_match(self, payload, call_control_id=None):
         self.ensure_one()
         call = self.env['connect.call']._telnyx_call_for_sid(call_control_id)
-        return self._strict_partner_match(self._tool_phone(payload, call_control_id), call._telnyx_route_company())
+        return self._call_partner_match(self._tool_phone(payload, call_control_id), call)[:2]
 
     def _resolve_partner(self, payload, call_control_id=None):
         return self._resolve_partner_match(payload, call_control_id)[0]
@@ -1681,7 +1692,9 @@ class TelnyxAIAssistant(models.Model):
             phone = call.caller
         else:
             phone = self._tool_phone({} if callback else payload, call_control_id)
-        partner, match_count = self._strict_partner_match(phone, company)
+        partner, match_count, conflict = self._call_partner_match(phone, call)
+        if conflict and tool_name in ("upsert_crm_lead", "upsert_helpdesk_ticket"):
+            return {"ok": False, "error": "company_record_required"}
         if tool_name == "register_call_request":
             if not call:
                 return {"ok": False, "error": "call_not_found"}

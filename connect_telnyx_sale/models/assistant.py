@@ -150,7 +150,7 @@ class Assistant(models.Model):
     def _catalog_answer(self, leg, code):
         company = self.sales_company_id
         source = self.with_context({}, allowed_company_ids=[company.id], display_default_code=False)
-        partner, count = source._strict_partner_match(leg.caller, company)
+        partner, count, _conflict = source._call_partner_match(leg.caller, leg.call)
         values = source._language_values(partner if count == 1 else None)
         lang = values['conversation_language'].replace('-', '_')
         if not source.env['res.lang'].search_count([('code', '=', lang)], limit=1):

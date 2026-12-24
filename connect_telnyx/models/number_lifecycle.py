@@ -409,6 +409,8 @@ class OrderNumber(models.Model):
             ('model', '=', DID), ('method', '=', 'route_call'),
             ('code_type', '=', 'model_method')], limit=1)
         profile = settings.sudo().get_param('telnyx_messaging_profile_id')
+        if self.phone in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            profile = False
         return {'voice_before': str(remote.get('connection_id') or '') or False,
                 'voice_target': app.sid or False, 'profile_target': profile or False,
                 'profile_before': remote.get('messaging_profile_id') or False,
@@ -426,8 +428,9 @@ class OrderNumber(models.Model):
         if (not self.preview_at or self.preview_at < fields.Datetime.now() - timedelta(minutes=10)
                 or any(self[k] != v for k, v in plan.items())):
             raise UserError('Review the current routing again before applying changes.')
-        if voice and not number.destination:
-            raise UserError('Set the inbound destination on this number first.')
+        if voice and (not number.destination or not number[number.destination]
+                      or (number.destination == 'user' and not number.user._telnyx_can_ring(self.company_id))):
+            raise UserError('Set an available inbound destination on this number first.')
         target = self.voice_target if voice else self.profile_target
         if not target or target == (self.voice_before if voice else self.profile_before):
             raise UserError('No new destination is available. Review the carrier settings.')

@@ -22,6 +22,8 @@ part of your order and cancels the remaining transfer, the assistant
 still reports a partial shipment. If the seller cancels
 all transfers, the assistant can report a cancelled shipment even when
 the order remains confirmed. If your order has no transfer yet, the
-assistant gives the order status alone. A completed transfer
+assistant gives the order status alone. You may also hear only the order
+status when the warehouse finished picking but cancelled the shipment,
+or when all delivered goods were returned. A completed transfer
 alone cannot confirm receipt. Ask a salesperson for tracking, arrival
 dates or questions about a specific package.

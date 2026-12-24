@@ -7,7 +7,10 @@ disables **Send**.
 
 **Queued** means the carrier is still processing the message. Check the
 message log in Telnyx before retrying an uncertain submission. To retry a
-failed SMS, use its original messaging profile. Check that the sending
+failed SMS, use its original provider and messaging profile. Telnyx
+includes the profile it checked for consent when one is known. A batch
+containing a failed SMS identified as belonging to another provider
+stops before the first send. Check that the sending
 number is active and has no release in progress. If part of a batch failed,
 check which recipients already received a message before selecting rows.
 When a batch retry stops after one or more successful submissions, the

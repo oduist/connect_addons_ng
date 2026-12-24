@@ -225,6 +225,25 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertTrue(self.number.active)
             update.assert_called_once()
 
+    def test_sync_does_not_restore_archive_over_manual_route(self):
+        self.number.active = False
+        manual = self.numbers.create({'phone_number': self.number.phone_number,
+                                      'destination': 'user', 'user': self.employee.id})
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client'), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            for action in (self.settings.telnyx_review_sync, self.numbers.sudo().sync):
+                with self.assertRaisesRegex(ValidationError, 'archived routes'):
+                    action()
+            update.assert_not_called()
+            self.assertFalse(self.number.active)
+            self.assertTrue(manual.active)
+            self.remote['phone_numbers'][0]['id'] = 'new-owner'
+            self.numbers.sudo().sync()
+            self.assertEqual(manual.sid, 'new-owner')
+            self.assertFalse(self.number.active)
+            update.assert_called_once()
+
     def test_incomplete_or_changed_numbers_keep_routes_and_caller_ids(self):
         callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
         caller = callers.create({'number': self.number.phone_number, 'sid': 'first', 'friendly_name': 'Saved'})

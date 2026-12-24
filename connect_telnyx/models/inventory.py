@@ -19,6 +19,29 @@ CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
 
 
+def _matching_routes(numbers, inventory):
+    """Resolve the same local assignment for preview and sync before any DID update."""
+    by_id = {n.sid: n for n in numbers if n.sid}
+    by_phone = {}
+    active = {}
+    for number in numbers:
+        if number.released_at:
+            continue
+        by_phone.setdefault(number.phone_number, number)
+        if number.active:
+            active.setdefault(number.phone_number, []).append(number)
+    matches = {}
+    for sid, remote in inventory.items():
+        phone = remote['phone_number']
+        current = active.get(phone, [])
+        linked = by_id.get(sid)
+        # Restoring an archived SID alongside a manual route makes every inbound call ambiguous.
+        if len(current) > 1 or (linked and current and linked != current[0]):
+            raise ValidationError('Review the active and archived routes for %s before syncing.' % phone)
+        matches[sid] = linked or (current[0] if current else by_phone.get(phone))
+    return matches
+
+
 def reset_unreviewed_sync(cr):
     """Run before loading module data, without invoking provider write hooks."""
     if column_exists(cr, 'connect_settings', 'telnyx_auto_sync'):
@@ -245,8 +268,7 @@ class InventorySettings(models.Model):
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
         if reset:
             numbers = numbers.browse()
-        by_id = {n.sid: n for n in numbers if n.sid}
-        by_phone = {n.phone_number: n for n in numbers if not n.released_at}
+        matches = _matching_routes(numbers, inventory)
         apps = self.env['connect.telnyx.texml'].search([], order='id')
         if reset:
             apps = apps.browse()
@@ -281,7 +303,7 @@ class InventorySettings(models.Model):
         dedicated = set() if reset else self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
-            current = by_id.get(sid) or by_phone.get(phone)
+            current = matches[sid]
             skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''

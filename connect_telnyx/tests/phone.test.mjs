@@ -319,8 +319,8 @@ test('tray hangup reflects the surviving call or opens controls on a non-control
 })
 
 test('WhatsApp stays closed on an invalid form and opens after a successful save', async () => {
-    const field = component('../widgets/phone_field/phone_field', 'PhoneField.prototype', {
-        PhoneField: class {}, patch: Object.assign,
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
     })
     let valid = false
     const actions = []
@@ -697,4 +697,81 @@ test('logging a manual call fills an empty agenda result but preserves notes typ
         agenda.useSummary()
         assert.equal(agenda.draft.result, 'Discussed pricing')
     }
+})
+
+function formWidget(twilioLast = false) {
+    class PhoneField {}
+    const formPhoneField = {component: class extends PhoneField {}}
+    const globals = {
+        PhoneField, formPhoneField, session: {}, patch: Object.assign, status: widget => widget.lifecycle,
+        mobileDialer: () => true, chooseCallingDevice: dialog => dialog.pick(),
+    }
+    const twilio = () => component('../../../../connect_twilio/static/src/widgets/phone_field/phone_field',
+        'PhoneField.prototype', globals)
+    if (!twilioLast) twilio()
+    component('../widgets/phone_field/phone_field', 'PhoneField.prototype', globals)
+    if (twilioLast) twilio()
+    const requests = []
+    const record = {
+        resModel: 'res.partner', resId: 42, data: {phone: '501'},
+        model: {config: {resModel: 'res.partner', resId: 7}}, save: async () => true,
+    }
+    const orm = {async call(_, method, args, kwargs) {
+        if (method === 'telnyx_call_methods') return [{id: 'client'}]
+        requests.push([method, ...args, kwargs.telnyx_method])
+    }}
+    return Object.assign(new formPhoneField.component(), {
+        requests, props: {record, name: 'phone'}, lifecycle: 'mounted', env: {model: {orm}},
+        telnyxDialog: {pick: () => ({id: 'client'})},
+    })
+}
+
+for (const twilioLast of [true, false]) {
+    test('mobile call uses the nested contact and chosen device, Twilio last = ' + twilioLast, async () => {
+        const widget = formWidget(twilioLast)
+        await widget._onClickCallButton({preventDefault() {}})
+        assert.deepEqual(widget.requests, [['originate_call', '501', 'res.partner', 42, 'client']])
+    })
+}
+
+test('closing or replacing the source form cancels a pending call and WhatsApp composer', async () => {
+    for (const close of [true, false]) {
+        const widget = formWidget()
+        widget.action = {doAction: () => widget.requests.push('compose')}
+        const click = {preventDefault() {}}
+        const call = widget._onClickCallButton(click)
+        const compose = widget._onClickTelnyxWhatsappMessageButton(click)
+        if (close) widget.lifecycle = 'destroyed'
+        else widget.props.record = {...widget.props.record, resId: 43}
+        await Promise.all([call, compose])
+        assert.deepEqual(widget.requests, [])
+    }
+})
+
+test('a late device choice cannot call a number edited since the picker opened', async () => {
+    const widget = formWidget()
+    widget.telnyxDialog.pick = () => {
+        widget.props.record.data.phone = '502'
+        return {id: 'client'}
+    }
+    await widget._onClickCallButton({preventDefault() {}})
+    assert.deepEqual(widget.requests, [])
+})
+
+test('closing the composer only reloads its own clean contact', async () => {
+    const widget = formWidget()
+    let close, loads = 0
+    const record = widget.props.record
+    record.load = () => loads++
+    widget.action = {doAction: (_, options) => { close = options.onClose }}
+    await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+    record.dirty = true
+    close()
+    record.dirty = false
+    widget.props.record = {...record, resId: 43}
+    close()
+    assert.equal(loads, 0)
+    widget.props.record = record
+    close()
+    assert.equal(loads, 1)
 })

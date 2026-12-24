@@ -115,8 +115,10 @@ class Assistant(models.Model):
                         continue
                     shipped |= float_compare(line.qty_delivered, 0, precision_rounding=rounding) > 0
                     short |= float_compare(line.qty_delivered, line.product_uom_qty, precision_rounding=rounding) < 0
-                if shipped and short:
-                    status = 'partially_delivered'
+                if short:
+                    # A completed internal pick followed by a cancelled shipment
+                    # and a full return can both leave zero net units delivered.
+                    status = 'partially_delivered' if shipped else None
             if not order.delivery_status:
                 # Earlier 19.0 builds also return False for all cancelled transfers.
                 # The portal grant covers this order's delivery state only.

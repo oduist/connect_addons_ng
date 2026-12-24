@@ -153,6 +153,10 @@ for the whole Telnyx installation. **Preview routing** shows the existing
 voice and messaging destinations and their proposed replacements. Apply
 each change separately within ten minutes of the preview. Refresh if
 the account, app or profile has changed. Ignored numbers are skipped.
+Choose an actual destination before applying voice routing. For an
+employee, check that they can receive calls for the order's company.
+The order keeps numbers dedicated to an assistant off the general
+messaging profile.
 
 Use **Check carrier status** to refresh a pending special request. A hold
 means Telnyx is waiting for inventory. An exception requires attention in
@@ -221,6 +225,12 @@ the internal Odoo login are active and have access to the routing company.
 An archived employee or login cannot receive calls even on an unscoped route.
 
 ### Companies and transfers
+
+If sync reports conflicting routes, compare the active number with its
+archived entries, including the Telnyx ID. Keep one active route. If an
+old ID returns while a manual route is active for the same digits, decide
+which route to retain before syncing again. Sync stops before changing
+the number.
 
 If a number leaves the account outside Odoo, sync keeps its caller ID
 in the archive when scheduled events still reference it. Sync removes

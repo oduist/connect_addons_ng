@@ -8,8 +8,8 @@ thread. When a routing rule creates a contact, its history includes the
 first message. If Telnyx supplies a profile, the previous message
 must have that profile. Odoo skips drafts, queued messages and failed
 submissions. It ignores ambiguous recipients and duplicate deliveries.
-After a number moves from Twilio, messages marked with a Twilio account
-SID cannot select a document or open a Telnyx WhatsApp reply window.
+After a number moves, messages identified as Twilio, VoiceTel, Bird or
+Infobip cannot select a document or open a Telnyx WhatsApp reply window.
 Older messages without provider identification may still match by address.
 Delayed SMS and MMS still follow the old profile's masking settings.
 A verified STOP on the former profile can cancel pending messages or
