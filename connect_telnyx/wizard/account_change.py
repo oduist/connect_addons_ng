@@ -266,7 +266,7 @@ class TelnyxAccountChange(models.Model):
             raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
 
         with _account_savepoint(self.env):
-            previous = (self._telnyx_installation_key() if not verified['switching']
+            previous = (settings._telnyx_installation_key() if not verified['switching']
                         and verified['current'] and settings.telnyx_api_key != key else False)
             if verified['switching']:
                 # Retire only provider links. Keep the history, transcripts, IDs

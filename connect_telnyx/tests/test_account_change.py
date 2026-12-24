@@ -56,6 +56,12 @@ class TestAccountChange(TelnyxTestCommon):
         self.download = self._mock(patch('odoo.addons.connect_telnyx.models.recording.requests.get'))
         self.download.side_effect = AssertionError('Account changes must not download media')
 
+    @staticmethod
+    def _create_application(friendly_name, **kwargs):
+        # Each stock route has its own carrier ID, including after an account reset.
+        sid = 'new-app' if friendly_name == 'Number Calls' else 'new-' + friendly_name.lower().replace(' ', '-')
+        return SimpleNamespace(data=SimpleNamespace(id=sid))
+
     def _inventory(self, path, **kwargs):
         if path == 'phone_numbers':
             return {item.id: dict(vars(item)) for item in self.inventory}
@@ -127,7 +133,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.domain.application.sid = 'old-app'
         self.inventory.clear()
         self.client.texml_applications.list.return_value = []
-        self.client.texml_applications.create.return_value.data.id = 'new-app'
+        self.client.texml_applications.create.side_effect = self._create_application
         self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
         self.url.side_effect = AssertionError('The old key is unavailable')
 
@@ -379,7 +385,7 @@ class TestAccountChange(TelnyxTestCommon):
         rule = self.env['connect.telnyx.message_configuration'].create({'number': matched.id})
         self.settings.set_param('telnyx_auto_sync', True)
         self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
-        self.client.texml_applications.create.return_value.data.id = 'new-app'
+        self.client.texml_applications.create.side_effect = self._create_application
         self.request.side_effect = lambda method, path, **kw: {
             'whoami': {'data': {'organization_id': 'new'}},
             'outbound_voice_profiles': {'data': [{'id': 'new-voice'}]},
