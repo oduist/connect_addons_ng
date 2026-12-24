@@ -218,11 +218,12 @@ class Booking(models.Model):
                     '%s (UTC%s)' % (dt.strftime('%Y-%m-%d %H:%M'), dt.isoformat(timespec='minutes')[-6:])
                     for dt in (begin, end))
 
-    @api.model
-    def _calendar(self, user):
+    def _calendar(self):
+        self.ensure_one()
         # The organizer is the only attendee. Do not copy contact details to calendar invites.
-        return self.env['calendar.event'].with_user(user).sudo().with_context(
-            {}, telnyx_booking_sync=SYNC, dont_notify=True, skip_attendee_notification=True,
+        return self.env['calendar.event'].with_user(self.user_id).sudo().with_context(
+            {}, allowed_company_ids=[self.company_id.id], telnyx_booking_sync=SYNC,
+            dont_notify=True, skip_attendee_notification=True,
             mail_create_nosubscribe=True, tracking_disable=True, no_mail_to_attendees=True)
 
     @api.model
@@ -262,7 +263,7 @@ class Booking(models.Model):
                 with self.env.cr.savepoint():
                     self._lock_staff_time(user)
                     row = super().create([values])
-                    meeting = self._calendar(user).create({
+                    meeting = row._calendar().create({
                         'name': 'Customer appointment', 'start': start, 'stop': stop,
                         'user_id': user.id, 'privacy': 'private', 'show_as': 'busy',
                         'partner_ids': [(6, 0, [user.partner_id.id])], 'alarm_ids': [(5, 0, 0)],
@@ -317,7 +318,7 @@ class Booking(models.Model):
             with self.env.cr.savepoint():
                 self._lock_staff_time(row.user_id)
                 super(Booking, row).write({'start_at': start, 'stop_at': stop, 'proposed_at': False})
-                row._calendar(row.user_id).browse(row.event_id.id).write({'start': start, 'stop': stop})
+                row._calendar().browse(row.event_id.id).write({'start': start, 'stop': stop})
                 row._move_sms(start)
         except ExclusionViolation as exc:
             raise ValidationError(CONFLICT) from exc
@@ -351,7 +352,7 @@ class Booking(models.Model):
         if row.start_at <= fields.Datetime.now():
             raise UserError('This appointment has already started.')
         with self.env.cr.savepoint():
-            row._calendar(row.user_id).browse(row.event_id.id).write({'active': False})
+            row._calendar().browse(row.event_id.id).write({'active': False})
             row._withdraw_sms()
             super(Booking, row).write({
                 'state': 'canceled', 'proposed_at': False, 'cancel_call_id': call.id if call else False})
@@ -385,7 +386,8 @@ class Booking(models.Model):
 
     def _matches_service(self):
         assistant = self.assistant_id
-        return (assistant.booking_company == self.company_id and assistant.booking_employee.user == self.user_id
+        return (self.company_id.active and assistant.booking_company == self.company_id
+                and assistant.booking_employee.active and assistant.booking_employee.user == self.user_id
                 and self.user_id.active and self.company_id in self.user_id.company_ids
                 and assistant.booking_schedule == self.schedule_id and assistant.booking_minutes == self.minutes)
 
@@ -483,7 +485,8 @@ class Booking(models.Model):
         except UserError:
             return
         item = result.get('data') if isinstance(result, dict) else None
-        if (isinstance(item, dict) and not item.get('errors') and isinstance(item.get('id'), str)
+        if (isinstance(item, dict) and not result.get('errors') and not item.get('errors')
+                and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
                 and matches_text_receipt(item, 'SMS', self.sms_sender, self.phone, self.sms_profile)):
             super().write({'sms_sid': item['id'], 'sms_state': 'submitted'})
@@ -533,7 +536,8 @@ class SmsProfile(models.Model):
     def _check_strict(self):
         super()._check_strict()
         if self.env[BOOKING].sudo().search_count([
-                ('sms_state', 'in', ('scheduled', 'review')), ('sms_profile', '=', self.profile_sid)], limit=1):
+                ('sms_state', 'in', ('scheduled', 'review', 'unconfirmed')),
+                ('sms_profile', '=', self.profile_sid)], limit=1):
             raise UserError('Resolve appointment reminders before masking incoming webhooks.')
 
 

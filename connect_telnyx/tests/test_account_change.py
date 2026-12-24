@@ -89,6 +89,15 @@ class TestAccountChange(TelnyxTestCommon):
         self.request.assert_called_with('GET', 'whoami', api_key=self.key)
         self.url.assert_not_called()
 
+    def test_invalid_identity_stops_before_inventory(self):
+        for result in ({'data': {'organization_id': 'new'}, 'errors': [{'detail': self.key}]},
+                       {'data': {'organization_id': True}}, {'data': {'user_id': ' '}}):
+            self.request.return_value = result
+            with self.assertRaisesRegex(ValidationError, 'Cannot verify the new Telnyx account') as caught:
+                self.change()
+            self.assertNotIn(self.key, str(caught.exception))
+        self.catalog.assert_not_called()
+
     def test_neutralized_installation_cannot_switch(self):
         self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', 'True')
         with self.assertRaisesRegex(ValidationError, 'neutralized'):
@@ -234,6 +243,14 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(ported.sid)
         self.assertEqual(ported.texml, self.domain.application)
 
+    def test_only_settled_partial_orders_allow_switching(self):
+        order = self.env[ORDER]._new_order('purchase', 'US', 'local', 2, {})
+        order._change(state='partial', next_check=order.quoted_until)
+        with self.assertRaisesRegex(ValidationError, 'outstanding number orders'):
+            self.change()
+        order._change(next_check=False)
+        self.assertTrue(self.change()['switching'])
+
     def test_switch_requires_explicit_confirmation(self):
         preview = self.change()
         for value in (False, None, 'true', 1):
@@ -324,6 +341,7 @@ class TestAccountChange(TelnyxTestCommon):
         })
         line = self.env[LINE].with_context(telnyx_order_internal=INTERNAL).create({
             'order_id': order.id, 'phone': matched.phone_number, 'number_id': matched.id,
+            'carrier_status': 'success', 'reserved_phone': matched.phone_number,
         })
         with self.assertRaisesRegex(ValidationError, 'outstanding number orders'):
             self.change()
@@ -376,6 +394,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(queue.overflow_exten or group.fallback_exten)
         self.assertEqual(line.phone, '+15550000001')
         self.assertFalse(line.number_id)
+        self.assertFalse(line.reserved_phone)
         self.assertTrue(user.exists())
         for field in ('telnyx_domain', 'telnyx_exten', 'telnyx_sip_enabled', 'telnyx_client_enabled',
                       'telnyx_sip_password', 'telnyx_client_credential_sid', 'telnyx_fallback_assistant',

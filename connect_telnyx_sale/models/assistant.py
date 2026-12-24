@@ -125,7 +125,8 @@ class Assistant(models.Model):
             return Channel
         call = leg.call
         if (not call or not call.telnyx_logged or call.status != 'in-progress' or call.direction != 'incoming'
-                or call.answered_user or call.caller != leg.caller or call.telnyx_ai_assistant != self
+                or call.caller_user or call.answered_user or call._telnyx_ai_closed()
+                or call.caller != leg.caller or call.telnyx_ai_assistant != self
                 or call._telnyx_route_company() != self.sales_company_id or call._redaction_scope()
                 or not self._messaging_call_allowed(call)):
             return Channel

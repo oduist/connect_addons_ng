@@ -280,6 +280,16 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.assertFalse(self.rpc.get_softphone_recording_state(key)['supported'])
         self.assertFalse(self.rpc.get_softphone_recording_state(self.payload)['supported'])
 
+    def test_absent_recording_ignores_late_progress_for_same_segment(self):
+        self.parent.telnyx_capture_policy = 'mandatory'
+        recordings = self.env['connect.recording']
+        event = {'CallSid': self.parent.sid, 'RecordingSid': self.rid}
+        for status in ('absent', 'in-progress'):
+            recordings._on_telnyx_recording_status(dict(event, RecordingStatus=status))
+            self.assertEqual(self.parent.recording_state, 'error')
+        recordings._on_telnyx_recording_status(dict(event, RecordingStatus='in-progress', RecordingSid=str(uuid4())))
+        self.assertEqual(self.parent.recording_state, 'on')
+
     def test_automatic_parent_and_ringing_sibling(self):
         self.parent.telnyx_capture_policy = self.leg.telnyx_capture_policy = 'mandatory'
         self.channels.create({

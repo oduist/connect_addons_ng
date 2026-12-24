@@ -67,6 +67,7 @@ class OutgoingCallerID(models.Model):
     def sync(self):
         settings = self.env['connect.settings']
         settings._telnyx_require_admin()
+        settings._telnyx_check_binding()
         numbers = settings._telnyx_number_inventory()
         for sid, number in numbers.items():
             phone = number['phone_number']

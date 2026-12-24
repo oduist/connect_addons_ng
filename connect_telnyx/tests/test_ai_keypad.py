@@ -396,6 +396,16 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.commands[1][1], {'Status': 'completed'})
         self.assertFalse(self.callback('decision', Digits='1'))
 
+    def test_malformed_participant_keeps_bridge_unconfirmed(self):
+        self.accepted()
+        self.conference()
+        self.parties = [{'call_sid': [], 'status': 'connected', 'conference_sid': 'room-1'}]
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=3))
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertFalse(self.call.with_user(self.employee.user).has_access('read'))
+        self.assertEqual(len(self.commands), 2)
+
     def test_lost_join_never_ends_an_ambiguous_pair(self):
         self.accepted()
         self.conference()

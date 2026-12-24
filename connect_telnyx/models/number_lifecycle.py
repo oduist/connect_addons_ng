@@ -173,7 +173,7 @@ class OrderLifecycle(models.Model):
 
     def _lookup_release(self, settings):
         """Never reissue a DELETE. Require two complete, separated absence checks."""
-        inventory = settings._telnyx_inventory('phone_numbers')
+        inventory = settings._telnyx_number_inventory()
         if self.carrier_id in inventory or any(
                 n.get('phone_number') == self.line_ids.phone for n in inventory.values()):
             self._change(absence_checks=0, absence_checked=False)

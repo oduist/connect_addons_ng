@@ -13,7 +13,9 @@ tool token and supplies the Telnyx call control header. `_sales_leg` requires
 a bound installation, signature verification, one live signed inbound parent
 channel, a live Telnyx call, the expected assistant, an explicit matching
 route company and consistent caller. Protected, forwarded and employee calls
-are excluded. No caller-supplied company or language is accepted.
+are excluded. A closed assistant conversation or employee takeover
+blocks an outstanding approval even while the parent leg is still live.
+No caller-supplied company or language is accepted.
 
 ## Public price lookup
 

@@ -5,6 +5,7 @@ from time import monotonic
 from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug
 from .schedule import check_ranges, render_closed
@@ -185,7 +186,9 @@ class CallFlow(models.Model):
         flow = self.sudo().browse(flow_id).exists()
         response = VoiceResponse()
         raw = str(request.get('attempt', '1'))
-        if (not flow or request.get('CallStatus') in ('completed', 'canceled')
+        sid = request.get('CallSid')
+        if (not flow or request.get('CallStatus') in CALL_END_STATUSES
+                or self.env['connect.call']._telnyx_call_for_sid(sid)._telnyx_dial_ended(sid)
                 or not re.fullmatch(r'[1-9]|10', raw) or int(raw) > flow.gather_attempts):
             response.hangup()
             return response
@@ -456,7 +459,8 @@ class CallFlow(models.Model):
     @api.private
     def on_call_action(self, flow_id, request):
         response = VoiceResponse()
-        if dial_outcome(request):
+        sid = request.get('CallSid')
+        if dial_outcome(request) and not self.env['connect.call']._telnyx_call_for_sid(sid)._telnyx_dial_ended(sid):
             # Public webhook: its user cannot read the callflow record.
             callflow = self.sudo().browse(flow_id)
             if callflow.voicemail_enabled and callflow.mailbox_id:

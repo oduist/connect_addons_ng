@@ -274,6 +274,16 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(call.caller_user)
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', 'v3:busy-first')]), 1)
 
+    def test_move_does_not_cancel_an_event_rescheduled_elsewhere(self):
+        self.submit(self.event)
+        changed = (self.when + timedelta(hours=1)).isoformat() + 'Z'
+        self.provider.return_value = dict(self.pending, scheduled_at_fixed_datetime=changed)
+        with self.assertRaises(UserError):
+            self.event.action_prepare_move()
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['POST', 'GET'])
+        self.assertEqual(self.event.state, 'pending')
+        self.assertEqual(self.event.event_sid, 'example-event')
+
     def test_prepare_move_requires_a_new_confirmation(self):
         self.submit(self.event)
         key = self.event.request_key

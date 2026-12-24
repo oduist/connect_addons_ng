@@ -5,6 +5,9 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+If you change **Dialing country** while Odoo checks the number, the phone
+discards the previous result. Check the country and press **Call** again.
+
 Select **Oduist** in the idle phone header to open the product card.
 If **Documentation** is available, select it to hide the phone and
 open the Connect guides.
@@ -91,6 +94,7 @@ when shared. Direct calls to the assistant still use its configured manager.
 
 During a conversation, choose **Second call** (+). Enter an employee name,
 extension or international number. Select an employee or press **Hold and dial**.
+If the directory is unavailable, you can still enter the number manually.
 Wait for the other party to answer. **Switch calls** puts the current party
 on hold before returning to the other one. Each line keeps its own timer
 and microphone mute setting.

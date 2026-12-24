@@ -24,6 +24,13 @@ PROTECTED = {'test_sid', 'run_sid', 'state', 'evaluation', 'deployment', 'reques
 SCENARIO = {'name', 'version_id', 'scenario', 'criterion', 'duration_limit'}
 
 
+def _release_data(response):
+    data = response.get('data', response) if isinstance(response, dict) else response
+    if any(isinstance(item, dict) and item.get('errors') for item in (response, data)):
+        raise ValidationError('Telnyx reported a release error. Check the result in Telnyx.')
+    return data
+
+
 def identifier(value):
     if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
         raise ValidationError('Telnyx did not return a valid identifier.')
@@ -78,7 +85,7 @@ class Assistant(models.Model):
         settings = admin(self)
         sid = identifier(self.sid)
         response = settings._telnyx_api_request('GET', 'ai/assistants/%s/versions' % sid)
-        versions = self._unwrap(response)
+        versions = _release_data(response)
         if not isinstance(versions, list):
             raise ValidationError('Unexpected Telnyx version catalog.')
         catalog = {}
@@ -119,7 +126,7 @@ class Assistant(models.Model):
     def _release_main(self, catalog, *, rollout=False):
         settings = admin(self)
         sid = identifier(self.sid)
-        main = self._unwrap(settings._telnyx_api_request(
+        main = _release_data(settings._telnyx_api_request(
             'GET', 'ai/assistants/%s' % sid, params={'fetch_dynamic_variables_from_webhook': 'false'}))
         if (not isinstance(main, dict) or main.get('id') != sid
                 or identifier(main.get('version_id')) not in catalog):
@@ -286,12 +293,14 @@ class AITest(models.Model):
         return settings
 
     def _record_run(self, data):
-        if (not isinstance(data, dict) or data.get('test_id') != self.test_sid
+        if (not isinstance(data, dict) or data.get('errors') or data.get('test_id') != self.test_sid
                 or data.get('status') not in RUN_STATES
                 or data.get('destination_version_id', self.version_id.sid) != self.version_id.sid
                 or (self.run_sid and self.run_sid != data.get('run_id'))):
             raise ValidationError('Unexpected Telnyx test result.')
-        details = data.get('detail_status') or []
+        details = data.get('detail_status', [])
+        if details is None:
+            details = []
         if (not isinstance(details, list) or len(details) > 1
                 or any(not isinstance(d, dict) or d.get('name') != 'Expected outcome'
                        or d.get('status') not in RUN_STATES
@@ -322,7 +331,7 @@ class AITest(models.Model):
         }
 
     def _check_template(self, response):
-        template = self.assistant_id._unwrap(response)
+        template = _release_data(response)
         if (not isinstance(template, dict)
                 or (self.test_sid and template.get('test_id') != self.test_sid)
                 or any(template.get(k) != v for k, v in self._template_payload().items())):
@@ -385,7 +394,7 @@ class AITest(models.Model):
         result = settings._telnyx_api_request(
             'POST', path + '/runs', payload={'destination_version_id': self.version_id.sid},
             idempotency_key='run-' + key)
-        self._record_run(self.assistant_id._unwrap(result))
+        self._record_run(_release_data(result))
 
     def action_check_run_history(self):
         settings = self._lock()
@@ -395,7 +404,7 @@ class AITest(models.Model):
         self._check_template(settings._telnyx_api_request('GET', path))
         response = settings._telnyx_api_request('GET', path + '/runs')
         meta = response.get('meta') if isinstance(response, dict) else None
-        rows = response.get('data') if isinstance(response, dict) else None
+        rows = _release_data(response)
         if (not isinstance(meta, dict) or any(type(meta.get(name)) is not int or meta[name] != 1
                 for name in ('page_number', 'total_pages', 'total_results'))
                 or not isinstance(rows, list) or len(rows) != 1):
@@ -418,7 +427,7 @@ class AITest(models.Model):
             raise UserError('Run the test first.')
         result = settings._telnyx_api_request(
             'GET', 'ai/assistants/tests/%s/runs/%s' % (identifier(self.test_sid), identifier(self.run_sid)))
-        result = self.assistant_id._unwrap(result)
+        result = _release_data(result)
         if self.state in TERMINAL and (not isinstance(result, dict) or result.get('status') != self.state):
             raise ValidationError('The provider returned a different final status. Check the Telnyx portal.')
         self._record_run(result)
@@ -436,7 +445,7 @@ class AITest(models.Model):
         return [{'match': [], 'serve': {'rollout': [{'version_id': self.version_id.sid, 'weight': self.traffic}]}}]
 
     def _owned_deployment(self, response):
-        data = self.assistant_id._unwrap(response)
+        data = _release_data(response)
         if (not isinstance(data, dict) or data.get('assistant_id') != self.version_id.assistant_sid
                 or data.get('rules') != self._expected_rules() or not data.get('updated_at')):
             raise UserError('Traffic settings differ from this test. Review the Telnyx portal.')
@@ -475,6 +484,6 @@ class AITest(models.Model):
         current = self._owned_deployment(settings._telnyx_api_request('GET', path))
         if current != self.deployment:
             raise UserError('The rollout was changed outside this test. Review the Telnyx portal.')
-        settings._telnyx_api_request('DELETE', path)
+        _release_data(settings._telnyx_api_request('DELETE', path))
         self.with_context(telnyx_release=INTERNAL).write({'deployment': False, 'request_key': uuid.uuid4().hex})
         return True

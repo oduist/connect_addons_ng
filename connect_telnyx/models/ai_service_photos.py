@@ -252,7 +252,8 @@ class Call(models.Model):
         except UserError:
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         item = response.get('data') if isinstance(response, dict) else None
-        if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
+        if (not isinstance(item, dict) or response.get('errors') or item.get('errors')
+                or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])
                 or not matches_text_receipt(item, 'MMS', self.called, self.caller, profile.profile_sid)):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
@@ -339,7 +340,13 @@ class Call(models.Model):
         pending = self.sudo().search([('telnyx_photo_status', '=', 'pending'),
                                       ('telnyx_photo_expires', '>', now)], order='id', limit=5)
         for call in pending:
-            call._save_telnyx_photos()
+            try:
+                with self.env.cr.savepoint():
+                    call._save_telnyx_photos()
+            except UserError:
+                # Roll back partial attachments without retaining signed media URLs.
+                call.write({'telnyx_photo_status': 'failed', 'telnyx_photo_job': False,
+                            'telnyx_photo_expires': False})
 
     def _save_telnyx_photos(self):
         self.ensure_one()

@@ -3,7 +3,8 @@
 See ADR-085. Auto-installs with Calendar and Telnyx. Adds administrator-only
 booking settings to the assistant and extends its remote fields, variables,
 instructions and authenticated tool handler. Disabled by default. There
-is no additional public route.
+is no additional public route. Archived Connect employees or companies
+cannot supply slots, accept bookings or dispatch pending reminders.
 
 Extend `_local_voice_writes` to serialize create, move and cancel on the
 matched call before any mutation (ADR-035). Searches do not take a write
@@ -36,7 +37,8 @@ the visible intake call, independently of quality collection (ADR-082).
   proposal. A move to the same instant leaves the calendar and SMS alone.
 - `book_appointment` accepts the service and an explicitly confirmed time.
   The source call must be incoming and associated with this assistant and
-  routed company. A repeated request for the same booking is idempotent.
+  routed company. A replay returns the reference only for the
+  original caller, assistant, company, service and start time.
 - `move_appointment` and `cancel_appointment` require explicit confirmation,
   an eight-digit reference and matching call identity. An identical move
   keeps the meeting, proposal and reminder intact. A canceled appointment
@@ -53,7 +55,7 @@ the visible intake call, independently of quality collection (ADR-082).
   propose a time and process only assigned records. Confirmed rows cannot
   be deleted. A PostgreSQL exclusion constraint prevents overlapping
   reservations per staff user. A private, organizer-only calendar event is
-  created atomically, guarded against direct schedule edits and archived
+  created atomically in the booking company under the organizer, guarded against direct schedule edits and archived
   on cancellation. Independent meetings added after confirmation are not
   covered by the exclusion constraint.
 
@@ -75,12 +77,12 @@ configuration checks bound dispatch. An ambiguous send stays in review.
 Only a signed message.finalized for the matching ID updates a submitted
 reminder. No shared message or calendar invite is generated for the SMS.
 Use the common text receipt checks (ADR-095) at submission and delivery.
-A contradictory submission stays in review without a provider ID. A
+A contradictory submission or top-level API error stays in review without a provider ID. A
 matching delivery report of `delivery_unconfirmed` sets `sms_state` to
 `unconfirmed`, visible under Check SMS. Only another matching signed
 final event can resolve it. A delivered or failed result cannot regress.
 The Check SMS filter intersects the selected appointment state filters.
 
 The calendar bridge extends the ordinary SMS profile's strict redaction
-preflight. Block the switch for scheduled or uncertain reminders on that
+preflight. Block the switch for scheduled, review or delivery-unconfirmed reminders on that
 profile. Refuse masked webhooks at setup and again before dispatch.

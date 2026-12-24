@@ -530,6 +530,7 @@ export class Phone extends Component {
             }
             this.token = token
             this.sipDomain = sip_domain
+            this.sipRegistered = false
             if (this.userAgent) {
                 const old = this.userAgent
                 this.userAgent = null
@@ -537,7 +538,7 @@ export class Phone extends Component {
                     await old.disconnect()
                 } catch { /* The socket may already be closed. */ }
             }
-            this.sipRegistered = false
+            if (!this.peers?.owner) return
             this.initUserAgent()
         } catch {
             this._health("error", _t("Could not reach Odoo. Check your connection and retry."))
@@ -794,7 +795,11 @@ export class Phone extends Component {
         }
         const survivor = this.lines.other
         if (survivor && this._activate(survivor)) {
-            if (survivor.accepted && survivor.held && !this.state.handoff) toggleHold(this)
+            if (survivor.accepted && !this.state.handoff) {
+                if (survivor.held) toggleHold(this)
+                // A background resume keeps the microphone muted until selection.
+                else syncHold(this, survivor, false)
+            }
             return
         }
         this.state.phone_status = this.status.ended
@@ -836,14 +841,18 @@ export class Phone extends Component {
         this.state.secondNumber = query
         this.state.choices = []
         if (!query || !this.state.showSecondDial) return
-        const [employees, contacts] = await Promise.all([
-            this.orm.call('connect.user', 'telnyx_transfer_directory', [query]),
-            this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]),
-        ])
-        if (query === this.state.secondNumber && this.state.showSecondDial) {
+        const current = () => query === this.state.secondNumber && this.state.showSecondDial
+        try {
+            const [employees, contacts] = await Promise.all([
+                this.orm.call('connect.user', 'telnyx_transfer_directory', [query]),
+                this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]),
+            ])
+            if (!current()) return
             this.state.choices = employees.concat(contacts.map(c => ({
                 id: 'p' + c.id, name: c.name, exten_number: c.phone_sanitized,
             }))).slice(0, 3)
+        } catch {
+            if (current()) this.notification.add(_t("Directory unavailable. Enter a number or try again."), {type: 'warning'})
         }
     }
 
@@ -1285,12 +1294,12 @@ export class Phone extends Component {
     }
 
     async _callWithVoiceCheck() {
-        const input = this.state.phoneNumber
+        const {phoneNumber: input, country} = this.state
         if (!this.canCheckVoice || !input || this.state.pendingNumber) return
         this.state.pendingNumber = true
         try {
-            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, this.state.country])
-            if (!this.canCheckVoice || input !== this.state.phoneNumber) return
+            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, country])
+            if (!this.canCheckVoice || input !== this.state.phoneNumber || country !== this.state.country) return
             if (!/^\+[1-9]\d{6,14}$/.test(number)) {
                 this.notification.add(_t("Use an external number with a country code."), {type: "warning"})
                 return
@@ -1299,7 +1308,7 @@ export class Phone extends Component {
                 title: _t("Call %s with a voice check?", number),
                 body: _t("Confirm you have permission for Telnyx to analyze the other person's speech. Charges may apply. The call continues even if the check is unavailable. The result cannot confirm identity."),
                 confirmLabel: _t("I have permission, call"),
-                confirm: () => this._confirmVoiceCheck(input, number),
+                confirm: () => this._confirmVoiceCheck(input, number, country),
             })
         } catch (error) {
             this.notification.add(error.data?.message || _t("Check the number and try again."), {type: "warning"})
@@ -1308,12 +1317,13 @@ export class Phone extends Component {
         }
     }
 
-    async _confirmVoiceCheck(input, number) {
-        if (!this.canCheckVoice || input !== this.state.phoneNumber || this.state.pendingNumber) return
+    async _confirmVoiceCheck(input, number, country) {
+        const current = () => this.canCheckVoice && input === this.state.phoneNumber && country === this.state.country
+        if (!current() || this.state.pendingNumber) return
         this.state.pendingNumber = true
         try {
             const voiceTicket = await this.orm.call("connect.user", "telnyx_request_voice_check", [number, true])
-            if (!voiceTicket || !this.canCheckVoice || input !== this.state.phoneNumber) return
+            if (!voiceTicket || !current()) return
             this.state.isContactList = false
             this.state.isDisplayLastState = this.state.isDisplay
             this.state.callPhoneNumber = number
@@ -1328,7 +1338,7 @@ export class Phone extends Component {
     }
 
     async _dialInput(choose) {
-        const input = this.state.phoneNumber
+        const {phoneNumber: input, country} = this.state
         if (this.state.pendingNumber || this.session) return
         if (!input || /[^+0-9*#().\s-]/.test(input)) {
             this.phoneInput.el?.focus()
@@ -1337,8 +1347,8 @@ export class Phone extends Component {
         }
         this.state.pendingNumber = true
         try {
-            const phone = await this.orm.call('connect.user', 'telnyx_normal_number', [input, this.state.country])
-            if (this.session || input !== this.state.phoneNumber) return
+            const phone = await this.orm.call('connect.user', 'telnyx_normal_number', [input, country])
+            if (this.session || input !== this.state.phoneNumber || country !== this.state.country) return
             this.state.callPhoneNumber = phone
             await this.prepareCall({phone, choose})
             if (this.session && input === this.state.phoneNumber) {

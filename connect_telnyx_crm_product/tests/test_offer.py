@@ -72,6 +72,7 @@ class TestTelnyxOffers(TransactionCase):
         return wizard, receipt
 
     def test_card_snapshot_access_and_single_submit(self):
+        self.assertFalse(self.lead.telnyx_offers)
         wizard, receipt = self.send()
         self.assertEqual(receipt.status, 'queued')
         self.assertEqual(receipt.telnyx_offer_mode, 'card')
@@ -232,6 +233,7 @@ class TestTelnyxOffers(TransactionCase):
         event = {'data': {'event_type': 'message.received', 'payload': payload}}
         self.messages._telnyx_receive(event)
         for override in [{'from': {'phone_number': '+12025550049'}}, {'to': [{'agent_id': 'different'}]},
+                         {'record_type': 'other'}, {'id': receipt.message_sid},
                          {'messaging_profile_id': 'other'}, {'body': {'suggestion_response': {
                              'postback_data': base64.b64decode(token).decode().replace('details', 'yes')}}}]:
             self.signed._telnyx_receive({'data': dict(event['data'], payload=dict(payload, **override))})
@@ -309,6 +311,9 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'queued')
         finish(self.signed)
         self.assertEqual(receipt.status, 'delivered')
+        finish(self.signed, to=[{'phone_number': self.phone, 'status': 'delivery_failed'}])
+        self.assertEqual(receipt.status, 'delivered')
+        self.assertFalse(receipt.has_error)
 
     def test_text_or_unavailable(self):
         self.features = {'features': ['SUGGESTED_ACTION_DIAL']}

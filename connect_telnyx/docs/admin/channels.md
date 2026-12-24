@@ -2,9 +2,11 @@
 
 ## Messaging
 
-Incoming replies follow the previous conversation for the same channel and
-phone numbers. Redelivery of a saved message does not create another chatter
-entry. Use **Retry** for failed text messages. Resend WhatsApp, RCS and media
+Incoming replies follow the latest outgoing document message for the same
+channel and numbers. Drafts and failed messages are skipped. Odoo ignores
+ambiguous recipients and duplicate deliveries. Use **Retry** for failed
+text messages. If a recipient opted out, remove that message from the
+selection before retrying the others. Resend WhatsApp, RCS and media
 messages from their original composer to preserve the channel and content.
 
 SMS/MMS use the **Odoo Connect** messaging profile created by the sync.
@@ -30,6 +32,8 @@ Sync button on the list views):
   New templates (body text with `{{1}}`-style variables) can be created
   in Odoo and submitted for approval with one click.
   Match the template's **Business Account ID** to the sender before use.
+  Sync links a draft only if its business account, name and language
+  identify exactly one draft. Review duplicates before syncing.
 - Sending: the WhatsApp **Message** button on phone fields, the
   *WhatsApp Reply* action on chatter messages, or the composer wizard.
   Freeform messages require an inbound receipt on the same WhatsApp sender

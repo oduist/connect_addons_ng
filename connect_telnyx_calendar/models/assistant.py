@@ -69,7 +69,8 @@ class Assistant(models.Model):
         user, company, schedule = self.booking_employee.user, self.booking_company, self.booking_schedule
         if not self.booking_enabled:
             raise ValidationError('This assistant does not accept appointments.')
-        if (not user or not user.active or user.share or not company or company not in user.company_ids
+        if (not self.booking_employee.active or not user or not user.active or user.share
+                or not company or not company.active or company not in user.company_ids
                 or not (user.has_group('connect.group_user') or user.has_group(ADMIN))
                 or not schedule or (schedule.calendar_id.company_id and schedule.calendar_id.company_id != company)):
             raise ValidationError('Choose an active staff member and an availability schedule in the same company.')
@@ -200,7 +201,8 @@ class Assistant(models.Model):
                 return {'ok': False, 'error': 'service_required'}
             row = bookings.search([('source_call_id', '=', call.id)], limit=1)
             if row:
-                if row.state != 'booked' or row.start_at != start or row.name != service.strip():
+                if (row.assistant_id != self or row.company_id != company or row.phone != call.caller
+                        or row.state != 'booked' or row.start_at != start or row.name != service.strip()):
                     return {'ok': False, 'error': 'already_requested'}
             else:
                 row = bookings.create({
