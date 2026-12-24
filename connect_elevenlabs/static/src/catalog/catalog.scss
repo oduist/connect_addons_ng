@@ -1,0 +1,79 @@
+.o_el_catalog {
+    display: grid;
+    grid-template-columns: minmax(310px, 26%) minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    color: var(--body-color, inherit);
+
+    .o_el_nav {
+        min-height: 0;
+        border-right: 1px solid var(--border-color, #d9e0e5);
+        background: var(--body-bg, #fff);
+    }
+    .o_el_item {
+        padding: 10px 9px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        border-radius: 6px;
+        &:hover { background: rgba(99, 121, 145, .09); }
+        &.o_el_selected {
+            background: rgba(1, 126, 132, .12);
+            font-weight: 600;
+            box-shadow: inset 3px 0 #017e84;
+        }
+    }
+    .o_el_method {
+        min-width: 46px;
+        font: 600 11px/1.55 ui-monospace, monospace;
+        text-align: center;
+        border-radius: 4px;
+        color: #155e66;
+        background: #d7f0ed;
+        &[data-method="POST"] { color: #224b83; background: #e2edff; }
+        &[data-method="DELETE"] { color: #932330; background: #ffe4e4; }
+        &[data-method="PATCH"], &[data-method="PUT"] { color: #744411; background: #ffedc8; }
+    }
+    .o_el_workspace { background: rgba(120, 132, 151, .055); }
+    .o_el_sheet { max-width: 920px; padding: 34px clamp(18px, 4vw, 56px); }
+    .o_el_path code { color: inherit; overflow-wrap: anywhere; }
+    .o_el_card {
+        padding: clamp(16px, 2.5vw, 34px);
+        border: 1px solid var(--border-color, #d9e0e5);
+        background: var(--body-bg, #fff);
+        border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(27, 38, 48, .04);
+        fieldset { min-width: 0; }
+    }
+    .o_el_section {
+        font-weight: 600;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border-color, #d9e0e5);
+    }
+    .o_el_parameter {
+        display: grid;
+        grid-template-columns: 35% minmax(0, 1fr);
+        gap: 12px;
+        padding: 6px 0;
+        align-items: baseline;
+        label { overflow-wrap: anywhere; }
+        textarea { resize: vertical; font-size: 13px; }
+    }
+    pre {
+        font-size: 12px;
+        max-height: 45vh;
+        overflow: auto;
+        padding: 16px;
+        background: #172433;
+        color: #dbebfa;
+        border-radius: 6px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    @media (max-width: 800px) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(170px, 36%) minmax(0, 1fr);
+        .o_el_parameter { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+        .o_el_nav { border-bottom: 1px solid var(--border-color, #d9e0e5); }
+    }
+}

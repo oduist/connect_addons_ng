@@ -10,7 +10,9 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .message import sdk_receipt
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,8 @@ class TelnyxWhatsappSender(models.Model):
     # Core identifiers
     number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
     phone_number_id = fields.Char(string='Phone Number ID', index=True, readonly=True)
+    messaging_profile_id = fields.Char('Messaging Profile ID', readonly=True, copy=False,
+                                       groups='connect.group_admin')
     waba_id = fields.Char(string='Business Account ID', readonly=True)
     status = fields.Char(readonly=True)
 
@@ -99,11 +103,18 @@ class TelnyxWhatsappSender(models.Model):
             profile = response.get('data') if isinstance(response, dict) and not response.get('errors') else None
             if not isinstance(profile, dict):
                 raise ValidationError('Invalid WhatsApp profile response.')
+            if self.phone_number_id and profile.get('phone_number_id', self.phone_number_id) != self.phone_number_id:
+                raise ValidationError('Unexpected WhatsApp phone number ID.')
             # Omitted fields are unknown. Only an explicit empty value clears one.
             values = {'profile_' + key: profile[key] for key in
                       ('about', 'address', 'description', 'email', 'website') if key in profile}
             if any(value is not None and not isinstance(value, str) for value in values.values()):
                 raise ValidationError('Invalid WhatsApp profile values.')
+            if 'profile_id' in profile:
+                sid = profile['profile_id']
+                if sid is not None and (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid)):
+                    raise ValidationError('Invalid WhatsApp messaging profile ID.')
+                values['messaging_profile_id'] = sid or False
             if values:
                 self.with_context(skip_telnyx_sync=True).write(values)
         except Exception as e:
@@ -125,13 +136,8 @@ class TelnyxWhatsappSender(models.Model):
                 self.env['connect.settings']._telnyx_api_request(
                     'PATCH',
                     'whatsapp/phone_numbers/{}/profile'.format(rec.number),
-                    payload={
-                        'about': rec.profile_about or '',
-                        'address': rec.profile_address or '',
-                        'description': rec.profile_description or '',
-                        'email': rec.profile_email or '',
-                        'website': rec.profile_website or '',
-                    },
+                    payload={key.removeprefix('profile_'): rec[key] or ''
+                             for key in profile_fields.intersection(vals)},
                 )
                 debug(self, 'WhatsApp profile for {} updated.'.format(rec.number))
             except Exception as e:
@@ -152,6 +158,9 @@ class TelnyxWhatsappSender(models.Model):
                 # Respect local no_sync flag: skip updating this record
                 if rec.no_sync:
                     continue
+                if (rec.phone_number_id != (vals['phone_number_id'] or False)
+                        or rec.waba_id != (vals['waba_id'] or False)):
+                    vals['messaging_profile_id'] = False
                 rec.with_context(skip_telnyx_sync=True).write(vals)
                 debug(self, 'Updated a WhatsApp sender {}'.format(rec.number))
             else:
@@ -206,7 +215,8 @@ class TelnyxWhatsappSender(models.Model):
         """Only a customer's inbound message to this sender opens a reply window."""
         self.ensure_one()
         # Older installations have the webhook author but no receipt key.
-        if not self.env['connect.message'].sudo().search_count([
+        messages = self.env['connect.message'].sudo()
+        if not messages.search_count(messages._telnyx_history_domain() + [
             ('message_type', '=', 'WhatsApp'),
             ('from_number', '=', recipient),
             ('to_number', '=', self.number),
@@ -254,7 +264,8 @@ class TelnyxWhatsappSender(models.Model):
                 raise ValidationError('Select an approved template for this WhatsApp Business Account.')
         else:
             self._check_conversation_window(recipient)
-        client = self.env['connect.settings'].get_telnyx_client()
+        # A lost response can follow acceptance. Do not replay a billable POST.
+        client = self.env['connect.settings'].get_telnyx_client().with_options(max_retries=0)
         if template:
             whatsapp_message = {
                 'type': 'template',
@@ -265,12 +276,15 @@ class TelnyxWhatsappSender(models.Model):
                 'type': 'text',
                 'text': {'body': body or ''},
             }
+        # Telnyx requires the sender's messaging profile for numbers without SMS.
+        profile = self.sudo().messaging_profile_id
         try:
             response = client.messages.whatsapp(
                 from_=self.number,
                 to=recipient,
                 whatsapp_message=whatsapp_message,
                 type='WHATSAPP',
+                **({'messaging_profile_id': profile} if profile else {}),
             )
             message = response.data
         except Exception as e:
@@ -288,10 +302,15 @@ class TelnyxWhatsappSender(models.Model):
             return False
 
         # Create connect.message record mirroring ConnectMessage.send
+        try:
+            receipt = sdk_receipt(message, 'WHATSAPP', self.number, recipient, profile)
+        except ValidationError:
+            if raise_on_error:
+                raise
+            return False
+
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
-        errors = getattr(message, 'errors', None) or []
-        error = errors[0] if errors else None
         msg_vals = {
             'message_type': 'WhatsApp',
             'to_number': recipient,
@@ -301,9 +320,7 @@ class TelnyxWhatsappSender(models.Model):
             'partner': partner.id if partner else False,
             'res_model': res_model,
             'res_id': res_id,
-            'status': 'sent',
-            'error_code': getattr(error, 'code', None) if error else False,
-            'error_message': getattr(error, 'title', None) if error else False,
+            **receipt,
             'message_sid': message.id,
         }
         msg = messages.with_context({}).sudo().create(msg_vals)

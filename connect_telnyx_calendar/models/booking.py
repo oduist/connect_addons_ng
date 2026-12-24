@@ -12,7 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
-from odoo.addons.connect_telnyx.models.message import matches_text_receipt, text_target
+from odoo.addons.connect_telnyx.models.message import FAILED_STATUSES, matches_text_receipt, text_target
 
 
 BOOKING = 'connect.telnyx.booking'
@@ -61,6 +61,17 @@ def service_time(env, dt, tz):
     return label
 
 
+def window_boundary(instant, tz):
+    """Clamp a nonexistent working-hour boundary to the end of the clock gap."""
+    wall = instant.replace(tzinfo=None)
+    candidate = utc(instant)
+    # Special opening hours have minute precision. Keep valid repeated times intact.
+    while local(candidate, tz).replace(tzinfo=None) != wall:
+        wall += timedelta(minutes=1)
+        candidate = utc(tz.localize(wall))
+    return candidate
+
+
 def free_times(env, schedule, user, minutes, day, exclude=None):
     """Use UTC for interval arithmetic, with the schedule's local date as the search key."""
     tz = schedule._get_tz()
@@ -71,7 +82,9 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     windows = []
     for row in schedule.sudo().get_day_data(day, 2):
         for start, stop in row['windows']:
-            start, stop = utc(start), utc(stop)
+            start, stop = window_boundary(start, tz), window_boundary(stop, tz)
+            if start >= stop:
+                continue
             if windows and windows[-1][1] + timedelta(microseconds=1) >= start:
                 windows[-1][1] = max(stop, windows[-1][1])
             else:
@@ -89,6 +102,11 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     meetings = env['calendar.event'].sudo().search(domain)
     busy = []
     for event in meetings:
+        # Calendar keeps declined invitees in partner_ids. The organizer still owns the slot.
+        if event.user_id != user and any(
+                attendee.partner_id == user.partner_id and attendee.state == 'declined'
+                for attendee in event.attendee_ids):
+            continue
         if event.allday:
             busy.append((
                 utc(tz.localize(datetime.combine(event.start_date, time.min))),
@@ -218,11 +236,12 @@ class Booking(models.Model):
                     '%s (UTC%s)' % (dt.strftime('%Y-%m-%d %H:%M'), dt.isoformat(timespec='minutes')[-6:])
                     for dt in (begin, end))
 
-    @api.model
-    def _calendar(self, user):
+    def _calendar(self):
+        self.ensure_one()
         # The organizer is the only attendee. Do not copy contact details to calendar invites.
-        return self.env['calendar.event'].with_user(user).sudo().with_context(
-            {}, telnyx_booking_sync=SYNC, dont_notify=True, skip_attendee_notification=True,
+        return self.env['calendar.event'].with_user(self.user_id).sudo().with_context(
+            {}, allowed_company_ids=[self.company_id.id], telnyx_booking_sync=SYNC,
+            dont_notify=True, skip_attendee_notification=True,
             mail_create_nosubscribe=True, tracking_disable=True, no_mail_to_attendees=True)
 
     @api.model
@@ -262,7 +281,7 @@ class Booking(models.Model):
                 with self.env.cr.savepoint():
                     self._lock_staff_time(user)
                     row = super().create([values])
-                    meeting = self._calendar(user).create({
+                    meeting = row._calendar().create({
                         'name': 'Customer appointment', 'start': start, 'stop': stop,
                         'user_id': user.id, 'privacy': 'private', 'show_as': 'busy',
                         'partner_ids': [(6, 0, [user.partner_id.id])], 'alarm_ids': [(5, 0, 0)],
@@ -309,15 +328,20 @@ class Booking(models.Model):
                 self.proposed_at = False
             return True
         day = local(start, row.schedule_id._get_tz()).date()
-        if (not row.user_id.active or row.company_id not in row.user_id.company_ids or
-                start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
+        calendar_company = row.schedule_id.calendar_id.company_id
+        # The assistant may have a different employee now. Check the original organizer.
+        if (not row.company_id.active or (calendar_company and calendar_company != row.company_id)
+                or not row.user_id.active or row.company_id not in row.user_id.company_ids
+                or not row.env['connect.user'].search_count([
+                    ('user', '=', row.user_id.id), ('active', '=', True)], limit=1)
+                or start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
             raise ValidationError(CONFLICT)
         stop = start + timedelta(minutes=row.minutes)
         try:
             with self.env.cr.savepoint():
                 self._lock_staff_time(row.user_id)
                 super(Booking, row).write({'start_at': start, 'stop_at': stop, 'proposed_at': False})
-                row._calendar(row.user_id).browse(row.event_id.id).write({'start': start, 'stop': stop})
+                row._calendar().browse(row.event_id.id).write({'start': start, 'stop': stop})
                 row._move_sms(start)
         except ExclusionViolation as exc:
             raise ValidationError(CONFLICT) from exc
@@ -351,7 +375,7 @@ class Booking(models.Model):
         if row.start_at <= fields.Datetime.now():
             raise UserError('This appointment has already started.')
         with self.env.cr.savepoint():
-            row._calendar(row.user_id).browse(row.event_id.id).write({'active': False})
+            row._calendar().browse(row.event_id.id).write({'active': False})
             row._withdraw_sms()
             super(Booking, row).write({
                 'state': 'canceled', 'proposed_at': False, 'cancel_call_id': call.id if call else False})
@@ -385,7 +409,10 @@ class Booking(models.Model):
 
     def _matches_service(self):
         assistant = self.assistant_id
-        return (assistant.booking_company == self.company_id and assistant.booking_employee.user == self.user_id
+        calendar_company = self.schedule_id.calendar_id.company_id
+        return (self.company_id.active and assistant.booking_company == self.company_id
+                and (not calendar_company or calendar_company == self.company_id)
+                and assistant.booking_employee.active and assistant.booking_employee.user == self.user_id
                 and self.user_id.active and self.company_id in self.user_id.company_ids
                 and assistant.booking_schedule == self.schedule_id and assistant.booking_minutes == self.minutes)
 
@@ -483,7 +510,8 @@ class Booking(models.Model):
         except UserError:
             return
         item = result.get('data') if isinstance(result, dict) else None
-        if (isinstance(item, dict) and not item.get('errors') and isinstance(item.get('id'), str)
+        if (isinstance(item, dict) and not result.get('errors') and not item.get('errors')
+                and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
                 and matches_text_receipt(item, 'SMS', self.sms_sender, self.phone, self.sms_profile)):
             super().write({'sms_sid': item['id'], 'sms_state': 'submitted'})
@@ -519,9 +547,14 @@ class Booking(models.Model):
         if (rows.sms_state not in ('submitted', 'unconfirmed') or not matches_text_receipt(
                 payload, 'SMS', rows.sms_sender, rows.phone, rows.sms_profile, delivery=True)):
             return True
-        status = text_target(payload).get('status')
-        if status in ('delivered', 'delivery_failed', 'sending_failed'):
-            super(Booking, rows).write({'sms_state': 'delivered' if status == 'delivered' else 'failed'})
+        target = text_target(payload)
+        status = target.get('status')
+        if status in FAILED_STATUSES:
+            super(Booking, rows).write({'sms_state': 'failed'})
+        elif payload.get('errors') or target.get('errors'):
+            return True
+        elif status == 'delivered':
+            super(Booking, rows).write({'sms_state': 'delivered'})
         elif status == 'delivery_unconfirmed' and rows.sms_state == 'submitted':
             super(Booking, rows).write({'sms_state': 'unconfirmed'})
         return True
@@ -533,12 +566,19 @@ class SmsProfile(models.Model):
     def _check_strict(self):
         super()._check_strict()
         if self.env[BOOKING].sudo().search_count([
-                ('sms_state', 'in', ('scheduled', 'review')), ('sms_profile', '=', self.profile_sid)], limit=1):
+                ('sms_state', 'in', ('scheduled', 'review', 'unconfirmed')),
+                ('sms_profile', '=', self.profile_sid)], limit=1):
             raise UserError('Resolve appointment reminders before masking incoming webhooks.')
 
 
 class SmsConsent(models.Model):
     _inherit = 'connect.telnyx.sms.consent'
+
+    @api.model
+    def _has_pending_sms(self, recipient, profile):
+        return super()._has_pending_sms(recipient, profile) or bool(self.env[BOOKING].sudo().search_count([
+            ('sms_profile', '=', profile), ('phone', '=', recipient),
+            ('sms_state', 'in', ('scheduled', 'review'))], limit=1))
 
     def _stop_sending(self):
         super()._stop_sending()

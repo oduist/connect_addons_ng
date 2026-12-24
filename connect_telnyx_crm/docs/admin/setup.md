@@ -15,3 +15,7 @@ current companies and rights to the callback or appointment separately.
 Calendar adds appointment status when installed. Neither the quality
 report nor a separate AI analysis is required. Changing a request's
 assignee can remove its link even while the intake remains visible.
+
+Creating a lead by voice leaves the matched contact's phone unchanged,
+including for shared contacts. Manual phone edits still use Odoo's
+standard CRM synchronization.

@@ -27,6 +27,12 @@ Supervision log** for requests, decisions, mode and connection status.
 The supervisor's pickup appears in this journal. It does not create a
 second customer call. If the end is uncertain, Connect checks the same
 line with Telnyx before trying to close it again.
+If a queue times out or overflows and routes the caller to a ring group,
+assign supervisors on that group for the new call attempt. A supervisor
+assigned only to the queue cannot join it. Once Telnyx confirms an answer
+for the group, a late missed call from another phone cannot turn the
+group call into a missed call. Earlier notifications remain in place.
+
 The supervisor board shows employee and route names only. A pending
 request or active connection blocks transfers until supervision ends.
 Supervisors see their own requests and administrators see their active
@@ -86,6 +92,9 @@ setting. It has its own schedule, time limits and exits.
   remembers the last offer between calls. **Longest idle** and **Fewest
   answered** use answered queue calls in the retained history. **Random**
   shuffles eligible agents.
+- An offline employee does not prevent another attempt with a reachable
+  employee. If Telnyx repeats an offer, Odoo rings only phones selected
+  for that attempt that are still eligible.
 - **Paused agents** excludes those employees from future offers. An existing
   offer can still be answered. Do Not Disturb also skips the employee.
 - Capacity includes ringing callers. Overflow and timeout can use different

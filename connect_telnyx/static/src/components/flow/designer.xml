@@ -249,7 +249,7 @@
             <i t-attf-class="tnx_icon tnx_{{types[n.type][2]}} fa fa-{{types[n.type][1]}}"/>
             <h2 class="h4 mb-0" t-out="title(n)"/>
             <button t-if="editing and n.type !== 'start'" class="btn btn-link text-danger ms-auto"
-                    title="Remove node" aria-label="Remove node" t-on-click="remove"><i class="fa fa-trash-o"/></button>
+                    title="Remove node" aria-label="Remove node" t-att-disabled="state.pending" t-on-click="remove"><i class="fa fa-trash-o"/></button>
         </div>
         <p class="text-muted mt-3" t-if="n.type === 'start' and editing">Choose a node below or add one from the palette. Click an exit, then a destination to connect them.</p>
         <p class="text-muted mt-3" t-elif="n.type === 'form'">Use this flow’s existing form settings, including the menu, working hours and voicemail.</p>

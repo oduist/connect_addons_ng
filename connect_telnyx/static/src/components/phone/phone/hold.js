@@ -20,21 +20,22 @@ export function syncHold(phone, session, held) {
 export async function toggleHold(phone) {
     const {session, state} = phone
     if (!session?.accepted || session.ended || !state.inCall || state.holdPending) return false
+    const call = session.call
     const resume = state.isHeld
     state.holdPending = true
     let timeout
     try {
         if (!resume) session.mute(true)
         const success = await Promise.race([
-            resume ? session.call.unhold() : session.call.hold(),
+            resume ? call.unhold() : call.hold(),
             new Promise(resolve => { timeout = setTimeout(() => resolve(false), 8000) }),
         ])
         if (!success) throw new Error("Hold request failed")
-        if (session !== phone.session || session.ended) return false
+        if (session !== phone.session || session.ended || session.call !== call) return false
         syncHold(phone, session, !resume)
         return true
     } catch (error) {
-        if (phone.session === session && !session.ended && state.inCall) {
+        if (phone.session === session && session.call === call && !session.ended && state.inCall) {
             syncHold(phone, session, session.call.state === "held")
             phone.notifyHoldError()
         }

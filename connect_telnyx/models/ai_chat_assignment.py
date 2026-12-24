@@ -190,20 +190,26 @@ class ChatAssignment(models.Model):
         mine = self.search([('user_id', '=', self.env.uid)])
         mine._employee_access()
         result = []
+        failed = False
         # Fetch the active list once per profile. No transcript is read here.
         for profile, records in mine.sudo().grouped('profile_id').items():
-            if profile.company_id not in self.env.companies or profile.state != 'active':
+            if (profile.company_id not in self.env.companies or profile.state != 'active'
+                    or not profile.assistant_id.active):
                 continue
             current = profile.with_context({}, allowed_company_ids=[profile.company_id.id])
             by_sid = {r.conversation_sid: r for r in records}
             try:
                 chats = current.list_assistant_chats()
             except UserError:
-                raise UserError('An assigned chat could not be verified. Ask a Connect administrator.') from None
+                # A version awaiting review must not strand paused chats on other profiles.
+                failed = True
+                continue
             for chat in chats:
                 assignment = by_sid.get(chat['id'])
                 if assignment and assignment._matches_chat(current, chat):
                     result.append(dict(assignment._operator_view(chat), id=assignment.id))
+        if failed and not result:
+            raise UserError('An assigned chat could not be verified. Ask a Connect administrator.')
         return sorted(result, key=lambda row: row['updated'], reverse=True)
 
     def read_assistant_chat(self):

@@ -5,42 +5,100 @@ introduces SIP domains that host the user credentials.
 
 ## SIP Domains
 
-Manage domains under **Connect ▸ Twilio ▸ SIP Domains**. A SIP domain is required
-for SIP phone registration; the web phone works through the Twilio Voice SDK and
-does not strictly need a SIP domain, but a domain is the standard place to hold
-per-user credentials.
+Open **Connect → Twilio → SIP Domains**. Connect requires a domain and a
+unique alphanumeric username when you enable either the SIP phone or the
+browser phone. The browser phone uses the Voice SDK. Only SIP devices
+need a SIP registration password.
 
 | Field | Description |
 |-------|-------------|
 | **Subdomain** | Custom subdomain — `mycompany` becomes `mycompany.sip.twilio.com`. |
 | **Friendly name** | Human-readable label. |
-| **Application** | TwiML app that handles voice for the domain; auto-created if left empty. |
-| **SIP Registration** | Allow SIP phones to register against the domain. |
+| **Application** | Voice handler for the domain. New domains use **SIP Domain Calls** by default. |
 | **Delete Protection** | Guard against accidental deletion. |
 | **Edge domains** | Computed edge-specific SIP hostnames. |
 
-![New SIP domain form](images/domain-form.png)
+![Service desk SIP domain draft with the default application and edge hostnames](images/domain-form.png)
 
-*Creating a SIP domain — Connect provisions the Twilio domain, a credential list
-and per-user credentials automatically.*
+Save the domain as a local draft. For an existing domain enter its **SD**
+identifier and click **Link existing domain**. The account and hostname
+must match. REGISTER and INVITE must share exactly one credential list.
+Connect links matching enabled employees by username without changing
+passwords. Resolve inconsistent mappings in Twilio first.
 
-When you create a domain, Connect automatically:
+For a new domain, configure verified callbacks and enable **Allow routing
+changes in Twilio** under **Settings → Routing**. Use **Create in Twilio**
+to create the domain, a credential list and two mappings. No employee or
+regional route is created. If a step times out, inspect Twilio and finish
+any missing mappings before linking the result. Do not retry blindly.
+Use **Routing** to compare and publish later callback or regional changes.
 
-1. Creates the SIP domain on Twilio.
-2. Creates a credential list.
-3. Adds SIP credentials for every existing PBX user.
+Removing the local domain leaves the remote domain in place. **Retire in
+Twilio** is restricted to domains created by this version of Connect.
+Unassign employees, verify the list is empty and turn off deletion
+protection. The action removes both mappings and the domain. The empty
+list remains unless explicitly selected for cleanup in an account with
+no other SIP domain or trunk. Keep a record of the identifiers first.
 
-Existing Twilio domains and their credentials can be imported by name during
-sync rather than recreated.
+### Review SIP access
+
+On a linked **SIP Domain**, choose **Inspect lists and mappings** and click
+**Review SIP access**. Verify the employee credential list on both REGISTER
+and INVITE. The review also shows the account's credential lists and the IP
+lists associated with calls. No phone password is requested or displayed.
+
+To grant or remove calling access, select one secondary credential list (CL)
+or IP access list (AL) by SID. Check the effect on other applications,
+acknowledge it and review again. A new credential list allows its members
+to place calls. A change to IP ranges can prevent phones from connecting
+or broaden access. The primary list cannot be detached. To change only
+its display name, choose **Rename employee list**. Renaming a shared list
+affects other applications and can prevent its automatic cleanup later.
+
+Enable both **Allow routing changes in Twilio** and **Allow SIP list and
+mapping changes** in **Settings → Routing**, with webhook verification
+configured, to use **Apply SIP change**. The same administrator must confirm
+within 15 minutes. Check the result after confirmation. An unconfirmed
+outcome requires inspection in Twilio before attempting another change.
+
+Leave **Use direct domain mappings** off unless an existing deployment
+uses the older domain-level endpoints. Check their availability in that
+account first. A change uses one API path only. The compatibility option
+is cleared after application.
+
+### Manage SIP IP access lists
+
+In **Twilio → SIP IP access lists**, click **New**. Use **Find lists** and
+**Load from Twilio** with a specific AL identifier for an existing list.
+A load replaces your draft with the verified remote list and its members.
+For a new list, give it a name and a change reference. Choose **Review
+change**, inspect the scope and click **Apply to Twilio**. Publication
+uses the same settings and callback checks as SIP domain access.
+
+Add or edit one IPv4 host or CIDR range at a time. Use a network boundary
+such as 192.0.2.0/28. A single host uses /32. The review shows the address
+count and affected SIP domains and trunks. Check every consumer before
+confirming. An address change affects every associated endpoint.
+Read access to these resources in Twilio is needed to verify the impact.
+
+![An existing office network and a proposed backup gateway in a SIP IP access list](images/sip-access-list.png)
+
+*Check the proposed IP range and the list of affected resources before applying the change.*
+
+To stop using a list on a particular domain, remove the mapping on the
+domain. An attached list cannot lose its last entry. Only an empty,
+unattached list created by Connect can be deleted in Twilio. A local
+deletion has no remote effect. If a change is unconfirmed, check Twilio
+and reload the list. When creation timed out, identify the exact AL SID
+in Twilio. Never repeat a creation just because the name was not found.
 
 ## Per-user telephony setup
 
-Editing a PBX user, the Twilio integration adds these fields.
+Open **Connect → Users**, choose the employee and select **Twilio Phone**.
 
-![User Twilio Phone tab](images/user-twilio-tab.png)
+![Service Desk user with extension 101 and SIP enabled on the Twilio Phone tab](images/user-twilio-tab.png)
 
-*The **Twilio Phone** tab on a PBX user: SIP phone and web phone (Twilio Client),
-each with its own enable switch, ring priority and timeout.*
+*This user has a SIP phone. Set the priority and ring timeout for each enabled device. Mobile forwarding is optional.*
 
 ### Extension
 
@@ -76,15 +134,19 @@ identity (ADR-058).
 |-------|-------------|
 | **Username** | Alphanumeric PBX username, **unique**. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
 | **Domain** | SIP domain for this user (`connect.twilio.domain`). Same conditional requirement as Username. |
-| **Password** | SIP password. Auto-generated with a strong policy (12+ characters). |
+| **Password** | Use 12 or more characters, uppercase and lowercase letters and a digit. |
 | **SIP URI** (`connect_uri`) | Computed `username@subdomain.sip.twilio.com`, or the edge-specific host (`username@subdomain.sip.<edge>.twilio.com`) when the user's **Edge** is not Global Low-latency Roaming. |
 
-!!! info "Automatic credential management"
-    Creating a user with the SIP phone enabled (or enabling it later) automatically
-    creates the matching SIP **credential** on Twilio — and only the credential;
-    the extension is a separate, manual step (see [Extension](#extension) above).
-    Changing the password updates the credential on Twilio; deleting the user
-    removes it. Existing Twilio credentials are imported rather than duplicated.
+Enable SIP and save. For an existing username use **Link existing
+credential**. For a new credential enable **Auto-sync managed changes**
+in Twilio settings, then save an individual password. Saving a new password
+on a linked employee updates the credential in Twilio. This can affect any
+other phone sharing it. Connect retains only a mask.
+
+Use **Remove credential in Twilio** before deleting an employee with a
+Connect-created credential. Imported and legacy credentials stay in
+Twilio on local removal. Revoke them separately in Twilio during offboarding.
+Create the user's [extension](#extension) separately.
 
 ### Other per-user fields
 
@@ -100,6 +162,10 @@ Twilio Phone tab:
 | **Extension** (`twilio_exten`) | The user's internal extension — created manually with the **Twilio Extension** button, never automatically. |
 
 ## Using the web phone
+
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
 
 Open the phone with the handset button in the systray. The dot next to
 *Connect* in the header is green when the browser is registered with Twilio,
@@ -199,7 +265,26 @@ the grid tells you which number your outgoing calls present to the other end.
 
 The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
-users cannot register, verify those two credentials are set and correct.
+users cannot register, verify the Account SID and both key fields. During
+setup Odoo skips token generation until all three values are available.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.
+
+## Optional forwarding and SIP auto answer
+
+On the Connect user's **Twilio Phone** tab, enable **Mobile fallback**,
+enter an international number with its leading + and choose a ring
+timeout of 5–60 seconds (default 25). After the user's enabled SIP and
+browser devices, Connect tries this number once before user voicemail.
+The extra PSTN leg can incur charges. Use a short timeout to keep the
+mobile carrier's voicemail from picking up. This applies to direct user
+routing. Ring groups and queue fan-out keep their own routing.
+
+A user or default outgoing caller ID and verified webhooks are required.
+The route skips WhatsApp, a number already on the call and local Twilio
+numbers. Disable the option to remove the step.
+
+**SIP Auto Answer** requests automatic pickup on the operator's own SIP
+device for click-to-call. Enable only on a trusted handset with support
+for the X-AUTOANSWER header. Incoming calls ring normally.

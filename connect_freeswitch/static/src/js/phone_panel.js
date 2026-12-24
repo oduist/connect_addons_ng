@@ -2,13 +2,14 @@
 
 import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
+import { ConnectBrand } from "@connect/components/brand/brand";
 import { PhoneDialpad } from "./phone_systray";
 import { ParkingPanel } from "./parking_panel";
 
 
 export class PhonePanel extends Component {
     static template = "connect_freeswitch.PhonePanel";
-    static components = { PhoneDialpad, ParkingPanel };
+    static components = { PhoneDialpad, ParkingPanel, ConnectBrand };
     static props = {
         bus: Object,
         displayMode: String,

@@ -80,6 +80,20 @@ class TestTelnyxBriefing(TelnyxAssistantCommon):
         self.assistant.manager = self.other
         self.assertFalse(self.read(ref))
 
+    def test_employee_in_two_departments_can_read_either_offer(self):
+        groups = self.env['connect.telnyx.callflow'].create([
+            {'name': name, 'ring_users': [(6, 0, self.employee.ids)]}
+            for name in ('Sales', 'Support')])
+        self.assistant.write({'receptionist_mode': 'company', 'transfer_callflows': [(6, 0, groups.ids)]})
+        targets, _missing = self.assistant._transfer_targets(self.call)
+        self.assertCountEqual([row['name'] for row in targets], ['Sales', 'Support'])
+        self.signed._offer_telnyx_briefing(targets, 'brief-sid')
+        self.assertTrue(self.history())
+        for row in targets:
+            ref = row['to'].split('?X-Odoo-Brief=')[-1]
+            self.assertTrue(self.read(ref))
+            self.assertFalse(self.read(ref, self.other))
+
     def test_event_binding_and_terminal_cleanup(self):
         self.assertFalse(self.history())
         ref = self.offer()
@@ -96,6 +110,19 @@ class TestTelnyxBriefing(TelnyxAssistantCommon):
         self.assertFalse(self.call.telnyx_briefing_session)
         self.assertFalse(self.read(ref))
         self.assertFalse(self.history())
+
+    def test_failed_dial_keeps_briefing_until_caller_hangs_up(self):
+        root = self.call.channels
+        root.write({'status': 'in-progress', 'technical_direction': 'inbound'})
+        ref = self.offer()
+        self.assertTrue(self.history())
+        self.call._on_telnyx_call_status({
+            'CallSid': 'brief-failed', 'ParentCallSid': root.sid, 'Direction': 'outbound-dial',
+            'CallStatus': 'failed', 'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.assertTrue(self.read(ref))
+        self.call._on_telnyx_call_status({'CallSid': root.sid, 'CallStatus': 'completed'})
+        self.assertFalse(self.call.telnyx_briefing_data)
+        self.assertFalse(self.read(ref))
 
     def test_privacy_and_verification_gates(self):
         xml = ElementTree.fromstring(self.assistant.render({'CallSid': 'brief-sid'}))

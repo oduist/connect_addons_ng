@@ -3,6 +3,7 @@
 (ADR-036)."""
 from unittest.mock import MagicMock, patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import VonageTestCommon
@@ -26,6 +27,28 @@ def inbound_message(message_uuid='msg-in-1', from_='15550002222',
 
 @tagged('at_install', '-post_install')
 class TestVonageMessage(VonageTestCommon):
+
+    def test_retry_checks_original_provider_before_dispatch(self):
+        message = self.env['connect.message'].sudo().create({
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'status': 'failed', 'message_type': 'sms', 'body': 'Test',
+            'sender_user': self.env.user.id,
+        }).with_user(self.env.user)
+        with patch.object(type(message), 'send') as send:
+            with patch.object(type(message), '_check_retry_provider',
+                              side_effect=ValidationError('Original provider')) as guard:
+                with self.assertRaisesRegex(ValidationError, 'Original provider'):
+                    message.action_retry()
+                guard.assert_called_once_with('vonage')
+                send.assert_not_called()
+            with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                              return_value='another-provider'):
+                message.action_retry()
+                send.assert_not_called()
+            message.action_retry()
+            send.assert_called_once_with(
+                recipient='+15550002222', body='Test', res_id=None, res_model=None,
+                outgoing_callerid='+15550001111')
 
     def test_send_sms(self):
         response = MagicMock()
@@ -68,12 +91,15 @@ class TestVonageMessage(VonageTestCommon):
             self.skipTest('Requires Twilio and Vonage together')
         user = self.env.user.connect_user
         user.write({'originate_provider': 'twilio', 'message_provider': 'twilio'})
-        # Stop at the Twilio SDK boundary, before any network call.
+        # Stub the selected adapter before the network boundary on both
+        # versions of the Twilio delivery pipeline.
+        messages = self.env['connect.message']
+        delivery = '_twilio_send' if hasattr(messages, '_twilio_send') else 'client_send'
         for model, method, action in (
             (self.settings, 'get_client',
              lambda: self.settings.originate_call('+15550002222')),
-            (self.env['connect.message'], 'client_send',
-             lambda: self.env['connect.message'].send(
+            (messages, delivery,
+             lambda: messages.send(
                  '+15550002222', 'Twilio route', outgoing_callerid='+15550001111')),
         ):
             with patch.object(

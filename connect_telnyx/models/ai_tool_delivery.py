@@ -1,5 +1,6 @@
 """Verify the voice leg before dispatch and suppress duplicate local notes."""
 from odoo import api, fields, models, tools
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.exceptions import AccessError, ValidationError
 
 from .flow_graph import E164
@@ -26,6 +27,11 @@ class Assistant(models.Model):
                 or not leg.call or leg.call.telnyx_ai_assistant != self
                 or leg.call._telnyx_ai_closed()
                 or not self._messaging_call_allowed(leg.call)):
+            return calls
+        # A completed Dial still proves an answer even if the SIP endpoint
+        # could not be mapped to an employee. The root can hang up later.
+        if leg.call.direction == 'incoming' and (leg.call.answered_user or leg.call.channels.filtered(
+                lambda child: child.parent_channel and child.status in ('in-progress', 'completed'))):
             return calls
         return leg.call
 
@@ -58,6 +64,18 @@ class Call(models.Model):
 
     telnyx_ai_note_keys = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
     telnyx_ai_ended_at = fields.Datetime(copy=False, readonly=True, groups='base.group_no_one')
+
+    def _telnyx_ai_line_active(self):
+        """A failed Dial can determine the aggregate status while the caller continues with AI."""
+        self.ensure_one()
+        if self.status not in CALL_END_STATUSES:
+            return True
+        if self.status == 'completed' or not self.telnyx_call_sid or self.answered_user:
+            return False
+        root = self.channels.filtered(lambda leg: leg.sid == self.telnyx_call_sid)
+        return bool(len(root) == 1 and not root.parent_channel and not root.parent_sid
+                    and root.status in ('initiated', 'ringing', 'in-progress')
+                    and self.channels.filtered(lambda leg: leg.parent_channel == root and leg.status == self.status))
 
     def _telnyx_ai_closed(self):
         # A redirect can replace the assistant without ending the customer

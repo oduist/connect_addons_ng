@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
+from twilio.rest import Client
+
+from .common import response
 
 
 @tagged('at_install', '-post_install')
@@ -25,7 +29,8 @@ class TestTwilioRecordingControls(TransactionCase):
                 'client_enabled': False,
             })
         cls.Settings = cls.env['connect.settings']
-        cls.Settings.set_param('api_url', 'https://odoo.example.com/')
+        set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
+        cls.Settings.invalidate_model(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 
     def _channel(self, sid='CAREC1', status='in-progress'):
@@ -99,6 +104,65 @@ class TestTwilioRecordingControls(TransactionCase):
             'parent_channel': parent.id,
         })
         return child
+
+    def test_sdk_creates_finds_and_stops_the_same_recording(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        channel = self._channel('CA' + '7' * 32)
+        channel.twilio_account_sid = account
+        active = {'sid': 'RE' + '3' * 32, 'account_sid': account, 'call_sid': channel.sid,
+                  'status': 'in-progress'}
+        client = Client(account, 'fixture')
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        payload = {'provider': 'twilio', 'channel_sid': channel.sid}
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', side_effect=[
+                    response(active, 201), response({'recordings': [active]}),
+                    response(dict(active, status='stopped'))]) as http:
+            for _ in range(2):
+                self.assertEqual(user.start_softphone_recording(payload)['state'], 'on')
+            self.assertEqual(user.stop_softphone_recording(payload)['state'], 'off')
+        start, find, stop = http.call_args_list
+        root = 'https://api.twilio.com/2010-04-01/Accounts/%s/Calls/%s/Recordings' % (account, channel.sid)
+        self.assertEqual(start.args, ('POST', root + '.json'))
+        self.assertEqual(start.kwargs['data']['RecordingChannels'], 'dual')
+        self.assertEqual(start.kwargs['data']['RecordingStatusCallbackEvent'], ['completed', 'absent'])
+        self.assertEqual(find.args, ('GET', root + '.json'))
+        self.assertEqual(stop.args, ('POST', root + '/' + active['sid'] + '.json'))
+        self.assertEqual(stop.kwargs['data']['Status'], 'stopped')
+
+    def test_no_remote_action_after_an_account_switch(self):
+        self.Settings.set_param('account_sid', 'AC' + '1' * 32)
+        channel = self._channel('CA' + '3' * 32)
+        channel.twilio_account_sid = 'AC' + '2' * 32
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        with patch.object(type(self.Settings), 'get_client') as get:
+            for action in (user.start_softphone_recording, user.stop_softphone_recording,
+                           user.get_softphone_recording_state, user.forward_softphone_call):
+                with self.assertRaises(AccessError):
+                    action({'provider': 'twilio', 'channel_sid': channel.sid, 'number': '100'})
+            get.assert_not_called()
+
+    def test_failed_or_mismatched_lookup_cannot_stop_another_recording(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        channel = self._channel('CA' + '7' * 32)
+        channel.twilio_account_sid = account
+        active = {'sid': 'RE' + '3' * 32, 'account_sid': account,
+                  'call_sid': channel.sid, 'status': 'in-progress'}
+        client = Client(account, 'fixture')
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        for reply in (response({'recordings': [active, dict(active, sid='RE' + '4' * 32)]}),
+                      response({'recordings': [dict(active, account_sid='AC' + '9' * 32)]}),
+                      response({'recordings': [dict(active, call_sid='CA' + '1' * 32)]}),
+                      response({'message': 'sensitive data', 'code': 20429}, 429)):
+            with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                    patch.object(client.http_client, 'request', return_value=reply) as http, \
+                    self.assertRaises(UserError) as error:
+                user.stop_softphone_recording({'provider': 'twilio', 'channel_sid': channel.sid})
+            self.assertNotIn('sensitive', str(error.exception))
+            http.assert_called_once()
+            self.assertEqual(http.call_args.args[0], 'GET')
 
     def test_start_recording_creates_twilio_recording(self):
         channel = self._channel()
@@ -227,6 +291,22 @@ class TestTwilioRecordingControls(TransactionCase):
         recordings.assert_called_with('RESTOPFLOW')
         recordings.return_value.update.assert_called_with(status='stopped')
 
+    def test_recording_parent_requires_its_own_access_and_account(self):
+        parent = self._channel('CAFOREIGN')
+        child = self._link_parent(self._channel('CALOCAL'), parent)
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        payload = {'provider': 'twilio', 'channel_sid': child.sid}
+        with patch.object(type(self.Settings), 'get_client') as get:
+            parent.twilio_account_sid = 'AC' + '0' * 32
+            with self.assertRaises(AccessError):
+                user.stop_softphone_recording(payload)
+            parent.twilio_account_sid = False
+            parent.caller_user = self.other_user
+            parent.call.caller_user = self.other_user
+            with self.assertRaises(AccessError):
+                user.stop_softphone_recording(payload)
+            get.return_value.calls.assert_not_called()
+
     def test_recording_state_stays_off_when_twilio_is_unreachable(self):
         channel = self._channel('CARECNOAUTO')
         client = MagicMock()
@@ -257,3 +337,71 @@ class TestTwilioRecordingControls(TransactionCase):
                     'provider': 'twilio',
                     'channel_sid': channel.sid,
                 })
+
+    def _audio(self):
+        account = 'AC' + '1' * 32
+        self.Settings.set_param('account_sid', account)
+        channel = self._channel('CA' + 'a' * 32, 'completed')
+        channel.twilio_account_sid = account
+        sid = 'RE' + 'b' * 32
+        url = 'https://api.twilio.com/2010-04-01/Accounts/%s/Recordings/%s' % (account, sid)
+        row = dict(account_sid=account, sid=sid, call_sid=channel.sid, source='DialVerb',
+                   media_url=url, duration='51', status='completed')
+        form = dict(AccountSid=account, CallSid=channel.sid, RecordingSid=sid, RecordingStatus='completed',
+                    RecordingUrl='https://invalid.example/untrusted', RecordingDuration='99')
+        return Client(account, 'fixture'), channel, row, form
+
+    def test_recording_and_voicemail_callbacks_are_private(self):
+        records = self.env['connect.recording'].with_user(self.owner_user).sudo()
+        calls = self.env['connect.call'].with_user(self.owner_user).sudo()
+        with patch.object(type(self.Settings), 'get_client') as get:
+            with self.assertRaises(AccessError):
+                records.on_recording_status({})
+            with self.assertRaises(AccessError):
+                calls.on_vm_recording_status({})
+            with self.assertRaises(AccessError):
+                records.sync()
+            get.assert_not_called()
+
+    def test_recording_parent_duplicate_and_admin_refresh(self):
+        client, channel, row, form = self._audio()
+        child = self._link_parent(self._channel('CA' + 'c' * 32), channel)
+        child.write({'twilio_account_sid': row['account_sid'], 'call': channel.call.id})
+        form['CallSid'] = child.sid
+        records = self.env['connect.recording']
+        webhook = records.with_user(self.env.ref('connect.user_connect_webhook'))
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', return_value=response(row)) as http:
+            for _ in range(2):
+                self.assertTrue(webhook.on_recording_status(form))
+            self.assertEqual(http.call_count, 1)
+            rec = records.search([('sid', '=', row['sid'])])
+            self.assertEqual(rec.channel, channel)
+            self.assertEqual(rec.call, channel.call)
+            self.assertEqual(rec.duration, 51)
+            self.assertEqual(rec.media_url, row['media_url'])
+            self.assertEqual(rec.twilio_account_sid, row['account_sid'])
+            rec.sync()
+            self.assertEqual(http.call_count, 2)
+            self.Settings.set_param('account_sid', 'AC' + 'e' * 32)
+            with self.assertRaises(UserError):
+                rec.sync()
+            self.assertEqual(http.call_count, 2)
+
+    def test_reject_other_audio_before_creating_a_record(self):
+        client, channel, row, form = self._audio()
+        records = self.env['connect.recording'].with_user(self.env.ref('connect.user_connect_webhook'))
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request') as http:
+            for bad in [dict(AccountSid='ACother'), dict(RecordingSid='RE../../'),
+                        dict(RecordingStatus='invalid'), dict(RecordingStatus='in-progress')]:
+                self.assertFalse(records.on_recording_status(dict(form, **bad)))
+            http.assert_not_called()
+            for bad in [dict(account_sid='ACother'), dict(call_sid='CAother'), dict(sid='REother'),
+                        dict(status='processing'), dict(conference_sid='CF' + 'f' * 32),
+                        dict(media_url='https://api.twilio.com@untrusted.example/file')]:
+                http.return_value = response(dict(row, **bad))
+                with self.assertRaises(UserError):
+                    records.on_recording_status(form)
+            self.assertFalse(records.sudo().search([('sid', '=', row['sid'])]))
+            self.assertFalse(channel.call.voicemail_url)

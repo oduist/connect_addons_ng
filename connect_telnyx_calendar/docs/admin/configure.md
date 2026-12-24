@@ -19,15 +19,30 @@ need access to the lead and its non-private source recording.
    confirm the date, local time, time zone and service with each caller.
    Use a dedicated test assistant and fictional details for your first test.
 
+Keep the working hours shared or assigned to the appointment company.
+Changing the schedule to another company’s working hours blocks staff
+moves and pending SMS reminders for existing appointments. Archiving the
+original Connect employee or booking company also blocks moves, even
+when the organizer still has an active Odoo account. An authorized user
+can still cancel a future appointment.
+For an active company, the same enabled assistant can also take a
+confirmed cancellation after the employee is archived or the working
+calendar changes. The caller number, reference and route must still match.
+
 The assistant offers up to five starts per search, at 15-minute steps in
 the schedule's time zone, up to 60 days ahead. Working hours, public
 holidays and special days come from Connect. Busy Odoo Calendar meetings
 of the organizer or attendee also block time. Calendar entries marked
-**Available** leave time open.
+**Available** leave time open. Declining an invitation from another
+organizer frees the employee's time. Pending and tentative invitations
+still block it.
 
 Split an overnight shift into adjacent windows ending at midnight and
 starting at midnight. A visit can span that boundary. During a spring
-clock change, the assistant skips nonexistent local times. In autumn it
+clock change, the assistant skips nonexistent local times. If a special
+opening starts or ends in the skipped hour, that boundary falls at the
+first valid minute after the jump. A shift entirely within the skipped
+hour offers no appointments. In autumn it
 can offer both occurrences of a repeated local time. Each has a different
 UTC offset. Refresh the assistant instructions to have it confirm whether
 the caller means before or after the change, even if only one is free.
@@ -47,7 +62,10 @@ Forward the original Telnyx signature, timestamp, call ID and assistant
 token through your proxy. Connect checks these before changing the calendar.
 The assistant requires a matched incoming call routed to the configured
 company. A caller gets one appointment per call and an eight-digit
-reference. Later changes require the same assistant, company, calling
+reference. An unanswered employee call can hand off to the assistant
+while the original incoming line remains active. A failed employee
+connection or an old call ID cannot manage appointments.
+Later changes require the same assistant, company, calling
 number and reference. Refer callers without these details to a human.
 The reference helps locate the request. Do not rely on caller ID for
 high-assurance identity verification.
@@ -76,7 +94,9 @@ It omits the service, booking code, employee and notes.
 A one-minute job checks the calendar event, sender, company, profile,
 permission and current number status again before sending. A changed
 configuration, a STOP, a late job (over ten minutes) or a past appointment
-prevents dispatch. If the result is uncertain, filter **Appointments** by
+prevents dispatch. A delayed STOP for the original profile cancels its
+pending reminder even if the number has moved to another profile. The
+appointment stays booked. If the result is uncertain, filter **Appointments** by
 **Check SMS**. This filter narrows the selected appointment states.
 Clear the default **Confirmed** filter to include completed or canceled
 appointments. Verify the provider log before following up. No automatic
@@ -84,13 +104,30 @@ retry is attempted. Delivery confirmation requires a signed message webhook.
 The message ID and any reported addresses, profile and channel must agree
 with the booking. **Delivery unconfirmed** appears under **Check SMS** until
 the carrier reports a definitive outcome. The scheduled job will not
-repeat that reminder.
+repeat that reminder. A delivery or uncertainty report that also lists
+message or recipient errors leaves the previous status in place until
+a consistent report arrives. An expired message counts as **Failed**.
 
 After an interruption in webhook delivery, choose **Recover opt-outs** on
 the SMS profile. An effective block withdraws the reminder and keeps the
 appointment. A later opt-in cannot restart the withdrawn reminder.
 
 The SMS profile must allow unmasked incoming numbers so that STOP can
-cancel future reminders. Resolve pending or uncertain reminders before
-switching on carrier-level webhook masking. Masking only the Odoo message
+cancel future reminders. Resolve pending reminders and those marked
+**Check in Telnyx** or **Delivery unconfirmed** before switching on
+carrier-level webhook masking. Archived employees and companies cannot
+receive bookings or send pending reminders. Masking only the Odoo message
 history is compatible with appointment reminders.
+
+## Change the Telnyx account
+
+**Change Account** cannot reset the Telnyx setup while any company in
+this database has appointments. Completed and canceled visits also need
+their original assistant. Archiving the assistant keeps this history.
+You can still replace credentials for the same account when the wizard
+does not require a reset.
+
+Without appointments, a confirmed reset clears reminder sender links
+on active and archived assistants before removing the old local numbers.
+This step makes no changes to the old Telnyx account. Configure reminders
+again on the new assistant after the switch.

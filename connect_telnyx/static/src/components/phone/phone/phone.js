@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {contactNumber, microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
@@ -56,7 +57,7 @@ export class Phone extends Component {
         token_data: Object
     }
 
-    static components = {Calls, Contacts, Favorites}
+    static components = {ConnectBrand, Calls, Contacts, Favorites}
 
     constructor() {
         super(...arguments)
@@ -88,7 +89,6 @@ export class Phone extends Component {
             accepted: 'accepted',
             ended: 'ended'
         }
-        this.title = 'Connect Phone'
         this.state = useState({
             briefing: null,
             remote: null, remoteElapsed: "", controlledBy: "",
@@ -186,6 +186,20 @@ export class Phone extends Component {
         return this.lines.active
     }
 
+    // SDK and peer updates can replace either party before Owl patches the buttons.
+    get guardLineAction() {
+        const active = this.session
+        const other = this.lines.other
+        const remote = this.state.remote
+        return event => {
+            if (active !== this.session || other !== this.lines.other ||
+                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
+                event.preventDefault()
+                event.stopPropagation()
+            }
+        }
+    }
+
     setup() {
         super.setup()
         this.orm = useService('orm')
@@ -197,7 +211,7 @@ export class Phone extends Component {
         const refreshAssistance = () => {
             for (const line of this.lines.lines.values()) checkSupervision(this, line)
         }
-        notices.subscribe("connect_telnyx.supervision", refreshAssistance)
+        onMounted(() => notices.subscribe("connect_telnyx.supervision", refreshAssistance))
         useExternalListener(document, "visibilitychange", () => {
             if (!document.hidden) refreshAssistance()
         })
@@ -230,7 +244,7 @@ export class Phone extends Component {
         }
 
         this.searchContacts = useDebounced((searchQuery) => {
-            if (!this.state.inCall && this.state.phoneNumber === searchQuery) {
+            if (!this.state.inCall && this.state.isContactList && this.state.phoneNumber === searchQuery) {
                 this.bus.trigger('busContactSearchQuery', {searchQuery, country: this.state.country})
             }
         }, 220)
@@ -271,23 +285,18 @@ export class Phone extends Component {
                     this._health("error", _t("Unable to load the phone software. Check the network and reload."))
                 }
             }
-
-            this.bus.addEventListener('busTelnyxCard', ({detail}) => this._showNumberCard(detail.number, detail.partner))
-            this.bus.addEventListener('busTelnyxNormalized', ({detail}) => {
-                if (detail.query === this.state.phoneNumber && detail.country === this.state.country) {
-                    this.state.normalized = detail.number || ''
-                }
-            })
-            // EVENTS
-            this.bus.addEventListener('busPhoneMakeCall', ({detail}) => this.prepareCall(detail))
-
-            this.bus.addEventListener('busPhoneMakeForward', ({detail}) => this._busPhoneMakeForward(detail))
-
-            this.bus.addEventListener('busPhoneToggleDisplay', ({detail}) => this._busPhoneToggleDisplay(detail))
-
-            this.bus.addEventListener('busPhoneHangUp', ({detail}) => this._busPhoneHangUp(detail))
-
         })
+
+        useExternalListener(this.bus, 'busTelnyxCard', ({detail}) => this._showNumberCard(detail.number, detail.partner))
+        useExternalListener(this.bus, 'busTelnyxNormalized', ({detail}) => {
+            if (detail.query === this.state.phoneNumber && detail.country === this.state.country) {
+                this.state.normalized = detail.number || ''
+            }
+        })
+        useExternalListener(this.bus, 'busPhoneMakeCall', ({detail}) => this.prepareCall(detail))
+        useExternalListener(this.bus, 'busPhoneMakeForward', ({detail}) => this._busPhoneMakeForward(detail))
+        useExternalListener(this.bus, 'busPhoneToggleDisplay', ({detail}) => this._busPhoneToggleDisplay(detail))
+        useExternalListener(this.bus, 'busPhoneHangUp', ({detail}) => this._busPhoneHangUp(detail))
 
         onMounted(() => {
             startPhoneTabs(this)
@@ -298,39 +307,41 @@ export class Phone extends Component {
             const self = this
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest("button")) return
                 self.isDown = true
                 self.offset = [
                     phoneRoot.offsetLeft - e.clientX,
                     phoneRoot.offsetTop - e.clientY
                 ]
             }, true)
-
-            document.addEventListener("mouseup", function () {
-                self.isDown = false
-            }, true)
-
-            document.addEventListener("mousemove", function (event) {
-                if (self.isDown) {
-                    event.preventDefault()
-                    self.mousePosition = {
-                        x: event.clientX,
-                        y: event.clientY
-                    }
-                    const px = self.mousePosition.x + self.offset[0]
-                    const py = self.mousePosition.y + self.offset[1]
-                    const cx = document.documentElement.clientWidth
-                    const cy = document.documentElement.clientHeight
-
-                    let left = px < 10 ? 0 : px
-                    left = Math.max(0, Math.min(left, cx - phoneRoot.offsetWidth))
-                    let top = py < 10 ? 0 : py
-                    top = Math.max(0, Math.min(top, cy - phoneRoot.offsetHeight))
-
-                    phoneRoot.style.left = left + "px"
-                    phoneRoot.style.top = top + "px"
-                }
-            }, true)
         })
+
+        useExternalListener(document, "mouseup", () => {
+            this.isDown = false
+        }, true)
+
+        useExternalListener(document, "mousemove", event => {
+            const phoneRoot = this.phoneRoot.el
+            if (this.isDown) {
+                event.preventDefault()
+                this.mousePosition = {
+                    x: event.clientX,
+                    y: event.clientY
+                }
+                const px = this.mousePosition.x + this.offset[0]
+                const py = this.mousePosition.y + this.offset[1]
+                const cx = document.documentElement.clientWidth
+                const cy = document.documentElement.clientHeight
+
+                let left = px < 10 ? 0 : px
+                left = Math.max(0, Math.min(left, cx - phoneRoot.offsetWidth))
+                let top = py < 10 ? 0 : py
+                top = Math.max(0, Math.min(top, cy - phoneRoot.offsetHeight))
+
+                phoneRoot.style.left = left + "px"
+                phoneRoot.style.top = top + "px"
+            }
+        }, true)
     }
 
     get canShowCaptions() {
@@ -360,10 +371,13 @@ export class Phone extends Component {
         this.mini.close()
         this.desktopAlert?.close()
         this.peers?.close()
+        this.state.health.retrying = false
         const client = this.userAgent
         this.userAgent = null
         this.sipRegistered = false
-        for (const line of [...this.lines.lines.values()]) this._disconnect(line)
+        // Removing the active line first would resume the held microphone during teardown.
+        this._disconnect(this.lines.other)
+        this._disconnect(this.session)
         Promise.resolve(client?.disconnect()).catch(() => {})
         this.token = null
     }
@@ -382,7 +396,7 @@ export class Phone extends Component {
         if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending ||
             this.state.forwardPending || this.state.switchPending || this.lines.other) return
         const sid = session.call.telnyxIDs?.telnyxCallControlId
-        if (!sid || session.call.direction !== 'inbound' || !phoneNumber) {
+        if (!sid || !session.incoming || !phoneNumber) {
             this.notifyError(_t("Select an employee extension during an incoming call."))
             return
         }
@@ -405,6 +419,19 @@ export class Phone extends Component {
         }
     }
 
+    async _longDestination(number) {
+        if (this.practice) return number
+        // A PBX extension may have as many digits as an international number.
+        // Resolve it before passing the destination to the tab with audio.
+        try {
+            const internal = await this.orm.searchCount("connect.telnyx.exten", [["number", "=", number]])
+            return internal ? number : "+" + number
+        } catch {
+            this.notifyError(_t("Could not check the extension. Try again."))
+            return null
+        }
+    }
+
     async prepareCall(props) {
         if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
@@ -413,21 +440,41 @@ export class Phone extends Component {
             const displayed = this.state.isDisplay
             try {
                 const methods = await this.orm.call('connect.user', 'telnyx_call_methods')
-                if (this.session) return
+                if (this.session || this.state.remote) return
                 this.state.isDisplay = false
                 const method = await chooseCallingDevice(this.dialog, props.phone, methods)
-                if (!method || this.session) return
+                if (!method || this.session || this.state.remote) return
                 if (method.id !== 'client') {
+                    // The shared dispatcher may route callbacks to a different provider.
+                    const available = await this.orm.call('connect.user', 'telnyx_call_methods', [true])
+                    if (this.session || this.state.remote) return
+                    if (!available.some(device => device.id === method.id)) {
+                        this.notifyError(_t("Check the selected phone and choose Telnyx as your click-to-call provider."))
+                        return
+                    }
                     await this.orm.call('connect.settings', 'originate_call', [
                         props.phone, props.model || false, props.resId || false,
                     ], {telnyx_method: method.id})
                     this.notification.add(_t("Answer %s to connect the call.", method.name), {type: 'info'})
                     return
                 }
+            } catch (error) {
+                this.notifyError(error.data?.message || _t("Could not confirm the call. Check your phone before retrying."))
+                return
             } finally {
                 this.choosingDevice = false
-                if (!this.session) this.state.isDisplay = displayed
+                if (!this.session && !this.state.remote) this.state.isDisplay = displayed
             }
+        }
+        const digits = String(props.phone).replace(/[().\s-]/g, "")
+        if (/^[0-9]{9,}$/.test(digits)) {
+            const {phoneNumber, country} = this.state
+            this.choosingDevice = true
+            const phone = await this._longDestination(digits)
+            this.choosingDevice = false
+            if (!phone || this.session || this.state.remote || this.state.switchPending || this.state.handoff ||
+                phoneNumber !== this.state.phoneNumber || country !== this.state.country) return
+            props = {...props, phone}
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
@@ -518,17 +565,32 @@ export class Phone extends Component {
         if (!force && now - this.lastTokenRefresh < 10000) {
             return
         }
+        // A page restored from the back-forward cache has a new PhoneTabs instance.
+        const peers = this.peers
         this.lastTokenRefresh = now
         this.state.health.retrying = true
         try {
+            // Another tab can change the Odoo login while this tab still owns the old lock.
+            const {scope} = await this.orm.call('connect.user', 'telnyx_phone_context')
+            if (this.session || this.peers !== peers || !peers.owner) return
+            if (!scope || scope !== this.props.token_data.scope) {
+                const old = this.userAgent
+                this.userAgent = null
+                this.sipRegistered = false
+                this.token = null
+                this._health("error", _t("The phone account changed. Reload this tab before calling."))
+                await old?.disconnect()
+                return
+            }
             const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
-            if (this.session || !this.peers?.owner) return
+            if (this.session || this.peers !== peers || !peers.owner) return
             if (!token) {
                 this._health("error", error || _t("The web phone is disabled. Reload after checking your settings."))
                 return
             }
             this.token = token
             this.sipDomain = sip_domain
+            this.sipRegistered = false
             if (this.userAgent) {
                 const old = this.userAgent
                 this.userAgent = null
@@ -536,12 +598,13 @@ export class Phone extends Component {
                     await old.disconnect()
                 } catch { /* The socket may already be closed. */ }
             }
-            this.sipRegistered = false
+            if (this.peers !== peers || !peers.owner) return
             this.initUserAgent()
         } catch {
+            if (this.peers !== peers || !peers.owner) return
             this._health("error", _t("Could not reach Odoo. Check your connection and retry."))
         } finally {
-            this.state.health.retrying = false
+            if (this.peers === peers) this.state.health.retrying = false
         }
     }
 
@@ -702,6 +765,7 @@ export class Phone extends Component {
             if (call.state === 'ringing' && call.direction === 'inbound') this._handleIncoming(call)
             return
         }
+        if (line.call !== call && !line.bindRecovery(call)) return
         switch (call.state) {
             case 'held':
                 syncHold(this, line, true)
@@ -727,7 +791,7 @@ export class Phone extends Component {
                 break
             case 'hangup':
             case 'destroy':
-                if (!line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
+                if (!this.practice && !line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
                 this._finishLine(line)
                 break
         }
@@ -793,7 +857,11 @@ export class Phone extends Component {
         }
         const survivor = this.lines.other
         if (survivor && this._activate(survivor)) {
-            if (survivor.accepted && survivor.held && !this.state.handoff) toggleHold(this)
+            if (survivor.accepted && !this.state.handoff) {
+                if (survivor.held) toggleHold(this)
+                // A background resume keeps the microphone muted until selection.
+                else syncHold(this, survivor, false)
+            }
             return
         }
         this.state.phone_status = this.status.ended
@@ -835,14 +903,18 @@ export class Phone extends Component {
         this.state.secondNumber = query
         this.state.choices = []
         if (!query || !this.state.showSecondDial) return
-        const [employees, contacts] = await Promise.all([
-            this.orm.call('connect.user', 'telnyx_transfer_directory', [query]),
-            this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]),
-        ])
-        if (query === this.state.secondNumber && this.state.showSecondDial) {
+        const current = () => query === this.state.secondNumber && this.state.showSecondDial
+        try {
+            const [employees, contacts] = await Promise.all([
+                this.orm.call('connect.user', 'telnyx_transfer_directory', [query]),
+                this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]),
+            ])
+            if (!current()) return
             this.state.choices = employees.concat(contacts.map(c => ({
                 id: 'p' + c.id, name: c.name, exten_number: c.phone_sanitized,
             }))).slice(0, 3)
+        } catch {
+            if (current()) this.notification.add(_t("Directory unavailable. Enter a number or try again."), {type: 'warning'})
         }
     }
 
@@ -888,12 +960,15 @@ export class Phone extends Component {
     }
 
     _dialSecond(number) {
-        const phone = String(number || this.state.secondNumber).replace(/[() -]/g, '')
+        const query = this.state.secondNumber
+        const current = () => this.state.showSecondDial && query === this.state.secondNumber
+        const phone = String(number || query).replace(/[() -]/g, '')
         if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,15})$/.test(phone) || this.lines.other) {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
         }
         return withHeldLine(this, async () => {
+            if (!current()) return
             const first = this.session
             let code = false
             if (first?.incoming && first.sid) {
@@ -905,8 +980,9 @@ export class Phone extends Component {
                     return
                 }
             }
-            if (first.ended || this.session !== first || !first.held || this.lines.other) return
-            this.makeCall({phone, code})
+            const destination = !code && /^[0-9]{9,}$/.test(phone) ? await this._longDestination(phone) : phone
+            if (!destination || !current() || first.ended || this.session !== first || !first.held || this.lines.other) return
+            this.makeCall({phone: destination, code})
             if (code && this.session && first !== this.session) {
                 this.consultation = {first, second: this.session, payload: {code, channel_sid: first.sid}}
                 this._showLines()
@@ -1067,8 +1143,7 @@ export class Phone extends Component {
             this.notification.add(_t("Phone is not registered. Open Phone checks to reconnect."), {type: "warning"})
             return
         }
-        let phone = String(props.phone)
-        if (/^[0-9]{9,}$/.test(phone)) phone = '+' + phone
+        const phone = String(props.phone)
         const route = props.code || phone
         const destination = this.sipDomain && !route.startsWith('sip:')
             ? 'sip:' + route + '@' + this.sipDomain : route
@@ -1123,6 +1198,9 @@ export class Phone extends Component {
         this.state.inIncoming = false
         this.state.isKeypad = this.lastActiveTab === this.tabs.phone
         this.state.isContacts = this.lastActiveTab === this.tabs.contacts
+        if (this.state.isContacts) {
+            this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true, restore: true})
+        }
         this.state.isFavorites = this.lastActiveTab === this.tabs.favorites
         this.state.isCalls = this.lastActiveTab === this.tabs.calls
         this.state.isTransfer = false
@@ -1256,12 +1334,18 @@ export class Phone extends Component {
 
     async _showNumberCard(number, partner = false, country = '') {
         if (!number || String(number).startsWith('*')) return
+        const line = this.session
+        const other = this.lines.other
+        const request = this.cardRequest = Symbol()
+        const remote = this.state.remote?.id
+        const current = () => this.session === line && this.lines.other === other && this.state.remote?.id === remote
         const card = await this.orm.call('connect.user', 'telnyx_number_card', [number, partner, country])
+        if (this.cardRequest !== request || !current()) return
         const displayed = this.state.isDisplay
         this.state.isDisplay = false
         this.dialog.add(NumberCard, {card, busy: Boolean(this.session),
             call: phone => this.prepareCall({phone}),
-        }, {onClose: () => { if (!this.state.inIncoming) this.state.isDisplay = displayed }})
+        }, {onClose: () => { if (current()) this.state.isDisplay = displayed }})
     }
 
     _countryChanged(event) {
@@ -1284,12 +1368,12 @@ export class Phone extends Component {
     }
 
     async _callWithVoiceCheck() {
-        const input = this.state.phoneNumber
+        const {phoneNumber: input, country} = this.state
         if (!this.canCheckVoice || !input || this.state.pendingNumber) return
         this.state.pendingNumber = true
         try {
-            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, this.state.country])
-            if (!this.canCheckVoice || input !== this.state.phoneNumber) return
+            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, country])
+            if (!this.canCheckVoice || input !== this.state.phoneNumber || country !== this.state.country) return
             if (!/^\+[1-9]\d{6,14}$/.test(number)) {
                 this.notification.add(_t("Use an external number with a country code."), {type: "warning"})
                 return
@@ -1298,7 +1382,7 @@ export class Phone extends Component {
                 title: _t("Call %s with a voice check?", number),
                 body: _t("Confirm you have permission for Telnyx to analyze the other person's speech. Charges may apply. The call continues even if the check is unavailable. The result cannot confirm identity."),
                 confirmLabel: _t("I have permission, call"),
-                confirm: () => this._confirmVoiceCheck(input, number),
+                confirm: () => this._confirmVoiceCheck(input, number, country),
             })
         } catch (error) {
             this.notification.add(error.data?.message || _t("Check the number and try again."), {type: "warning"})
@@ -1307,12 +1391,13 @@ export class Phone extends Component {
         }
     }
 
-    async _confirmVoiceCheck(input, number) {
-        if (!this.canCheckVoice || input !== this.state.phoneNumber || this.state.pendingNumber) return
+    async _confirmVoiceCheck(input, number, country) {
+        const current = () => this.canCheckVoice && input === this.state.phoneNumber && country === this.state.country
+        if (!current() || this.state.pendingNumber) return
         this.state.pendingNumber = true
         try {
             const voiceTicket = await this.orm.call("connect.user", "telnyx_request_voice_check", [number, true])
-            if (!voiceTicket || !this.canCheckVoice || input !== this.state.phoneNumber) return
+            if (!voiceTicket || !current()) return
             this.state.isContactList = false
             this.state.isDisplayLastState = this.state.isDisplay
             this.state.callPhoneNumber = number
@@ -1327,7 +1412,7 @@ export class Phone extends Component {
     }
 
     async _dialInput(choose) {
-        const input = this.state.phoneNumber
+        const {phoneNumber: input, country} = this.state
         if (this.state.pendingNumber || this.session) return
         if (!input || /[^+0-9*#().\s-]/.test(input)) {
             this.phoneInput.el?.focus()
@@ -1336,8 +1421,8 @@ export class Phone extends Component {
         }
         this.state.pendingNumber = true
         try {
-            const phone = await this.orm.call('connect.user', 'telnyx_normal_number', [input, this.state.country])
-            if (this.session || input !== this.state.phoneNumber) return
+            const phone = await this.orm.call('connect.user', 'telnyx_normal_number', [input, country])
+            if (this.session || input !== this.state.phoneNumber || country !== this.state.country) return
             this.state.callPhoneNumber = phone
             await this.prepareCall({phone, choose})
             if (this.session && input === this.state.phoneNumber) {
@@ -1493,7 +1578,7 @@ export class Phone extends Component {
     _onClickEndCall() {
         if (this.state.remote) {
             if (this.state.remote.mine) this.peers.command("end")
-            else this.state.isDisplay = true
+            else if (!this.state.isDisplay) this.toggleDisplay()
             return
         }
         this._disconnect(this.session)

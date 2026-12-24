@@ -219,3 +219,18 @@ API. Do not invent additional CRM calls to hold their costs. Count the
 host and caller transports once, independently of their participation
 fees. Only a Connect administrator with access to the consultation and
 original call can review the room breakdown.
+
+### Original start time for delayed call events
+
+The durable PBX queue can deliver calls together minutes or days later.
+Using the database insertion time in reports moves calls across shifts
+and local calendar days. Rewriting Odoo's audit timestamps would hide
+the delay. Store the start of the conversation separately on the shared
+ledger. A provider may supply a normalized UTC instant on the first leg.
+Otherwise use Odoo's insertion time. Keep that value on later updates,
+including child legs, retries and transfers.
+
+Initialize existing calls from their creation timestamps. Avoid guessing
+a start from an answer or hangup. Use the same timestamp for the list,
+calendar, analysis, widget and dashboard domains. Keep the audit date for
+technical investigation. Existing provider callbacks need no new argument.

@@ -161,7 +161,8 @@ Open **SMS Profile → Check US 10DLC**. The report reads the account's
 [brands](https://developers.telnyx.com/api-reference/brands/list-brands),
 [campaigns](https://developers.telnyx.com/api-reference/campaign/list-campaigns)
 and [number assignments](https://developers.telnyx.com/api-reference/phone-number-campaigns/list-phone-number-campaigns).
-It makes no registration, number or billing changes.
+The report includes US local numbers returned as either `long-code`
+or `longcode`. It makes no registration, number or billing changes.
 
 Check brand identity, campaign lifecycle and carrier provisioning separately.
 An active campaign may still be awaiting provisioning. For US local senders

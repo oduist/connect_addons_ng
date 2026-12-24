@@ -132,15 +132,6 @@ class TestAccessRights(ConnectTestCommon):
 
     # --- connect.message ---
 
-    def test_message_user_can_read(self):
-        """Connect user can read messages."""
-        msg = self.env['connect.message'].create({
-            'from_number': '+15550001111',
-            'to_number': '+15550002222',
-            'status': 'received',
-        })
-        msg.with_user(self.connect_user_user).read(['body'])
-
     def test_message_user_cannot_unlink(self):
         """Connect user cannot delete messages."""
         msg = self.env['connect.message'].create({
@@ -300,3 +291,22 @@ class TestAccessRights(ConnectTestCommon):
             with self.assertRaises(AccessError):
                 user.read([key])
         self.assertEqual(recording.with_user(self.connect_admin).price, '1.20')
+
+
+# Installed providers can define global message rules on their own fields.
+# On upgrade those rules already exist before those fields enter the registry.
+@tagged('post_install', '-at_install')
+class TestMessageReadAccess(ConnectTestCommon):
+
+    def test_message_user_can_read(self):
+        """Connect user can read messages."""
+        user = new_test_user(
+            self.env, login='ar_message_reader',
+            groups='base.group_user,connect.group_user',
+        )
+        msg = self.env['connect.message'].create({
+            'from_number': '+15550001111',
+            'to_number': '+15550002222',
+            'status': 'received',
+        })
+        self.assertEqual(msg.with_user(user).read(['body'])[0]['id'], msg.id)

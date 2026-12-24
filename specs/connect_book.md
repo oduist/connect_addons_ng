@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.2
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -158,7 +158,7 @@ Every construct with a Markdown body of its own — list item, blockquote,
 admonition, tab — recurses through `md_to_html`, so one `_MAX_BLOCK_DEPTH`
 guard (12) covers them all.
 
-Plus the two MkDocs constructs this repository uses:
+The Book also renders the Markdown extensions shared with Fumadocs.
 
 | Construct | Source | Rendered as |
 |-----------|--------|-------------|
@@ -183,6 +183,10 @@ caller, not just these routes.
 
 ## Frontend (connect_book/static/src/)
 
+The catalog header and desktop reader sidebar use the shared `ConnectBrand`
+component. The reader passes `showCatalog` to clear the current article
+when the user selects Documentation in the product card.
+
 | File | Role |
 |------|------|
 | `book/book.js` | `BookApp` — the module-first viewer, registered as the `connect_book.book` client action |
@@ -198,6 +202,7 @@ for a still-authorized last page in local storage keyed by database and
 user. The grid button clears the page and section from the router.
 
 `catalog.js` supplies shared editorial metadata for the portal and Book.
+VoiceTel has its own provider tile (`Vt`) and links to Core.
 Only modules in an authorized response produce tiles. Each module adds
 `stats` (lines, python, xml, js) and direct Connect dependency names in
 `requires`. Only dependencies with readable guides appear as links.

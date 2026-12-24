@@ -55,7 +55,7 @@ export class MiniPhone {
                 "background:" + bg + ";color:" + color)
             node.type = "button"
             node.textContent = text
-            node.onclick = press
+            node.onclick = () => { if (parent === header || this.line === this.phone.session) press() }
             return node
         }
         button(header, _t("Expand"), () => this.close())
@@ -73,6 +73,7 @@ export class MiniPhone {
         if (!this.root) return
         const {session: line, state: s} = this.phone
         if (!line || line.ended) return this.close()
+        this.line = line
         this.name.textContent = s.callerId.partnerName || line.number || _t("Call")
         this.status.textContent = [
             this.phone.practice ? _t("Practice") : "",
@@ -95,7 +96,7 @@ export class MiniPhone {
         if (!this.root) return
         const win = this.child
         this.root.remove()
-        this.root = this.child = null
+        this.root = this.child = this.line = null
         if (!fromWindow && win && !win.closed) win.close()
         if (this.phone.session) this.phone.state.isDisplay = true
     }

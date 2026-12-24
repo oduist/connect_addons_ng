@@ -12,8 +12,22 @@ The [assistant endpoint](connect_telnyx.md) authenticates the per-assistant
 tool token and supplies the Telnyx call control header. `_sales_leg` requires
 a bound installation, signature verification, one live signed inbound parent
 channel, a live Telnyx call, the expected assistant, an explicit matching
-route company and consistent caller. Protected, forwarded and employee calls
-are excluded. No caller-supplied company or language is accepted.
+route company and consistent caller. If the call has a recorded root SID,
+it must match the signed leg. A conflicting root invalidates pending and
+approved requests even if the old leg remains live. Protected, forwarded and employee calls
+are excluded. A closed assistant conversation or employee takeover
+blocks an outstanding approval even while the parent leg is still live.
+No caller-supplied company or language is accepted.
+
+The verified parent must be in progress. A terminal aggregate status
+can represent a failed employee Dial only when `_telnyx_ai_line_active`
+confirms a matching failed child on that live root. Include such calls
+in the buyer's concurrent call check. Repeated child status updates
+must preserve the pairing, including a used or revoked marker.
+
+A child Dial in progress on the parent line blocks catalog and portal
+access and revokes pending or approved pairing on the aggregate status
+update. This can precede both employee attribution and conversation end.
 
 ## Public price lookup
 
@@ -22,7 +36,10 @@ outer whitespace, limit length to 40 and match exactly one of at most 200
 approved variants. Check active company, variant, template and sale flags
 at configuration and lookup. Fresh context restricts allowed companies,
 disables internal reference display and resolves the assistant's initial
-language. Return only product display name, sales unit, currency-rounded
+language. Use `_call_partner_match` for the verified leg. If the unique phone
+match differs from the contact on the call, use the same default language
+as for an unmatched caller. Order pairing and consumption still require
+an exact match with the call contact. Return only product display name, sales unit, currency-rounded
 positive `lst_price`, ISO currency and language. This includes variant
 price extras. `_catalog_stock` is an empty extension point. Unknown products
 and unavailable data share a single negative response. No pricelist,
@@ -74,7 +91,16 @@ Include the delivery disclosure in the portal consent and binding. On an
 authorized read, map Sales Inventory's `delivery_status` values
 `pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
 `in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
-unknown state. On Odoo 18 an empty status can also mean that all transfers
+unknown state. A closed backorder can leave Sales reporting `full`
+after a partial shipment. For `full`, compare positive stock-managed
+order lines under the portal buyer's access. Use elevated access only to read
+the rounding precision of each line's sales unit.
+If some quantity shipped and any line remains short, return
+`partially_delivered`. If a line is short and no positive stock-managed
+line has a positive net delivery, omit delivery progress. A completed
+internal pick followed by a cancelled shipment and a full return can
+both produce this combination. Never include the lines or quantities in the result.
+On Odoo 18 and some 19.0 builds an empty status can mean that all transfers
 were cancelled. Only after delivery consent and order access verification,
 read the linked states with the standard computed field's privileges and
 return `cancelled` if the nonempty set consists solely of cancelled transfers.

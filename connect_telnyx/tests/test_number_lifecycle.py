@@ -84,8 +84,14 @@ class TestNumberLifecycle(TelnyxTestCommon):
         o._change(customer_account='org-life', state='succeeded')
         return o
 
+    def test_number_cannot_route_back_to_its_dispatcher(self):
+        for app in (self.number.get_number_app(), self.domain.application):
+            with self.assertRaisesRegex(UserError, 'back to the number'):
+                self.number.write({'destination': 'texml', 'texml': app.id})
+
     def test_inbound_pause_and_resume(self):
-        self.number.write({'destination': 'texml', 'texml': self.domain.application.id})
+        app = self.env.ref('connect_telnyx.texml_reject')
+        self.number.write({'destination': 'texml', 'texml': app.id})
         with self.assertRaises(AccessError):
             self.number.with_user(self.staff).action_pause_inbound()
         with self.assertRaises(AccessError):
@@ -94,21 +100,31 @@ class TestNumberLifecycle(TelnyxTestCommon):
         call = self.env['connect.call'].create({'direction': 'incoming', 'status': 'no-answer', 'telnyx_logged': True})
         self.env['connect.channel'].create({'sid': 'paused-38', 'called': self.phone,
                                             'call': call.id, 'status': 'no-answer'})
-        with patch.object(type(self.domain.application), 'render', return_value='normal route') as render:
+        with patch.object(type(app), 'render', return_value='normal route') as render:
             self.assertIn('<Reject', self.did.render_inbound({'To': self.phone, 'CallSid': 'paused-38'}))
             self.assertEqual(call.telnyx_result, 'paused')
             self.assertEqual(call.status, 'no-answer')
             render.assert_not_called()
             self.number.action_resume_inbound()
             self.assertEqual(self.did.render_inbound({'To': self.phone}), 'normal route')
-        self.assertEqual(self.number.texml.id, self.domain.application.id)
+        self.assertEqual(self.number.texml.id, app.id)
         self.assertFalse(self.updated or self.deleted)
+
+    def test_legacy_domain_respects_archived_pause_before_extension(self):
+        self.env['connect.telnyx.exten'].create({
+            'number': self.phone, 'dst': f'connect.telnyx.texml,{self.domain.application.id}'})
+        self.number.action_pause_inbound()
+        self.number.active = False
+        with patch.object(type(self.env['connect.call']), '_telnyx_route_active', return_value=True), \
+                patch.object(type(self.env['connect.telnyx.exten']), 'render', return_value='extension') as render:
+            self.assertIn('<Reject', self.domain.route_call({'To': self.phone, 'Called': self.phone}))
+            render.assert_not_called()
 
     def test_dependencies_and_carrier_lock(self):
         with self.assertRaises(UserError):
             self.number.action_review_release()
         self.number.action_pause_inbound()
-        self.number.write({'destination': 'texml', 'texml': self.domain.application.id})
+        self.number.write({'destination': 'texml', 'texml': self.env.ref('connect_telnyx.texml_reject').id})
         with self.assertRaisesRegex(UserError, 'routing'):
             self.number.action_review_release()
         self.number.write({'destination': False})
@@ -126,6 +142,117 @@ class TestNumberLifecycle(TelnyxTestCommon):
         with self.assertRaisesRegex(UserError, 'active calls'):
             self.number.action_review_release()
         self.assertFalse(self.deleted)
+
+    def _scheduled_sender(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Former sender', 'number': self.phone, 'sid': 'previous-did', 'is_default': True})
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Outreach assistant', 'instructions': 'Confirm the appointment.'})
+        return self.env['connect.telnyx.scheduled_call'].create({
+            'name': 'Appointment reminder', 'user_id': self.staff.id, 'assistant_id': assistant.id,
+            'caller_id': caller.id, 'scheduled_at': fields.Datetime.now() + timedelta(days=2),
+            'to_number': '+12025550039'})
+
+    def test_departed_sender_retains_history_without_assignments_on_return(self):
+        event = self._scheduled_sender()
+        caller = event.caller_id
+        employee = self._create_web_phone_user('former_sender', telnyx_outgoing_callerid=caller.id)
+        archived = self._create_web_phone_user('former_sender_archived', telnyx_outgoing_callerid=caller.id)
+        archived.active = False
+        other = self.env['res.company'].create({'name': 'Previous owner'})
+        caller.with_company(other).reputation_request = 'b7c1f1c0-7a9d-4f0a-9d3e-2f6a1c4b8e21'
+        stale = self.env[CALLER].create({'friendly_name': 'Unused', 'number': '+12025550037', 'sid': 'unused'})
+        callers = self.env[CALLER].with_user(self.admin)
+        self.inventory = []
+        callers.sync()
+        callers.sync()
+        self.assertFalse(stale.exists())
+        self.assertTrue(caller.exists())
+        self.assertEqual(event.caller_id, caller)
+        self.assertFalse(caller.active or caller.is_default or caller.with_company(other).reputation_request)
+        self.assertFalse(employee.telnyx_outgoing_callerid or archived.telnyx_outgoing_callerid)
+        self.assertFalse(callers.search([('number', '=', self.phone)]))
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            employee.telnyx_outgoing_callerid = caller
+        with self.assertRaises(UserError):
+            caller.active = True
+        replacement = callers.create({'friendly_name': 'New default', 'number': '+12025550036', 'sid': 'other'})
+        replacement.with_context(active_test=False).write({'is_default': True})
+        self.assertFalse(caller.active or caller.is_default)
+        self.inventory = [self.remote, dict(self.remote, id='other', phone_number=replacement.number)]
+        callers.sync()
+        self.assertTrue(replacement.is_default)
+        self.assertEqual(callers.search([('number', '=', self.phone)]).id, caller.id)
+        self.assertEqual(caller.sid, self.remote['id'])
+        self.assertFalse(caller.is_default or caller.with_context(active_test=False).callerid_users)
+        self.assertFalse(caller.with_company(other).reputation_request)
+        self.assertEqual(event.caller_id, caller)
+
+    def test_carrier_replaced_between_syncs_retires_assignments(self):
+        event = self._scheduled_sender()
+        caller = event.caller_id
+        employee = self._create_web_phone_user('former_assignment', telnyx_outgoing_callerid=caller.id)
+        self.env[CALLER].with_user(self.admin).sync()
+        self.assertEqual(event.caller_id, caller)
+        self.assertEqual(caller.sid, self.remote['id'])
+        self.assertTrue(caller.active)
+        self.assertFalse(caller.is_default or employee.telnyx_outgoing_callerid)
+
+    def test_synced_digits_cannot_be_reassigned_by_editing_the_form(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Desk', 'number': self.phone, 'sid': self.number.sid})
+        with self.assertRaises(UserError):
+            caller.number = '+12025550039'
+        with self.assertRaises(UserError):
+            self.number.phone_number = '+12025550039'
+
+    def test_release_removes_manually_created_caller_id(self):
+        caller = self.env[CALLER].create({'friendly_name': 'Manual', 'number': self.phone})
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.assertFalse(caller.exists())
+
+    def test_original_order_cannot_change_another_company_route(self):
+        order = self.purchase()
+        order.line_ids.action_setup()
+        order.line_ids.action_preview()
+        other = self.env['res.company'].create({'name': 'New inbound owner'})
+        self.number.sudo().write({'routing_company_id': other.id})
+        for action in (order.line_ids.action_apply_profile, order.line_ids.action_default_caller):
+            with self.assertRaisesRegex(UserError, 'another company'):
+                action()
+        self.assertFalse(self.updated)
+
+    def test_explicit_caller_selection_reuses_departed_sender(self):
+        event = self._scheduled_sender()
+        self.inventory = []
+        self.env[CALLER].with_user(self.admin).sync()
+        self.assertFalse(event.caller_id.active)
+        self.inventory = [self.remote]
+        order = self.purchase()
+        order.line_ids.action_setup()
+        order.line_ids.action_default_caller()
+        self.assertTrue(event.caller_id.active and event.caller_id.is_default)
+        self.assertEqual(event.caller_id.sid, self.remote['id'])
+
+    def test_scheduled_caller_blocks_release_before_delete(self):
+        caller = self.env[CALLER].create({
+            'friendly_name': 'Scheduled sender', 'number': self.phone, 'sid': self.number.sid})
+        order = self.release()
+        self.assertTrue(order._claim())
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Scheduled assistant', 'instructions': 'Confirm the appointment.'})
+        self.env['connect.telnyx.scheduled_call'].create({
+            'name': 'Appointment reminder', 'user_id': self.staff.id, 'assistant_id': assistant.id,
+            'caller_id': caller.id, 'scheduled_at': fields.Datetime.now() + timedelta(days=2),
+            'to_number': '+12025550039'})
+        order._send_claimed()
+        self.assertFalse(self.deleted)
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(caller.exists())
+        self.assertTrue(self.number.active)
 
     def test_disabling_or_changing_a_release(self):
         order = self.release()
@@ -168,6 +295,63 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertFalse(replacement.inbound_paused)
         self.assertEqual(purchase.line_ids.number_id.id, self.number.id)
 
+    def test_release_waits_for_imported_number_in_partial_purchase(self):
+        order = self.orders._new_order('purchase', 'US', 'local', 2, {
+            'customer_account': 'org-life', 'line_ids': [
+                (0, 0, {'phone': phone, 'reserved_phone': phone})
+                for phone in (self.phone, '+12025550039')]})
+        result = {'id': 'batch', 'customer_reference': order.reference, 'status': 'pending',
+                  'phone_numbers': [{'id': 'item-2', 'phone_number': '+12025550039', 'status': 'success'}]}
+        self.assertTrue(order._apply_result(result))
+        self.assertEqual(order.state, 'partial')
+        self.number.action_pause_inbound()
+        with self.assertRaisesRegex(UserError, 'pending number order'):
+            self.number.action_review_release()
+        self.assertFalse(self.deleted)
+        result['phone_numbers'].append({'id': 'item-1', 'phone_number': self.phone, 'status': 'success'})
+        self.assertTrue(order._apply_result(dict(result, status='success')))
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        first, second = order.line_ids
+        self.assertEqual(first.number_id, self.number)
+        self.assertFalse(first.reserved_phone)
+        self.assertEqual(second.reserved_phone, second.phone)
+        self.assertEqual(self.deleted, ['phone_numbers/did-38'])
+
+    def test_release_of_imported_purchase_before_line_setup(self):
+        purchase = self.purchase()
+        self.assertFalse(purchase.line_ids.number_id)
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.assertFalse(purchase.line_ids.reserved_phone)
+        self.assertEqual(purchase.line_ids.number_id, self.number)
+        self.assertTrue(purchase.line_ids.number_id.released_at)
+        replacement = self.orders._new_order('purchase', 'US', 'local', 1, {
+            'line_ids': [(0, 0, {'phone': self.phone})]})
+        replacement._claim_numbers()
+        replacement.line_ids.flush_recordset(['reserved_phone'])
+        self.assertEqual(replacement.line_ids.reserved_phone, self.phone)
+        self.assertFalse(replacement.line_ids.number_id)
+
+    def test_release_of_imported_special_before_line_setup(self):
+        order, data = self.special(1)
+        self.assertTrue(order._apply_result(data))
+        order.action_collect_special()
+        self.assertEqual(order.line_ids.carrier_status, 'success')
+        self.assertFalse(order.line_ids.number_id)
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        self.assertEqual(release.state, 'succeeded')
+        self.inventory = [dict(self.remote, id='new-did')]
+        order.line_ids.action_setup()
+        self.assertEqual(order.line_ids.number_id, self.number)
+        self.assertTrue(order.line_ids.number_id.released_at)
+        self.assertFalse(self.did.search([('phone_number', '=', self.phone)]))
+
     def test_lost_release_requires_distinct_checks(self):
         order = self.release()
         self.assertTrue(order._claim())
@@ -175,6 +359,10 @@ class TestNumberLifecycle(TelnyxTestCommon):
         order._send_claimed()
         order.action_reconcile()
         self.assertEqual(order.state, 'review')
+        self.assertTrue(self.number.active)
+        self.inventory = [{'id': 'other'}]
+        order.action_reconcile()
+        self.assertFalse(order.absence_checks)
         self.assertTrue(self.number.active)
         self.inventory = []
         order.action_reconcile()
@@ -186,6 +374,63 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'succeeded')
         self.assertFalse(self.number.active)
         self.assertEqual(len(self.deleted), 1)
+
+    def test_voice_activation_requires_a_working_destination(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.number.get_number_app().with_context(skip_telnyx_sync=True).write({'sid': 'voice-app'})
+        self.remote['connection_id'] = 'previous-app'
+        self.number.destination = 'user'
+        line.action_preview()
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        employee = self._create_web_phone_user('order_voice')
+        self.number.user = employee
+        employee.active = False
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        self.assertFalse(self.updated)
+        employee.active = True
+        line.action_apply_voice()
+        self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
+
+    def test_voice_activation_rechecks_assistant_after_preview(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.number.get_number_app().with_context(skip_telnyx_sync=True).write({'sid': 'voice-app'})
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Inbound assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        self.number.write({'destination': 'ai_assistant', 'ai_assistant': assistant.id})
+        line.action_preview()
+        assistant.active = False
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        assistant.write({'active': True, 'sid': False})
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        self.assertFalse(self.updated)
+        assistant.sid = 'published'
+        line.action_apply_voice()
+        self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
+
+    def test_order_setup_preserves_dedicated_messaging_after_preview(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.remote['messaging_profile_id'] = 'assistant-profile'
+        line.action_preview()
+        self.assertEqual(line.profile_target, 'our-profile')
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Order assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Support', 'assistant_id': assistant.id, 'profile_sid': 'assistant-profile',
+            'mms_number_id': self.number.id, 'vision_confirmed': True})
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        line.action_preview()
+        self.assertFalse(line.profile_target)
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        self.assertFalse(self.updated)
 
     def test_assignment_ignored_number_and_changed_preview(self):
         order = self.purchase()
@@ -317,6 +562,10 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(pending.carrier_status, 'failure')
         self.assertEqual(fulfilled.number_id, self.number)
         self.assertFalse(order.next_check or self.updated or self.deleted)
+        event['data']['id'] = 'late-child-event'
+        service._on_order_notification(event)
+        self.assertFalse(order.next_check)
+        self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
         self.assertEqual(self.reads, ['number_orders/child-1', 'number_orders/child-2', 'number_orders/child-2'])
 
     def test_batches_are_fair_and_only_successful_lines_complete(self):
@@ -354,6 +603,38 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.child(2, 'success')
         order.action_reconcile()
         self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check)
+
+    def test_pending_documents_do_not_hide_late_delivery(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, orders=['child-1'])))
+        self.child(1, 'pending', requirements_met=False)
+        order.action_reconcile()
+        self.assertEqual(order.state, 'requirements')
+        self.details['advanced_orders/adv-1'] = data
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(order.line_ids.mapped('carrier_status'), ['pending', 'success'])
+        self.assertEqual(order.child_progress['child-1']['state'], 'requirements')
+        self.assertTrue(order.next_check)
+        self.child(1, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check or self.updated or self.deleted)
+
+    def test_failed_first_child_does_not_hide_late_delivery(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, orders=['child-1'])))
+        self.child(1, 'failure')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'submitted')
+        self.assertTrue(order.next_check)
+        self.details['advanced_orders/adv-1'] = data
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(set(order.line_ids.mapped('carrier_status')), {'failure', 'success'})
         self.assertFalse(order.next_check)
 
     def test_invalid_or_reassigned_lines_do_not_replace_known_results(self):

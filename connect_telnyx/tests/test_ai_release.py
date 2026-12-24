@@ -82,6 +82,16 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 self.assistant.action_refresh_versions()
 
+    def test_partial_catalog_never_archives_the_candidate(self):
+        for result in ({'data': [self.main], 'meta': {'total_pages': 2, 'total_results': 2}},
+                       {'data': [self.main], 'meta': {'total_pages': 1, 'total_results': 2}},
+                       {'data': [dict(self.main, errors=['pending'])]}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=result) as api:
+                with self.assertRaises(ValidationError):
+                    self.assistant.action_refresh_versions()
+                api.assert_called_once()
+            self.assertTrue(self.version.active)
+
     def test_reject_stale_target_and_cross_run(self):
         with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}) as provider:
             with self.assertRaises(UserError):
@@ -120,6 +130,10 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(UserError):
                 self.test.action_stop_rollout()
             req.assert_called_once()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {'errors': ['refused']}]):
+            with self.assertRaises(ValidationError):
+                self.test.action_stop_rollout()
+        self.assertTrue(self.test.deployment)
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {}]) as req:
             self.test.action_stop_rollout()
             self.assertEqual(req.call_args.args[0], 'DELETE')
@@ -210,7 +224,11 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
 
     def test_unrelated_or_conflicting_criterion_cannot_unlock_traffic(self):
         self._start()
-        for change in ({'destination_version_id': 'wrong'},
+        response = {'data': dict(self.run, status='passed'), 'errors': ['unavailable']}
+        with patch.object(Settings, '_telnyx_api_request', return_value=response):
+            with self.assertRaises(ValidationError):
+                self.test.action_refresh_run()
+        for change in ({'destination_version_id': 'wrong'}, {'detail_status': {}}, {'errors': ['failed']},
                        {'detail_status': [{'name': 'Expected outcome', 'status': 'failed'}]},
                        {'detail_status': [{'name': 'unrelated', 'status': 'passed'}]}):
             with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.run, status='passed', **change)):
@@ -222,6 +240,7 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
         self._pass()
         for extra in ({'enabled_features': ['telephony', 'messaging']},
                       {'telephony_settings': {'recording_settings': {'redaction': ['pii']}}},
+                      {'tools': [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]},
                       {'tools': [{'type': 'transfer', 'transfer': {
                           'warm_transfer_acceptance': {'require_acceptance': True}}}]}):
             with patch.object(Settings, '_telnyx_api_request', side_effect=[
@@ -242,6 +261,14 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaisesRegex(UserError, 'single-version'):
                 self.test.action_start_rollout()
             self.assertTrue(all(x.args[0] == 'GET' for x in check.call_args_list))
+
+    def test_previous_keypad_version_cannot_take_live_traffic(self):
+        self.catalog['data'][0]['tools'] = [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main]) as check:
+            with self.assertRaisesRegex(UserError, 'single-version'):
+                self.test.action_start_rollout()
+            self.assertEqual([x.args[0] for x in check.call_args_list], ['GET', 'GET'])
 
     def test_quality_comparison_scopes_one_assistant_and_both_cached_versions(self):
         calls = self.env['connect.call'].sudo()

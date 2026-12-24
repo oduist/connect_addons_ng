@@ -222,6 +222,12 @@ class RecordingChannel(models.Model):
                 self.recording_state = 'off'
             return
         if status == 'in-progress' and self.status == 'in-progress':
+            if self.recording_state == 'error' and self.telnyx_capture_sid == rid:
+                # An absent recording has no ledger row to filter late progress.
+                return
             self.write({'telnyx_capture_sid': rid, 'recording_state': 'on'})
         elif (not self.telnyx_capture_sid or self.telnyx_capture_sid == rid) and status in ('completed', 'absent'):
-            self.recording_state = 'off' if status == 'completed' else 'error'
+            if status == 'absent':
+                self.write({'telnyx_capture_sid': rid, 'recording_state': 'error'})
+            else:
+                self.recording_state = 'off'

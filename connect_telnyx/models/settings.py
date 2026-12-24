@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import base64
 import json
 import logging
 import re
@@ -14,9 +15,6 @@ from telnyx import Telnyx
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
-
-from .texml_response import pretty_xml
-
 
 logger = logging.getLogger(__name__)
 
@@ -345,7 +343,10 @@ class Settings(models.Model):
             "voice": voice,
             "text": (text or TELNYX_VOICE_SAMPLE_TEXT)[
                 :MAX_VOICE_SAMPLE_CHARS],
-            "output_type": "base64_output",
+            # For Ultra, base64_output contains headerless PCM. The binary
+            # response is MP3 and can also be reused by generated sounds.
+            "output_type": ("binary_output" if voice.lower().startswith("telnyx.ultra.")
+                            else "base64_output"),
         }
         speed_param = TELNYX_VOICE_SPEED_PARAMS.get(
             self._telnyx_voice_provider(voice))
@@ -476,7 +477,8 @@ class Settings(models.Model):
 
         The account key never appears in error messages or debug output.  The
         returned value is the decoded JSON body; callers normalize the few
-        endpoints that wrap their result in ``data`` themselves.
+        endpoints that wrap their result in ``data`` themselves. Binary TTS
+        responses are normalized to the same base64_audio key as JSON TTS.
         """
         if method.upper() not in ('GET', 'HEAD'):
             provisioning = path.lstrip('/').startswith((
@@ -492,6 +494,9 @@ class Settings(models.Model):
             raise ValidationError("Account previews are read-only.")
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
+        binary_speech = (path.lstrip("/") == "text-to-speech/speech"
+                         and method.upper() == "POST"
+                         and (payload or {}).get("output_type") == "binary_output")
         url = urljoin(TELNYX_API_BASE, path.lstrip("/"))
         if not url.startswith(TELNYX_API_BASE):
             raise ValidationError("Expected a Telnyx API path.")
@@ -500,7 +505,7 @@ class Settings(models.Model):
                 method.upper(), url,
                 headers={
                     "Authorization": "Bearer {}".format(api_key),
-                    "Accept": "application/json",
+                    "Accept": "*/*" if binary_speech else "application/json",
                     **({"Idempotency-Key": idempotency_key} if idempotency_key else {}),
                     "Content-Type": "application/x-www-form-urlencoded" if form else "application/json",
                 },
@@ -534,6 +539,11 @@ class Settings(models.Model):
             )
         if response.status_code == 204 or not response.content:
             return {}
+        if binary_speech:
+            mime = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if mime not in ("audio/mpeg", "audio/mp3"):
+                raise ValidationError("Telnyx did not return MP3 audio for this voice.")
+            return {"base64_audio": base64.b64encode(response.content).decode("ascii")}
         try:
             return response.json()
         except ValueError as exc:
@@ -835,19 +845,25 @@ class Settings(models.Model):
         client = self.get_telnyx_client()
         api_url = self.sudo().get_param('api_url')
         webhook_url = urljoin(api_url, 'telnyx/webhook/message')
-        profile_id = self.sudo().get_param('telnyx_messaging_profile_id')
+        from .inventory import CONFIRMED_SYNC
+        reviewed = self.env.context.get('telnyx_confirmed_sync') is CONFIRMED_SYNC
+        profile_id = (self.env.context['telnyx_reviewed_profile'] if reviewed
+                      else self.sudo().get_param('telnyx_messaging_profile_id'))
         if profile_id:
             try:
                 client.messaging_profiles.update(
                     profile_id, webhook_url=webhook_url,
                     whitelisted_destinations=['*'])
+                if reviewed:
+                    self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
             except Exception as e:
-                if 'not found' not in str(e).lower() and '404' not in str(e):
+                if reviewed or ('not found' not in str(e).lower() and '404' not in str(e)):
                     raise
                 debug(self, 'Messaging profile {} not found, recreating.'.format(
                     profile_id))
-        for profile in client.messaging_profiles.list():
+        # A reviewed plan either selected an exact ID or authorized creation.
+        for profile in (() if reviewed else client.messaging_profiles.list()):
             if profile.name == 'Odoo Connect':
                 self.sudo().set_param(
                     'telnyx_messaging_profile_id', profile.id)

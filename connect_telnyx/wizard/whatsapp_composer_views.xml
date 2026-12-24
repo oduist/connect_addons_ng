@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.whatsapp_composer.form</field>
         <field name="model">connect.telnyx.whatsapp_composer</field>
         <field name="arch" type="xml">
-            <form string="Send WhatsApp Message">
+            <form string="Send WhatsApp Message via Telnyx">
                 <group>
                     <field name="whatsapp_sender_id"/>
                     <field name="phone" widget="phone"/>
@@ -23,7 +23,7 @@
     </record>
 
     <record id="action_telnyx_whatsapp_composer" model="ir.actions.act_window">
-        <field name="name">Send WhatsApp Message</field>
+        <field name="name">Send WhatsApp Message via Telnyx</field>
         <field name="res_model">connect.telnyx.whatsapp_composer</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>

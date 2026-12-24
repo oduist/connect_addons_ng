@@ -6,7 +6,7 @@ The module declares `twilio` as an external Python dependency. Install it in the
 same environment that runs Odoo:
 
 ```bash
-pip install twilio
+pip install 'twilio>=9.14.1,<10'
 ```
 
 If the package is missing, Odoo will refuse to install `connect_twilio` and
@@ -29,18 +29,24 @@ command line:
 odoo -d <database> -i connect_twilio
 ```
 
+## 3. Check the installation
 
-## 3. What the install adds
+1. As a Connect administrator, open **Connect → Twilio → Configuration →
+   Settings**. Set the public HTTPS address in the core Connect settings
+   and follow [Account configuration](configuration.md).
+2. Open **Connect → Twilio**. Check **Numbers**, **Call Queues** and
+   **Messages**. Configure just the routes you need. The same menu contains
+   **Voice Insights**, **Live voice**, reporting and export tools.
+3. Review the [scheduled jobs](maintenance.md#scheduled-jobs) for calls,
+   message receipts, media, events and cleanup. Enable optional account
+   operations individually.
+4. To read these pages in Odoo, install `connect_book` and open
+   **Connect → Documentation → Twilio**. The user guide is available to
+   Connect users. Administrators can also open the admin guide.
 
-- The **Connect ▸ Twilio** submenu (Numbers, Extensions, Call Flows, Outgoing
-  Caller IDs, TwiML Apps, SIP Domains, Messages, Configuration).
-- The Twilio-specific fields on the shared Connect models (users, calls,
-  channels, messages, recordings, settings).
-- The Twilio Voice SDK web-phone assets in the Odoo backend.
-- A scheduled job **Fetch Call Prices from Twilio** (disabled effect until you
-  enable *Fetch Call Prices* in settings — see
-  [Maintenance ▸ Scheduled jobs](maintenance.md#scheduled-jobs)).
-- The `voice_call_request` default WhatsApp content template.
+The module adds the browser phone, fields on the shared Connect records
+and the `voice_call_request` WhatsApp template. Set up a
+[phone](users-and-sip.md) or [messaging](messaging.md) before first use.
 
 ## 4. Co-installation with other providers
 
@@ -50,7 +56,7 @@ Telnyx, Asterisk, etc.) in one database. In a multi-provider database:
 - Per-user **click-to-call provider** (`originate_provider`) selects which module
   places outbound calls.
 - Per-user **message provider** (`message_provider`) selects which module sends
-  SMS/WhatsApp. When Twilio and Telnyx are both installed, set this before
+  messages. When Twilio and Telnyx are both installed, set this before
   composing messages. The sender list stays empty until you choose.
 - The Twilio **web phone** is enabled by default *only* when Twilio is the sole
   installed telephony module. With several providers installed you enable it
@@ -62,9 +68,8 @@ Twilio timing, priority, edge and region fields. This lets Odoo load users
 and settings before all providers are available. Current devices, region
 choices and ringing times stay unchanged.
 
-## Version note
+## Choose the Odoo series
 
-Python source is identical across the 17.0 / 18.0 / 19.0 series branches; only
-XML views and per-series migrations differ. The manifest version tail (for
-example `2.3.0`) is the product version and is aligned across branches; the
-leading `19.0.` only marks the target Odoo series.
+Use the branch matching your Odoo installation (18.0, 19.0 or 20.0).
+The leading part of the module version identifies the Odoo series.
+The screenshots in this guide use Odoo 19.

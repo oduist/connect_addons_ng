@@ -677,9 +677,17 @@ class TelnyxAIAssistant(models.Model):
 
     @api.model
     def _unwrap(self, response):
-        if isinstance(response, dict) and "data" in response:
-            return response["data"]
-        return response
+        data = response.get("data", response) if isinstance(response, dict) else response
+        if any(isinstance(item, dict) and item.get("errors") for item in (response, data)):
+            raise ValidationError("Telnyx reported an error. Check the result in Telnyx.")
+        return data
+
+    @api.model
+    def _created_resource_id(self, data):
+        sid = data.get("id") if isinstance(data, dict) else None
+        if not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid):
+            raise ValidationError("Telnyx did not return a valid resource ID.")
+        return sid
 
     def _variables_url(self):
         self.ensure_one()
@@ -1033,10 +1041,10 @@ class TelnyxAIAssistant(models.Model):
         payload = self._transfer_tool_payload()
         if self.transfer_tool_sid:
             try:
-                settings._telnyx_api_request(
+                self._unwrap(settings._telnyx_api_request(
                     "PATCH", "ai/tools/{}".format(self.transfer_tool_sid),
                     payload=payload,
-                )
+                ))
             except ValidationError as exc:
                 if "HTTP 404" not in str(exc):
                     raise
@@ -1046,9 +1054,7 @@ class TelnyxAIAssistant(models.Model):
             return self.transfer_tool_sid
         data = self._unwrap(settings._telnyx_api_request(
             "POST", "ai/tools", payload=payload)) or {}
-        tool_sid = data.get("id")
-        if not tool_sid:
-            raise ValidationError("Telnyx did not return a Transfer tool ID.")
+        tool_sid = self._created_resource_id(data)
         self.with_context(skip_telnyx_ai_sync=True).transfer_tool_sid = tool_sid
         return tool_sid
 
@@ -1204,9 +1210,16 @@ class TelnyxAIAssistant(models.Model):
 
     def _apply_remote_data(self, data):
         self.ensure_one()
+        # Updates can return only the new version. Creation always needs an ID.
+        if (not isinstance(data, dict) or not {"id", "version_id"}.intersection(data)
+                or any(not isinstance(data[k], str) or not IDENTIFIER.fullmatch(data[k])
+                       for k in ("id", "version_id") if k in data)
+                or (not self.sid and "id" not in data)
+                or (self.sid and data.get("id", self.sid) != self.sid)):
+            raise ValidationError("Telnyx did not confirm the expected assistant.")
         self.with_context(skip_telnyx_ai_sync=True).write({
-            "sid": data.get("id") or self.sid,
-            "version_id": data.get("version_id") or self.version_id,
+            "sid": data.get("id", self.sid),
+            "version_id": data.get("version_id", self.version_id),
             "last_sync_at": fields.Datetime.now(),
         })
 
@@ -1310,6 +1323,10 @@ class TelnyxAIAssistant(models.Model):
                 )):
             return res
         for rec in self:
+            # Archiving is local. Publishing rejects inactive messaging
+            # assistants and would invalidate the reviewed version on restore.
+            if set(vals) == {"active"} and rec._messaging_profile():
+                continue
             rec._update_remote()
         return res
 
@@ -1352,7 +1369,7 @@ class TelnyxAIAssistant(models.Model):
                     ),
                 }
             ))
-            insight_id = insight.get("id")
+            insight_id = self._created_resource_id(insight)
             settings.set_param("telnyx_ai_summary_insight_id", insight_id)
         if not group_id:
             group = self._unwrap(settings._telnyx_api_request(
@@ -1362,18 +1379,18 @@ class TelnyxAIAssistant(models.Model):
                     "webhook": webhook,
                 }
             ))
-            group_id = group.get("id")
+            group_id = self._created_resource_id(group)
             settings.set_param("telnyx_ai_summary_group_id", group_id)
-        settings._telnyx_api_request(
+        self._unwrap(settings._telnyx_api_request(
             "POST",
             "ai/conversations/insight-groups/{}/insights/{}/assign".format(
                 group_id, insight_id
             ),
-        )
+        ))
         intake_group = settings.get_param('telnyx_intake_group_id')
         if intake_group:
-            settings._telnyx_api_request(
-                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id))
+            self._unwrap(settings._telnyx_api_request(
+                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id)))
         return group_id
 
     @api.model
@@ -1433,6 +1450,8 @@ class TelnyxAIAssistant(models.Model):
     @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
+        if not self.active:
+            return '<Response><Hangup/></Response>'
         if not self.sid:
             return "<Response><Say>AI assistant is not synchronized.</Say></Response>"
         call = self.env['connect.call']._telnyx_call_for_sid((request or {}).get('CallSid'))
@@ -1449,7 +1468,7 @@ class TelnyxAIAssistant(models.Model):
         return response.to_xml()
 
     def _append_texml_assistant(self, response):
-        if not self.sid:
+        if not self.active or not self.sid:
             return
         connect = Connect()
         connect.ai_assistant(self.sid, **self._briefing_attributes())
@@ -1628,10 +1647,17 @@ class TelnyxAIAssistant(models.Model):
             return channel.call.called or channel.called
         return channel.call.caller or channel.caller
 
+    def _call_partner_match(self, phone, call):
+        """A reassigned number must not switch customers during a live call."""
+        partner, count = self._strict_partner_match(phone, call._telnyx_route_company())
+        if partner and call.partner and partner != call.partner:
+            return self.env["res.partner"].sudo(), 0, True
+        return partner, count, False
+
     def _resolve_partner_match(self, payload, call_control_id=None):
         self.ensure_one()
         call = self.env['connect.call']._telnyx_call_for_sid(call_control_id)
-        return self._strict_partner_match(self._tool_phone(payload, call_control_id), call._telnyx_route_company())
+        return self._call_partner_match(self._tool_phone(payload, call_control_id), call)[:2]
 
     def _resolve_partner(self, payload, call_control_id=None):
         return self._resolve_partner_match(payload, call_control_id)[0]
@@ -1666,7 +1692,9 @@ class TelnyxAIAssistant(models.Model):
             phone = call.caller
         else:
             phone = self._tool_phone({} if callback else payload, call_control_id)
-        partner, match_count = self._strict_partner_match(phone, company)
+        partner, match_count, conflict = self._call_partner_match(phone, call)
+        if conflict and tool_name in ("upsert_crm_lead", "upsert_helpdesk_ticket"):
+            return {"ok": False, "error": "company_record_required"}
         if tool_name == "register_call_request":
             if not call:
                 return {"ok": False, "error": "call_not_found"}
@@ -1722,8 +1750,24 @@ class TelnyxAIAssistant(models.Model):
                 return {"ok": False, "error": "crm_not_available"}
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
-            if company and lead and lead.company_id != company:
+            # Unscoped calls also use the newest open phone match. A later
+            # lead must not receive notes from a different case or contact.
+            if ((company and lead and lead.company_id != company)
+                    or (call and call.lead and call.lead != lead)
+                    or (lead and lead.partner_id and (
+                        (partner and lead.partner_id != partner)
+                        or (call and call.partner and lead.partner_id != call.partner)))):
                 return {"ok": False, "error": "company_record_required"}
+            # The CRM bridge only binds routed calls. Without a binding,
+            # both phone columns and both international formats must agree.
+            if not company and lead and call and not call.lead:
+                numbers = [phone, phone.lstrip('+')]
+                if Lead.search_count([
+                    ('company_id', 'in', [False, Lead.env.company.id]), ('active', '=', True),
+                    '|', ('stage_id', '=', False), ('stage_id.is_won', '=', False),
+                    '|', ('phone_normalized', 'in', numbers), ('mobile_normalized', 'in', numbers),
+                ], limit=2) > 1:
+                    return {"ok": False, "error": "company_record_required"}
             if not lead:
                 lead = Lead.create({
                     "name": title,
@@ -1738,7 +1782,13 @@ class TelnyxAIAssistant(models.Model):
             return {"ok": False, "error": "helpdesk_not_available"}
         Ticket = self.env["helpdesk.ticket"].sudo()
         ticket = Ticket.get_ticket_by_number(phone) if phone else Ticket
-        if company and ticket and ticket.company_id != company:
+        # Phone lookup picks the newest open ticket. A shared switchboard
+        # must not move this call's notes to another customer or case.
+        if ((company and ticket and ticket.company_id != company)
+                or (call and call.ticket and call.ticket != ticket)
+                or (ticket and ticket.partner_id and (
+                    (partner and ticket.partner_id != partner)
+                    or (call and call.partner and ticket.partner_id != call.partner)))):
             return {"ok": False, "error": "company_record_required"}
         if not ticket:
             values = {}
@@ -1753,6 +1803,10 @@ class TelnyxAIAssistant(models.Model):
                 "partner_id": partner.id if partner else False,
                 "partner_phone": phone,
             })
+        # Pin the first successful result before another case can become
+        # the newest phone match on a retry of the same tool.
+        if call and not call.ticket:
+            call.ticket = ticket
         if note:
             call._post_voice_note(tool_name, ticket, escape(note))
         return {"ok": True, "ticket_id": ticket.id}

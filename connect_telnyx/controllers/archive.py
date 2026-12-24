@@ -8,7 +8,11 @@ class ArchiveController(Controller):
     def archive_audio(self, record_id):
         try:
             recording = request.env['connect.recording'].search([('id', '=', record_id)], limit=1)
-            if not recording or recording.sudo().telnyx_archive_state not in ('stored', 'removing', 'blocked'):
+            if not recording:
+                return request.not_found()
+            state = recording.sudo().telnyx_archive_state
+            # An open player can request another range after manual removal.
+            if state not in ('stored', 'removing', 'blocked') and not (state == 'removed' and recording.media_url):
                 return request.not_found()
             audio = recording._archive_audio()
         except AccessError:

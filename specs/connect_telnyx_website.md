@@ -1,6 +1,6 @@
 # connect_telnyx_website
 
-An optional Odoo Website bridge for `connect_telnyx` (ADR-105).
+An optional Odoo Website bridge for `connect_telnyx` (ADR-131).
 Installation adds no external resources until a Connect administrator
 creates a dedicated credential connection.
 

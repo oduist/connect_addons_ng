@@ -129,7 +129,10 @@ export class NumberCard extends Component {
         const {id} = this.state.card.partner
         const context = {active_model: "res.partner", active_id: id, active_ids: [id]}
         if (sms) {
-            return this.open("sms.composer", false, {...context, default_res_model: "res.partner", default_res_id: id})
+            return this.open("sms.composer", false, {
+                ...context, default_res_model: "res.partner", default_res_id: id,
+                default_recipient_single_number_itf: this.state.card.number,
+            })
         }
         return this.open("mail.compose.message", false, {
             ...context, default_model: "res.partner", default_res_ids: [id],

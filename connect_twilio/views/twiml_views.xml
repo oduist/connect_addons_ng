@@ -22,6 +22,8 @@
                 <field name="exten"/>
                 <field name="description"/>
                 <field name="code_type"/>
+                <field name="twilio_linked" optional="show"/>
+                <field name="sid" optional="hide"/>
             </list>
         </field>
     </record>
@@ -32,7 +34,13 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"/>
+                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"
+                            invisible="twilio_linked" groups="connect.group_admin"/>
+                    <button name="action_twilio_compare" type="object" string="Compare with Twilio"
+                            invisible="not sid" groups="connect.group_admin"/>
+                    <button name="action_twilio_publish" type="object" string="Publish to Twilio"
+                            groups="connect.group_admin" invisible="not id or (sid and not twilio_app_preview)"
+                            confirm="Apply these routes to Twilio? Existing applications will become managed here."/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -48,6 +56,9 @@
                         </group>
                         <group>
                             <field name="exten_number"/>
+                            <field name="sid" invisible="not sid"/>
+                            <field name="twilio_linked" invisible="not twilio_linked"/>
+                            <field name="twilio_app_region" invisible="not sid"/>
                         </group>
                     </group>
                     <group>
@@ -64,6 +75,33 @@
                                invisible="code_type != 'twiml'" readonly="code_type in ['twipy','python']"
                                required="code_type == 'twiml'"/>
                     </group>
+                    <separator string="Publication" groups="connect.group_admin"/>
+                    <div class="alert alert-info" role="status" groups="connect.group_admin" invisible="not twilio_linked">
+                        Automatic sync skips this app. Prepare your local route and compare before publishing.
+                    </div>
+                    <group groups="connect.group_admin">
+                        <group string="Connect callbacks" invisible="not id">
+                            <field name="voice_url" widget="url" readonly="1"/>
+                            <field name="voice_status_url" widget="url" readonly="1"/>
+                            <field name="voice_fallback_url" widget="url" readonly="1" invisible="not voice_fallback_url"/>
+                        </group>
+                        <group string="Optional changes">
+                            <field name="twilio_manage_sms"/>
+                            <field name="twilio_caller_lookup"/>
+                            <field name="twilio_public_connect"/>
+                        </group>
+                    </group>
+                    <group groups="connect.group_admin" invisible="not twilio_app_preview">
+                        <field name="twilio_app_checked"/>
+                        <field name="twilio_app_preview"/>
+                    </group>
+                    <div class="d-flex gap-2" groups="connect.group_admin" invisible="not sid">
+                        <button name="action_twilio_detach" type="object" string="Detach SID"
+                                class="btn-secondary" confirm="Clear the local binding and keep the Twilio application?"/>
+                        <button name="action_twilio_delete_application" type="object" string="Delete from Twilio"
+                                class="btn-outline-danger" invisible="twilio_linked or not twilio_app_preview"
+                                confirm="Permanently delete this application on Twilio? Check external clients first."/>
+                    </div>
                 </sheet>
             </form>
         </field>

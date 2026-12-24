@@ -212,6 +212,14 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertIn('<Hangup', self.advance(2, 'no-answer', parent='completed'))
         self.assertFalse(self.second.telnyx_reserved_call)
 
+    def test_stale_action_after_failed_parent_releases_agents(self):
+        call, xml = self.enter()
+        self.assertIn('<Dial', xml)
+        call.channels.status = 'failed'
+        self.assertIn('<Hangup', self.advance(0, 'busy'))
+        self.assertEqual(call.telnyx_queue_state, 'ended')
+        self.assertFalse(self.queue._roster().telnyx_reserved_call)
+
     def test_fifo_reservation_overflow_and_cancel(self):
         self.queue.write({'capacity': 2, 'paused': [(4, self.second.id)]})
         first, xml = self.enter()
@@ -307,6 +315,22 @@ class TestTelnyxQueue(TelnyxTestCommon):
         leg.status = 'completed'
         call._queue_channel_update(leg)
         self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertEqual(call.telnyx_queue_agent, self.first)
+        self.assertFalse(self.first.telnyx_reserved_call)
+
+    def test_late_dial_confirms_existing_progress_only_for_exact_winner(self):
+        call, _ = self.enter()
+        parent = call.channels
+        parent.status = 'completed'
+        call._queue_channel_update(parent)
+        leg = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.first.id,
+            'status': 'in-progress', 'sid': 'late-progress'})
+        call._queue_channel_update(leg)
+        self.assertFalse(call.telnyx_queue_agent)
+        self.queue.on_call_action(self.queue.id, {
+            'CallSid': parent.sid, 'CallStatus': 'completed', 'DialCallStatus': 'completed',
+            'DialCallSid': leg.sid, 'step': '0'})
         self.assertEqual(call.telnyx_queue_agent, self.first)
         self.assertFalse(self.first.telnyx_reserved_call)
 
@@ -465,6 +489,15 @@ class TestTelnyxQueue(TelnyxTestCommon):
         for vals in [{'retry': 0}, {'capacity': 0}, {'ring_time': 4}, {'timeout_exten': self.ext.id}]:
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.queue.write(vals)
+
+    def test_offline_untried_agent_does_not_block_next_round(self):
+        call, xml = self.enter()
+        self.assertIn(self.first.telnyx_client_username, xml)
+        self.assertIn('<Redirect', self.advance(0, 'no-answer'))
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        self.assertIn(self.first.telnyx_client_username, self.advance(1))
+        self.assertEqual(call.telnyx_queue_step['agents'], [self.first.id])
+        self.assertFalse(self.second.telnyx_reserved_call)
 
     def test_skip_offline_without_group_writes(self):
         self.queue.strategy = 'all'

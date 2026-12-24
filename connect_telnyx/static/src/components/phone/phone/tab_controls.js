@@ -56,14 +56,18 @@ export function startPhoneTabs(phone) {
             if (!line || line.ended) return snap
             // No provider identifiers, contact details, service codes or in-call digits.
             line.browserKey ||= crypto.randomUUID()
+            // Replacing a waiting caller must invalidate queued switch commands.
+            const other = phone.lines.other
+            if (other) other.browserKey ||= crypto.randomUUID()
             snap.line = {
+                otherId: other?.browserKey,
                 id: line.browserKey, number: /^\+?\d{1,15}$/.test(line.number) ? line.number : "",
                 incoming: s.inIncoming, accepted: line.accepted, started: line.started,
                 held: s.isHeld, muted: s.isMicrophoneMute, controller: s.controlledBy,
                 capture: s.capture ? {state: s.capture.state, supported: s.capture.supported} : null,
                 pending: s.holdPending || s.switchPending || s.forwardPending || s.handoff,
                 waiting: Boolean(phone.lines.other && !phone.lines.other.accepted),
-                two: Boolean(phone.lines.other), consultation: Boolean(phone.consultation),
+                two: Boolean(other), joining: line.room?.stage === "waiting", consultation: Boolean(phone.consultation),
             }
             return snap
         },
@@ -141,7 +145,8 @@ export function startPhoneTabs(phone) {
             if (command === "hold" && !s.isHeld || command === "resume" && s.isHeld) {
                 await phone._onClickHold()
             }
-            if (command === "switch" && phone.lines.other && !phone.consultation) await phone._switchLine()
+            if (command === "switch" && phone.lines.other && !phone.consultation &&
+                line.room?.stage !== "waiting") await phone._switchLine()
         },
     })
     peer.start(invite)

@@ -21,18 +21,33 @@ changes during the visit, **Your local time** shows both UTC offsets.
 **Duration (min)** is the time actually reserved.
 
 If the assistant receives the same booking confirmation twice on one
-call, the appointment keeps its original reference.
+call, it returns the original reference only for the same caller number,
+service, assistant, company and time.
 If two customers confirm the same time, only one gets the appointment.
+If an employee does not answer and the assistant takes over, callers
+can still book, move or cancel a visit during the same call.
 The other caller can choose a different time. Repeating the same move
 leaves any newer staff proposal intact. Repeating a cancellation during
 the same call confirms that the visit is already canceled.
+
+Once a transfer connects, the assistant can no longer change the visit
+on that call. The employee can still use the appointment form.
+
+Decline an invitation in Calendar to make that time available for bookings.
+Accepting it again blocks new bookings. Check for appointments already
+confirmed in the meantime. Meetings you organize still reserve your time.
 
 If you also work in CRM, **AI intake → View appointment** can open
 the visit created from that particular call.
 
 - To move a visit, agree on a new time, enter **New time**, then choose
   **Move Appointment**. Odoo rechecks availability before moving the meeting.
+  If the original Connect employee or company is archived, you can
+  cancel the visit but cannot reserve another time for it.
 - To release a slot, choose **Cancel Appointment** before it begins.
+  If the employee has been archived, the caller can still cancel through
+  the same enabled assistant with the original phone number and reference.
+  The appointment company must still be active.
 - After the scheduled end, enter any staff notes and choose **Mark Completed**.
 
 Use the appointment form for these actions. Changes do not send invitations
@@ -49,8 +64,9 @@ Choose **Check SMS** to see reminders that need attention within the
 selected appointment states. Clear **Confirmed** to include past and
 canceled visits. The SMS badge shows whether a customer requested a
 reminder and whether it was sent. **Submitted** means Telnyx accepted
-the message. **Delivered**
-requires a delivery report. The times on the form use your Odoo time zone.
+the message. **Delivered** requires a consistent delivery report.
+**Failed** includes messages that expired before delivery.
+The times on the form use your Odoo time zone.
 The text uses the service's time zone.
 
 Move the appointment to update a pending reminder. Cancel the appointment

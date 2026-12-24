@@ -4,7 +4,7 @@
         <field name="name">connect.call.tree</field>
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
-            <list default_order="id desc">
+            <list default_order="started_at desc, id desc">
                 <field name="direction"/>
                 <field name="call_type" optional="hide"/>
                 <field name="caller"/>
@@ -14,7 +14,8 @@
                 <field name="duration_human" string="Duration"/>
                 <field name="recording_icon" string="Rec"/>
                 <field name="voicemail_icon" string="VM"/>
-                <field name="create_date" string="Date"/>
+                <field name="started_at" string="Date" options="{'show_seconds':True}"/>
+                <field name="create_date" string="Logged in Odoo" optional="hide" options="{'show_seconds':True}"/>
             </list>
         </field>
     </record>
@@ -40,6 +41,7 @@
                     </div>
                     <group>
                         <group string="Call Info">
+                            <field name="started_at" options="{'show_seconds':True}"/>
                             <field name="direction"/>
                             <field name="call_type"/>
                             <field name="caller" widget="phone"/>
@@ -116,7 +118,7 @@
                 <field name="caller_user"/>
                 <field name="status"/>
                 <field name="contact_country"/>
-                <filter name="period" string="Call date" date="create_date"/>
+                <filter name="period" string="Call date" date="started_at"/>
                 <filter name="conversation" string="Conversations" domain="[('is_call_attempt','=',False)]"/>
                 <filter name="handled" string="Handled" domain="[('handled_call','=',True)]"/>
                 <separator/>
@@ -126,7 +128,7 @@
                 <separator/>
                 <filter name="recorded" string="With recording" domain="[('recording_ids','!=',False)]"/>
                 <group>
-                    <filter name="day" string="Day" context="{'group_by':'create_date:day'}"/>
+                    <filter name="day" string="Day" context="{'group_by':'started_at:day'}"/>
                     <filter name="direction" string="Direction" context="{'group_by':'direction'}"/>
                     <filter name="status" string="Status" context="{'group_by':'status'}"/>
                     <filter name="agent" string="Answered by" context="{'group_by':'answered_user'}"/>
@@ -155,7 +157,7 @@
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
             <graph string="Calls">
-                <field name="create_date" interval="day"/>
+                <field name="started_at" interval="day"/>
                 <field name="direction"/>
             </graph>
         </field>
@@ -164,7 +166,7 @@
         <field name="name">connect.call.calendar</field>
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
-            <calendar string="Calls" date_start="create_date" color="direction" mode="month"
+            <calendar string="Calls" date_start="started_at" color="direction" mode="month"
                       create="false" edit="false" delete="false" quick_create="false">
                 <field name="partner"/>
                 <field name="direction"/>

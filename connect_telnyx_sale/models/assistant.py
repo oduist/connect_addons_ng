@@ -6,6 +6,7 @@ from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFai
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 
@@ -124,8 +125,14 @@ class Assistant(models.Model):
                 or leg.telnyx_forward_status or not E164.fullmatch(leg.caller or '')):
             return Channel
         call = leg.call
-        if (not call or not call.telnyx_logged or call.status != 'in-progress' or call.direction != 'incoming'
-                or call.answered_user or call.caller != leg.caller or call.telnyx_ai_assistant != self
+        if (not call or not call.telnyx_logged or call.direction != 'incoming'
+                or (call.status != 'in-progress' and (
+                    call.status not in CALL_END_STATUSES or not call._telnyx_ai_line_active()))
+                or (call.telnyx_call_sid and call.telnyx_call_sid != leg.sid)
+                or call.caller_user or call.answered_user or call._telnyx_ai_closed()
+                # A child answers before the ledger records the employee on completion.
+                or call.channels.filtered(lambda child: child.parent_channel == leg and child.status == 'in-progress')
+                or call.caller != leg.caller or call.telnyx_ai_assistant != self
                 or call._telnyx_route_company() != self.sales_company_id or call._redaction_scope()
                 or not self._messaging_call_allowed(call)):
             return Channel
@@ -143,7 +150,7 @@ class Assistant(models.Model):
     def _catalog_answer(self, leg, code):
         company = self.sales_company_id
         source = self.with_context({}, allowed_company_ids=[company.id], display_default_code=False)
-        partner, count = source._strict_partner_match(leg.caller, company)
+        partner, count, _conflict = source._call_partner_match(leg.caller, leg.call)
         values = source._language_values(partner if count == 1 else None)
         lang = values['conversation_language'].replace('-', '_')
         if not source.env['res.lang'].search_count([('code', '=', lang)], limit=1):

@@ -1,0 +1,235 @@
+area,operation_id,method,path,reason
+dubbing,dubbing_language_create,POST,/v1/dubbing/project/{project_id}/language,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_language_delete,DELETE,/v1/dubbing/project/{project_id}/language/{language_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_language_get,GET,/v1/dubbing/project/{project_id}/language/{language_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_language_list,GET,/v1/dubbing/project/{project_id}/language,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_project_create,POST,/v1/dubbing/project,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_project_delete,DELETE,/v1/dubbing/project/{project_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_project_get,GET,/v1/dubbing/project/{project_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_project_list,GET,/v1/dubbing/project,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_target_transcript_get,GET,/v1/dubbing/project/{project_id}/language/{language_id}/transcript,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_target_transcript_regenerate,POST,/v1/dubbing/project/{project_id}/language/{language_id}/transcript/regenerate,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_target_transcript_segment_update,PATCH,/v1/dubbing/project/{project_id}/language/{language_id}/transcript/segment/{segment_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_target_transcript_segments_update,PATCH,/v1/dubbing/project/{project_id}/language/{language_id}/transcript/segments,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_transcript_get,GET,/v1/dubbing/project/{project_id}/transcript,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_transcript_segment_add,POST,/v1/dubbing/project/{project_id}/transcript/segment,"Localize training, customer instructions and transcripts"
+dubbing,dubbing_transcript_segment_delete,DELETE,/v1/dubbing/project/{project_id}/transcript/segment/{segment_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_transcript_segment_update,PATCH,/v1/dubbing/project/{project_id}/transcript/segment/{segment_id},"Localize training, customer instructions and transcripts"
+dubbing,dubbing_transcript_segments_update,PATCH,/v1/dubbing/project/{project_id}/transcript/segments,"Localize training, customer instructions and transcripts"
+excluded,compose_detailed,POST,/v1/music/detailed,Only instrumental hold music has a Connect playback destination
+excluded,compose_detailed_stream,POST,/v1/music/detailed/stream,Only instrumental hold music has a Connect playback destination
+excluded,compose_plan,POST,/v1/music/plan,Only instrumental hold music has a Connect playback destination
+excluded,create_auth_connection,POST,/v1/workspace/auth-connections,External sign-in connections belong in the identity provider
+excluded,create_finetune,POST,/v1/music/finetunes,Only instrumental hold music has a Connect playback destination
+excluded,create_image_generation,POST,/v1/flows/image,Visual generation and arbitrary media templates have no Connect consumer
+excluded,create_podcast,POST,/v1/studio/podcasts,Podcast production has no Connect workflow
+excluded,create_public_template_run,POST,/v1/flows/templates/{template_id}/runs,Visual generation and arbitrary media templates have no Connect consumer
+excluded,create_service_account,POST,/v1/service-accounts,Key lifecycle and issuing service identities belong in the credential management process
+excluded,create_service_account_api_key,POST,/v1/service-accounts/{service_account_user_id}/api-keys,Key lifecycle and issuing service identities belong in the credential management process
+excluded,create_video_generation,POST,/v1/flows/video,Visual generation and arbitrary media templates have no Connect consumer
+excluded,delete_asset_endpoint,DELETE,/v1/assets/{asset_id},Assets for visual media pipelines have no Connect consumer
+excluded,delete_auth_connection,DELETE,/v1/workspace/auth-connections/{auth_connection_id},External sign-in connections belong in the identity provider
+excluded,delete_finetune,DELETE,/v1/music/finetunes/{finetune_id},Only instrumental hold music has a Connect playback destination
+excluded,delete_service_account_api_key,DELETE,/v1/service-accounts/{service_account_user_id}/api-keys/{api_key_id},Key lifecycle and issuing service identities belong in the credential management process
+excluded,disable,POST,/v1/workspaces/api-keys/disable,Key revocation belongs in the credential management process
+excluded,disable_service_account_api_key,POST,/v1/service-accounts/{service_account_user_id}/api-keys/{api_key_id}/disable,Key lifecycle and issuing service identities belong in the credential management process
+excluded,dubbing_lipsync_create,POST,/v1/lipsync,Video lip synchronization has no call or support workflow
+excluded,dubbing_lipsync_delete,DELETE,/v1/lipsync/{lipsync_id},Video lip synchronization has no call or support workflow
+excluded,dubbing_lipsync_get,GET,/v1/lipsync/{lipsync_id},Video lip synchronization has no call or support workflow
+excluded,edit_service_account_api_key,PATCH,/v1/service-accounts/{service_account_user_id}/api-keys/{api_key_id},Key lifecycle and issuing service identities belong in the credential management process
+excluded,get_asset,GET,/v1/assets/{asset_id},Assets for visual media pipelines have no Connect consumer
+excluded,get_finetune,GET,/v1/music/finetunes/{finetune_id},Only instrumental hold music has a Connect playback destination
+excluded,get_finetunes,GET,/v1/music/finetunes,Only instrumental hold music has a Connect playback destination
+excluded,get_image_generation,GET,/v1/flows/image/{generation_id},Visual generation and arbitrary media templates have no Connect consumer
+excluded,get_public_template,GET,/v1/flows/templates/{template_id},Visual generation and arbitrary media templates have no Connect consumer
+excluded,get_public_template_run,GET,/v1/flows/templates/{template_id}/runs/{run_id},Visual generation and arbitrary media templates have no Connect consumer
+excluded,get_service_account_api_keys_route,GET,/v1/service-accounts/{service_account_user_id}/api-keys,Key lifecycle and issuing service identities belong in the credential management process
+excluded,get_video_generation,GET,/v1/flows/video/{generation_id},Visual generation and arbitrary media templates have no Connect consumer
+excluded,list_assets,GET,/v1/assets,Assets for visual media pipelines have no Connect consumer
+excluded,list_auth_connections,GET,/v1/workspace/auth-connections,External sign-in connections belong in the identity provider
+excluded,list_image_generations,GET,/v1/flows/image,Visual generation and arbitrary media templates have no Connect consumer
+excluded,list_public_template_runs,GET,/v1/flows/templates/{template_id}/runs,Visual generation and arbitrary media templates have no Connect consumer
+excluded,list_public_templates,GET,/v1/flows/templates,Visual generation and arbitrary media templates have no Connect consumer
+excluded,list_video_generations,GET,/v1/flows/video,Visual generation and arbitrary media templates have no Connect consumer
+excluded,public_create_order,POST,/v1/productions/orders,Commissioning external studio work has no Connect procurement workflow
+excluded,public_get_available_languages,GET,/v1/productions/orders/languages/{order_item_kind},Commissioning external studio work has no Connect procurement workflow
+excluded,public_get_media_info,GET,/v1/productions/orders/{order_id}/media/{media_id},Commissioning external studio work has no Connect procurement workflow
+excluded,public_get_order,GET,/v1/productions/orders/{order_id},Commissioning external studio work has no Connect procurement workflow
+excluded,public_get_order_deliverables,GET,/v1/productions/orders/{order_id}/deliverables,Commissioning external studio work has no Connect procurement workflow
+excluded,public_list_orders,GET,/v1/productions/orders,Commissioning external studio work has no Connect procurement workflow
+excluded,public_register_media,POST,/v1/productions/orders/{order_id}/media,Commissioning external studio work has no Connect procurement workflow
+excluded,public_remove_order_item,DELETE,/v1/productions/orders/{order_id}/items/{item_id},Commissioning external studio work has no Connect procurement workflow
+excluded,public_submit_order,POST,/v1/productions/orders/{order_id}/submit,Commissioning external studio work has no Connect procurement workflow
+excluded,public_update_order,PATCH,/v1/productions/orders/{order_id},Commissioning external studio work has no Connect procurement workflow
+excluded,public_upsert_order_item,POST,/v1/productions/orders/{order_id}/items,Commissioning external studio work has no Connect procurement workflow
+excluded,separate_song_stems,POST,/v1/music/stem-separation,Only instrumental hold music has a Connect playback destination
+excluded,set_third_party_disabling_policy,POST,/v1/workspaces/api-keys/third-party-disabling,Key revocation belongs in the credential management process
+excluded,sound_generation,POST,/v1/sound-generation,Sound design is outside the call queue and narration workflows
+excluded,stream_compose,POST,/v1/music/stream,Only instrumental hold music has a Connect playback destination
+excluded,update_auth_connection,PATCH,/v1/workspace/auth-connections/{auth_connection_id},External sign-in connections belong in the identity provider
+excluded,update_finetune,PATCH,/v1/music/finetunes/{finetune_id},Only instrumental hold music has a Connect playback destination
+excluded,upload_asset,POST,/v1/assets,Assets for visual media pipelines have no Connect consumer
+excluded,upload_song,POST,/v1/music/upload,Only instrumental hold music has a Connect playback destination
+excluded,video_to_music,POST,/v1/music/video-to-music,Only instrumental hold music has a Connect playback destination
+governance,add_member,POST,/v1/workspace/groups/{group_id}/members,"Audit integration access, shares, groups and credit limits"
+governance,delete_invite,DELETE,/v1/workspace/invites,"Audit integration access, shares, groups and credit limits"
+governance,get_groups_endpoint,GET,/v1/workspace/groups,"Audit integration access, shares, groups and credit limits"
+governance,get_resource_metadata,GET,/v1/workspace/resources/{resource_id},"Audit integration access, shares, groups and credit limits"
+governance,get_workspace_audit_logs,GET,/v1/workspace/audit-logs,"Audit integration access, shares, groups and credit limits"
+governance,get_workspace_member_usage_limit,GET,/v1/workspace/members/{user_id}/usage-limit,"Audit integration access, shares, groups and credit limits"
+governance,get_workspace_members,GET,/v1/workspace/members,"Audit integration access, shares, groups and credit limits"
+governance,get_workspace_service_accounts,GET,/v1/service-accounts,"Audit integration access, shares, groups and credit limits"
+governance,invite_user,POST,/v1/workspace/invites/add,"Audit integration access, shares, groups and credit limits"
+governance,invite_users_bulk,POST,/v1/workspace/invites/add-bulk,"Audit integration access, shares, groups and credit limits"
+governance,remove_member,POST,/v1/workspace/groups/{group_id}/members/remove,"Audit integration access, shares, groups and credit limits"
+governance,search_groups,GET,/v1/workspace/groups/search,"Audit integration access, shares, groups and credit limits"
+governance,share_resource_endpoint,POST,/v1/workspace/resources/{resource_id}/share,"Audit integration access, shares, groups and credit limits"
+governance,unshare_resource_endpoint,POST,/v1/workspace/resources/{resource_id}/unshare,"Audit integration access, shares, groups and credit limits"
+governance,update_workspace_group_usage_limit,PUT,/v1/workspace/groups/{group_id}/usage-limit,"Audit integration access, shares, groups and credit limits"
+governance,update_workspace_member,POST,/v1/workspace/members,"Audit integration access, shares, groups and credit limits"
+governance,update_workspace_member_usage_limit,PUT,/v1/workspace/members/{user_id}/usage-limit,"Audit integration access, shares, groups and credit limits"
+hold,generate,POST,/v1/music,Instrumental queue audio for ElevenAgents and FreeSWITCH
+reception,reception_get_conversation,GET,/v1/reception/conversations/{conversation_id},"Front desk, service and product availability, call routing and history"
+reception,reception_get_conversation_recording,GET,/v1/reception/conversations/{conversation_id}/recording,"Front desk, service and product availability, call routing and history"
+reception,reception_list_conversations,GET,/v1/reception/conversations,"Front desk, service and product availability, call routing and history"
+reception,reception_list_receptionist_conversations,GET,/v1/reception/customer-facing-agents/{agent_id}/conversations,"Front desk, service and product availability, call routing and history"
+reception,smb_activate_customer_facing_agent,POST,/v1/reception/customer-facing-agents/{agent_id}/activate,"Front desk, service and product availability, call routing and history"
+reception,smb_add_agent_procedure,POST,/v1/reception/customer-facing-agents/{agent_id}/procedures,"Front desk, service and product availability, call routing and history"
+reception,smb_add_agent_rule,POST,/v1/reception/customer-facing-agents/{agent_id}/rules,"Front desk, service and product availability, call routing and history"
+reception,smb_add_transfer_rule,POST,/v1/reception/customer-facing-agents/{agent_id}/transfer-rules,"Front desk, service and product availability, call routing and history"
+reception,smb_add_url_source,POST,/v1/reception/knowledge-sources/urls,"Front desk, service and product availability, call routing and history"
+reception,smb_adjust_product_stock,POST,/v1/reception/products/{product_id}/stock/adjust,"Front desk, service and product availability, call routing and history"
+reception,smb_assign_phone_number,POST,/v1/reception/phone-numbers/assignments,"Front desk, service and product availability, call routing and history"
+reception,smb_cancel_team_invite,DELETE,/v1/reception/team/invites,"Front desk, service and product availability, call routing and history"
+reception,smb_confirm_service_update,POST,/v1/reception/services/{service_id}/confirm-update,"Front desk, service and product availability, call routing and history"
+reception,smb_create_asset,POST,/v1/reception/assets,"Front desk, service and product availability, call routing and history"
+reception,smb_create_holiday,POST,/v1/reception/holidays,"Front desk, service and product availability, call routing and history"
+reception,smb_create_location,POST,/v1/reception/locations,"Front desk, service and product availability, call routing and history"
+reception,smb_create_product,POST,/v1/reception/products,"Front desk, service and product availability, call routing and history"
+reception,smb_create_service,POST,/v1/reception/services,"Front desk, service and product availability, call routing and history"
+reception,smb_create_staff_member,POST,/v1/reception/staff,"Front desk, service and product availability, call routing and history"
+reception,smb_delete_agent_procedure,DELETE,/v1/reception/customer-facing-agents/{agent_id}/procedures/{procedure_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_agent_rule,DELETE,/v1/reception/customer-facing-agents/{agent_id}/rules/{rule_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_asset,DELETE,/v1/reception/assets/{asset_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_holiday,DELETE,/v1/reception/holidays/{holiday_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_knowledge_source,DELETE,/v1/reception/knowledge-sources/{source_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_location,DELETE,/v1/reception/locations/{location_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_product,DELETE,/v1/reception/products/{product_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_service,DELETE,/v1/reception/services/{service_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_staff_member,DELETE,/v1/reception/staff/{staff_id},"Front desk, service and product availability, call routing and history"
+reception,smb_delete_transfer_rule,DELETE,/v1/reception/customer-facing-agents/{agent_id}/transfer-rules/{rule_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_agent_info,GET,/v1/reception/agent-info,"Front desk, service and product availability, call routing and history"
+reception,smb_get_asset,GET,/v1/reception/assets/{asset_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_holiday,GET,/v1/reception/holidays/{holiday_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_knowledge_source,GET,/v1/reception/knowledge-sources/{source_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_location,GET,/v1/reception/locations/{location_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_product,GET,/v1/reception/products/{product_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_pronunciation_rules,GET,/v1/reception/pronunciation-rules,"Front desk, service and product availability, call routing and history"
+reception,smb_get_service,GET,/v1/reception/services/{service_id},"Front desk, service and product availability, call routing and history"
+reception,smb_get_staff_member,GET,/v1/reception/staff/{staff_id},"Front desk, service and product availability, call routing and history"
+reception,smb_invite_team_member,POST,/v1/reception/team/invites,"Front desk, service and product availability, call routing and history"
+reception,smb_list_agent_procedures,GET,/v1/reception/customer-facing-agents/{agent_id}/procedures,"Front desk, service and product availability, call routing and history"
+reception,smb_list_assets,GET,/v1/reception/assets,"Front desk, service and product availability, call routing and history"
+reception,smb_list_customer_facing_agents,GET,/v1/reception/customer-facing-agents,"Front desk, service and product availability, call routing and history"
+reception,smb_list_holidays,GET,/v1/reception/holidays,"Front desk, service and product availability, call routing and history"
+reception,smb_list_knowledge_sources,GET,/v1/reception/knowledge-sources,"Front desk, service and product availability, call routing and history"
+reception,smb_list_locations,GET,/v1/reception/locations,"Front desk, service and product availability, call routing and history"
+reception,smb_list_products,GET,/v1/reception/products,"Front desk, service and product availability, call routing and history"
+reception,smb_list_services,GET,/v1/reception/services,"Front desk, service and product availability, call routing and history"
+reception,smb_list_staff,GET,/v1/reception/staff,"Front desk, service and product availability, call routing and history"
+reception,smb_list_team_invites,GET,/v1/reception/team/invites,"Front desk, service and product availability, call routing and history"
+reception,smb_list_team_members,GET,/v1/reception/team/members,"Front desk, service and product availability, call routing and history"
+reception,smb_list_workspace_phone_assignments,GET,/v1/reception/phone-numbers/assignments,"Front desk, service and product availability, call routing and history"
+reception,smb_reassign_phone_to_agent,PATCH,/v1/reception/phone-numbers/assignments/{phone_assignment_id},"Front desk, service and product availability, call routing and history"
+reception,smb_release_phone_assignment,DELETE,/v1/reception/phone-numbers/assignments/{phone_assignment_id},"Front desk, service and product availability, call routing and history"
+reception,smb_remove_team_member,DELETE,/v1/reception/team/members/{user_id},"Front desk, service and product availability, call routing and history"
+reception,smb_set_pronunciation_rules,PUT,/v1/reception/pronunciation-rules,"Front desk, service and product availability, call routing and history"
+reception,smb_update_agent_info,PUT,/v1/reception/agent-info,"Front desk, service and product availability, call routing and history"
+reception,smb_update_agent_procedure,PUT,/v1/reception/customer-facing-agents/{agent_id}/procedures/{procedure_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_agent_rule,PUT,/v1/reception/customer-facing-agents/{agent_id}/rules/{rule_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_asset,PUT,/v1/reception/assets/{asset_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_customer_facing_agent,PATCH,/v1/reception/customer-facing-agents/{agent_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_holiday,PUT,/v1/reception/holidays/{holiday_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_location,PUT,/v1/reception/locations/{location_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_product,PUT,/v1/reception/products/{product_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_product_stock,PATCH,/v1/reception/products/{product_id}/stock,"Front desk, service and product availability, call routing and history"
+reception,smb_update_service,PUT,/v1/reception/services/{service_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_staff_member,PUT,/v1/reception/staff/{staff_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_team_member_role,PATCH,/v1/reception/team/members/{user_id},"Front desk, service and product availability, call routing and history"
+reception,smb_update_transfer_rule,PUT,/v1/reception/customer-facing-agents/{agent_id}/transfer-rules/{rule_id},"Front desk, service and product availability, call routing and history"
+reception,smb_upload_knowledge_source,POST,/v1/reception/knowledge-sources,"Front desk, service and product availability, call routing and history"
+reseller,smb_assign_reseller_tier,POST,/v1/reception/reseller/workspaces/{workspace_id}/subscription,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_cancel_reseller_pending_downgrade,POST,/v1/reception/reseller/workspaces/{workspace_id}/subscription/cancel-downgrade,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_change_reseller_tier,PATCH,/v1/reception/reseller/workspaces/{workspace_id}/subscription,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_get_reseller_email_branding,GET,/v1/reception/reseller/email-branding,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_get_reseller_invoice,GET,/v1/reception/reseller/billing/invoices/{invoice_id},"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_get_reseller_welcome_email,GET,/v1/reception/reseller/welcome-email,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_get_reseller_workspace_billing_periods,GET,/v1/reception/reseller/workspaces/{workspace_id}/billing-periods,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_get_reseller_workspace_usage,GET,/v1/reception/reseller/workspaces/{workspace_id}/usage,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_invoices,GET,/v1/reception/reseller/billing/invoices,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_tier_ladder,GET,/v1/reception/reseller/tier-ladder,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_upcoming_payments,GET,/v1/reception/reseller/billing/upcoming,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_workspaces,GET,/v1/reception/reseller/workspaces,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_workspaces_billing_periods,GET,/v1/reception/reseller/workspaces/billing-periods,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_list_reseller_workspaces_usage,GET,/v1/reception/reseller/workspaces/usage,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_complete_workspace_onboarding,POST,/v1/reception/reseller/workspaces/{workspace_id}/complete-onboarding,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_create_bulk_operation,POST,/v1/reception/reseller/bulk-operations,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_get_bulk_operation,GET,/v1/reception/reseller/bulk-operations/{batch_id},"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_get_workspace_team,GET,/v1/reception/reseller/workspaces/{workspace_id}/team,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_invite_workspace_member,POST,/v1/reception/reseller/workspaces/{workspace_id}/team/invites,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_list_bulk_operations,GET,/v1/reception/reseller/bulk-operations,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_provision_workspace,POST,/v1/reception/reseller/workspaces,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_remove_workspace_member,DELETE,/v1/reception/reseller/workspaces/{workspace_id}/team/members/{user_id},"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_resend_workspace_invite,POST,/v1/reception/reseller/workspaces/{workspace_id}/team/invites/resend,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_revoke_workspace_invite,POST,/v1/reception/reseller/workspaces/{workspace_id}/team/invites/revoke,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_soft_delete_workspace,DELETE,/v1/reception/reseller/workspaces/{workspace_id},"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reseller_update_workspace,PATCH,/v1/reception/reseller/workspaces/{workspace_id},"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_reset_reseller_welcome_email,POST,/v1/reception/reseller/welcome-email/reset,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_restore_reseller_subscription,POST,/v1/reception/reseller/workspaces/{workspace_id}/subscription/restore,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_unassign_reseller_tier,DELETE,/v1/reception/reseller/workspaces/{workspace_id}/subscription,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_update_reseller_email_branding,PUT,/v1/reception/reseller/email-branding,"Customer onboarding, subscriptions, usage and invoices"
+reseller,smb_update_reseller_welcome_email,PUT,/v1/reception/reseller/welcome-email,"Customer onboarding, subscriptions, usage and invoices"
+support,create_ticket,POST,/v1/support/tickets,"Service desk requests, replies, assignments and SLA policies"
+support,create_ticket_message,POST,/v1/support/tickets/{ticket_id}/messages,"Service desk requests, replies, assignments and SLA policies"
+support,create_ticket_sla_policy,POST,/v1/support/sla-policies,"Service desk requests, replies, assignments and SLA policies"
+support,create_ticket_tag,POST,/v1/support/tags,"Service desk requests, replies, assignments and SLA policies"
+support,get_ticket,GET,/v1/support/tickets/{ticket_id},"Service desk requests, replies, assignments and SLA policies"
+support,get_ticket_sla_policy,GET,/v1/support/sla-policies/{policy_id},"Service desk requests, replies, assignments and SLA policies"
+support,list_requesters,GET,/v1/support/requesters,"Service desk requests, replies, assignments and SLA policies"
+support,list_ticket_sla_policies,GET,/v1/support/sla-policies,"Service desk requests, replies, assignments and SLA policies"
+support,list_ticket_tags,GET,/v1/support/tags,"Service desk requests, replies, assignments and SLA policies"
+support,list_tickets,GET,/v1/support/tickets,"Service desk requests, replies, assignments and SLA policies"
+support,sync_slack_requesters,POST,/v1/support/requesters/sync/slack,"Service desk requests, replies, assignments and SLA policies"
+support,update_ticket,PATCH,/v1/support/tickets/{ticket_id},"Service desk requests, replies, assignments and SLA policies"
+support,update_ticket_sla_policy,PATCH,/v1/support/sla-policies/{policy_id},"Service desk requests, replies, assignments and SLA policies"
+support,update_ticket_tag,PATCH,/v1/support/tags/{tag_id},"Service desk requests, replies, assignments and SLA policies"
+training,add_chapter,POST,/v1/studio/projects/{project_id}/chapters,Prepare and export narrated instructions and chapters
+training,add_project,POST,/v1/studio/projects,Prepare and export narrated instructions and chapters
+training,audio_native_project_update_content_endpoint,POST,/v1/audio-native/{project_id}/content,Provide spoken versions of customer portal articles
+training,audio_native_update_content_from_url,POST,/v1/audio-native/content,Provide spoken versions of customer portal articles
+training,check_content_provenance_watermark,POST,/v1/content-provenance/watermark,Check an audio file for an ElevenLabs watermark
+training,convert_chapter_endpoint,POST,/v1/studio/projects/{project_id}/chapters/{chapter_id}/convert,Prepare and export narrated instructions and chapters
+training,convert_project_endpoint,POST,/v1/studio/projects/{project_id}/convert,Prepare and export narrated instructions and chapters
+training,create_audio_native_project,POST,/v1/audio-native,Provide spoken versions of customer portal articles
+training,create_text_to_speech_generation,POST,/v1/flows/text-to-speech,Queue and retrieve asynchronous narration jobs
+training,delete_chapter_endpoint,DELETE,/v1/studio/projects/{project_id}/chapters/{chapter_id},Prepare and export narrated instructions and chapters
+training,delete_project,DELETE,/v1/studio/projects/{project_id},Prepare and export narrated instructions and chapters
+training,edit_chapter,POST,/v1/studio/projects/{project_id}/chapters/{chapter_id},Prepare and export narrated instructions and chapters
+training,edit_project,POST,/v1/studio/projects/{project_id},Prepare and export narrated instructions and chapters
+training,edit_project_content,POST,/v1/studio/projects/{project_id}/content,Prepare and export narrated instructions and chapters
+training,get_audio_native_project_settings_endpoint,GET,/v1/audio-native/{project_id}/settings,Provide spoken versions of customer portal articles
+training,get_chapter_by_id_endpoint,GET,/v1/studio/projects/{project_id}/chapters/{chapter_id},Prepare and export narrated instructions and chapters
+training,get_chapter_snapshot_endpoint,GET,/v1/studio/projects/{project_id}/chapters/{chapter_id}/snapshots/{chapter_snapshot_id},Prepare and export narrated instructions and chapters
+training,get_chapter_snapshots,GET,/v1/studio/projects/{project_id}/chapters/{chapter_id}/snapshots,Prepare and export narrated instructions and chapters
+training,get_chapters,GET,/v1/studio/projects/{project_id}/chapters,Prepare and export narrated instructions and chapters
+training,get_project_by_id,GET,/v1/studio/projects/{project_id},Prepare and export narrated instructions and chapters
+training,get_project_muted_tracks_endpoint,GET,/v1/studio/projects/{project_id}/muted-tracks,Prepare and export narrated instructions and chapters
+training,get_project_snapshot_endpoint,GET,/v1/studio/projects/{project_id}/snapshots/{project_snapshot_id},Prepare and export narrated instructions and chapters
+training,get_project_snapshots,GET,/v1/studio/projects/{project_id}/snapshots,Prepare and export narrated instructions and chapters
+training,get_projects,GET,/v1/studio/projects,Prepare and export narrated instructions and chapters
+training,get_text_to_speech_generation,GET,/v1/flows/text-to-speech/{generation_id},Queue and retrieve asynchronous narration jobs
+training,list_text_to_speech_generations,GET,/v1/flows/text-to-speech,Queue and retrieve asynchronous narration jobs
+training,stream_chapter_snapshot_audio,POST,/v1/studio/projects/{project_id}/chapters/{chapter_id}/snapshots/{chapter_snapshot_id}/stream,Prepare and export narrated instructions and chapters
+training,stream_project_snapshot_archive_endpoint,POST,/v1/studio/projects/{project_id}/snapshots/{project_snapshot_id}/archive,Prepare and export narrated instructions and chapters
+training,stream_project_snapshot_audio_endpoint,POST,/v1/studio/projects/{project_id}/snapshots/{project_snapshot_id}/stream,Prepare and export narrated instructions and chapters
+training,update_pronunciation_dictionaries,POST,/v1/studio/projects/{project_id}/pronunciation-dictionaries,Prepare and export narrated instructions and chapters

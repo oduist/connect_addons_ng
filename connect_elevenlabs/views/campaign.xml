@@ -1,0 +1,159 @@
+<odoo>
+    <record id="consent_partner_form" model="ir.ui.view">
+        <field name="name">res.partner.form.elevenlabs.consent</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page name="elevenlabs_consent" string="ElevenLabs" groups="connect.group_admin">
+                    <group string="Outbound consent">
+                        <field name="elevenlabs_consent"/>
+                        <field name="elevenlabs_consent_evidence" required="elevenlabs_consent and elevenlabs_consent != 'blocked'"/>
+                        <field name="elevenlabs_consent_until"/>
+                    </group>
+                    <p>To stop an active campaign for this contact, also suppress the recipient in the campaign.</p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="campaign_list" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_campaign.list</field>
+        <field name="model">connect.elevenlabs_campaign</field>
+        <field name="arch" type="xml">
+            <list decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'">
+                <header>
+                    <button type="object" name="action_import_batches" string="Import existing batches" display="always"/>
+                </header>
+                <field name="name"/>
+                <field name="agent"/>
+                <field name="mode"/>
+                <field name="channel"/>
+                <field name="scheduled_at"/>
+                <field name="tz"/>
+                <field name="remote_uid" optional="hide"/>
+                <field name="state" widget="badge"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="campaign_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_campaign.form</field>
+        <field name="model">connect.elevenlabs_campaign</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_preview" type="object" string="Preview"
+                            invisible="state not in ['draft','review'] or mode == 'batch'" class="btn-primary"/>
+                    <button name="action_queue" type="object" string="Launch" invisible="state != 'review'" class="btn-primary"
+                            confirm="Authorize paid contact with all reviewed recipients on the displayed schedule?"/>
+                    <button name="action_reschedule" type="object" string="Edit schedule"
+                            invisible="state not in ['review','queued'] or sent_at"/>
+                    <button name="action_refresh" type="object" string="Refresh" invisible="not remote_uid or mode == 'single'"/>
+                    <button name="action_batch_retry_draft" type="object" string="Draft retry for failed contacts"
+                            invisible="mode != 'batch' or state not in ['done','failed']"/>
+                    <button name="action_pause" type="object" string="Pause" invisible="state != 'active' or mode != 'campaign'"
+                            confirm="Pause this campaign?"/>
+                    <button name="action_resume" type="object" string="Resume" invisible="state != 'paused' or mode != 'campaign'"
+                            confirm="Resume paid delivery for this campaign?"/>
+                    <button name="action_stop" type="object" string="Stop"
+                            invisible="state not in ['queued','active','paused'] or (state == 'queued' and sent_at)"
+                            confirm="Stop this campaign or cancel the queued submission?"/>
+                    <button name="action_reconcile" type="object" string="Reconcile with same key"
+                            invisible="state != 'unknown' or mode != 'campaign' or remote_uid"
+                            confirm="Repeat this exact authorized request with its original key? It will launch if never received."/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,review,queued,active,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Campaign name" readonly="state not in ['draft','review']"/></h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not error">
+                        <field name="error"/>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="agent" options="{'no_create':True}" domain="[('agent_uid','!=',False)]"
+                                   readonly="state not in ['draft','review']"/>
+                            <field name="mode" readonly="state not in ['draft','review']"/>
+                            <field name="channel" readonly="state not in ['draft','review']"/>
+                            <field name="provider" invisible="mode != 'single' or channel != 'phone'"
+                                   readonly="state not in ['draft','review']"/>
+                            <field name="sender_id" required="mode != 'batch'" readonly="state not in ['draft','review']"/>
+                        </group>
+                        <group>
+                            <field name="scheduled_at" readonly="state not in ['draft','review']" placeholder="Next queue run"/>
+                            <field name="tz" readonly="state not in ['draft','review']"/>
+                            <field name="sent_at" invisible="not sent_at"/>
+                            <field name="remote_uid" invisible="not remote_uid"/>
+                            <field name="remote_status" invisible="not remote_status"/>
+                        </group>
+                    </group>
+                    <group invisible="channel == 'phone'">
+                        <field name="template_name" readonly="state not in ['draft','review']"/>
+                        <field name="template_language" readonly="state not in ['draft','review']"/>
+                        <field name="template_params" invisible="mode != 'single' or channel != 'wa_message'"
+                               readonly="state not in ['draft','review']" placeholder='{"components": []}'/>
+                    </group>
+                    <notebook>
+                        <page string="Recipients" invisible="mode == 'batch'">
+                            <p>Verify the permitted channel and consent reference in each contact's ElevenLabs tab.</p>
+                            <p invisible="mode != 'single'">Single calls and messages use the provider's default agent routing.</p>
+                            <field name="partner_ids" nolabel="1" readonly="state not in ['draft','review']">
+                                <list>
+                                    <field name="display_name"/>
+                                    <field name="phone"/>
+                                    <field name="tz"/>
+                                    <field name="elevenlabs_consent"/>
+                                    <field name="elevenlabs_consent_until"/>
+                                </list>
+                            </field>
+                            <group invisible="mode != 'campaign' or not remote_uid">
+                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"/>
+                                <button name="action_suppress" string="Suppress recipient" type="object"
+                                        confirm="Suppress this campaign lead and block future contact in Odoo?"/>
+                            </group>
+                        </page>
+                        <page string="Calling policy" invisible="mode == 'batch'">
+                            <group>
+                                <group>
+                                    <field name="weekdays" readonly="state not in ['draft','review']"/>
+                                    <field name="start_hour" readonly="state not in ['draft','review']"/>
+                                    <field name="end_hour" readonly="state not in ['draft','review']"/>
+                                </group>
+                                <group invisible="mode != 'campaign'">
+                                    <field name="limit" readonly="state not in ['draft','review']"/>
+                                    <field name="concurrency" readonly="state not in ['draft','review']"/>
+                                    <field name="max_calls" readonly="state not in ['draft','review']" invisible="channel == 'wa_message'"/>
+                                    <field name="delay_minutes" readonly="state not in ['draft','review']" invisible="channel == 'wa_message'"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Preview" invisible="not preview">
+                            <field name="preview" class="font-monospace" nolabel="1"/>
+                        </page>
+                        <page string="Delivery" invisible="not results and not sent_at">
+                            <group>
+                                <field name="idempotency_key" invisible="mode != 'campaign'"/>
+                                <field name="results"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="campaign_action" model="ir.actions.act_window">
+        <field name="name">Outbound campaigns</field>
+        <field name="res_model">connect.elevenlabs_campaign</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="campaign_menu" parent="menu_connect_elevenlabs" sequence="16" action="campaign_action"
+              groups="connect.group_admin"/>
+    <record id="campaign_company" model="ir.rule">
+        <field name="name">ElevenLabs campaigns in selected companies</field>
+        <field name="model_id" ref="model_connect_elevenlabs_campaign"/>
+        <field name="domain_force">[('company_id','in',company_ids)]</field>
+    </record>
+</odoo>

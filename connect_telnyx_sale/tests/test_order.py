@@ -21,6 +21,65 @@ DENIED = {'ok': False, 'error': 'order_unavailable'}
 @tagged('post_install', '-at_install')
 class TestTelnyxOrderStatus(OrderCase):
 
+    def _missed_dial(self, call, root, duration=0):
+        call.telnyx_call_sid = root.sid
+        call._on_telnyx_call_status({
+            'CallSid': root.sid + '-missed', 'ParentCallSid': root.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer', 'CallDuration': duration,
+            'From': call.caller, 'To': 'sip:employee@example.test'})
+        self.assertEqual(call.status, 'no-answer')
+        self.assertEqual(root.status, 'in-progress')
+
+    def test_unanswered_dial_preserves_only_the_original_live_order_request(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertTrue(self.lookup()['ok'])
+        self.assertEqual(self.approve(), 'approved')
+        # A later duration correction must not reset approval or allow a second read.
+        self._missed_dial(self.call, self.leg, 1)
+        self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
+        self._missed_dial(self.call, self.leg, 2)
+        self.assertEqual(self.check(), DENIED)
+        self.leg.status = 'completed'
+        self.assertFalse(self.leg.telnyx_order_check)
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
+    def test_unanswered_dial_does_not_hide_a_second_live_caller(self):
+        other = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id})
+        root = self.env['connect.channel'].create({
+            'sid': 'other-live-caller', 'call': other.id, 'status': 'in-progress',
+            'technical_direction': 'inbound', 'caller': other.caller, 'called': other.called})
+        self._missed_dial(other, root)
+        self.assertEqual(self.check(), DENIED)
+        root.status = 'completed'
+        self.assertEqual(self.approve(), 'approved')
+
+    def test_unanswered_dial_does_not_authorize_an_old_sid(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'replacement-line'
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+        self.assertFalse(self.own._voice_panel())
+
+    def test_answered_child_revokes_approval_before_conversation_end(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        event = {'CallSid': 'sales-transfer', 'ParentCallSid': self.leg.sid,
+                 'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+                 'From': self.call.caller, 'To': 'sip:employee@example.test'}
+        for _ in range(2):
+            self.call._on_telnyx_call_status(event)
+            self.assertEqual(self.leg.status, 'in-progress')
+            self.assertFalse(self.call.telnyx_ai_ended_at)
+            self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+            self.assertFalse(self.own._voice_panel())
+            self.assertEqual(self.check(), DENIED)
+            self.assertFalse(self.lookup()['ok'])
+
     def test_customer_selects_one_order_and_one_read(self):
         self.assertFalse(self.own._voice_panel())
         first = self.check()
@@ -44,6 +103,24 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertEqual(other.with_user(self.portal)._voice_decide('revoke', None), 'unavailable')
         self.order.state = 'cancel'
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'cancelled'})
+
+    def test_end_of_assistant_conversation_blocks_approved_live_leg(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.call._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
+    def test_replaced_root_leg_revokes_approval(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'v3:replacement'
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.lookup()['ok'])
+        self.assertEqual(self.check(), DENIED)
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.check(), DENIED)
 
     def test_decline_revoke_and_no_retry(self):
         self.assertEqual(self.approve(), 'approved')
@@ -125,6 +202,17 @@ class TestTelnyxOrderStatus(OrderCase):
         self.portal.active = True
         self.assertEqual(self.check(), DENIED)
 
+    def test_number_reassignment_blocks_approved_order(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.partner.phone = False
+        replacement = self.env['res.partner'].create({
+            'name': 'New number owner', 'phone': self.leg.caller, 'country_id': self.partner.country_id.id})
+        self.assertEqual(self.assistant._strict_partner_match(self.leg.caller, self.env.company), (replacement, 1))
+        self.assertEqual(self.call.partner, self.partner)
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+
     def test_reassignment_withdraws_permission(self):
         self.assertEqual(self.approve(), 'approved')
         self.order.partner_id = self.env['res.partner'].create({'name': 'Another buyer'})
@@ -187,6 +275,21 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         self.assertEqual(self._tool().json(), {'ok': True, 'order_status': 'confirmed'})
         self.assertEqual(self._tool().json(), DENIED)
         self.assertNotIn('id="voice-status"', self.url_open(path).text)
+
+    def test_signed_in_non_owner_cannot_reuse_form_for_another_order(self):
+        code = self._tool().json()['pairing_code']
+        stranger = self.env['res.partner'].create({'name': 'Different customer'})
+        other = self.order.copy({'partner_id': stranger.id})
+        other.state = 'sale'
+        self.authenticate(self.portal.login, 'synthetic-order-client')
+        page = self.url_open('/my/orders/%d' % self.order.id)
+        csrf = html.fromstring(page.content).xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
+        result = self.url_open('/my/orders/%d/voice-status' % other.id, allow_redirects=False, data={
+            'csrf_token': csrf, 'allow': 'yes', 'decision': 'approve', 'pairing_code': code,
+            'access_token': other._portal_ensure_token()})
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(self._tool().json()['pairing_code'], code)
+        self.assertEqual(self.own._voice_decide('approve', code), 'approved')
 
     def test_competing_http_request_never_reveals_database_errors(self):
         self.assertEqual(self.approve(), 'approved')

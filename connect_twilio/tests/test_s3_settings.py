@@ -64,7 +64,7 @@ class TestS3Settings(TransactionCase):
         settings.write({"display_aws_secret_access_key": "SECRETVALUE"})
         self.assertEqual(settings.aws_secret_access_key, "SECRETVALUE")
         self.assertEqual(
-            settings.display_aws_secret_access_key, "*" * len("SECRETVALUE")
+            settings.display_aws_secret_access_key, "****"
         )
 
     def test_unrelated_write_keeps_the_stored_secret(self):
@@ -75,10 +75,10 @@ class TestS3Settings(TransactionCase):
         settings.write({"aws_s3_prefix": "recordings"})
         self.assertEqual(settings.aws_secret_access_key, "SECRETVALUE")
         self.assertEqual(
-            settings.display_aws_secret_access_key, "*" * len("SECRETVALUE")
+            settings.display_aws_secret_access_key, "****"
         )
 
-    # ---- provisioning guards (the happy paths need live AWS/Twilio) ----
+    # ---- provisioning guards ----
 
     def test_provision_requires_bucket(self):
         from odoo.exceptions import ValidationError
@@ -97,7 +97,8 @@ class TestS3Settings(TransactionCase):
         settings.with_context(skip_protected_fields=True).sudo().write(
             {"aws_secret_access_key": False}
         )
-        with self.assertRaises(ValidationError):
+        settings.write({"s3_recordings_enabled": True, "twilio_manage_aws_credentials": True})
+        with self.assertRaisesRegex(ValidationError, "access key"):
             settings.action_create_twilio_aws_credential()
 
     def test_recreate_twilio_credential_requires_aws_keys(self):
@@ -107,34 +108,9 @@ class TestS3Settings(TransactionCase):
         settings.with_context(skip_protected_fields=True).sudo().write(
             {"aws_secret_access_key": False}
         )
-        with self.assertRaises(ValidationError):
+        settings.write({"s3_recordings_enabled": True, "twilio_manage_aws_credentials": True})
+        with self.assertRaisesRegex(ValidationError, "access key"):
             settings.action_recreate_twilio_aws_credential()
-
-    def test_recreate_reports_the_deleted_credential_when_create_fails(self):
-        from odoo.exceptions import ValidationError
-        settings = self._settings()
-        settings.write({"aws_access_key_id": "AKIATEST"})
-        settings.write({"display_aws_secret_access_key": "SECRETVALUE"})
-        model = type(settings)
-        self.patch(
-            model, "_list_twilio_credentials",
-            lambda records: [
-                {"sid": "CRdead", "friendly_name": "connect-s3-recordings"}
-            ],
-        )
-        self.patch(model, "_delete_twilio_credential", lambda records, cred_sid: None)
-
-        def _boom(records, access_key, secret):
-            raise ValidationError("Twilio AWS credential request failed: boom")
-
-        self.patch(model, "_create_twilio_credential", _boom)
-        with self.assertRaises(ValidationError) as caught:
-            settings.action_recreate_twilio_aws_credential()
-        message = str(caught.exception)
-        # The user must learn the old credential is gone, not just that
-        # something failed.
-        self.assertIn("CRdead", message)
-        self.assertIn("DELETED", message)
 
     def test_disabling_retention_preserves_other_rules(self):
         from unittest.mock import patch

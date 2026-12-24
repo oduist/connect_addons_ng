@@ -9,10 +9,21 @@ unique name, type **model.method**, model `connect.telnyx.domain` and method
 Settings administrator access because they run with elevated privileges.
 A Connect administrator can edit ordinary TeXML templates.
 
-Disable a user's Telnyx phones before changing their domain. With automatic
-sync enabled, disabling a phone revokes its credential. Re-enabling a
+Before replacing a domain connection, unlink its devices. With automatic
+sync enabled, Odoo requests all replacement credentials for the employee
+before revoking the old ones when you move domains, reassign a login or
+switch phone types. Disabling a phone revokes its credential. Re-enabling a
 hardphone issues a new username and password, so update the device.
 With automatic sync off, revoke any obsolete credentials in Telnyx directly.
+With manual sync, moving domains or changing the Odoo login on a Connect
+user clears the stored credentials.
+Revoke the old ones in Mission Control and sync again to issue missing
+logins. Check Mission Control after a timeout before trying again.
+Duplicating a Connect user does not copy phone credentials.
+Resolve device references before deleting a Connect user. If revocation
+fails partway through, check both phone logins in Mission Control. An
+Odoo rollback cannot restore a login already removed by Telnyx.
+
 Before deleting a domain, disable every Telnyx phone on it and turn off delete
 protection. The shared PBX users and their other providers remain in Odoo.
 
@@ -27,9 +38,10 @@ or changed in place**, which is why both fields are read-only in Odoo.
   straight into a hardphone. They are visible to the Connect User and
   Connect Admin groups.
 - **Rotating them:** press **Regenerate SIP credential** (Connect Admin
-  only). Odoo deletes the credential in Telnyx and asks for a new one, so
-  the **username changes as well** and the hardphone must be configured
-  again with both new values.
+  only). Odoo requests and checks the replacement before revoking the old
+  login. Configure the hardphone with both the new username and password.
+  If the request times out, check the credentials in Mission Control before
+  trying again. A new login may already exist there.
 - The web phone is unaffected: it authenticates with a short-lived token
   fetched per session, not with these credentials.
 
@@ -136,7 +148,9 @@ Open a call's **Telnyx → Voice charges** section as a Connect administrator.
 consultations. For ongoing collection enable **Fetch Call Prices** in
 Telnyx settings. A scheduled job reconciles short batches and backs off
 when records are missing. Repeated refreshes prioritize incomplete legs
-on long transfers.
+on long transfers. With collection enabled, a newly imported scheduled
+call attempt with a call ID enters the same queue even if the completion
+webhook never arrives. Use **Refresh voice charges** for older imports.
 
 **Transport** covers SIP. **WebRTC** shows the separate browser fee, even
 when its detail ID and price match SIP. **Voice API** and **Conference**

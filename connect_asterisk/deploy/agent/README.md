@@ -88,16 +88,17 @@ filename arrives via the `VarSet MIXMONITOR_FILENAME` event.
 
 ## Run
 
+Export the four environment variables below from the deployment's
+secret store. Set `AGENT_BIND_IP` to a private host address reachable
+from Odoo or to loopback for a reverse proxy on that host.
+
 ```bash
 docker run -d --name connect-asterisk-agent \
-  -e ODOO_URL=https://odoo.example.com \
-  -e AGENT_TOKEN=<asterisk_agent_token> \
-  -e AMI_HOST=host.docker.internal \
-  -e AMI_PASSWORD=<asterisk_ami_password> \
+  -e ODOO_URL -e AGENT_TOKEN -e AMI_HOST -e AMI_PASSWORD \
   -v /var/spool/asterisk/monitor:/var/spool/asterisk/monitor:ro \
   -v connect-asterisk-state:/var/lib/connect-asterisk \
-  -p 8082:8082 \
-  oduist/asterisk-agent:latest
+  -p "${AGENT_BIND_IP:?Set AGENT_BIND_IP}:8082:8082" \
+  oduist/asterisk-agent:2.2.1
 ```
 
 ## Build & publish

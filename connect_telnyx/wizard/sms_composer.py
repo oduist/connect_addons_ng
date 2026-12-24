@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import re
+
 from odoo import api, models, fields
 from odoo.exceptions import UserError
 
@@ -23,6 +25,27 @@ class SendSMS(models.TransientModel):
     telnyx_provider_missing = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
+
+    @api.depends('composition_mode', 'telnyx_can_attach', 'numbers', 'res_model', 'res_id')
+    def _compute_sanitized_numbers(self):
+        # A failed onchange can restore the old number. Keep invalid edits visible
+        # and disable Send instead. Never pass an empty number to _phone_format,
+        # which would fall back to the operator's own phone.
+        keypad = self.filtered(lambda w: w.composition_mode == 'numbers' and w.telnyx_can_attach)
+        super(SendSMS, self - keypad)._compute_sanitized_numbers()
+        for wizard in keypad:
+            value = (wizard.numbers or '').strip()
+            wizard.sanitized_numbers = (
+                self.env.user._phone_format(number=value)
+                if re.fullmatch(r'\+?[0-9(). -]+', value) else False)
+
+    @api.depends('composition_mode', 'telnyx_can_attach', 'sanitized_numbers',
+                 'recipient_single_number', 'recipient_single_number_itf')
+    def _compute_recipient_single_valid(self):
+        keypad = self.filtered(lambda w: w.composition_mode == 'numbers' and w.telnyx_can_attach)
+        super(SendSMS, self - keypad)._compute_recipient_single_valid()
+        for wizard in keypad:
+            wizard.recipient_single_valid = bool(wizard.sanitized_numbers)
 
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('telnyx_can_attach', 'telnyx_provider_missing', 'comment_single_recipient', 'res_model', 'res_id',
@@ -140,7 +163,11 @@ class SendSMS(models.TransientModel):
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
-        number = composer_recipient(self)
+        if self.composition_mode == 'numbers':
+            # The shared keypad edits numbers, not the document recipient.
+            number = self.sanitized_numbers
+        else:
+            number = composer_recipient(self)
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:

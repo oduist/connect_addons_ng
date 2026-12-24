@@ -4,10 +4,7 @@
         <div class="o_connect_book o_alchemy h-100 overflow-auto" t-att-class="{light: state.light}">
             <div class="al_wrap">
                 <header class="al_top">
-                    <div>
-                        <h1>Connect <span>Alchemy</span></h1>
-                        <p><t t-esc="elements.length"/> modules · <t t-esc="integrationCount"/> integrations</p>
-                    </div>
+                    <ConnectBrand variant="'catalog'"/>
                     <div class="al_search" t-att-class="{searching: props.searching}">
                         <t t-slot="default"/>
                     </div>
@@ -15,6 +12,10 @@
                         <i t-att-class="state.light ? 'fa fa-moon-o' : 'fa fa-sun-o'"/>
                     </button>
                 </header>
+                <div class="al_heading">
+                    <h1>Connect <span>Alchemy</span></h1>
+                    <span><t t-esc="elements.length"/> modules · <t t-esc="integrationCount"/> integrations</span>
+                </div>
                 <div t-if="elements.length" class="al_filters">
                     <button type="button" t-att-aria-pressed="!state.category ? 'true' : 'false'"
                             t-on-click="() => this.filter('')">All modules <small t-esc="elements.length"/></button>
@@ -52,6 +53,7 @@
                             <i class="fa fa-history"/> Continue reading · <t t-esc="props.saved.module.title"/> /
                             <t t-esc="props.saved.title"/>
                         </button>
+                        <footer class="al_credit"><t t-call="connect.Credit"/></footer>
                     </div>
                     <div class="al_desktop"><t t-call="connect_book.Specimen"/></div>
                     <dialog t-ref="dialog" class="al_dialog" aria-label="Module preview">

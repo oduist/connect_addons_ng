@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
@@ -45,7 +46,7 @@ class TestTelnyxBooking(TransactionCase):
             'direction': 'incoming', 'status': 'in-progress',
         })
         cls.sid = 'calendar-test-call'
-        cls.env['connect.channel'].create({'sid': cls.sid, 'call': cls.call.id})
+        cls.env['connect.channel'].create({'sid': cls.sid, 'call': cls.call.id, 'status': 'in-progress'})
         cls.Booking = cls.env['connect.telnyx.booking']
         cls.start = datetime.combine(cls.day, time(3, 30))
         cls.stamp = cls.day.isoformat() + 'T09:00:00+05:30'
@@ -109,6 +110,19 @@ class TestTelnyxBooking(TransactionCase):
                 data = dict(self.data, start='2027-03-28T02:30:00' + offset)
                 self.assertEqual(self._act('book_appointment', **data)['error'], 'invalid_date_or_time')
 
+    def test_special_hours_inside_spring_gap_do_not_move_into_open_time(self):
+        self._night_calendar()
+        with patch.object(fields.Datetime, 'now', return_value=datetime(2027, 3, 26)):
+            special = self.env['connect.schedule.special_day'].create({
+                'name': 'Spring opening', 'date': '2027-03-28', 'work_from': 2, 'work_to': 2.5,
+                'schedule_ids': [(4, self.schedule.id)],
+            })
+            start = '2027-03-28T03:00:00+02:00'
+            self.assertFalse(self._act('find_booking_slots', date='2027-03-28')['slots'])
+            self.assertFalse(self._act('book_appointment', **dict(self.data, start=start))['ok'])
+            special.write({'work_from': 2.5, 'work_to': 4})
+            self.assertEqual(self._act('find_booking_slots', date='2027-03-28')['slots'][0], start)
+
     def test_repeated_hour_remains_explicit_when_one_occurrence_is_taken(self):
         self._night_calendar()
         first = '2027-10-31T02:30:00+02:00'
@@ -168,12 +182,14 @@ class TestTelnyxBooking(TransactionCase):
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({
             'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'failure',
-            'answered_user': self.owner.id, 'called_users': [(4, self.peer.id)],
+            'called_users': [(4, self.owner.id), (4, self.peer.id)],
         })
         owner = self.call.with_user(self.owner)
         peer = self.call.with_user(self.peer)
         self.assertFalse(owner.telnyx_quality_booking)
         appointment = self._book()
+        # The assistant must book before the employee takes over the call.
+        self.call.sudo().answered_user = self.owner
         self.assertEqual(owner.telnyx_quality_booking, 'booked')
         self.assertFalse(owner.telnyx_quality_callback)
         self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
@@ -209,6 +225,38 @@ class TestTelnyxBooking(TransactionCase):
             row.event_id.write({'show_as': 'free'})
         with self.assertRaises(UserError):
             row.event_id.unlink()
+
+    def test_replay_requires_original_caller_and_assistant(self):
+        row = self._book()
+        self.call.caller = '+12025550189'
+        denied = {'ok': False, 'error': 'already_requested'}
+        self.assertEqual(self._act('book_appointment', **self.data), denied)
+        self.call.caller = row.phone
+        other = self.assistant.copy({'name': 'Other desk', 'sid': 'other-desk', 'booking_enabled': True})
+        self.call.telnyx_ai_assistant = other
+        self.assertEqual(other._execute_tool('book_appointment', self.data, self.sid), denied)
+
+    def test_calendar_context_uses_booking_company(self):
+        row = self._book()
+        other = self.env['res.company'].create({'name': 'Other appointment office'})
+        self.owner.write({'company_ids': [(4, other.id)], 'company_id': other.id})
+        calendar = row.with_company(other)._calendar()
+        self.assertEqual(calendar.env.user, self.owner)
+        self.assertEqual(calendar.env.companies, row.company_id)
+
+    def test_declined_invitation_releases_only_the_invitees_slot(self):
+        meeting = self._busy(user_id=self.peer.id, partner_ids=[
+            (6, 0, [self.peer.partner_id.id, self.owner.partner_id.id])])
+        attendee = meeting.attendee_ids.filtered(lambda row: row.partner_id == self.owner.partner_id)
+        self.assertNotIn(self.stamp, self._slots())
+        attendee.with_context(dont_notify=True).do_decline()
+        self.assertIn(self.owner.partner_id, meeting.partner_ids)
+        self.assertIn(self.stamp, self._slots())
+        attendee.with_context(dont_notify=True).do_accept()
+        self.assertNotIn(self.stamp, self._slots())
+        self.assertFalse(self._act('book_appointment', **self.data)['ok'])
+        attendee.with_context(dont_notify=True).do_decline()
+        self.assertEqual(self._book().start_at, self.start)
 
     def test_private_attendee_conflict_is_rechecked_before_confirming(self):
         self.assertIn(self.stamp, self._slots())
@@ -248,6 +296,42 @@ class TestTelnyxBooking(TransactionCase):
         self.call.direction = 'incoming'
         self.call.status = 'completed'
         self.assertFalse(self._act('book_appointment', **self.data)['ok'])
+
+    def test_booking_after_unanswered_dial_requires_live_original_line(self):
+        self.call.telnyx_call_sid = self.sid
+        root = self.call.channels
+        root.write({'technical_direction': 'inbound', 'caller': self.call.caller, 'called': self.call.called})
+        self.call._on_telnyx_call_status({
+            'CallSid': 'calendar-unanswered', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.assertEqual(self.call.status, 'no-answer')
+        self.assertIn(self.stamp, self._slots())
+        row = self._book()
+        data = {'reference': row.reference, 'confirmed': True}
+        other = self.env['connect.channel'].create({
+            'sid': 'calendar-other', 'call': self.call.id, 'status': 'in-progress'})
+        for sid in (other.sid, 'calendar-unanswered'):
+            self.assertFalse(self.assistant._execute_tool('cancel_appointment', data, sid)['ok'])
+        root.status = 'completed'
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.assertTrue(row.event_id.active)
+
+    def test_answered_child_blocks_late_move_and_cancel(self):
+        self.call.telnyx_call_sid = self.sid
+        row = self._book()
+        self.call._on_telnyx_call_status({
+            'CallSid': 'calendar-transfer', 'ParentCallSid': self.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        data = {'reference': row.reference, 'confirmed': True}
+        later = self.day.isoformat() + 'T11:00:00+05:30'
+        self.assertFalse(self._act('move_appointment', start=later, **data)['ok'])
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertTrue(row.event_id.active)
 
     def test_move_cancel_same_phone_reference_and_confirmation(self):
         row = self._book()
@@ -390,6 +474,53 @@ class TestTelnyxBooking(TransactionCase):
                             'from': {'phone_number': self.call.caller}, 'to': [{'phone_number': '+12025550183'}],
                             'messaging_profile_id': 'ordinary-booking'}})
 
+    def test_account_switch_rechecks_booking_history_before_reset(self):
+        sender = self._sms_enabled()
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.with_context(skip_protected_fields=True).write({
+            'telnyx_account_sid': 'original', 'telnyx_outbound_voice_profile_id': False})
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calendar.example.test/')
+        admin = new_test_user(self.env, login='tnx_calendar_switch', groups='base.group_user,connect.group_admin')
+        change = settings.with_user(admin).telnyx_change_account
+        keys = ('replacement-key', base64.b64encode(bytes(range(32))).decode())
+        with patch.object(type(settings), '_candidate_identity', return_value='replacement') as identity, \
+                patch.object(type(settings), '_telnyx_inventory', return_value={}), \
+                patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
+                patch.object(type(settings), '_telnyx_reset_bindings') as reset:
+            preview = change(*keys)
+            self.assertTrue(preview['switching'])
+            row = self._book()
+            with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+                change(*keys, preview, confirmed=True)
+            self.assertTrue(row.event_id.active)
+            row.action_cancel()
+            with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+                change(*keys)
+            identity.return_value = 'original'
+            self.assertFalse(change(*keys)['switching'])
+            reset.assert_not_called()
+        with self.assertRaisesRegex(ValidationError, 'Appointment history'):
+            settings._telnyx_reset_bindings()
+        self.assertEqual(row.state, 'canceled')
+        self.assertEqual(row.assistant_id, self.assistant)
+        self.assertEqual(self.assistant.booking_sms_sender, sender)
+        self.assertEqual(settings.telnyx_account_sid, 'original')
+
+    def test_account_reset_detaches_unused_calendar_sender_locally(self):
+        sender = self._sms_enabled()
+        self.assistant.with_context(skip_telnyx_ai_sync=True).active = False
+        self.staff.active = False
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.set_param('telnyx_auto_sync', True)
+        with patch.object(type(settings), '_telnyx_api_request', side_effect=AssertionError), \
+                patch.object(type(settings), 'get_telnyx_client', side_effect=AssertionError), \
+                patch.object(type(self.assistant), '_update_remote', side_effect=AssertionError):
+            settings._telnyx_reset_bindings()
+        self.assertFalse(sender.exists())
+        self.assertFalse(self.assistant.exists())
+        self.assertTrue(self.staff.exists())
+        self.assertTrue(self.schedule.exists())
+
     def test_admin_can_create_booking_without_technical_features(self):
         self._sms_enabled()
         admin = new_test_user(self.env, login='tnx_calendar_admin',
@@ -403,6 +534,61 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'scheduled')
         with self.assertRaises(AccessError):
             row.read(['sms_token'])
+
+    def test_schedule_moved_to_other_company_blocks_staff_move_and_sms(self):
+        row = self._sms_booking()
+        company = self.env['res.company'].create({'name': 'Different workshop'})
+        other = self.calendar.with_company(company).copy({'company_id': company.id})
+        self.schedule.calendar_id = other
+        staff = row.with_user(self.owner)
+        staff.proposed_at = self.start + timedelta(minutes=45)
+        with self.assertRaises(ValidationError):
+            staff.action_move()
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertEqual(self.Booking.sudo()._claim_sms(row.sms_due), (row.id, False))
+        self.assertEqual(row.sms_state, 'blocked')
+
+    def test_archived_employee_cannot_take_new_time_but_visit_can_be_canceled(self):
+        row = self._sms_booking()
+        due = row.sms_due
+        staff = row.with_user(self.owner)
+        staff.proposed_at = self.start + timedelta(minutes=45)
+        self.staff.active = False
+        self.assertTrue(self.owner.active)
+        with self.assertRaises(ValidationError):
+            staff.action_move()
+        self.assertEqual(row.start_at, self.start)
+        self.assertEqual(row.event_id.start, self.start)
+        self.assertEqual(row.sms_due, due)
+        staff.action_cancel()
+        self.assertFalse(row.event_id.active)
+        self.assertEqual(row.sms_state, 'canceled')
+
+    def test_caller_can_cancel_after_employee_archived(self):
+        row = self._sms_booking()
+        self.staff.active = False
+        data = {'reference': row.reference, 'confirmed': True}
+        self.assertFalse(self._act('move_appointment', start=self.day.isoformat() + 'T10:00:00+05:30', **data)['ok'])
+        self.assertFalse(self._act('cancel_appointment', reference=row.reference, confirmed=False)['ok'])
+        self.call.caller = '+12025550189'
+        self.assertFalse(self._act('cancel_appointment', **data)['ok'])
+        self.assertEqual(row.state, 'booked')
+        self.call.caller = row.phone
+        result = self._act('cancel_appointment', **data)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(self._act('cancel_appointment', **data), result)
+        self.assertEqual(row.cancel_call_id, self.call)
+        self.assertEqual(row.state, 'canceled')
+        self.assertFalse(row.event_id.active)
+        self.assertEqual(row.sms_state, 'canceled')
+
+    def test_archived_employee_blocks_slots_and_pending_reminder(self):
+        row = self._sms_booking()
+        self.staff.active = False
+        self.assertTrue(self.owner.active)
+        self.assertFalse(self._act('find_booking_slots', date=self.day.isoformat())['ok'])
+        self.assertEqual(self.Booking.sudo()._claim_sms(row.sms_due), (row.id, False))
+        self.assertEqual(row.sms_state, 'blocked')
 
     def test_reminder_permission_is_separate_and_assignee_can_only_stop(self):
         self._sms_enabled()
@@ -423,6 +609,36 @@ class TestTelnyxBooking(TransactionCase):
         row.with_user(self.owner).action_stop_sms()
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
+
+    def test_reminder_cron_checks_access_and_binding_before_claiming_and_sends_once(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        # Both worker cursors must see the uncommitted fixture and roll back with it.
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+        with patch.object(fields.Datetime, 'now', return_value=row.sms_due), patch.object(
+                type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready') as binding:
+            self.Booking.with_user(self.owner)._cron_booking_sms()
+            binding.assert_not_called()
+            binding.return_value = 'moved'
+            self.Booking.sudo()._cron_booking_sms()
+            row.invalidate_recordset()
+            self.assertEqual(row.sms_state, 'scheduled')
+            api.assert_not_called()
+            binding.return_value = 'ready'
+            self.Booking.sudo()._cron_booking_sms()
+            self.Booking.sudo()._cron_booking_sms()
+        row.invalidate_recordset()
+        api.assert_called_once()
+        self.assertEqual(api.call_args.args, ('POST', 'messages'))
+        self.assertTrue(api.call_args.kwargs['idempotency_key'])
+        self.assertEqual(row.sms_state, 'submitted')
+        self.assertEqual(row.sms_sid, 'calendar-message')
+        self.assertFalse(row.sms_token)
 
     def test_move_replaces_due_time_cancel_removes_reminder(self):
         row = self._sms_booking()
@@ -449,6 +665,19 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
         self.assertEqual([x.args[0] for x in provider.call_args_list], ['GET'])
+        self.assertFalse(self.Booking._claim_sms(self.start))
+
+    def test_late_stop_during_profile_switch_with_only_a_calendar_reminder(self):
+        row = self._sms_booking()
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_messaging_profile_id', 'replacement-profile')
+        self._keyword()
+        self.assertEqual(row.sms_state, 'canceled')
+        self.assertEqual(row.state, 'booked')
+        consent = self.env['connect.telnyx.sms.consent']
+        self.assertTrue(consent._latest(row.phone, row.sms_profile).blocked)
+        self.assertFalse(consent._latest(row.phone, 'replacement-profile'))
+        settings.set_param('telnyx_messaging_profile_id', row.sms_profile)
         self.assertFalse(self.Booking._claim_sms(self.start))
 
     def test_stop_then_start_does_not_revive_claim_or_cancel_meeting(self):
@@ -493,6 +722,16 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_for_start, self.start)
         self.assertEqual(row.sms_state, 'delivered')
 
+    def test_submission_with_top_level_errors_stays_in_review(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        claim = self.Booking.sudo()._claim_sms(due)
+        api.return_value = {'data': {'id': 'ambiguous'}, 'errors': [{'code': '40300'}]}
+        row._send_claimed_sms(claim[1], due)
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(row.sms_sid)
+
     def test_mismatched_submission_stays_in_review_without_another_attempt(self):
         api = self._mock_sms()
         row = self._sms_booking()
@@ -505,7 +744,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
 
-    def test_delivery_checks_reminder_addresses_and_can_resolve_uncertainty(self):
+    def _submitted_reminder(self):
         from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
 
         api = self._mock_sms()
@@ -518,6 +757,34 @@ class TestTelnyxBooking(TransactionCase):
         target = {'phone_number': row.phone, 'status': 'delivery_unconfirmed'}
         payload = {'id': row.sms_sid, 'type': 'SMS', 'to': [target],
                    'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
+        return api, row, webhook, payload
+
+    def test_contradictory_delivery_does_not_prevent_later_expiry(self):
+        api, row, webhook, payload = self._submitted_reminder()
+        target = payload['to'][0]
+        event = {'event_type': 'message.finalized', 'payload': payload}
+        for status in ('delivery_unconfirmed', 'delivered'):
+            target['status'] = status
+            for source in (payload, target):
+                source['errors'] = [{'code': '40001'}]
+                self.assertTrue(webhook._delivery_event(event))
+                self.assertEqual(row.sms_state, 'submitted')
+                del source['errors']
+        target['status'] = 'delivery_unconfirmed'
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'unconfirmed')
+        target.update(status='expired', errors=[{'code': '40001'}])
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'failed')
+        target.update(status='delivered', errors=[])
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'failed')
+        api.assert_called_once()
+
+    def test_delivery_checks_reminder_addresses_and_can_resolve_uncertainty(self):
+        api, row, webhook, payload = self._submitted_reminder()
+        target = payload['to'][0]
+        due = row.sms_due
         for wrong in ({'from': {'phone_number': '+12025550142'}}, {'type': 'MMS'},
                       {'direction': 'inbound'}, {'messaging_profile_id': 'other'},
                       {'to': [dict(target, phone_number='+12025550142')]}, {'to': [target, target]}):
@@ -526,6 +793,9 @@ class TestTelnyxBooking(TransactionCase):
         event = {'event_type': 'message.finalized', 'payload': payload}
         webhook._delivery_event(event)
         self.assertEqual(row.sms_state, 'unconfirmed')
+        profile = self.env['connect.telnyx.sms.profile'].new({'profile_sid': row.sms_profile})
+        with self.assertRaisesRegex(UserError, 'appointment reminders'):
+            profile._check_strict()
         self.assertFalse(self.Booking.sudo()._claim_sms(due))
         target['status'] = 'delivered'
         webhook._delivery_event(event)

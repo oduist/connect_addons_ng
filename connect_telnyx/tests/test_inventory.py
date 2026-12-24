@@ -98,6 +98,34 @@ class TestTelnyxInventory(TelnyxTestCommon):
                     self.settings.telnyx_confirm_sync(when, signature, 'apply')
             sync.assert_not_called()
 
+    def test_sync_uses_only_the_reviewed_messaging_profile(self):
+        client = Mock()
+        client.messaging_profiles.list.return_value = [SimpleNamespace(id='other', name='Odoo Connect')]
+        self.remote['messaging_profiles'].append({'id': 'other', 'name': 'Odoo Connect'})
+        self.settings.set_param('telnyx_messaging_profile_id', False)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            reviewed = self.settings._telnyx_reviewed_settings(self.settings._telnyx_sync_snapshot())
+            self.assertEqual(reviewed._ensure_telnyx_messaging_profile(), 'profile')
+            self.assertEqual(client.messaging_profiles.update.call_args.args[0], 'profile')
+            self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'profile')
+            client.messaging_profiles.update.side_effect = ValidationError('404 not found')
+            with self.assertRaises(ValidationError):
+                reviewed._ensure_telnyx_messaging_profile()
+            client.messaging_profiles.list.assert_not_called()
+            client.messaging_profiles.create.assert_not_called()
+
+    def test_route_changed_after_confirmation_stops_did_updates(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            plan = self.settings._telnyx_sync_snapshot()
+            numbers = self.settings._telnyx_reviewed_settings(plan).env['connect.telnyx.number']
+            for field in ('connection_id', 'messaging_profile_id'):
+                with patch.dict(self.remote['phone_numbers'][0], {field: 'another-service'}):
+                    with self.assertRaisesRegex(ValidationError, 'routing changed'):
+                        numbers.sync()
+            update.assert_not_called()
+
     def test_incomplete_inventory_never_applied(self):
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'data': [], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 10}}):
@@ -117,6 +145,8 @@ class TestTelnyxInventory(TelnyxTestCommon):
                 self.settings._telnyx_api_request('POST', 'number_orders', payload={})
             with self.assertRaises(UserError):
                 self.number.update_telnyx_number(Mock())
+            with self.assertRaises(UserError):
+                self.env['connect.telnyx.outgoing_callerid'].sudo().sync()
             with self.assertRaises(UserError):
                 self.settings.get_telnyx_client()
             self.config.set_param('database.is_neutralized', 'True')
@@ -195,6 +225,25 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertTrue(self.number.active)
             update.assert_called_once()
 
+    def test_sync_does_not_restore_archive_over_manual_route(self):
+        self.number.active = False
+        manual = self.numbers.create({'phone_number': self.number.phone_number,
+                                      'destination': 'user', 'user': self.employee.id})
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client'), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            for action in (self.settings.telnyx_review_sync, self.numbers.sudo().sync):
+                with self.assertRaisesRegex(ValidationError, 'archived routes'):
+                    action()
+            update.assert_not_called()
+            self.assertFalse(self.number.active)
+            self.assertTrue(manual.active)
+            self.remote['phone_numbers'][0]['id'] = 'new-owner'
+            self.numbers.sudo().sync()
+            self.assertEqual(manual.sid, 'new-owner')
+            self.assertFalse(self.number.active)
+            update.assert_called_once()
+
     def test_incomplete_or_changed_numbers_keep_routes_and_caller_ids(self):
         callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
         caller = callers.create({'number': self.number.phone_number, 'sid': 'first', 'friendly_name': 'Saved'})
@@ -226,6 +275,17 @@ class TestTelnyxInventory(TelnyxTestCommon):
             callers.with_context(telnyx_reviewed_numbers=reviewed).sync()
         self.assertFalse(stale.exists())
         self.assertEqual(set(callers.search([]).mapped('number')), {phone for sid, phone in reviewed})
+
+    def test_malformed_capabilities_preserve_current_profile(self):
+        self.remote['phone_numbers'][0]['messaging_profile_id'] = 'keep'
+        item = self.remote['phone_numbers/messaging'][0]
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):
+            for changes in ({'features': ['sms']}, {'eligible_messaging_products': 'unknown'},
+                            {'eligible_messaging_products': [True]}):
+                self.remote['phone_numbers/messaging'] = [dict(item, **changes)]
+                row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+                self.assertEqual(row['messaging'], 'unknown')
+                self.assertEqual(row['next_profile'], 'keep')
 
     def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):

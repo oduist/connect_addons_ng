@@ -1,0 +1,113 @@
+operation_id,method,path,effect,client_http,response_schema,successful_requests,odoo_shell,http_400,timeout,observation,openapi_sha256_prefix
+accept_merge_proposal_route,POST,/v1/convai/agents/{agent_id}/merge-proposals/{merge_proposal_id}/merge,Write,200,Match,1,No,0,0,,30e2fdcfffde594ae489
+add_tool_route,POST,/v1/convai/tools,Write,200,Match,3,Yes,0,0,,bc7360ad95028ceb4cf6
+add_voice_to_user_voice_collection,POST,/v1/voices/collections/{collection_id}/voice/{voice_id},Write,200,Match,1,No,0,0,Confirmed membership of a stock voice in the new collection.,25d3d9f27e338cd1d3ba
+agent_testing_bulk_move_route,POST,/v1/convai/agent-testing/bulk-move,Write,200,Open schema,1,No,0,0,Success with an unconstrained response schema.,38c54a6e2b5652a3bbc6
+copy_analysis_item_route,POST,/v1/convai/analysis-items/{analysis_item_id}/copy,Write,200,Match,1,No,0,0,,95c0803b93c839ae5983
+create_agent_deployment_route,POST,/v1/convai/agents/{agent_id}/deployments,Write,200,Match,2,Yes,0,0,Confirmed branch shares of 25/75 and 0/100 on a private agent with no conversations.,2927fca2c9ce16528d97
+create_agent_draft_route,POST,/v1/convai/agents/{agent_id}/drafts,Write,200,Open schema,3,Yes,0,0,Success with an unconstrained response schema.,0f1384a4aded12ed0f6e
+create_agent_draft_scoped_route,POST,/v1/convai/scoped/agents/{agent_id}/drafts,Write,200,Open schema,1,No,0,0,Success with an unconstrained response schema.,d0ad10e39e0d09f541e0
+create_agent_response_test_route,POST,/v1/convai/agent-testing/create,Write,200,Match,1,No,0,0,Definition only. No test invocation.,29fdae1c99c626840274
+create_agent_route,POST,/v1/convai/agents/create,Write,200,Match,23,Yes,2,0,Read back the assigned main branch and initial version. Disabling versioning was ignored. Two submissions with an incompatible English speech model returned 400.,da046c9b21fea4f6a9b0
+create_agent_test_folder_route,POST,/v1/convai/agent-testing/folders,Write,200,Match,2,No,0,0,,392017d143a4e9d1dbd3
+create_analysis_item_route,POST,/v1/convai/analysis-items,Write,200,Match,2,No,0,0,,6fc417850cff17f47ad6
+create_branch_route,POST,/v1/convai/agents/{agent_id}/branches,Write,200,Match,6,Yes,0,0,,471811ad1d3599356409
+create_conversation_group_route,POST,/v1/convai/realtime/conversation-groups,Write,200,Match,1,No,0,0,,5d90ecd085747e0f5707
+create_conversation_tag_route,POST,/v1/convai/tags,Write,200,Match,2,Yes,0,0,,1907ff97a9ea5df07717
+create_environment_variable,POST,/v1/convai/environment-variables,Write,200,Match,1,No,0,0,Unique dummy string variable. No pre-existing value changed.,bc5f9671a528c06c4236
+create_file_document_route,POST,/v1/convai/knowledge-base/file,Write,200,Match,3,Yes,0,0,,bdd2e6022f71891f3e1a
+create_folder_route,POST,/v1/convai/knowledge-base/folder,Write,200,Match,5,Yes,0,0,,cc4f9bd90dc9a7d00827
+create_merge_proposal_route,POST,/v1/convai/agents/{agent_id}/merge-proposals,Write,200,Match,1,No,0,0,Created on a temporary agent with an empty reviewer list.,bda5a493b72a096cb82e
+create_or_update_user_voice_collection,POST,/v1/voices/collections,Write,200,Match,2,No,0,0,,4b73dd54fccb5845e701
+create_procedure_route,POST,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures,Write,200,Match,2,No,0,0,,904977812cef4afded46
+create_secret_route,POST,/v1/convai/secrets,Write,200,Match,1,No,0,0,Inert dummy string unrelated to any credential.,a0e84ddeab8542a11ae1
+create_speech_engine,POST,/v1/speech-engine,Write,201,Match,1,No,0,0,Configuration only. The upstream was a reserved invalid domain. No session.,b837241b70025bc6d0ef
+create_text_document_route,POST,/v1/convai/knowledge-base/text,Write,200,Match,7,Yes,0,0,,04ea6ba939fba1f55584
+delete_agent_draft_route,DELETE,/v1/convai/agents/{agent_id}/drafts,Write,204,Status difference,2,No,0,0,Received 204 instead of the documented 200.,e58b92251fee8e6715f3
+delete_agent_hold_audio_route,DELETE,/v1/convai/agents/{agent_id}/hold-audio,Write,200,Match,1,No,0,0,,b29059b36bd99aa9620a
+delete_agent_route,DELETE,/v1/convai/agents/{agent_id},Write,204,No content,24,Yes,0,0,,6f42e01e58eae7ba82a6
+delete_agent_test_folder_route,DELETE,/v1/convai/agent-testing/folders/{folder_id},Write,204,No content,2,No,0,0,,c662ada49e3dc74d00fb
+delete_analysis_item_route,DELETE,/v1/convai/analysis-items/{analysis_item_id},Write,204,Status difference,3,No,0,0,Received 204 instead of the documented 200.,4b29cc68f50c5e2a2e44
+delete_chat_response_test_route,DELETE,/v1/convai/agent-testing/{test_id},Write,204,Status difference,1,No,0,0,Received 204 instead of 200. A subsequent read returned 404 test_archived.,107635761858cbf08c19
+delete_conversation_group_route,DELETE,/v1/convai/realtime/conversation-groups/{conversation_group_id},Write,204,Status difference,1,No,0,0,Received 204 instead of the documented 200.,1dc07f201096f41a8430
+delete_conversation_tag_route,DELETE,/v1/convai/tags/{tag_id},Write,204,No content,2,Yes,0,0,,171e0a497d3d5dc2eaf9
+delete_environment_variable,DELETE,/v1/convai/environment-variables/{env_var_id},Write,204,No content,1,No,0,0,,4cd3104d79cbc594b41f
+delete_knowledge_base_document,DELETE,/v1/convai/knowledge-base/{documentation_id},Write,204,Status difference,13,Yes,0,0,Received 204 instead of the documented 200.,1bbc142a74fdf2de0a6e
+delete_procedure_draft_route,DELETE,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures/{procedure_id}/draft,Write,200,Open schema,1,No,0,0,Success with an unconstrained response schema.,6fc1fceed2444a97b460
+delete_secret_route,DELETE,/v1/convai/secrets/{secret_id},Write,204,No content,1,No,0,0,,69f0a1150dd268fb68db
+delete_speech_engine,DELETE,/v1/speech-engine/{speech_engine_id},Write,204,No content,2,No,0,0,,c775a1939b455fb374a1
+delete_tool_route,DELETE,/v1/convai/tools/{tool_id},Write,204,Status difference,3,Yes,0,0,Received 204 instead of the documented 200.,e50e1ac0c72c26f7a254
+delete_user_voice_collection,DELETE,/v1/voices/collections/{collection_id},Write,200,Match,2,No,0,0,,c21b296e5dcfb65425fd
+duplicate_agent_route,POST,/v1/convai/agents/{agent_id}/duplicate,Write,200,Match,1,No,0,0,,2016ec1925c8c32fde73
+duplicate_speech_engine,POST,/v1/speech-engine/{speech_engine_id}/duplicate,Write,201,Match,1,No,0,0,,6857b02698c80feded28
+get_agent_response_test_route,GET,/v1/convai/agent-testing/{test_id},Read,200,Match,2,No,0,0,An active definition was returned. After deletion the same ID returned 404 test_archived.,f6462e1706ea74489b71
+get_agent_response_tests_summaries_route,POST,/v1/convai/agent-testing/summaries,Read,200,Match,1,No,0,0,,c184de1679279582687f
+get_agent_route,GET,/v1/convai/agents/{agent_id},Read,200,Match,145,Yes,0,0,,a3c28d412e5427e1d5a2
+get_agent_scoped_route,GET,/v1/convai/scoped/agents/{agent_id},Read,200,Difference,1,No,0,0,The scoped platform_settings.ban value was null instead of an object.,f8f84e1219f4f1171500
+get_agent_test_folder_route,GET,/v1/convai/agent-testing/folders/{folder_id},Read,200,Match,4,No,0,0,,726a0c3c06daee3c29b0
+get_analysis_item_dependent_agents_route,GET,/v1/convai/analysis-items/{analysis_item_id}/dependent-agents,Read,200,Match,3,No,0,0,,971c9e71bc9af1dd8245
+get_analysis_item_route,GET,/v1/convai/analysis-items/{analysis_item_id},Read,200,Match,5,No,0,0,,8d52a1fd5dd2231afa6a
+get_branch_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id},Read,200,Match,4,Yes,0,0,,2709de67a80a46ffb2ae
+get_branches_route,GET,/v1/convai/agents/{agent_id}/branches,Read,200,Match,17,Yes,0,0,,2be876c7ab7556d03044
+get_chunking_override_route,GET,/v1/convai/knowledge-base/{documentation_id}/chunking-override,Read,200,Match,1,No,0,0,,f348eeaa3b28d0dca497
+get_conversation_group_route,GET,/v1/convai/realtime/conversation-groups/{conversation_group_id},Read,200,Match,2,No,0,0,,a1b9146680b1ab0ab0e9
+get_conversation_histories_route,GET,/v1/convai/conversations,Read,200,Match,14,Yes,0,0,Filtered by a new private agent. No conversations.,cbb464b62910a8c66032
+get_conversation_tag_route,GET,/v1/convai/tags/{tag_id},Read,200,Match,4,Yes,0,0,,e3b414bc2c797d438483
+get_documentation_chunks_from_knowledge_base,GET,/v1/convai/knowledge-base/{documentation_id}/chunks,Read,200,Match,1,No,0,0,Empty result for a synthetic file without a RAG index.,6fd80731757d28b423f6
+get_documentation_from_knowledge_base,GET,/v1/convai/knowledge-base/{documentation_id},Read,200,Match,17,Yes,0,0,,d91ab12a0ae791bb89d4
+get_environment_variable,GET,/v1/convai/environment-variables/{env_var_id},Read,200,Match,2,No,0,0,,9913c5d0c39063e8e55a
+get_knowledge_base_bulk_dependent_agents_route,POST,/v1/convai/knowledge-base/dependent-agents,Read,200,Match,1,No,0,0,,f829043cfae84e184b25
+get_knowledge_base_content,GET,/v1/convai/knowledge-base/{documentation_id}/content,Read,200,Bytes,4,No,0,0,Checked the text marker in the returned HTML before and after updates.,79e93ac8fc4f0f44fa80
+get_knowledge_base_dependent_agents,GET,/v1/convai/knowledge-base/{documentation_id}/dependent-agents,Read,200,Match,10,Yes,0,0,,d5c8681dffe2e21d214a
+get_knowledge_base_list_route,GET,/v1/convai/knowledge-base,Read,200,Match,3,Yes,0,0,,f360871103c0ecdfac0a
+get_knowledge_base_source_file_url,GET,/v1/convai/knowledge-base/{documentation_id}/source-file-url,Read,200,Match,1,No,0,0,Checked the URL scheme and host in memory without following the link.,f2149cfd01333e6f9af9
+get_merge_proposal_route,GET,/v1/convai/agents/{agent_id}/merge-proposals/{merge_proposal_id},Read,200,Match,3,No,0,0,,fba838dfd42d2fcc16ee
+get_models,GET,/v1/models,Read,200,Match,3,Yes,0,0,,9d1d2008927e905e845e
+get_procedure_draft_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures/{procedure_id}/draft,Read,200,Match,2,No,0,0,,777058fbfc33e86f3f75
+get_rag_indexes,GET,/v1/convai/knowledge-base/{documentation_id}/rag-index,Read,200,Match,5,Yes,0,0,,dd4cf78f90fc07476016
+get_secret_dependencies_route,GET,/v1/convai/secrets/{secret_id}/dependencies/{resource_type},Read,200,Match,3,No,0,0,,dbf578b3343b8b8ccbe5
+get_secret_route,GET,/v1/convai/secrets/{secret_id},Read,200,Match,2,No,0,0,,5f44e30fec386827dd26
+get_speech_engine,GET,/v1/speech-engine/{speech_engine_id},Read,200,Match,3,No,0,0,,35adb30d77a07d05f90a
+get_tool_dependent_agents_route,GET,/v1/convai/tools/{tool_id}/dependent-agents,Read,200,Match,7,Yes,0,0,,250f8eba18b6348c29ce
+get_tool_executions_route,GET,/v1/convai/tools/{tool_id}/executions,Read,200,Match,2,Yes,0,0,,f6925664a562386d8481
+get_tool_route,GET,/v1/convai/tools/{tool_id},Read,200,Match,4,Yes,0,0,,d3b2cce49f30ba7dc9c1
+get_user_voice_collection,GET,/v1/voices/collections/{collection_id},Read,200,Match,2,No,0,0,,39c3fa04159742928b0b
+get_user_voices_v2,GET,/v2/voices,Read,200,Match,9,Yes,0,0,Queried stock voices and filtered the test collection.,336a4b796a1d546dc385
+get_version_metadata_route,GET,/v1/convai/agents/{agent_id}/versions/{version_id},Read,200,Match,3,No,0,0,,88ec2a43cb0e46bb519a
+list_analysis_item_versions_route,GET,/v1/convai/analysis-items/{analysis_item_id}/versions,Read,200,Match,1,No,0,0,,4a89bf447fb16869f5b3
+list_available_llms,GET,/v1/convai/llm/list,Read,200,Match,2,Yes,0,0,,7d52e1a69a92bd4bf755
+list_merge_proposals_route,GET,/v1/convai/agents/{agent_id}/merge-proposals,Read,200,Match,1,No,0,0,,cd07b550d2a05a544790
+list_procedures_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures,Read,200,Match,6,No,0,0,,df99bba7351d3af9d878
+merge_branch_into_target,POST,/v1/convai/agents/{agent_id}/branches/{source_branch_id}/merge,Write,200,Open schema,2,Yes,0,0,Success with an unconstrained response schema.,7e2aee5365713a60c8cd
+merge_preview_route,GET,/v1/convai/agents/{agent_id}/branches/{source_branch_id}/merge-preview,Read,200,Match,3,Yes,0,0,,675ae7114efd27d97d52
+merge_preview_scoped_route,GET,/v1/convai/scoped/agents/{agent_id}/branches/{source_branch_id}/merge-preview,Read,200,Difference,1,No,0,0,The scoped platform_settings.ban value was null instead of an object.,c7f5d98a8d785a28a8bb
+patch_agent_scoped_route,PATCH,/v1/convai/scoped/agents/{agent_id},Write,200,Difference,1,No,0,0,The scoped platform_settings.ban value was null instead of an object.,5cc0e57a4627eab7c755
+patch_agent_settings_route,PATCH,/v1/convai/agents/{agent_id},Write,200,Match,54,Yes,7,1,"Read back language profiles, placeholders, voice settings and system tools. Incompatible Flash and Turbo versions returned 400. One timeout was reconciled without resubmission.",e175ad99b817d9dcc4e7
+post_agent_hold_audio_route,POST,/v1/convai/agents/{agent_id}/hold-audio,Write,200,Match,1,No,0,0,"Uploaded a locally produced one-second WAV, then removed it.",4d49a6e529975f5f744a
+post_knowledge_base_bulk_delete_route,POST,/v1/convai/knowledge-base/bulk-delete,Write,200,Match,1,No,0,0,,88540586858f78af3c82
+post_knowledge_base_bulk_move_route,POST,/v1/convai/knowledge-base/bulk-move,Write,200,No content,1,No,0,0,,ac01992278b370817a3c
+post_knowledge_base_move_route,POST,/v1/convai/knowledge-base/{document_id}/move,Write,200,No content,4,Yes,0,0,,3e2d9fde1901a60473ae
+rebase_branch_route,POST,/v1/convai/agents/{agent_id}/branches/{branch_id}/rebase,Write,200,Open schema,2,Yes,0,0,Success with an unconstrained response schema.,004ffea73d273dd41e00
+rebase_preview_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id}/rebase-preview,Read,200,Match,3,Yes,0,0,,135fc3af616ec34166f2
+rebase_preview_scoped_route,GET,/v1/convai/scoped/agents/{agent_id}/branches/{branch_id}/rebase-preview,Read,200,Difference,1,No,0,0,The scoped platform_settings.ban value was null instead of an object.,c7f9eb23d1e67820ca8a
+remove_procedure_route,DELETE,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures/{procedure_id},Write,200,Open schema,1,No,0,0,Success with an unconstrained response schema.,e57a42d5a2737d9532fe
+remove_voice_from_user_voice_collection,DELETE,/v1/voices/collections/{collection_id}/voice/{voice_id},Write,200,Match,1,No,0,0,Confirmed empty collection after removing the reference.,57e12373c7cec2ef9093
+revert_branch_route,POST,/v1/convai/agents/{agent_id}/branches/{branch_id}/revert,Write,200,Open schema,2,Yes,0,0,Restoration produced a new version with the previous greeting.,72645cc249061b56df22
+update_agent_response_test_route,PUT,/v1/convai/agent-testing/{test_id},Write,200,Match,1,No,0,0,,ebcad32f63d3ee0f0253
+update_agent_test_folder_route,PATCH,/v1/convai/agent-testing/folders/{folder_id},Write,200,Match,1,No,0,0,,ea217927de61ab31fe71
+update_analysis_item_attachments_route,PATCH,/v1/convai/analysis-items/{analysis_item_id}/attachments,Write,200,Match,2,No,0,0,,2244b1b1fc8cb8128519
+update_analysis_item_route,PATCH,/v1/convai/analysis-items/{analysis_item_id},Write,200,Match,1,No,0,0,,c46a561c7c6ecf991a9d
+update_branch_route,PATCH,/v1/convai/agents/{agent_id}/branches/{branch_id},Write,200,Match,3,No,0,0,,48ffa3b2e1bd08306a00
+update_chunking_override_route,PATCH,/v1/convai/knowledge-base/{documentation_id}/chunking-override,Write,200,Match,1,No,0,0,Cleared the override on a temporary folder. No reindex requested.,e4640dd8736cc0154459
+update_conversation_group_route,PATCH,/v1/convai/realtime/conversation-groups/{conversation_group_id},Write,200,Match,1,No,0,0,,e14f133544d4cac91bae
+update_conversation_tag_route,PATCH,/v1/convai/tags/{tag_id},Write,200,Match,2,Yes,0,0,,c4bb3c60f673e24450d2
+update_document_route,PATCH,/v1/convai/knowledge-base/{documentation_id},Write,200,Match,4,Yes,0,0,,c6c57271e98b230d74dc
+update_environment_variable,PATCH,/v1/convai/environment-variables/{env_var_id},Write,200,Match,1,No,0,0,,bae442216941ca97ee25
+update_file_document_route,PATCH,/v1/convai/knowledge-base/{documentation_id}/update-file,Write,200,Match,1,No,0,0,Verified replacement using a second text marker.,0fb4d2d79cd68d667c31
+update_merge_proposal_route,PATCH,/v1/convai/agents/{agent_id}/merge-proposals/{merge_proposal_id},Write,200,Match,1,No,0,0,,ebdf3f6737e9b19321ea
+update_procedure_draft_route,PATCH,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures/{procedure_id}/draft,Write,200,Match,1,No,0,0,,02fd70d170c73e1f9255
+update_procedure_visibility_route,PATCH,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures/{procedure_id}/visibility,Write,200,Match,1,No,0,0,,3268a75911eea46fde2c
+update_secret_route,PATCH,/v1/convai/secrets/{secret_id},Write,200,Match,1,No,0,0,,35a8297b26551599f94d
+update_speech_engine,PATCH,/v1/speech-engine/{speech_engine_id},Write,200,Match,1,No,0,0,,dc01389ce6672797f7f9
+update_tool_route,PATCH,/v1/convai/tools/{tool_id},Write,200,Match,2,Yes,0,0,,e58dc17e1f1f066c439b
+update_user_voice_collection,PATCH,/v1/voices/collections/{collection_id},Write,200,Match,1,No,0,0,,1325e3dd958dd15c76eb

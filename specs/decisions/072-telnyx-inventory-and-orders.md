@@ -219,3 +219,18 @@ numbers. Allow the administrator to track a known request ID. Distinguish
 request-level progress from an exact number in a result bucket. Never retain
 contact details or other numbers from that response. Risk labels do not
 change routing, block a call or select a different caller ID.
+
+## Caller IDs retained by scheduled outreach
+
+A port out or removal in the carrier portal can bypass the local release
+checks. Scheduled outreach retains a required reference to the caller ID
+even after completion. Deleting that ID would abort inventory sync, while
+keeping it selectable could originate a new call with a departed number.
+
+After a complete inventory confirms removal, archive a referenced caller
+ID and clear default and employee assignments. Keep existing event history
+and allow reconciliation and cancellation. Reject new submissions with
+an inactive caller ID. The unique number can return to service on the
+same row after verified reacquisition, without restoring old assignments.
+Unreferenced rows still follow normal removal. This is specific to the
+Telnyx inventory and scheduled outreach relationship.

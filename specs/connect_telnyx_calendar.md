@@ -3,11 +3,25 @@
 See ADR-085. Auto-installs with Calendar and Telnyx. Adds administrator-only
 booking settings to the assistant and extends its remote fields, variables,
 instructions and authenticated tool handler. Disabled by default. There
-is no additional public route.
+is no additional public route. Archived Connect employees or companies
+cannot supply slots, accept bookings or dispatch pending reminders.
+Recheck the working calendar’s company on staff moves and before
+scheduling or dispatching a reminder. A shared calendar remains valid.
+For a new start, check the booking company's active flag and resolve the
+active Connect employee by the original organizer, independently of the
+assistant's current assignment. Keep cancellation available.
 
 Extend `_local_voice_writes` to serialize create, move and cancel on the
 matched call before any mutation (ADR-035). Searches do not take a write
 lock. Conflict checks on the booking still govern different calls.
+
+Resolve the active tool channel with `_voice_tool_call` and match the
+recorded root SID when present. Use `_telnyx_ai_line_active` so a failed
+employee Dial can leave the caller on the original line with the assistant.
+Reject ended lines, closed conversations and stale SIDs.
+
+An answered employee or a connected child Dial blocks appointment tools
+even before the conversation end event reaches the original line.
 
 The bridge extends the AI quality list and form with non-stored
 `connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
@@ -22,8 +36,13 @@ the visible intake call, independently of quality collection (ADR-082).
 
 - `find_booking_slots` evaluates effective Connect windows and subtracts busy
   organizer and attendee events, including private and all-day events.
+  Ignore a declined invitation only for the declining attendee. Keep
+  organizer conflicts and pending or tentative invitations. Apply the
+  same rule during slot search, confirmation and moves.
   Times use the schedule's UTC offset, with arithmetic in UTC.
   Merge adjacent windows across midnight and omit skipped wall times.
+  Clamp nonexistent special-day boundaries to the first valid minute
+  after the gap before merging windows. Discard empty intervals.
   For repeated wall times only, `repeated_times` maps the offered ISO starts
   to `before` or `after`, even if the other occurrence is busy. The booking's
   computed `service_start` and `service_proposal` use the service calendar's
@@ -36,12 +55,15 @@ the visible intake call, independently of quality collection (ADR-082).
   proposal. A move to the same instant leaves the calendar and SMS alone.
 - `book_appointment` accepts the service and an explicitly confirmed time.
   The source call must be incoming and associated with this assistant and
-  routed company. A repeated request for the same booking is idempotent.
+  routed company. A replay returns the reference only for the
+  original caller, assistant, company, service and start time.
 - `move_appointment` and `cancel_appointment` require explicit confirmation,
   an eight-digit reference and matching call identity. An identical move
   keeps the meeting, proposal and reminder intact. A canceled appointment
   can be confirmed again only on its recorded `cancel_call_id`. Staff
   cancellations leave this admin-only link empty.
+  Voice cancellation requires the enabled assistant and active routed
+  company, but does not depend on current staff or schedule availability.
 - `_lock_staff_time` serializes insert and move on the organizer's
   unique Connect employee row without changing its values. For confirmed
   voice requests, take this lock before dispatch so a concurrent write
@@ -53,7 +75,7 @@ the visible intake call, independently of quality collection (ADR-082).
   propose a time and process only assigned records. Confirmed rows cannot
   be deleted. A PostgreSQL exclusion constraint prevents overlapping
   reservations per staff user. A private, organizer-only calendar event is
-  created atomically, guarded against direct schedule edits and archived
+  created atomically in the booking company under the organizer, guarded against direct schedule edits and archived
   on cancellation. Independent meetings added after confirmation are not
   covered by the exclusion constraint.
 
@@ -68,19 +90,38 @@ lead time, due date, original appointment time, state and provider ID.
 These fields are protected against writes and RPC context defaults.
 
 A pending reminder moves or cancels in the booking transaction.
-A signed STOP withdraws it even between claim and dispatch. A one-minute
+A signed STOP withdraws it even between claim and dispatch. Calendar extends
+`_has_pending_sms` so a delayed STOP on the original profile still withdraws
+a scheduled or claimed reminder after the sender changes profiles. A one-minute
 job claims due rows using SKIP LOCKED, commits a review state and checks
 the claim under lock in a new transaction. A ten-minute grace period and
 configuration checks bound dispatch. An ambiguous send stays in review.
 Only a signed message.finalized for the matching ID updates a submitted
 reminder. No shared message or calendar invite is generated for the SMS.
 Use the common text receipt checks (ADR-095) at submission and delivery.
-A contradictory submission stays in review without a provider ID. A
+A contradictory submission or top-level API error stays in review without a provider ID. A
 matching delivery report of `delivery_unconfirmed` sets `sms_state` to
 `unconfirmed`, visible under Check SMS. Only another matching signed
-final event can resolve it. A delivered or failed result cannot regress.
+final event can resolve it. Map the shared Telnyx `FAILED_STATUSES`,
+including `expired`, to `failed`. Ignore non-failure reports carrying
+errors on the payload or recipient so a later valid report can settle
+the reminder. A delivered or failed result cannot regress.
 The Check SMS filter intersects the selected appointment state filters.
 
 The calendar bridge extends the ordinary SMS profile's strict redaction
-preflight. Block the switch for scheduled or uncertain reminders on that
+preflight. Block the switch for scheduled, review or delivery-unconfirmed reminders on that
 profile. Refuse masked webhooks at setup and again before dispatch.
+
+### Account changes
+
+Extend `connect.settings._telnyx_account_preview` only for plans with
+`switching=True`. Both preview and confirmation check all companies for
+bookings in any state before the wizard retires media links. A booking
+requires its original assistant, including after cancellation or completion.
+A same-account key rotation without a reset keeps the bindings.
+
+Repeat the guard in `_telnyx_reset_bindings`. With no history, disable
+booking and clear `booking_sms_sender` on all assistants with a sender,
+including archived assistants, with remote sync suppressed. The parent
+reset deletes numbers before assistants. Keep this local cleanup inside
+the wizard's savepoint so a failed switch restores the sender.

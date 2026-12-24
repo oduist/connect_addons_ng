@@ -9,6 +9,37 @@ Some calls display a name without a return number. The phone hides
 **Number details** for these calls. You can still create a contact and
 enter a number the caller gives you.
 
+When you open a saved contact inside a company form, **Call** uses that
+person's number and links the call to that contact. On mobile, keep the
+contact open while choosing the calling device. Closing the form or
+changing the number cancels the pending selection.
+
+In **Contacts**, Enter dials the number or extension you typed. For example,
+typing 501 and pressing Enter calls 501 even if a single contact has 501
+inside a longer number. Click the contact's call button to use that number.
+When searching by name, Enter calls a single match. If several names match,
+select the person first.
+For long numbers without a plus sign, the web phone checks for a matching
+extension visible to you before dialing an external number. Include **+**
+and the country code to specify an external destination. If the check
+fails, try again after reconnecting.
+When the phone is hidden, **Hang up** beside the phone icon ends the
+active line. If another tab controls the call, the button opens the phone
+panel so you can check which tab has control.
+
+If you sign in as another employee, reload the phone tab before reconnecting.
+When you open several number cards in quick succession, the last selection
+determines which card opens.
+SMS from a number card starts with the displayed number even if someone
+has since edited the contact. Check **To** before sending.
+
+If you change **Dialing country** while Odoo checks the number, the phone
+discards the previous result. Check the country and press **Call** again.
+
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 You can use click-to-call with your regular Connect access. If the first
 call after an upgrade reports a setup error, ask a Connect administrator
 to check **Number Calls** and the account connection.
@@ -91,6 +122,12 @@ when shared. Direct calls to the assistant still use its configured manager.
 
 During a conversation, choose **Second call** (+). Enter an employee name,
 extension or international number. Select an employee or press **Hold and dial**.
+If the directory is unavailable, you can still enter the number manually.
+If you edit the destination while the first line goes on hold, check the
+line state and dial again. The phone cancels the previous dial request.
+While a conference is connecting, other tabs cannot switch calls.
+If the callers change just as you press a control, the phone ignores
+the action. Check the names on the updated panel before trying again.
 Wait for the other party to answer. **Switch calls** puts the current party
 on hold before returning to the other one. Each line keeps its own timer
 and microphone mute setting.
@@ -108,6 +145,13 @@ by name or Telnyx extension, and choose the extension. Resume a held call
 first. The caller goes directly to your colleague and your web phone
 disconnects. If the colleague does not answer, your web phone rings once
 more while the caller remains connected.
+
+In **Forward**, press Enter to use the exact extension or number you typed.
+To use a longer number that contains those digits, select it from the list.
+After the call ends, **Contacts** returns to calling mode.
+An external transfer keeps the original caller in the call history.
+An unknown caller stays unidentified even if the transfer destination
+is a saved contact.
 
 If the phone reports that it could not confirm the transfer, check whether
 the call is still connected before retrying. For external transfers, your administrator must enable access.

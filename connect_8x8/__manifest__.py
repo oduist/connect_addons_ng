@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 8x8',
-    'version': '19.0.1.0.2',
+    'version': '19.0.1.0.4',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': '8x8 CPaaS integration for Oduist Connect',

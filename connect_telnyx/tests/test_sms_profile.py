@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from ..models.queue_agent import SIGNED_DOMAIN
 from ..models.settings import Settings
@@ -244,6 +244,23 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             receipt.write({'from_number': '+12025550139'})
 
+    def test_deferred_pool_submission_can_learn_sender_after_finalization(self):
+        profile = self.ready()
+        phone = '+12025550137'
+        self.receipt.pop('from')
+        self.receipt['to'] = [{'phone_number': phone, 'status': 'deferred'}]
+        self.Messages.send(phone, 'Test', telnyx_pool=True)
+        row = self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')])
+        self.assertEqual(row.status, 'deferred')
+        payload = {'id': row.message_sid, 'messaging_profile_id': profile.profile_sid,
+                   'to': [{'phone_number': phone, 'status': 'delivered'}]}
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(row.status, 'delivered')
+        payload['to'][0]['status'] = 'sent'
+        payload['from'] = {'phone_number': self.number.phone_number}
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.sent', 'payload': payload}})
+        self.assertEqual((row.status, row.from_number), ('delivered', self.number.phone_number))
+
     def test_pool_rejects_foreign_or_conflicting_sender_and_late_receipts(self):
         profile = self.ready()
         customer = '+12025550137'
@@ -338,6 +355,19 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                 receipt.action_retry()
         self.assertFalse(self.writes)
 
+    def test_delayed_inbound_keeps_the_original_profile_mask_after_switch(self):
+        profile = self.open()
+        profile.mask_local = True
+        self.settings.set_param('telnyx_messaging_profile_id', 'replacement')
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            self.webhook._telnyx_receive({'data': {'event_type': 'message.received', 'payload': self.inbox}})
+            lookup.assert_not_called()
+        receipt = self.Messages.sudo().search([('message_sid', '=', self.inbox['id'])]).ensure_one()
+        self.assertTrue(receipt.telnyx_masked)
+        self.assertEqual(receipt.telnyx_sms_profile_sid, profile.profile_sid)
+        self.assertEqual(receipt.from_number, '+1202555****')
+        self.assertFalse(receipt.body or receipt.partner or receipt.res_id)
+
     def test_carrier_redacted_inbound_never_creates_a_contact_even_before_review(self):
         self.inbox['from']['phone_number'] = '+1202555****'
         with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
@@ -394,6 +424,20 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         self.assertIn('pending', self._us_report(row, mapping='PENDING')['advice'])
         self.assertFalse(self.writes)
 
+    def test_ten_dlc_includes_both_sdk_long_code_types(self):
+        from telnyx.types.shared.phone_number_with_messaging_settings import PhoneNumberWithMessagingSettings
+        from ..models.ten_dlc import get_report
+
+        inventory = {kind: PhoneNumberWithMessagingSettings(
+            type=kind, country_code='US', phone_number=f'+1202555012{i}').to_dict()
+            for i, kind in enumerate(('long-code', 'longcode', 'toll-free', 'short-code'))}
+        empty = {'records': [], 'page': 1, 'totalRecords': 0}
+        with patch.object(Settings, '_telnyx_api_request', return_value=empty), patch.object(
+                type(self.settings), '_telnyx_inventory', return_value=inventory):
+            report = get_report(self.settings, 'ordinary')
+        self.assertEqual([line['number'] for line in report['lines']], ['+12025550120', '+12025550121'])
+        self.assertTrue(all(line['status'] == 'UNASSIGNED' for line in report['lines']))
+
     def test_ten_dlc_preserves_previous_report_if_partial_or_unauthorized(self):
         row = self.open()
         self._us_report(row)
@@ -446,6 +490,42 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertEqual(agent._device_mode(wizard.phone), 'unknown')
         with self.assertRaises(ValidationError):
             wizard.write({'capability': 'sms'})
+
+    def test_device_check_before_composing_and_unsaved_route_changes(self):
+        agent, other = self.env['connect.telnyx.rcs_agent'].create([
+            {'agent_id': name, 'agent_name': name, 'enabled': True, 'profile_id': 'ordinary-check'}
+            for name in ('workshop', 'sales')])
+        form = Form(self.env['connect.telnyx.rcs_composer'].with_user(self.user))
+        form.rcs_agent_id = agent
+        form.phone = '+12025550137'
+        form.sms_fallback = True
+        form.sms_fallback_from = False
+        wizard = form.save()
+        with patch.object(Settings, '_telnyx_api_request', return_value={
+                'data': {'features': ['RICHCARD_STANDALONE']}}) as check:
+            wizard.action_check_device()
+            for field, value in (('phone', '+12025550138'), ('rcs_agent_id', other)):
+                draft = Form(wizard)
+                self.assertEqual(draft.capability, 'card')
+                self.assertTrue(draft.checked_at)
+                draft[field] = value
+                self.assertFalse(draft.capability)
+                self.assertFalse(draft.checked_at)
+                self.assertEqual(wizard.capability, 'card')
+            check.assert_called_once()
+        with patch.object(type(agent), 'send_rcs') as send:
+            with self.assertRaisesRegex(ValidationError, 'Message body'):
+                wizard.action_send_rcs()
+            wizard.body = '   '
+            with self.assertRaisesRegex(ValidationError, 'Message body'):
+                wizard.action_send_rcs()
+            wizard.body = 'Hello'
+            with self.assertRaisesRegex(ValidationError, 'fallback sender'):
+                wizard.action_send_rcs()
+            wizard.sms_fallback = False
+            wizard.action_send_rcs()
+            send.assert_called_once()
+            self.assertIsNone(send.call_args.kwargs['sms_fallback_from'])
 
     def test_rcs_sms_fallback_checks_optout_and_masking(self):
         profile = self.open()

@@ -110,11 +110,10 @@ class Call(models.Model):
         if not self.env.su and TEMP_FIELDS.intersection(vals):
             raise AccessError('Only a signed Telnyx event can prepare a briefing.')
         ended = vals.get('status') in CALL_END_STATUSES
-        if ended and self.env.su:
-            vals = dict(vals, **dict.fromkeys(TEMP_FIELDS, False))
         result = super().write(vals)
-        if ended and not self.env.su:
-            self.sudo().filtered('telnyx_briefing_expiry')._clear_telnyx_briefing()
+        if ended:
+            self.sudo().filtered(lambda call: call.telnyx_briefing_expiry
+                                 and not call._telnyx_ai_line_active())._clear_telnyx_briefing()
         return result
 
     def _clear_telnyx_briefing(self):
@@ -131,7 +130,7 @@ class Call(models.Model):
         call = self.sudo()
         agent = call.telnyx_ai_assistant
         company = call._telnyx_route_company()
-        return (call.status not in CALL_END_STATUSES and call.telnyx_call_sid
+        return (call._telnyx_ai_line_active() and call.telnyx_call_sid
                 and not call.telnyx_ai_fallback_user and agent
                 and agent._can_send_briefing(company)
                 and (not call.partner.company_id or call.partner.company_id == company))
@@ -167,7 +166,8 @@ class Call(models.Model):
             if not employee:
                 continue
             key = str(employee.user.id)
-            ref = data.get('offers', {}).get(key) or secrets.token_urlsafe(24)
+            # Several departments can route to the same employee on the first offer.
+            ref = offers.get(key) or data.get('offers', {}).get(key) or secrets.token_urlsafe(24)
             offers[key] = ref
             target['to'] = employee._telnyx_credential_uri(
                 employee.telnyx_client_username, [('X-Odoo-Brief', ref)])

@@ -41,13 +41,15 @@ class Lead(models.Model):
     telnyx_offers = fields.Many2many(
         'connect.message', string='Product offers', compute='_compute_telnyx_offers', groups=ACCESS)
 
-    @api.depends_context('uid', 'company')
+    @api.depends('company_id')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
     def _compute_telnyx_offers(self):
         rows = self.env['connect.message'].search([
-            ('res_model', '=', 'crm.lead'), ('res_id', 'in', self.ids),
+            ('res_model', '=', 'crm.lead'), ('res_id', 'in', self.ids), ('direction', '=', 'outgoing'),
             ('telnyx_offer_company', '=', self.env.company.id), ('telnyx_offer_mode', '!=', False)])
         for lead in self:
-            lead.telnyx_offers = rows.filtered(lambda row: row.res_id == lead.id)
+            lead.telnyx_offers = rows.filtered(
+                lambda row: row.res_id == lead.id and row.telnyx_offer_company == lead.company_id)
 
     def _offer_phone(self):
         self.ensure_one()
@@ -150,6 +152,10 @@ class Offer(models.TransientModel):
         if {'res_id', 'res_model', 'product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',
                 'sms_fallback_from', 'sms_fallback', 'telnyx_offer'}.intersection(vals):
             vals = dict(vals, offer_consent=False)
+            reviewed = self.filtered('telnyx_offer').sudo().filtered('telnyx_offer_review')
+            if reviewed:
+                self.check_access('write')
+                super(Offer, reviewed).write({'telnyx_offer_review': False})
         return super().write(vals)
 
     @api.onchange('product_id', 'additional_product_ids', 'body', 'rcs_agent_id', 'phone',
@@ -173,6 +179,8 @@ class Offer(models.TransientModel):
         if not lead or lead._offer_phone() != self.phone:
             raise ValidationError('Reopen the offer from the matching CRM record.')
         items = self._catalog()
+        # Both live partner links can be cleared or reassigned together.
+        items[0]['partner_id'] = lead.partner_id.id
         title, price = items[0]['title'], items[0]['price']
         if len(items) > 1:
             title = '%s + %d' % (title, len(items) - 1)
@@ -258,6 +266,7 @@ class Offer(models.TransientModel):
             vals.update(num_media=len(details.images), telnyx_mms_until=int(time.time()) + LIFETIME,
                         telnyx_mms_state='saved', telnyx_mms_data=pack(details.images))
         row = self.env['connect.message'].with_context({}).sudo().create(vals)
+        details.lead.invalidate_recordset(['telnyx_offers'])
         super().write({'telnyx_offer_sent': True})
         registry, uid, company = self.env.registry, self.env.uid, self.env.company.id
         receipt, wizard, lang = row.id, self.id, self.env.lang

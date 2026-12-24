@@ -89,6 +89,15 @@ class TestAccountChange(TelnyxTestCommon):
         self.request.assert_called_with('GET', 'whoami', api_key=self.key)
         self.url.assert_not_called()
 
+    def test_invalid_identity_stops_before_inventory(self):
+        for result in ({'data': {'organization_id': 'new'}, 'errors': [{'detail': self.key}]},
+                       {'data': {'organization_id': True}}, {'data': {'user_id': ' '}}):
+            self.request.return_value = result
+            with self.assertRaisesRegex(ValidationError, 'Cannot verify the new Telnyx account') as caught:
+                self.change()
+            self.assertNotIn(self.key, str(caught.exception))
+        self.catalog.assert_not_called()
+
     def test_neutralized_installation_cannot_switch(self):
         self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', 'True')
         with self.assertRaisesRegex(ValidationError, 'neutralized'):
@@ -221,10 +230,27 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertTrue(self.remote.media_url)
         self.url.assert_not_called()
 
+    def test_rotate_key_with_document_verification_enabled(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
+        self.settings.write({
+            'telnyx_verify_requests': True, 'telnyx_verify_documents': True,
+            'telnyx_verify_profile': '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a',
+        })
+        self.request.return_value = {'data': {'organization_id': 'old'}}
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(self.change())
+        self.assertEqual(self.settings._telnyx_binding_state(), 'ready')
+        self.assertEqual(self.settings.telnyx_api_key, self.key)
+        self.assertTrue(self.settings.telnyx_verify_requests)
+        self.assertTrue(self.settings.telnyx_verify_documents)
+        self.assertFalse(self.settings.telnyx_verify_profile)
+
     def test_wizard_sync_archives_a_ported_number_even_for_key_rotation(self):
         numbers = self.env['connect.telnyx.number'].with_context(telnyx_switch_account=True)
+        app = self.env.ref('connect_telnyx.texml_reject')
         ported = numbers.create({'phone_number': '+15550000003', 'sid': 'old-ported',
-                                 'destination': 'texml', 'texml': self.domain.application.id})
+                                 'destination': 'texml', 'texml': app.id})
         self.inventory.clear()
         self.env['ir.config_parameter'].sudo().set_param(
             'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
@@ -232,7 +258,15 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertTrue(ported.exists())
         self.assertFalse(ported.active)
         self.assertFalse(ported.sid)
-        self.assertEqual(ported.texml, self.domain.application)
+        self.assertEqual(ported.texml, app)
+
+    def test_only_settled_partial_orders_allow_switching(self):
+        order = self.env[ORDER]._new_order('purchase', 'US', 'local', 2, {})
+        order._change(state='partial', next_check=order.quoted_until)
+        with self.assertRaisesRegex(ValidationError, 'outstanding number orders'):
+            self.change()
+        order._change(next_check=False)
+        self.assertTrue(self.change()['switching'])
 
     def test_switch_requires_explicit_confirmation(self):
         preview = self.change()
@@ -324,6 +358,7 @@ class TestAccountChange(TelnyxTestCommon):
         })
         line = self.env[LINE].with_context(telnyx_order_internal=INTERNAL).create({
             'order_id': order.id, 'phone': matched.phone_number, 'number_id': matched.id,
+            'carrier_status': 'success', 'reserved_phone': matched.phone_number,
         })
         with self.assertRaisesRegex(ValidationError, 'outstanding number orders'):
             self.change()
@@ -376,6 +411,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(queue.overflow_exten or group.fallback_exten)
         self.assertEqual(line.phone, '+15550000001')
         self.assertFalse(line.number_id)
+        self.assertFalse(line.reserved_phone)
         self.assertTrue(user.exists())
         for field in ('telnyx_domain', 'telnyx_exten', 'telnyx_sip_enabled', 'telnyx_client_enabled',
                       'telnyx_sip_password', 'telnyx_client_credential_sid', 'telnyx_fallback_assistant',

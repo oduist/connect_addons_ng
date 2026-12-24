@@ -108,14 +108,14 @@ class Channel(models.Model):
             'answered' if params.get('DialCallStatus') == 'completed' else 'ended')
         return response
 
-    def _confirm_telnyx_employee_transfer(self):
+    def _confirm_telnyx_employee_transfer(self, *, late_answer=False):
         """A caller-first hangup can omit the final Dial action entirely."""
         self.ensure_one()
         parent = self.parent_channel
         if (not parent or parent.parent_channel or self.parent_sid != parent.sid
                 or not self.call or self.call != parent.call or self.call.direction != 'incoming'
                 or self.status not in ('in-progress', 'completed') or not self.called_pbx_user
-                or not self.telnyx_capture_verified or not parent.telnyx_capture_verified):
+                or not (self.telnyx_capture_verified or late_answer) or not parent.telnyx_capture_verified):
             return
         pending = self.call.channels.filtered(lambda leg: (
             leg.parent_channel == parent and leg.id < self.id and leg.telnyx_capture_verified
@@ -126,6 +126,19 @@ class Channel(models.Model):
         pending._consult_lock()
         if pending.telnyx_forward_status == 'requested':
             pending.telnyx_forward_status = 'answered'
+
+    def _telnyx_link_callback(self):
+        """A child or recording can arrive before click-to-call reports its first status."""
+        self.ensure_one()
+        if (self.call or self.parent_channel or self.parent_sid or self.status
+                or self.technical_direction != 'outbound-api' or not self.telnyx_capture_policy
+                or not self.caller_pbx_user or not self.caller_user):
+            return
+        # Use only the origin saved by originate_call. A recording does not
+        # establish a call status, an answer, or a conversation duration.
+        calls, root = self.env['connect.call']._telnyx_company_event(self)
+        calls.process_call_event(root)
+        root.call.write({'telnyx_logged': True, 'telnyx_call_sid': root.sid})
 
     @api.model
     def _on_telnyx_call_status(self, params, *, byon=False):
@@ -146,6 +159,14 @@ class Channel(models.Model):
                 status not in CALL_END_STATUSES or (status == before and generic['duration'] <= current.duration)
                 or (before == 'completed' and status != 'completed')))
             or (status in progress and progress.get(before, -1) > progress[status])))
+        if (not replay and status == before and status in CALL_END_STATUSES and current.call
+                and all(leg.status in CALL_END_STATUSES for leg in current.call.channels)):
+            # A longer final duration corrects the ledger without registering
+            # the same outcome again. Only the root measures the whole call.
+            current.duration = generic['duration']
+            if not current.parent_channel and not current.parent_sid:
+                current.call.duration = current.duration
+            replay = True
         leg = current if replay else self.process_channel_event(generic)
         if (not replay and not leg.parent_sid and not leg.call and not leg.sudo().telnyx_origin_company_id
                 and generic['caller_pbx_user_id'] and generic['technical_direction'] == 'inbound'):
@@ -160,7 +181,7 @@ class Channel(models.Model):
             history = leg.sudo().telnyx_events or []
             if event not in history:
                 leg.sudo().telnyx_events = (history + [event])[-24:]
-        return leg.with_context(telnyx_replay=replay)
+        return leg.with_context(telnyx_replay=replay, telnyx_repeat_initiated=before == status == 'initiated')
 
     def _map_telnyx_params(self, params):
         """Map Telnyx TeXML webhook params (Twilio-compatible) to the

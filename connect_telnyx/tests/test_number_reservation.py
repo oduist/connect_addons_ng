@@ -178,6 +178,24 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertEqual(order.reservation_state, 'active')
         self.assertEqual(len(self.requests), 2)
 
+    def test_failed_preflight_releases_only_unsent_holds(self):
+        order = self.offer
+        self.stage(order)
+        self.settings.set_param('telnyx_allow_reservations', False)
+        self.send(order)
+        self.assertFalse(order.reservation_ref or order.reservation_action or order.line_ids.filtered('reserved_phone'))
+        self.assertFalse(self.requests)
+        self.settings.set_param('telnyx_allow_reservations', True)
+        order.action_refresh_quote()
+        self.hold()
+        self.stage(order, extend=True)
+        self.settings.set_param('telnyx_allow_reservations', False)
+        self.send(order)
+        self.assertFalse(order.reservation_action)
+        self.assertEqual(order.reservation_state, 'active')
+        self.assertEqual(order.line_ids.mapped('reserved_phone'), self.numbers)
+        self.assertEqual(len(self.requests), 1)
+
     def test_partial_hold_never_becomes_a_purchase(self):
         order = self.hold()
         self.remote['status'] = 'partial_success'
@@ -193,6 +211,24 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertFalse(order._claim())
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(order.line_ids[0].reserved_phone, self.numbers[0])
+
+    def test_quote_expires_during_final_reservation_read(self):
+        order = self.hold()
+        self.settings.set_param('telnyx_allow_orders', True)
+        order.confirmation = order.challenge
+        order.action_confirm()
+        self.assertTrue(order._claim())
+        read = order._read_reservation
+
+        def delayed(settings):
+            result = read(settings)
+            order._change(quoted_until=fields.Datetime.now())
+            return result
+
+        with patch.object(type(order), '_read_reservation', side_effect=delayed):
+            order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertEqual(len(self.requests), 1)
 
     def test_recheck_expiry_even_after_purchase_claim(self):
         order = self.hold()

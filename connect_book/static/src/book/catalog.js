@@ -10,6 +10,7 @@ export const families = {
   providers: [
     ['twilio', 'Tw', 'Twilio', 'Configure numbers, call flows, WhatsApp and recording storage for Twilio.'],
     ['telnyx', 'Tx', 'Telnyx', 'Route incoming calls, set up web phones and manage messaging and voice assistants.'],
+    ['voicetel', 'Vt', 'VoiceTel', 'Route VoiceML calls, register a SIP phone in your browser and send SMS from Odoo.'],
     ['freeswitch', 'Fs', 'FreeSWITCH', 'Run a self-hosted phone system with gateways, queues and browser calling.'],
     ['asterisk', 'Ast', 'Asterisk', 'Connect an existing Asterisk PBX to Odoo for calls, contacts and recordings.'],
     ['3cx', '3X', '3CX', 'Identify callers, log conversations and dial through your existing 3CX system.'],

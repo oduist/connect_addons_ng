@@ -7,9 +7,8 @@ if release.version_info[0] >= 19:
 class Number(models.Model):
     """Minimal DID -> user map used by the dialplan-assist API.
 
-    Inbound DIDs stay in the customer's Asterisk dialplan; this model only
-    lets the dialplan resolve a DID to a Connect user via
-    /asterisk/api/get_user_data_by_did.
+    External dialplans resolve a user via /asterisk/api/get_user_data_by_did.
+    Managed routes match incoming numbers against the same directory.
     """
     _name = 'connect.asterisk.number'
     _description = 'Asterisk Phone Number'

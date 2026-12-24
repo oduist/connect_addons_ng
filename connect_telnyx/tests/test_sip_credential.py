@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from psycopg2.errors import SerializationFailure
 
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -49,7 +49,77 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         class Client:
             telephony_credentials = Credentials()
 
+            def with_options(self, *, max_retries):
+                if max_retries != 0:
+                    raise AssertionError('Credential creation cannot be retried automatically')
+                return self
+
         return Client()
+
+    def test_reassignment_with_manual_sync_forgets_both_logins(self):
+        new_owner = new_test_user(self.env, login='new_manual_owner')
+        self.user.write({'telnyx_client_enabled': True, 'telnyx_client_username': 'old-web',
+                         'telnyx_client_credential_sid': 'old-browser'})
+        with patch.object(Settings, 'get_telnyx_client') as client:
+            self.user.write({'user': new_owner.id})
+            client.assert_not_called()
+        self.assertFalse(self.user.telnyx_sip_password or self.user.telnyx_sip_credential_sid)
+        self.assertFalse(self.user.telnyx_client_credential_sid)
+        for username in ('old-username', 'old-web'):
+            self.assertFalse(self.user.get_user_by_telnyx_uri(f'sip:{username}@sip.telnyx.com'))
+
+    def test_reassignment_rotates_enabled_phone_once(self):
+        new_owner = new_test_user(self.env, login='new_synced_owner')
+        deleted = []
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, 'get_telnyx_client', return_value=self._client(deleted)):
+            self.user.write({'user': new_owner.id})
+            self.user.write({'user': new_owner.id})
+        self.assertEqual(deleted, ['old-credential'])
+        self.assertEqual(self.user.telnyx_sip_username, 'new-username')
+        self.assertFalse(self.user.get_user_by_telnyx_uri('old-username@sip.telnyx.com'))
+
+    def test_reassignment_second_phone_timeout_keeps_both_old_credentials(self):
+        new_owner = new_test_user(self.env, login='new_owner_timeout')
+        owner = self.user.user
+        self.user.write({'telnyx_client_enabled': True, 'telnyx_client_username': 'old-web',
+                         'telnyx_client_credential_sid': 'old-browser'})
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        deleted = []
+        client = self._client(deleted)
+        replacement = client.telephony_credentials.create()
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'create', side_effect=[replacement, TimeoutError('timeout')]):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.user.write({'user': new_owner.id})
+        self.assertEqual(self.user.user, owner)
+        self.assertEqual(deleted, ['new-credential'])
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+        self.assertEqual(self.user.telnyx_client_credential_sid, 'old-browser')
+
+    def test_phone_type_switch_keeps_old_phone_on_timeout(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        deleted = []
+        client = self._client(deleted)
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'create', side_effect=TimeoutError('timeout')):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.user.write({'telnyx_sip_enabled': False, 'telnyx_client_enabled': True})
+        self.assertFalse(deleted)
+        self.assertTrue(self.user.telnyx_sip_enabled)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+
+    def test_device_reference_blocks_user_delete_before_revocation(self):
+        device = self.env['connect.telnyx.device'].create({'name': 'Spare', 'employee_id': self.user.id})
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        deleted = []
+        with patch.object(Settings, 'get_telnyx_client', return_value=self._client(deleted)):
+            with self.assertRaisesRegex(ValidationError, 'draft phones'):
+                self.user.unlink()
+            self.assertFalse(deleted)
+            device.unlink()
+            self.user.unlink()
+        self.assertEqual(deleted, ['old-credential'])
 
     def test_disable_revokes_only_the_configured_phone(self):
         deleted = []
@@ -65,6 +135,41 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.user.write({'telnyx_sip_enabled': False})
         self.assertFalse(self.user.get_user_by_telnyx_uri(
             'sip:old-username@sip.telnyx.com'))
+
+    def test_archived_login_cannot_call_or_receive_unscoped_calls(self):
+        uri = 'sip:old-username@sip.telnyx.com'
+        self.assertEqual(self.user.get_user_by_telnyx_uri(uri), self.user)
+        self.user.user.active = False
+        self.assertFalse(self.user.get_user_by_telnyx_uri(uri))
+        self.assertFalse(self.user._telnyx_transfer_target(check_registration=False))
+        self.assertIn('<Hangup', self.user.telnyx_render({'From': '+12025550038'}))
+
+    def test_archived_employee_cannot_receive_unscoped_calls(self):
+        self.user.active = False
+        self.assertIn('<Hangup', self.user.telnyx_render({'From': '+12025550038'}))
+        self.assertFalse(self.user.with_context(active_test=False).get_user_by_telnyx_uri(
+            'sip:old-username@sip.telnyx.com'))
+
+    def test_missing_application_does_not_replace_or_preserve_connection(self):
+        client = Mock()
+        missing = Exception('Application not found')
+        missing.status_code = 404
+        with patch.object(type(self.domain), '_set_app_subdomain', side_effect=missing), \
+                patch.object(type(self.domain), '_connection_outbound_params', return_value={}):
+            with self.assertRaisesRegex(ValidationError, 'Application not found'):
+                self.domain.update_telnyx_domain(client)
+            client.credential_connections.update.assert_called_once()
+            client.credential_connections.create.assert_not_called()
+            self.user.write({'telnyx_sip_enabled': False})
+            self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+            with patch.object(Settings, 'get_telnyx_client', return_value=client):
+                self.domain.with_context(force_delete=True).unlink()
+            client.credential_connections.delete.assert_called_once_with('connection-test')
+
+    def test_archived_enabled_phone_still_requires_its_domain(self):
+        self.user.active = False
+        with self.assertRaisesRegex(ValidationError, 'Disable the Telnyx phones'):
+            self.domain.with_context(force_delete=True).unlink()
 
     def test_batch_disable_and_remove_domain_preserves_users(self):
         other = self._create_web_phone_user('telnyx_domain_other')
@@ -97,6 +202,39 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertEqual(self.user.telnyx_sip_credential_sid, 'new-credential')
         self.assertEqual(self.user.telnyx_sip_username, 'new-username')
         self.assertEqual(self.user.telnyx_sip_password, 'new-password')
+
+    def test_creation_timeout_keeps_the_working_phone(self):
+        deleted = []
+        client = self._client(deleted)
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'create', side_effect=TimeoutError('timeout')) as create:
+            with self.assertRaises(ValidationError):
+                self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        create.assert_called_once()
+        self.assertFalse(deleted)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+        self.assertEqual(self.user.telnyx_sip_password, 'old-password')
+
+    def test_failed_revocation_retires_only_the_replacement(self):
+        client = self._client([])
+        denied = Exception('403 request 404123')
+        denied.status_code = 403
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'delete', side_effect=[denied, True]) as delete:
+            with self.assertRaises(ValidationError):
+                self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        self.assertEqual([call.args[0] for call in delete.call_args_list], ['old-credential', 'new-credential'])
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+
+    def test_lost_delete_receipt_checks_the_old_login(self):
+        client = self._client([])
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                client.telephony_credentials, 'delete', side_effect=TimeoutError('timeout')) as delete, patch.object(
+                Settings, '_telnyx_api_request', return_value=None) as read, patch.object(CoreSettings, 'connect_notify'):
+            self.user.with_user(self.user.user).action_regenerate_telnyx_sip_credential()
+        delete.assert_called_once_with('old-credential')
+        read.assert_called_once_with('GET', 'telephony_credentials/old-credential', allow_missing=True)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'new-credential')
 
     def test_regenerate_requires_an_administrator(self):
         plain = self._create_connect_user('telnyx_sip_plain')

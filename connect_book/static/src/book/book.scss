@@ -8,6 +8,15 @@
         background-color: #f8f9fa;
     }
 
+    .o_connect_brand_reader {
+        flex:none; padding:14px 0; border-top:1px solid #dee2e6;
+        font-size:17px; color:#201d2d;
+        @media (max-width:767.98px) { display:none; }
+    }
+    .o_connect_brand_reader .o_connect_wordmark b, &.light .o_connect_wordmark b {
+        background-image:linear-gradient(105deg,#007196,#5146bc 48%,#9533b0);
+    }
+
     .o_connect_book_toc {
         padding-top: 0.25rem;
         padding-bottom: 1rem;
@@ -178,7 +187,7 @@
             cursor: pointer;
         }
 
-        // MkDocs admonitions (`!!! note "Title"`).
+        // Markdown admonitions (`!!! note "Title"`).
         .o_book_admonition {
             margin: 1rem 0;
             padding: 0.75rem 1rem;
@@ -231,7 +240,7 @@
             background: rgba(112, 72, 232, 0.05);
         }
 
-        // MkDocs content tabs (`=== "Label"`). Rendered as stacked labelled
+        // Markdown content tabs (`=== "Label"`). Rendered as stacked labelled
         // panels -- there is no JavaScript in a documentation page, and in a
         // manual every variant is worth reading anyway.
         .o_book_tabs {

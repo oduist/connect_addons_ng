@@ -30,6 +30,9 @@
                             <field name="language"/>
                             <field name="voice"/>
                             <field name="record_calls"/>
+                            <field name="ring_contact_manager"/>
+                            <field name="ring_contact_manager_timeout" invisible="not ring_contact_manager"/>
+                            <field name="ring_contact_manager_prompt" invisible="not ring_contact_manager"/>
                             <field name="gather_input"/>
                         </group>
                         <group string="Voicemail">

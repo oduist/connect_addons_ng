@@ -4,7 +4,7 @@ import logging
 from uuid import uuid4
 
 from odoo import api, fields, models, tools
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 
 from .order_requirement import _identifier, _previous, _request
 from .port import PORT, INTERNAL, TERMINAL, INVALID, _instant
@@ -204,10 +204,17 @@ class Port(models.Model):
         return True
 
     def _send_once(self, reference, task, payload):
-        settings = self._change_settings()
+        self._lock()
         if self.pending != task or reference != self.request_ref:
             return
-        self._preflight(settings, task, payload)
+        try:
+            settings = self._change_settings()
+            self._preflight(settings, task, payload)
+        except UserError:
+            # No mutation was attempted. A GET cannot recover an unsent request.
+            self._update(pending=False, pending_at=False, request_ref=False, request_digest=False)
+            self._log('Not sent · ' + dict(TASKS)[task])
+            return
         path, method = 'porting_orders/' + (self.carrier_id or ''), 'PATCH'
         if task == 'draft':
             path, method = 'porting_orders', 'POST'

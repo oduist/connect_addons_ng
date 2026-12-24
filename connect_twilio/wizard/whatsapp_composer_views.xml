@@ -17,17 +17,46 @@
                     <group>
                         <field name="res_model" invisible="1"/>
                         <field name="res_id" invisible="1"/>
+                        <field name="twilio_service_label" invisible="not twilio_service_label"/>
                         <field name="whatsapp_sender_id" options="{'no_create': True}" required="1"/>
-                        <field name="phone" widget="phone" required="1"/>
-                        <field name="content_template_id" options="{'no_create': True}"
-                               domain="[('status', '=', 'approved'), '|', ('model_name', '=', res_model), ('model_id', '=', False), '|', ('sender_id','=', False), ('sender_id','=', whatsapp_sender_id)]"/>
-                        <field name="content_variables" placeholder='{"name": "Max"}' invisible="not content_template_id"/>
+                        <field name="phone" placeholder="+12025550123 or US.ABC123" required="1"/>
+                        <field name="twilio_can_locate" invisible="1"/>
+                        <field name="twilio_send_location"
+                               invisible="not twilio_can_locate or content_template_id or twilio_upload_ids or twilio_shorten_urls or twilio_send_at"/>
+                        <field name="twilio_place_name" placeholder="Meeting point" invisible="not twilio_send_location"
+                               required="twilio_send_location"/>
+                        <field name="twilio_latitude" placeholder="37.787890" invisible="not twilio_send_location"
+                               required="twilio_send_location"/>
+                        <field name="twilio_longitude" placeholder="-122.391664" invisible="not twilio_send_location"
+                               required="twilio_send_location"/>
+                        <field name="twilio_location_label" placeholder="Optional address or instructions"
+                               invisible="not twilio_send_location"/>
+                        <div colspan="2" class="text-muted" invisible="not twilio_send_location">
+                            Confirm the recipient and coordinates. This shares the place in the active WhatsApp
+                            conversation and saves the details on the message.
+                        </div>
+                        <field name="content_template_id" options="{'no_create': True}" invisible="twilio_send_location"
+                               domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), '&amp;', ('status', '=', 'unsubmitted'), '|', ('is_call_request', '=', True), ('is_contact_request', '=', True), '|', ('model_name', '=', res_model), ('model_id', '=', False), '|', ('sender_id','=', False), ('sender_id','=', whatsapp_sender_id)]"/>
+                        <field name="twilio_request" invisible="1"/>
+                        <field name="content_variables" placeholder='{"name": "Max"}'
+                               invisible="not content_template_id or twilio_request"/>
                         <field name="body" widget="text" nolabel="0" placeholder="Type your message..."
-                               readonly="content_template_id != False" required="not content_template_id"/>
+                               readonly="content_template_id != False" invisible="twilio_send_location"
+                               required="not content_template_id and not twilio_upload_ids and not twilio_send_location"/>
+                        <field name="twilio_can_upload" invisible="1"/>
+                        <field name="twilio_can_schedule" invisible="1"/>
+                        <field name="twilio_can_shorten" invisible="1"/>
+                        <field name="twilio_shorten_urls" invisible="not twilio_can_shorten or content_template_id or twilio_send_location"/>
+                        <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or content_template_id or twilio_send_location"
+                               options="{'number_of_files': 1}"/>
+                        <field name="twilio_send_at" invisible="not twilio_can_schedule or not content_template_id"/>
                     </group>
                 </sheet>
                 <footer>
-                    <button string="Send" type="object" name="action_send_whatsapp" class="btn-primary oe_highlight"/>
+                    <button string="Send" type="object" name="action_send_whatsapp" class="btn-primary oe_highlight"
+                            invisible="twilio_send_location"/>
+                    <button string="Share location" type="object" name="action_send_whatsapp" class="btn-primary"
+                            invisible="not twilio_send_location" confirm="Share this place and its exact coordinates with the selected WhatsApp recipient?"/>
                     <button string="Close" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

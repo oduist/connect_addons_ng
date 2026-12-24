@@ -8,6 +8,13 @@ The assistant checks Odoo during the call. It can read the product name,
 unit, list price and currency. A variant surcharge is included. Ask a
 salesperson for a quotation, discounts, taxes and delivery charges.
 
+If a salesperson does not answer and the assistant takes over, you can
+still ask about prices or approve an order status on the same call.
+
+If someone reassigns your phone number to another contact during the call,
+you may hear product information in the assistant's default language.
+Order status checks stop while the number and caller details disagree.
+
 If a reference is missing, private or no longer on sale, ask for a
 salesperson. The assistant cannot look through the catalog for a similar
 description. Checking a price never creates an order or reserves a product.
@@ -28,7 +35,12 @@ description. Checking a price never creates an order or reserves a product.
 The digits link the call to the order you select. Never tell an assistant
 your password or a login code. Only approve calls that you initiated.
 The request expires three minutes after the assistant first reads the digits.
-Three failed attempts close the request. Ending the call ends permission.
+Three failed attempts close the request. Permission expires when the
+assistant conversation ends, even if you keep talking to an employee.
+A connected transfer ends approval immediately, even while the original
+line stays open.
+If the phone system replaces the original call connection, approval
+does not carry over to the new connection.
 
 If the option is missing, check that you signed in as the buyer and that
 the call is still active. A shared phone number, a call from a different

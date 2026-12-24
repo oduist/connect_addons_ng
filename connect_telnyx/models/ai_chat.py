@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
 from .ai_results import IDENTIFIER, timestamp
 from .message import check_message_destination
+from .utils import complete_page
 
 
 CHANNELS = {'whatsapp': 'WhatsApp', 'whatsapp_chat': 'WhatsApp', 'rcs': 'RCS', 'rcs_chat': 'RCS'}
@@ -19,7 +20,7 @@ STALE = 'The chat has changed or expired. Refresh the conversation before contin
 
 
 def rows(response):
-    if not isinstance(response, dict) or not isinstance(response.get('data'), list):
+    if not isinstance(response, dict) or response.get('errors') or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
 
@@ -73,10 +74,15 @@ class Chat(models.Model):
         else:
             return None
         at = activity.isoformat()
-        revision = tools.hmac(self.sudo().env, 'connect.telnyx.chat.revision',
-                              (self.id, sid, channel, sender, customer, plan['assistant'], at, mode))
-        return {'id': sid, 'channel': channel, 'sender': sender, 'customer': customer,
-                'updated': at, 'mode': mode, 'revision': revision}
+        chat = {'id': sid, 'channel': channel, 'sender': sender, 'customer': customer,
+                'updated': at, 'mode': mode}
+        chat['revision'] = self._chat_revision(chat, plan['assistant'], mode)
+        return chat
+
+    def _chat_revision(self, chat, assistant, mode):
+        return tools.hmac(self.sudo().env, 'connect.telnyx.chat.revision', (
+            self.id, chat['id'], chat['channel'], chat['sender'], chat['customer'],
+            assistant, chat['updated'], mode))
 
     def _chat_candidates(self, settings, plan, sender, customer=None):
         since = datetime.now(timezone.utc) - timedelta(minutes=self.idle_minutes)
@@ -88,7 +94,11 @@ class Chat(models.Model):
         if customer:
             params['metadata->telnyx_end_user_target'] = 'eq.' + customer
         reply = settings._telnyx_api_request('GET', 'ai/conversations', params=params, timeout=8)
-        return [chat for item in rows(reply)[:50] if (chat := self._chat_info(item, plan))
+        items = rows(reply)
+        if customer and (len(items) >= params['limit'] or not complete_page(reply, items)
+                         or any(not isinstance(item, dict) or item.get('errors') for item in items)):
+            raise UserError('Cannot verify a unique conversation from a partial chat list.')
+        return [chat for item in items[:50] if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
 
     def _lock_chat_profile(self):
@@ -143,7 +153,20 @@ class Chat(models.Model):
         if type(count) is not int or not 0 <= count <= 100000:
             raise UserError('Chat history is incomplete. Check this conversation in Telnyx.')
         if count > 1:
-            messages += rows(page(count))[:50]
+            last = rows(page(count))[:50]
+            # Read adjacent pages at the recent end. Combining the two extremes
+            # can hide the customer's previous turns when the final page is short.
+            if count > 2:
+                def newest(items):
+                    times = (timestamp(item.get('sent_at')) or timestamp(item.get('created_at'))
+                             for item in items if isinstance(item, dict))
+                    return max(filter(None, times), default=datetime.min.replace(tzinfo=timezone.utc))
+
+                if newest(messages) > newest(last):
+                    last = rows(page(2))[:50]
+                else:
+                    messages = rows(page(count - 1))[:50]
+            messages += last
         turns = []
         for turn in messages:
             if not isinstance(turn, dict) or turn.get('role') not in ('user', 'assistant') or turn.get('tool_calls'):
@@ -160,9 +183,12 @@ class Chat(models.Model):
         turns.sort(key=lambda t: t['at'])
         return turns[-30:]
 
-    def _chat_reply_key(self, chat):
-        return tools.hmac(self.sudo().env, 'connect.telnyx.operator.reply',
-                          (self.id, chat['id'], chat['revision']))
+    def _chat_reply_keys(self, chat, plan):
+        # Ownership changes invalidate the UI revision, but do not start a new
+        # turn. Also recognize receipts issued under the old delegated key.
+        return [tools.hmac(self.sudo().env, 'connect.telnyx.operator.reply',
+                           (self.id, chat['id'], self._chat_revision(chat, plan['assistant'], mode)))
+                for mode in ('mine', 'delegated')]
 
     def read_assistant_chat(self, conversation):
         chat = self._read_chat(conversation)
@@ -175,7 +201,7 @@ class Chat(models.Model):
         chat['messages'] = self._chat_messages(settings, chat['id'])
         if chat['mode'] == 'mine':
             receipt = self.env['connect.message'].sudo().search([
-                ('telnyx_operator_request', '=', self._chat_reply_key(chat))], limit=1)
+                ('telnyx_operator_request', 'in', self._chat_reply_keys(chat, plan))], limit=1)
             if receipt:
                 chat['receipt'] = 'sent' if receipt.telnyx_operator_history else 'check'
         return chat
@@ -209,7 +235,8 @@ class Chat(models.Model):
                 'GET', 'whatsapp/phone_numbers/%s/conversation_window' % sender,
                 params={'destination_number': customer}, timeout=8)
             window = result.get('data') if isinstance(result, dict) else None
-            if not isinstance(window, dict) or window.get('window_active') is not True:
+            if (not isinstance(window, dict) or result.get('errors') or window.get('errors')
+                    or window.get('window_active') is not True):
                 raise UserError('There is no open WhatsApp service window. Wait for a new customer message.')
             return 'messages/whatsapp', {
                 'type': 'WHATSAPP', 'from': sender, 'to': customer,
@@ -231,9 +258,10 @@ class Chat(models.Model):
         if chat['mode'] != 'mine':
             raise UserError('Take over this chat and wait for confirmation before replying.')
         # One delivery per observed turn, even after a timeout in a second tab.
-        key = self._chat_reply_key(chat)
+        keys = self._chat_reply_keys(chat, plan)
+        key = keys[0]
         messages = self.env['connect.message'].sudo()
-        if messages.search_count([('telnyx_operator_request', '=', key)], limit=1):
+        if messages.search_count([('telnyx_operator_request', 'in', keys)], limit=1):
             raise UserError('A reply already has a receipt. Check Messages before sending another one.')
         path, payload = self._chat_payload(settings, chat, text.strip())
         self._current_chat(settings, plan, conversation, revision, assignment=assignment)
@@ -242,7 +270,7 @@ class Chat(models.Model):
             'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'Operator reply',
             'telnyx_operator_request': key, 'telnyx_operator_company': self.company_id.id,
             'telnyx_operator_conversation': conversation,
-        })
+        }, previous_keys=keys[1:])
         try:
             result = settings._telnyx_api_request('POST', path, payload=payload, idempotency_key=key, timeout=12)
             data = result.get('data') if isinstance(result, dict) else None
@@ -289,13 +317,13 @@ class OperatorReceipt(models.Model):
             yield clean['connect.message'].sudo()
 
     @api.model
-    def _reserve_chat_receipt(self, company, values):
+    def _reserve_chat_receipt(self, company, values, *, previous_keys=()):
         """Caller holds the profile or template wizard lock until after dispatch."""
         key_field = 'telnyx_operator_request' if 'telnyx_operator_request' in values else 'telnyx_whatsapp_request'
         key = values[key_field]
         with self._chat_receipt_transaction(company) as messages:
             # The RPC may have acquired its repeatable-read snapshot before a previous commit.
-            if messages.search_count([(key_field, '=', key)], limit=1):
+            if messages.search_count([(key_field, 'in', [key, *previous_keys])], limit=1):
                 raise UserError('This request already has a receipt. Check Messages before trying again.')
             return messages.create(values).id
 

@@ -57,14 +57,16 @@
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
         <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone o_tnx_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
-             t-att-data-role="state.health.role" t-ref="phone-root">
+             t-att-data-role="state.health.role" t-ref="phone-root"
+             t-on-click.capture="guardLineAction" t-on-keydown.capture="guardLineAction"
+             t-on-keyup.capture="guardLineAction">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
                 <div class="o_header_content">
                     <i class="fa fa-phone" aria-hidden="true"/>
                     <div class="o_header_title">
                         <b t-if="state.health.role === 'window'">Phone window</b>
-                        <b t-else="" t-out="title"/>
+                        <b t-else="">Phone</b>
                         <span t-if="state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
@@ -75,6 +77,7 @@
                         </span>
                         <span t-else="" t-esc="state.health.label"/>
                     </button>
+                    <ConnectBrand t-if="state.isDisplay and !state.inCall and !state.inIncoming and !state.remote and !state.isDialingPanel" variant="'phone'" onNavigate.bind="_onClickClose"/>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
                         <i class="fa fa-window-restore" aria-hidden="true"/>
@@ -117,7 +120,7 @@
                                 <t t-if="line.held">Resume</t><t t-else="">Hold</t>
                             </button>
                         </div>
-                        <button t-if="line.two and !line.consultation" class="btn btn-outline-primary" t-att-disabled="line.pending"
+                        <button t-if="line.two and !line.consultation and !line.joining" class="btn btn-outline-primary" t-att-disabled="line.pending"
                                 t-on-click="() => this.peers.command('switch')">
                             <t t-if="line.waiting">Hold and answer</t><t t-else="">Switch calls</t>
                         </button>

@@ -53,7 +53,11 @@ class OrderChannel(models.Model):
             data = leg.telnyx_order_check
             if (data.get('state') in ('waiting', 'approved') and (
                     leg.telnyx_forward_status or leg.parent_sid or leg.parent_channel
-                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call.answered_user
+                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call._telnyx_ai_closed()
+                    or leg.call.caller_user or leg.call.answered_user
+                    or leg.call.channels.filtered(
+                        lambda child: child.parent_channel == leg and child.status == 'in-progress')
+                    or (leg.call.telnyx_call_sid and leg.call.telnyx_call_sid != leg.sid)
                     or data.get('binding') != leg._order_binding(leg.call.telnyx_ai_assistant))):
                 leg._store_order_check({'state': 'blocked'})
 
@@ -80,11 +84,14 @@ class OrderChannel(models.Model):
         partner, count = source._strict_partner_match(self.caller, company)
         if count != 1 or partner != call.partner:
             return False
-        active = self.env['connect.call'].sudo().search_count([
-            ('telnyx_logged', '=', True), ('direction', '=', 'incoming'), ('status', '=', 'in-progress'),
+        # A failed child Dial can also hide a second live call for this buyer.
+        others = self.env['connect.call'].sudo().search([
+            ('id', '!=', call.id), ('telnyx_logged', '=', True), ('direction', '=', 'incoming'),
             '|', ('partner', '=', partner.id), ('caller', '=', self.caller),
-        ], limit=2)
-        return active == 1
+            '|', ('status', '=', 'in-progress'),
+                 '&', ('status', 'in', CALL_END_STATUSES), ('channels.status', '=', 'in-progress'),
+        ])
+        return not any(other._telnyx_ai_line_active() for other in others)
 
     def _order_current(self, assistant, now):
         data = self.telnyx_order_check
@@ -138,10 +145,15 @@ class OrderCall(models.Model):
     def write(self, vals):
         result = super().write(vals)
         if vals.get('status') in CALL_END_STATUSES:
-            self.sudo().mapped('channels').filtered('telnyx_order_check')._store_order_check(False, False)
-        elif {'partner', 'routing_company_id', 'caller', 'answered_user', 'telnyx_ai_assistant',
-              'telnyx_flow_version', 'telnyx_ai_fallback_company', 'telnyx_mailbox_id'}.intersection(vals):
+            paired = self.sudo().mapped('channels').filtered('telnyx_order_check')
+            ended = paired.filtered(lambda leg: not leg.call._telnyx_ai_line_active())
+            ended._store_order_check(False, False)
+        if {'partner', 'routing_company_id', 'caller', 'caller_user', 'answered_user',
+            'telnyx_call_sid', 'telnyx_ai_assistant', 'telnyx_ai_ended_at', 'telnyx_keypad_state',
+            'telnyx_flow_version', 'telnyx_ai_fallback_company', 'telnyx_mailbox_id'}.intersection(vals):
             self.sudo().mapped('channels')._invalidate_order_check()
+        elif vals.get('status') == 'in-progress':
+            self.sudo().filtered('telnyx_ai_assistant').mapped('channels')._invalidate_order_check()
         return result
 
 

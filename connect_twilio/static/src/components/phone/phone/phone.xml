@@ -11,6 +11,7 @@
                 <span class="o_csp_who" t-out="headerTitle"/>
                 <span t-if="headerSub" class="o_csp_sub" t-out="headerSub"/>
                 <span class="o_csp_spacer"/>
+                <ConnectBrand t-if="state.isDisplay and !isCallScreen" variant="'phone'" onNavigate.bind="_onClickClose"/>
                 <button t-if="state.isForward" class="o_csp_iconbtn" aria-label="Cancel forward"
                         title="Cancel forward" t-on-click="_onClickForwardBack">
                     <t t-call="connect_twilio.icon_close"/>
@@ -130,14 +131,19 @@
 
                 <!-- Keep the dial action centred between the messaging shortcuts. -->
                 <div t-if="showDialActions" class="o_csp_dialbar">
-                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send SMS" title="Send SMS"
+                    <button t-if="state.phoneNumber and twilioShortcuts.sms" class="o_csp_mini" aria-label="Send SMS" title="Send SMS"
                             t-on-click="_onClickSendSms">
                         <t t-call="connect_twilio.icon_sms"/>
                     </button>
                     <button class="o_csp_fab" aria-label="Call" title="Call" t-on-click="_onClickMakeCall">
                         <t t-call="connect_twilio.icon_phone"/>Call
                     </button>
-                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send WhatsApp" title="Send WhatsApp"
+                    <button t-if="state.phoneNumber and props.token_data.browser_whatsapp"
+                            class="o_csp_mini o_csp_wa_call" aria-label="Call via WhatsApp" title="Call via WhatsApp"
+                            t-on-click="_onClickWhatsappCall">
+                        <t t-call="connect_twilio.icon_whatsapp"/>Call
+                    </button>
+                    <button t-if="state.phoneNumber and twilioShortcuts.rich_messages" class="o_csp_mini" aria-label="Send WhatsApp" title="Send WhatsApp"
                             t-on-click="_onClickSendWhatsapp">
                         <t t-call="connect_twilio.icon_whatsapp"/>
                     </button>

@@ -49,7 +49,7 @@ class MailboxController(Controller):
            type='http', auth='public', csrf=False, readonly=False, save_session=False)
     def mailbox_listen(self, step, **kw):
         if not ConnectTelnyxController.check_signature():
-            return '<Response><Hangup/></Response>'
+            return ConnectTelnyxController._texml_response('<Response><Hangup/></Response>')
         boxes = ConnectTelnyxController._domain_model('connect.telnyx.mailbox')
         # Only the signed form body can supply the call ID and digits.
         result = boxes._listen(step, request.httprequest.form)

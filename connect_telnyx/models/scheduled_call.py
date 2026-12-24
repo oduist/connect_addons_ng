@@ -216,6 +216,8 @@ class ScheduledCall(models.Model):
                     or self.search_count([('id', '!=', self.id), ('call_ids', 'in', [call.id])], limit=1)):
                 raise ValidationError('The attempt conflicts with an existing call.')
             updates = {}
+            if call.started_at != attempted_at:
+                updates['started_at'] = attempted_at
             if not call.telnyx_attempt_at:
                 updates['telnyx_attempt_at'] = attempted_at
             if conversation and not call.telnyx_ai_conversation_id:
@@ -237,10 +239,12 @@ class ScheduledCall(models.Model):
             common, direction='outgoing', routing_company_id=self.company_id.id, telnyx_logged=True,
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
             telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at,
-            telnyx_attempt_at=attempted_at))
-        self.env['connect.channel'].create(dict(
+            telnyx_attempt_at=attempted_at, started_at=attempted_at))
+        channel = self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))
+        # A scheduled attempt may never receive a TeXML completion callback.
+        call._mark_cost(channel)
         return call.id
 
     def _attempts(self, attempts):
@@ -346,8 +350,8 @@ class ScheduledCall(models.Model):
             raise ValidationError('Confirm permission and choose a future date and time.')
         if not self.assistant_id.active:
             raise ValidationError('Choose an active assistant.')
-        if not E164.fullmatch(self.caller_id.number or ''):
-            raise ValidationError('Choose a valid outgoing number.')
+        if not self.caller_id.active or not E164.fullmatch(self.caller_id.number or ''):
+            raise ValidationError('Choose a valid active outgoing number.')
         number = self.env['connect.telnyx.number'].search(
             [('phone_number', '=', self.caller_id.number)], limit=2)
         if len(number) > 1 or (number and (number.is_ignored or number.released_at or number._release_pending())):
@@ -472,6 +476,9 @@ class ScheduledCall(models.Model):
             raise UserError('Telnyx reported a different retry policy. Cancel this event instead of moving it.')
         if move and (row.attempt_count or current.get('call_attempts') or current.get('retry_count')):
             raise UserError('A retry cannot be moved to a new event. Cancel remaining attempts instead.')
+        same_time = row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
+        if move and not same_time:
+            raise UserError('The scheduled time changed in Telnyx. Check the event before canceling it.')
         row._store_remote(current, cancel=not move)
         try:
             row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
@@ -480,8 +487,7 @@ class ScheduledCall(models.Model):
         vals = {'state': 'canceled', 'next_attempt_at': False}
         unattempted = (not row.retry_conflict and not row.attempt_count
                        and not current.get('call_attempts') and not current.get('retry_count')
-                       and row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
-                       and row.scheduled_at > fields.Datetime.now())
+                       and same_time and row.scheduled_at > fields.Datetime.now())
         if unattempted:
             vals.update(budget_month=False, budget_amount=0.0)
         if move and unattempted:

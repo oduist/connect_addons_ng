@@ -5,11 +5,105 @@
         <field name="model">sms.composer</field>
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
+            <xpath expr="(//button[@name='action_send_sms'])[1]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="(//button[@name='action_send_sms'])[2]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="(//button[@name='action_send_sms'])[3]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="//button[@name='action_send_sms_mass_now']" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
             <xpath expr="//field[@name='body']" position="before">
                 <field name="twilio_can_send_sms" invisible="1"/>
-                <group invisible="not twilio_can_send_sms">
-                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
+                <field name="twilio_rcs_expected" invisible="1"/>
+                <field name="twilio_rcs_account" invisible="1"/>
+                <field name="twilio_rcs_content" invisible="1"/>
+                <field name="twilio_rcs_backup" invisible="1"/>
+                <field name="twilio_sms_region" invisible="1"/>
+                <field name="twilio_sms_expected" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="not twilio_can_send_sms or twilio_sms_region != 'ie1'">
+                    IE1 supports immediate SMS between numbers outside +1.
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="not twilio_can_send_sms or twilio_sms_region != 'au1'">
+                    Messaging is unavailable in AU1. Contact your Connect administrator.
+                </div>
+                <group invisible="not twilio_can_send_sms or twilio_sms_region == 'au1'">
+                    <field name="twilio_auto_sender" invisible="1"/>
+                    <field name="twilio_use_rcs"
+                           invisible="not twilio_use_rcs and (not twilio_rcs_label or twilio_delivery_options or composition_mode == 'mass' or twilio_send_at or twilio_feedback or twilio_shorten_urls)"/>
+                    <field name="twilio_rcs_label" invisible="not twilio_use_rcs"/>
+                    <div class="text-muted" colspan="2" invisible="not twilio_use_rcs">
+                        Twilio can deliver by SMS or MMS when RCS is unavailable. Send one message.
+                    </div>
+                    <field name="twilio_rcs_template_id" invisible="not twilio_use_rcs or twilio_upload_ids"
+                           options="{'no_open': True, 'no_create': True}" placeholder="Write a message or select Content"
+                           domain="[('twilio_for_rcs', '=', True), ('sender_id', '=', False), ('sid', '!=', False), ('twilio_account_sid', '=', twilio_rcs_account), ('model_name', 'in', [False, res_model])]"/>
+                    <field name="twilio_rcs_variables" widget="twilio_rcs_variables"
+                           invisible="not twilio_use_rcs or not twilio_rcs_template_id or not twilio_rcs_variables"/>
+                    <field name="twilio_rcs_preview" invisible="not twilio_use_rcs or not twilio_rcs_template_id"/>
+                    <field name="twilio_rcs_alternatives" invisible="not twilio_use_rcs or not twilio_rcs_template_id"/>
+                    <field name="twilio_service_label" invisible="twilio_use_rcs or not twilio_service_label"/>
+                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID" invisible="twilio_use_rcs or twilio_auto_sender"/>
+                    <field name="twilio_can_upload" invisible="1"/>
+                    <field name="twilio_can_schedule" invisible="1"/>
+                    <field name="twilio_can_shorten" invisible="1"/>
+                    <field name="twilio_shorten_urls" invisible="twilio_use_rcs or not twilio_can_shorten or twilio_hide_text or twilio_mask_recipient"/>
+                    <field name="twilio_upload_ids" widget="many2many_binary" string="MMS files"
+                           invisible="twilio_use_rcs or twilio_delivery_options or not twilio_can_upload or twilio_send_at or twilio_feedback"
+                           options="{'number_of_files': 10}"/>
+                    <field name="twilio_upload_ids" widget="many2many_binary" string="RCS image"
+                           invisible="not twilio_use_rcs or not twilio_can_upload or twilio_rcs_template_id"
+                           options="{'number_of_files': 1, 'accepted_file_extensions': '.jpg,.jpeg,.png,.gif'}"/>
+                    <field name="twilio_send_at"
+                           invisible="twilio_use_rcs or twilio_as_mms or not twilio_can_schedule or twilio_upload_ids or twilio_feedback or twilio_hide_text or twilio_mask_recipient"/>
+                    <field name="twilio_feedback"
+                           invisible="twilio_use_rcs or twilio_as_mms or twilio_upload_ids or twilio_send_at or twilio_hide_text or twilio_mask_recipient"/>
+                    <field name="twilio_can_text_mms" invisible="1"/>
+                    <field name="twilio_can_redact" invisible="1"/>
+                    <field name="twilio_delivery_options" readonly="twilio_hide_text or twilio_mask_recipient" force_save="1"
+                           invisible="twilio_sms_region != 'us1' or twilio_use_rcs or twilio_upload_ids or composition_mode == 'mass'"/>
+                    <field name="twilio_hide_text"
+                           invisible="not twilio_can_redact or not twilio_delivery_options or twilio_as_mms or twilio_feedback or twilio_send_at or twilio_shorten_urls"/>
+                    <field name="twilio_mask_recipient"
+                           invisible="not twilio_can_redact or not twilio_delivery_options or twilio_as_mms or twilio_feedback or twilio_send_at or twilio_shorten_urls"/>
+                    <div class="text-muted" colspan="2" invisible="not (twilio_hide_text or twilio_mask_recipient)">
+                        The request applies at Twilio only. Odoo keeps the original text and number.
+                        <span invisible="not twilio_mask_recipient">Masking requires Sticky Sender off.</span>
+                    </div>
+                    <field name="twilio_as_mms"
+                           invisible="not twilio_delivery_options or not twilio_can_text_mms or twilio_feedback or twilio_send_at or twilio_hide_text or twilio_mask_recipient"/>
+                    <div class="text-muted" colspan="2" invisible="not twilio_as_mms">
+                        US, Canada and Australia only. MMS rates may apply. Delivery can fall back to SMS.
+                    </div>
+                    <field name="twilio_validity_period" invisible="not twilio_delivery_options or twilio_as_mms"/>
+                    <div class="text-muted" colspan="2" invisible="not twilio_delivery_options or twilio_as_mms">
+                        Zero uses the service default. The limit ends when Twilio hands the SMS to the carrier.
+                    </div>
+                    <field name="twilio_smart_encoding" placeholder="Use the service default"
+                           invisible="not twilio_delivery_options or twilio_as_mms"/>
+                    <div class="text-muted" colspan="2" invisible="twilio_smart_encoding != 'on'">
+                        Twilio may replace curly quotes and similar characters. The counter estimates your original text. Check the receipt for the actual segment count.
+                    </div>
                 </group>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[1]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[2]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[3]" position="attributes">
+                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'])[3]" position="after">
+                <field name="body" invisible="not twilio_use_rcs or twilio_rcs_template_id"
+                       placeholder="Write the RCS message and SMS fallback text…"/>
+                <field name="body" invisible="not twilio_can_send_sms or twilio_use_rcs or not (twilio_as_mms or twilio_upload_ids)"
+                       placeholder="Write an MMS message…"/>
             </xpath>
         </field>
     </record>

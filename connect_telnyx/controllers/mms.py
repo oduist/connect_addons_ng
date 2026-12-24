@@ -1,5 +1,6 @@
 import hmac
 import time
+from zipfile import BadZipFile
 
 from odoo.exceptions import AccessError
 from odoo.http import Controller, request, route
@@ -7,7 +8,12 @@ from odoo.http import Controller, request, route
 from ..models.mms import LIFETIME
 
 
-def download(item):
+def download(message, index):
+    try:
+        item = message._mms_file(index)
+    except (BadZipFile, ValueError):
+        # A truncated attachment must not produce a partial download.
+        return request.not_found()
     if not item:
         return request.not_found()
     name, mime, data = item
@@ -30,7 +36,7 @@ class MmsController(Controller):
         if (not message or not now < message.telnyx_mms_until <= now + LIFETIME
                 or not hmac.compare_digest(message._mms_signature(index), sig)):
             return request.not_found()
-        return download(message._mms_file(index))
+        return download(message, index)
 
     @route('/telnyx/mms/<int:message_id>/<int:index>', methods=['GET'],
            type='http', auth='user', save_session=False)
@@ -42,4 +48,4 @@ class MmsController(Controller):
             return request.not_found()
         if not message.exists() or message.telnyx_masked or message.telnyx_mms_state != 'saved':
             return request.not_found()
-        return download(message.sudo()._mms_file(index))
+        return download(message.sudo(), index)
