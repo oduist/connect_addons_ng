@@ -19,6 +19,10 @@ you have installed.
 
 ### Changed
 
+- **Connect licensing** now requires visible Oduist Connect branding and
+  accurate attribution for free production use. You may add your own branding
+  alongside it or [request a Commercial White Label License](https://oduist.com/pricing/#white-label)
+  to replace it. Earlier releases keep their original license terms.
 - **Connect Book** and the documentation site group integration guides
   under their provider. For example, open **Telnyx → Integrations** to
   find the Calendar, CRM and Sales guides.
