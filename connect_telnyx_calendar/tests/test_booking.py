@@ -653,6 +653,19 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual([x.args[0] for x in provider.call_args_list], ['GET'])
         self.assertFalse(self.Booking._claim_sms(self.start))
 
+    def test_late_stop_during_profile_switch_with_only_a_calendar_reminder(self):
+        row = self._sms_booking()
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_messaging_profile_id', 'replacement-profile')
+        self._keyword()
+        self.assertEqual(row.sms_state, 'canceled')
+        self.assertEqual(row.state, 'booked')
+        consent = self.env['connect.telnyx.sms.consent']
+        self.assertTrue(consent._latest(row.phone, row.sms_profile).blocked)
+        self.assertFalse(consent._latest(row.phone, 'replacement-profile'))
+        settings.set_param('telnyx_messaging_profile_id', row.sms_profile)
+        self.assertFalse(self.Booking._claim_sms(self.start))
+
     def test_stop_then_start_does_not_revive_claim_or_cancel_meeting(self):
         api = self._mock_sms()
         row = self._sms_booking()

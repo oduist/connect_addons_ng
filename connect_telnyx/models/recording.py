@@ -221,7 +221,9 @@ class Recording(models.Model):
             lambda leg: leg.parent_channel == channel and leg.called_user
             and leg.status in ('in-progress', 'completed'))
         called = channel.called_user
-        if not called and len(connected) == 1:
+        # A transfer reuses the parent SID for a different conversation.
+        # Its recipient may be external or their SIP event may still be in flight.
+        if not called and len(connected) == 1 and not call.channels.filtered('telnyx_forward_status'):
             called = connected.called_user
         data = {
             'sid': rid, 'telnyx_recording_id': rid, 'telnyx_callback_key': rid,

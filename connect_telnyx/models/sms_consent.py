@@ -178,9 +178,13 @@ class SmsConsent(models.Model):
         # A future opt-in would also outrank subsequent, correctly dated STOPs.
         if (not at or (not blocked and at > fields.Datetime.now().replace(microsecond=999999))
                 or not all(isinstance(s, str) and E164.fullmatch(s) for s in (recipient, sender))
-                or not all(isinstance(s, str) and IDENTIFIER.fullmatch(s) for s in (profile, sid))
-                or profile != self._profile_for(sender)):
+                or not all(isinstance(s, str) and IDENTIFIER.fullmatch(s) for s in (profile, sid))):
             return True
+        if profile != self._profile_for(sender):
+            # A scheduled SMS keeps its original profile even after the line is reassigned.
+            # Only a STOP can withdraw that pending work, never grant new permission.
+            if not blocked or not self._has_pending_sms(recipient, profile):
+                return True
         log = self.with_context({}).sudo()
         if log.search_count([('message_sid', '=', sid)], limit=1):
             return True
@@ -206,6 +210,12 @@ class SmsConsent(models.Model):
         if blocked and log._latest(recipient, profile) == event:
             event._stop_sending()
         return True
+
+    @api.model
+    def _has_pending_sms(self, recipient, profile):
+        return bool(self.env['connect.telnyx.scheduled_call'].sudo().search_count([
+            ('channel', '=', 'sms_chat'), ('to_number', '=', recipient),
+            ('sms_profile_sid', '=', profile), ('state', 'in', ('pending', 'review'))], limit=1))
 
     def _stop_sending(self):
         self.ensure_one()

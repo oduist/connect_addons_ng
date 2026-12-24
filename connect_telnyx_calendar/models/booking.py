@@ -569,6 +569,12 @@ class SmsProfile(models.Model):
 class SmsConsent(models.Model):
     _inherit = 'connect.telnyx.sms.consent'
 
+    @api.model
+    def _has_pending_sms(self, recipient, profile):
+        return super()._has_pending_sms(recipient, profile) or bool(self.env[BOOKING].sudo().search_count([
+            ('sms_profile', '=', profile), ('phone', '=', recipient),
+            ('sms_state', 'in', ('scheduled', 'review'))], limit=1))
+
     def _stop_sending(self):
         super()._stop_sending()
         self.env[BOOKING].sudo().search([

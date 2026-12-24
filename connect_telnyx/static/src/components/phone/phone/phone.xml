@@ -57,7 +57,9 @@
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
         <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone o_tnx_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
-             t-att-data-role="state.health.role" t-ref="phone-root">
+             t-att-data-role="state.health.role" t-ref="phone-root"
+             t-on-click.capture="guardLineAction" t-on-keydown.capture="guardLineAction"
+             t-on-keyup.capture="guardLineAction">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
                 <div class="o_header_content">

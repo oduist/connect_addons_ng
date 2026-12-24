@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 from psycopg2.errors import SerializationFailure
 
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -55,6 +55,29 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
                 return self
 
         return Client()
+
+    def test_reassignment_with_manual_sync_forgets_both_logins(self):
+        new_owner = new_test_user(self.env, login='new_manual_owner')
+        self.user.write({'telnyx_client_enabled': True, 'telnyx_client_username': 'old-web',
+                         'telnyx_client_credential_sid': 'old-browser'})
+        with patch.object(Settings, 'get_telnyx_client') as client:
+            self.user.write({'user': new_owner.id})
+            client.assert_not_called()
+        self.assertFalse(self.user.telnyx_sip_password or self.user.telnyx_sip_credential_sid)
+        self.assertFalse(self.user.telnyx_client_credential_sid)
+        for username in ('old-username', 'old-web'):
+            self.assertFalse(self.user.get_user_by_telnyx_uri(f'sip:{username}@sip.telnyx.com'))
+
+    def test_reassignment_rotates_enabled_phone_once(self):
+        new_owner = new_test_user(self.env, login='new_synced_owner')
+        deleted = []
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, 'get_telnyx_client', return_value=self._client(deleted)):
+            self.user.write({'user': new_owner.id})
+            self.user.write({'user': new_owner.id})
+        self.assertEqual(deleted, ['old-credential'])
+        self.assertEqual(self.user.telnyx_sip_username, 'new-username')
+        self.assertFalse(self.user.get_user_by_telnyx_uri('old-username@sip.telnyx.com'))
 
     def test_disable_revokes_only_the_configured_phone(self):
         deleted = []

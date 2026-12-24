@@ -31,7 +31,7 @@ class OutgoingCallerID(models.Model):
     callerid_users = fields.One2many(
         comodel_name='connect.user',
         inverse_name='telnyx_outgoing_callerid', string='callerId Users')
-    sid = fields.Char(readonly=True)
+    sid = fields.Char(readonly=True, copy=False)
 
     if release.version_info[0] >= 19:
         _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
@@ -70,12 +70,20 @@ class OutgoingCallerID(models.Model):
         if self.env.context.get('telnyx_caller_inventory') is not _INVENTORY and (
                 'active' in vals or any(not row.active for row in self)):
             raise ValidationError('Refresh the Telnyx inventory to restore an archived caller ID.')
+        if (self.env.context.get('telnyx_caller_inventory') is not _INVENTORY and 'number' in vals
+                and any(row.sid and row.number != vals['number'] for row in self)):
+            raise ValidationError('Select another caller ID instead of changing a synced Telnyx number.')
         return super().write(vals)
 
     def _bind_number(self, values):
         self.ensure_one()
         record = self.with_context(telnyx_caller_inventory=_INVENTORY, active_test=True)
-        if not self.active or (self.sid and self.sid != values['sid']):
+        replaced = self.sid and self.sid != values['sid']
+        if replaced and self.active:
+            # The number can leave and return between two inventory reads.
+            self.sudo().with_context(active_test=False).callerid_users.write({'telnyx_outgoing_callerid': False})
+            values = {'is_default': False, **values}
+        if not self.active or replaced:
             record._clear_inventory_reputation()
         record.write(dict(values, active=True))
 

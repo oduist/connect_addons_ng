@@ -537,6 +537,46 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(assignment.user_id, employee)
         self.assertFalse(self.writes)
 
+    def test_pending_review_does_not_strand_another_profiles_paused_chat(self):
+        employee = self._chat_employee('operator_two_profiles')
+        assigned = self._assign(employee).with_user(employee)
+        info = assigned.read_assistant_chat()
+        assigned.set_assistant_chat_mode(info['revision'], 'mine')
+
+        agent = self.Assistant.create({'name': 'Second agent', 'sid': 'second-agent'})
+        sender = self.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'second-rcs', 'agent_name': 'Second chat', 'profile_id': 'second-profile',
+            'enabled': True})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Second profile', 'assistant_id': agent.id,
+            'profile_sid': 'second-profile', 'rcs_id': sender.id})
+        remote = self.provider['ai/assistants/second-agent'] = {
+            'id': agent.sid, 'version_id': 'v1', 'enabled_features': ['telephony'],
+            'privacy_settings': {'data_retention': True}}
+        self.provider['messaging_profiles/second-profile'] = {'id': profile.profile_sid, 'enabled': True}
+        self.provider['messaging_profiles/second-profile/phone_numbers'] = []
+        self.provider['messaging/rcs/agents'].append({
+            'agent_id': sender.agent_id, 'profile_id': profile.profile_sid, 'enabled': True})
+        profile.action_review()
+        profile.action_prepare()
+        profile.action_connect()
+        chat = self.chat('conversation-c', 'rcs_chat', sender.agent_id)
+        chat['metadata'].update(assistant_id=agent.sid, messaging_profile_id=profile.profile_sid)
+        self.provider['ai/conversations'].append(chat)
+        self.provider['ai/conversations/conversation-c'] = chat
+        self.provider['ai/conversations/conversation-c/messages'] = [{'role': 'user', 'text': 'Help'}]
+        info = profile.read_assistant_chat(chat['id'])
+        profile.assign_assistant_chat(chat['id'], info['revision'], employee.id, False)
+        self.assertEqual(len(assigned.list_assistant_chats()), 2)
+
+        remote['version_id'] = 'v3'
+        rows = assigned.list_assistant_chats()
+        self.assertEqual([(row['id'], row['mode']) for row in rows], [(assigned.id, 'mine')])
+        self.assertEqual(assigned.set_assistant_chat_mode(rows[0]['revision'], 'ai')['mode'], 'ai')
+        self.provider['ai/assistants/assistant-test']['version_id'] = 'v3'
+        with self.assertRaisesRegex(UserError, 'could not be verified'):
+            assigned.list_assistant_chats()
+
     def test_archived_assistant_skipped_without_breaking_my_chats(self):
         employee = self._chat_employee('archived_chat')
         assignment = self._assign(employee).with_user(employee)

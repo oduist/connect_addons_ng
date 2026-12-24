@@ -7,6 +7,8 @@ not end the conversation.
 
 Once an employee answers an incoming transfer, Odoo blocks late assistant
 actions even if the conversation end notification has yet to arrive.
+This also applies when the transfer has completed and Odoo cannot match
+the answering phone to an employee.
 For Helpdesk, a ticket found by phone must agree with the known contact
 and linked ticket before Odoo adds a note. Photo matching accepts spaces,
 parentheses and hyphens in the ticket's international phone number.

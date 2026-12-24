@@ -21,8 +21,12 @@ standard Odoo notifications independently of Telnyx.
 Verify a pending, partially shipped and fully shipped order in a test
 company. Cancel every transfer on another order and verify that the
 assistant reports cancellation only with delivery consent. Test an order
-without transfers separately. Its reply omits delivery progress on both
-Odoo 18 and 19. Odoo sends no warehouse
+without transfers separately. Its reply omits delivery progress.
+Odoo 18 and some Odoo 19 builds leave the delivery field empty in both
+cases. With delivery consent, the assistant checks the linked transfers
+to distinguish a cancellation from an order awaiting its first transfer.
+
+Odoo sends no warehouse
 name, location, stock count, tracking reference, package detail or
 address to the assistant. It neither reserves inventory nor validates
 a transfer.

@@ -149,6 +149,8 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved.res_model, 'res.partner')
         self.assertTrue(saved.res_id)
+        self.assertEqual(saved.partner.id, saved.res_id)
+        self.assertEqual(saved.partner.connect_messages_count, 1)
         self.assertEqual(saved.telnyx_received_id, 'telnyx-retry-message')
 
     def test_receipt_key_survives_two_workers_that_both_miss_the_initial_search(self):
@@ -212,6 +214,22 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                 'from': {'phone_number': customer}, 'to': {'phone_number': self.callerid.number}}}})
         reply = messages.search([('message_sid', '=', 'text-thread')])
         self.assertEqual((reply.res_model, reply.res_id), ('res.partner', current.id))
+
+    def test_keypad_message_starts_a_new_thread_after_a_document_send(self):
+        messages = self.env['connect.message'].sudo()
+        customer, former = self.env['res.partner'].sudo().create([
+            {'name': 'Customer', 'phone': '+12025550129'}, {'name': 'Former document'}])
+        outbound = {'from_number': self.callerid.number, 'to_number': customer.phone, 'status': 'sent',
+                    'sender_user': self.sender.user.id, 'message_type': 'sms'}
+        messages.create([dict(outbound, res_model=former._name, res_id=former.id), outbound])
+        messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+            'event_type': 'message.received', 'payload': {
+                'id': 'keypad-reply', 'type': 'SMS', 'text': 'New enquiry',
+                'from': {'phone_number': customer.phone}, 'to': {'phone_number': self.callerid.number}}}})
+        reply = messages.search([('message_sid', '=', 'keypad-reply')]).ensure_one()
+        self.assertEqual((reply.res_model, reply.res_id), (customer._name, customer.id))
+        post = self.env['mail.message'].sudo().search([('connect_message', '=', reply.id)]).ensure_one()
+        self.assertEqual((post.model, post.res_id), (customer._name, customer.id))
 
     def test_profileless_reply_after_number_port_skips_twilio_document(self):
         messages = self.env['connect.message'].sudo()
@@ -502,6 +520,34 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertTrue(consent._check_send('+12025550137', self.callerid.number, 'different-profile'))
         self.assertTrue(consent._check_send('+12025550138', self.callerid.number))
 
+    def test_delayed_stop_withdraws_only_the_scheduled_profile_after_switch(self):
+        from datetime import timedelta
+        from odoo import fields
+        from .common import receive_subscription
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'before-switch')
+        assistant = self.env['connect.telnyx.ai_assistant'].sudo().with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Reminder', 'instructions': 'Confirm the appointment.', 'sid': 'reminder-assistant'})
+        events = self.env['connect.telnyx.scheduled_call'].sudo()
+        values = {'name': 'Reminder', 'user_id': self.sender.user.id, 'assistant_id': assistant.id,
+                  'caller_id': self.callerid.id, 'channel': 'sms_chat', 'text': 'Appointment',
+                  'to_number': '+12025550137', 'permission_confirmed': True,
+                  'scheduled_at': fields.Datetime.now() + timedelta(days=2)}
+        old, current = events.create([values.copy(), values.copy()])
+        with patch.object(type(self.settings), '_telnyx_check_binding', return_value=True), patch.object(
+                type(events), '_budget_reservation', return_value={'budget_month': False, 'budget_amount': 0.0}):
+            old.action_submit()
+            self.settings.set_param('telnyx_messaging_profile_id', 'after-switch')
+            current.action_submit()
+        self.assertTrue(receive_subscription(self.env, profile='before-switch'))
+        self.assertTrue(old.sms_revoked)
+        self.assertFalse(old.permission_confirmed)
+        self.assertFalse(current.sms_revoked)
+        self.assertTrue(current.permission_confirmed)
+        receive_subscription(self.env, profile='before-switch', keyword='START', sid='late-restart',
+                             time='2026-03-04T10:01:03Z')
+        self.assertTrue(self.env['connect.telnyx.sms.consent']._latest(old.to_number, 'before-switch').blocked)
+
     def test_racing_subscription_retries_have_one_effect_and_no_failed_insert_log(self):
         from .common import receive_subscription
 
@@ -784,6 +830,17 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Missing', res_model='res.partner', res_id=2147483647)
             get_client.assert_not_called()
+
+    def test_whatsapp_widget_formats_the_clicked_mobile_in_the_contact_country(self):
+        company = self.env['res.company'].create({'name': 'Dutch office', 'country_id': self.env.ref('base.nl').id})
+        contact = self.env['res.partner'].create({
+            'name': 'French customer', 'country_id': self.env.ref('base.fr').id,
+            'phone': '+33123456789', 'mobile': '0612345678'})
+        wizard = self.env['connect.telnyx.whatsapp_composer'].sudo().with_company(company).with_context(
+            active_model=contact._name, active_id=contact.id, default_phone=contact.mobile)
+        values = wizard.default_get(['phone', 'res_model', 'res_id'])
+        self.assertEqual((values['phone'], values['res_model'], values['res_id']),
+                         ('+33612345678', contact._name, contact.id))
 
     def test_chatter_reply_prefers_the_receiving_line_only_for_telnyx(self):
         phone = '+12025550149'

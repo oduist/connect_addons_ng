@@ -92,7 +92,9 @@ It omits the service, booking code, employee and notes.
 A one-minute job checks the calendar event, sender, company, profile,
 permission and current number status again before sending. A changed
 configuration, a STOP, a late job (over ten minutes) or a past appointment
-prevents dispatch. If the result is uncertain, filter **Appointments** by
+prevents dispatch. A delayed STOP for the original profile cancels its
+pending reminder even if the number has moved to another profile. The
+appointment stays booked. If the result is uncertain, filter **Appointments** by
 **Check SMS**. This filter narrows the selected appointment states.
 Clear the default **Confirmed** filter to include completed or canceled
 appointments. Verify the provider log before following up. No automatic

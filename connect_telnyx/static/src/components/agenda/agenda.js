@@ -141,8 +141,8 @@ export class CallAgenda extends Component {
         if (summary) this.draft.result = summary
     }
 
-    async newTask() {
-        const row = this.current
+    async newTask(row) {
+        if (row !== this.current) return
         const draft = this.draft
         if (this.state.pending || this.state.loading || !row?.can_create_task || this.state.waiting === row.id) return
         this.state.pending = true
@@ -163,9 +163,9 @@ export class CallAgenda extends Component {
         }
     }
 
-    async change(command) {
-        if (this.state.pending || !this.current || this.state.loading) return
-        const row = this.current
+    async change(command, row) {
+        // A refresh can select another activity before Owl repaints the form.
+        if (this.state.pending || this.state.loading || !row || row !== this.current) return
         const draft = this.draft
         const args = [row.id, row.revision]
         if (command === "call") args.push(this.state.method)

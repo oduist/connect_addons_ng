@@ -113,6 +113,8 @@ If the directory is unavailable, you can still enter the number manually.
 If you edit the destination while the first line goes on hold, check the
 line state and dial again. The phone cancels the previous dial request.
 While a conference is connecting, other tabs cannot switch calls.
+If the callers change just as you press a control, the phone ignores
+the action. Check the names on the updated panel before trying again.
 Wait for the other party to answer. **Switch calls** puts the current party
 on hold before returning to the other one. Each line keeps its own timer
 and microphone mute setting.

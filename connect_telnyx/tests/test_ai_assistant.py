@@ -723,6 +723,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             self.assertFalse(call.telnyx_ai_ended_at)
             self.assertFalse(self.assistant._voice_tool_call(root.sid))
             self.assertFalse(self.assistant._voice_tool_call(event['CallSid']))
+        # The SIP leg hangs up before the caller. An unmapped endpoint
+        # leaves answered_user empty, but must not reopen the voice tools.
+        for _ in range(2):
+            call._on_telnyx_call_status(dict(event, CallStatus='completed'))
+            self.assertEqual(root.status, 'in-progress')
+            self.assertEqual(call.status, 'completed')
+            self.assertFalse(call.answered_user)
+            self.assertFalse(self.assistant._voice_tool_call(root.sid))
 
     def test_voice_note_history_cannot_be_replaced_by_a_client(self):
         calls = self.env['connect.call']
