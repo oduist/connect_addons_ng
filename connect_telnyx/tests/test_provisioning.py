@@ -34,7 +34,15 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
             Mock(data=SimpleNamespace(id='desk', sip_username='desk-user', sip_password='fresh')),
             Mock(data=SimpleNamespace(id='web', sip_username='web-user')),
         ]
-        self.domain.sync()
+        # Sync scans every local domain. Only the fixture belongs to the
+        # simulated account, even on a database with existing Practice phones.
+        search = self.domain.search
+
+        def fixture_domains(domain, *args, **kwargs):
+            return search([('id', '=', self.domain.id), *domain], *args, **kwargs)
+
+        with patch.object(type(self.domain), 'search', side_effect=fixture_domains):
+            self.domain.sync()
         self.assertEqual(self.domain.sid, 'replacement')
         self.assertFalse(self.domain.search([('sid', '=', 'unmanaged')]))
         self.connections.delete.assert_not_called()
