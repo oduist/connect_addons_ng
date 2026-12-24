@@ -1,5 +1,10 @@
 /** @odoo-module **/
 
+export function contactNumber(label) {
+    // A SIP display name may arrive before the directory lookup or without a number.
+    return typeof label === 'string' && /^\+?[0-9]{1,18}$/.test(label.replace(/[\s().-]/g, '')) ? label : ''
+}
+
 export function microphoneConstraints(mode, audio = true) {
     if (audio === false || !["on", "off"].includes(mode)) return audio
     // Keep an explicit device selection. A preference must never block audio.

@@ -5,6 +5,9 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+Some calls display a name without a return number. The phone hides
+**Number details** for these calls. You can still create a contact and
+enter a number the caller gives you.
 Select **Oduist** in the idle phone header to open the product card.
 If **Documentation** is available, select it to hide the phone and
 open the Connect guides.

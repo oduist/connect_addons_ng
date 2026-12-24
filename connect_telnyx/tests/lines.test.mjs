@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {microphoneConstraints, PhoneLines} from '../static/src/components/phone/phone/lines.js'
+import {contactNumber, microphoneConstraints, PhoneLines} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
+
+test('active call actions use numbers and extensions even when the directory is offline', () => {
+    for (const phone of ['+12025550180', '+1 (202) 555-0180', '8250']) {
+        assert.equal(contactNumber(phone), phone)
+    }
+    for (const label of ['Website visitor', 'Anonymous', 'sip:guest@example.org', '*42', '', undefined]) {
+        assert.equal(contactNumber(label), '')
+    }
+})
 
 test('microphone filter is a preference on both call directions and preserves the selected device', async () => {
     const audio = {deviceId: {exact: 'desk'}, echoCancellation: true}

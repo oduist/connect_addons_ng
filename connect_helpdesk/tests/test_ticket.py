@@ -18,3 +18,19 @@ class TestTicketLink(TransactionCase):
             calls.process_call_event(channel)
         self.assertEqual(channel.call.ticket, ticket)
         self.assertIn(ticket, [args[0] for args, _ in post.call_args_list])
+
+    def test_display_only_caller_does_not_match_or_fill_a_phone(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('auto_create_tickets_for_in_calls', True)
+        settings.set_param('auto_create_tickets_for_in_missed_calls', True)
+        call = self.env['connect.call'].sudo().create({
+            'caller': 'Anonymous caller', 'called': '+12025550039',
+            'status': 'no-answer', 'direction': 'incoming'})
+        with patch.object(type(call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['helpdesk.ticket']), 'get_ticket_by_number') as lookup:
+            call._match_call_records()
+            self.assertNotIn('default_partner_phone', call.create_ticket_button()['context'])
+            lookup.assert_not_called()
+            self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.name, call.caller)
+        self.assertFalse(call.ticket.partner_phone)
