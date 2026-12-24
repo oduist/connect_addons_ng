@@ -580,12 +580,18 @@ class TestTelnyxOperatorChat(MessagingCase):
     def test_archived_assistant_skipped_without_breaking_my_chats(self):
         employee = self._chat_employee('archived_chat')
         assignment = self._assign(employee).with_user(employee)
-        self.assistant.active = False
+        chat = assignment.read_assistant_chat()
+        assignment.set_assistant_chat_mode(chat['revision'], 'mine')
+        self.settings.set_param('telnyx_auto_sync', True)
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=False)
         count = self.request.call_count
+        assistant.action_archive()
         self.assertEqual(assignment.list_assistant_chats(), [])
+        assistant.action_unarchive()
         self.assertEqual(self.request.call_count, count)
-        self.assistant.active = True
-        self.assertEqual([row['id'] for row in assignment.list_assistant_chats()], [assignment.id])
+        restored = assignment.list_assistant_chats()
+        self.assertEqual([(row['id'], row['mode']) for row in restored], [(assignment.id, 'mine')])
+        self.assertEqual(assignment.set_assistant_chat_mode(restored[0]['revision'], 'ai')['mode'], 'ai')
 
     def test_disconnect_clears_grants_without_touching_chat_history(self):
         staff = self._chat_employee('disconnect_chat')

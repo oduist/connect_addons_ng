@@ -137,6 +137,8 @@ builds an existing TeXML response skips the archived assistant instead.
 An archived assistant's variables callback returns HTTP 404 before contact
 lookup if there is no corresponding local call. Existing calls still go
 through the conversation and assistant checks.
+Changing only `active` for an assistant with a messaging profile preserves
+chat assignments and skips remote publication, including on restore.
 
 `voice` is chosen through the same catalog-backed `telnyx_voice` widget as
 System Voice, filtered by the non-published `voice_language` /
@@ -324,6 +326,12 @@ change. It also requires the assistant to tell the caller when a transfer did
 not connect and to fall back to registering the request instead of waiting in
 silence — a rejected transfer leg (for example SIP 486 from a busy device)
 otherwise leaves the caller with dead air.
+
+If a unique phone match differs from the contact already linked to the
+call, keep the original link. Treat the caller as unidentified for variables
+and contact lookup. Omit the memory query and its marker, fall back to the
+assistant's language for knowledge searches, and refuse contact notes and
+CRM or Helpdesk updates. A request can still be recorded on the call.
 
 A "How to speak" section caps each answer at two short sentences, forbids
 echoing the caller, narrating the call or the connection, and repeating a
@@ -580,8 +588,11 @@ message or a conclusive outcome. A signed definitive report can resolve
 `delivery_unconfirmed`. Database concurrency errors propagate to the Odoo
 transaction retry loop (ADR-095).
 
-Exclude messages with a Twilio `account_sid` from Telnyx document matching
-and the WhatsApp reply window when the field exists. Legacy rows without a
+Exclude messages identified by `account_sid`, `voicetel_account_sid`,
+`bird_message_id` or `infobip_bulk_id` from Telnyx document matching,
+the WhatsApp reply window and SMS retries when those fields exist.
+Send the profile ID returned by the consent check with the SMS POST
+when known, including on retry. Legacy rows without a
 provider marker remain eligible. Apply local masking to delayed inbound
 SMS/MMS when the reported profile still has a private policy. After a
 profile change, accept a verified STOP for pending work on the original
@@ -1192,7 +1203,10 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   `telnyx-rcs-reply` chatter actions, the Notification icon patch for
   the `WhatsApp`/`RCS` types, and a WhatsApp *Message* button on the
   phone field widget (ADR-033). Open the WhatsApp composer only after
-  the record saves successfully.
+  the record saves successfully. Bind the phone action to the form field's
+  record, including in a nested contact dialog. Recheck the record and
+  number after device selection. Skip stale completions and avoid reloading
+  a dirty form when the WhatsApp dialog closes.
 - The rest (contacts/favorites/tray components, phone field widget,
   actions service) is the Twilio code with renamed registry keys and the
   `telnyx_exten_number` field. The **Calls history tab** and the
@@ -1251,6 +1265,10 @@ Administrators manage all groups. `connect.call.telnyx_group_steps`
 stores an admin-only per-group order, cursor and deadline. The signed
 `/telnyx/webhook/connect.telnyx.ring_group/call_action/<id>?step=<n>`
 continues on explicit failure only. Parallel mode issues a single Dial.
+For a completed Dial on the current step, retain the parent SID. Once
+that leg ends, preserve the confirmed answer during aggregation even if
+the only child reported so far failed. The confirmation alone identifies
+no employee and changes no individual leg.
 The final extension runs on timeout or exhaustion. Working schedules and
 closed routes reuse the number and call flow engine.
 
@@ -1425,6 +1443,9 @@ current membership, an explicit routing company and a bound account.
 The signed root and its sole connected child establish the live answer
 before the core ledger sets `answered_user`. Any populated final employee
 fields must agree. Recheck at consent and throughout supervision.
+After queue timeout or overflow, a new ring group offer on the same
+parent can qualify under the group's own supervisors. Prior group offers
+and queue assignments confer no access to this new offer.
 Contact details and SIDs do not appear in the board. Employees have no
 generic model access. Supervisors can read only their own rows. Admins
 review all entries in active companies. Private transport fields are
@@ -1557,6 +1578,12 @@ capability data preserves the existing profile. Release reconciliation
 uses the same complete, validated number inventory as sync.
 DIDs missing from a complete inventory are archived. Ignored rows keep
 their assignments, including when a remote number disappears.
+Preview and sync use the same local route match. Reject multiple active
+matches or a carrier ID linked to a different row from the active route
+before updating any DID. For an unrecognized ID prefer the active match.
+Order routing requires a populated voice target and an eligible employee
+for direct user routes. Exclude dedicated assistant numbers from the
+order's general messaging profile proposal.
 Compare the reviewed connection and messaging profile of every managed
 DID again before the first number update. Reject changes to either.
 Use the reviewed messaging profile ID throughout sync. Never substitute

@@ -88,6 +88,8 @@ class RingGroup(models.Model):
             return self._ring(request, call, current, replay=True)
         step = {'order': self.members.ids, 'parallel': self.strategy == 'all',
                 'deadline': int(time.time()) + self.timeout, 'index': 0}
+        if call and call.telnyx_queue_state in ('timeout', 'overflow'):
+            step['after_queue'] = (call.telnyx_queue_step or {}).get('parent')
         return self._ring(request, call, step)
 
     def _ring(self, request, call, step, replay=False):
@@ -145,6 +147,10 @@ class RingGroup(models.Model):
             return hangup()
         key = str(request.get('step', ''))
         if key != str(step['index']) and ('previous' not in step or key != str(step['previous'])):
+            return hangup()
+        if key == str(step['index']) and request.get('DialCallStatus') == 'completed':
+            group._save_step(call, {'finished': True, 'answered_parent': request['CallSid']})
+            call._telnyx_confirm_dial_answer()
             return hangup()
         if not dial_outcome(request) or call._telnyx_dial_ended(request.get('CallSid')):
             group._save_step(call, {'finished': True})

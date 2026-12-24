@@ -369,6 +369,44 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertFalse(self.number.active)
         self.assertEqual(len(self.deleted), 1)
 
+    def test_voice_activation_requires_a_working_destination(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.number.get_number_app().with_context(skip_telnyx_sync=True).write({'sid': 'voice-app'})
+        self.remote['connection_id'] = 'previous-app'
+        self.number.destination = 'user'
+        line.action_preview()
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        employee = self._create_web_phone_user('order_voice')
+        self.number.user = employee
+        employee.active = False
+        with self.assertRaisesRegex(UserError, 'inbound destination'):
+            line.action_apply_voice()
+        self.assertFalse(self.updated)
+        employee.active = True
+        line.action_apply_voice()
+        self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
+
+    def test_order_setup_preserves_dedicated_messaging_after_preview(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        self.remote['messaging_profile_id'] = 'assistant-profile'
+        line.action_preview()
+        self.assertEqual(line.profile_target, 'our-profile')
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Order assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Support', 'assistant_id': assistant.id, 'profile_sid': 'assistant-profile',
+            'mms_number_id': self.number.id, 'vision_confirmed': True})
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        line.action_preview()
+        self.assertFalse(line.profile_target)
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        self.assertFalse(self.updated)
+
     def test_assignment_ignored_number_and_changed_preview(self):
         order = self.purchase()
         self.number.is_ignored = True

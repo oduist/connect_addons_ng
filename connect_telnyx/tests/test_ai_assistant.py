@@ -1243,6 +1243,30 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
         self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
 
+    def test_reassigned_number_cannot_redirect_unscoped_voice_tools(self):
+        self.assistant.write({'enable_contact_tools': True, 'enable_crm_tools': True, 'enable_helpdesk_tools': True})
+        phone = '+12025555088'
+        first, second = self.env['res.partner'].create([
+            {'name': 'Original customer', 'phone': phone}, {'name': 'New subscriber'}])
+        call = self.env['connect.call'].create({
+            'called': phone, 'partner': first.id, 'status': 'in-progress', 'direction': 'outgoing',
+            'telnyx_ai_assistant': self.assistant.id})
+        leg = self.env['connect.channel'].create({
+            'sid': 'changed-contact', 'call': call.id, 'called': phone, 'status': 'in-progress'})
+        execute = self.assistant._execute_tool
+        self.assertEqual(execute('lookup_contact', {}, leg.sid)['partner_id'], first.id)
+        first.phone = False
+        second.phone = phone
+        self.assertEqual(self.assistant._strict_partner_match(phone), (second, 1))
+        self.assertFalse(self.assistant._resolve_partner({}, leg.sid))
+        self.assertFalse(execute('lookup_contact', {}, leg.sid)['found'])
+        payload = {'title': 'Repair', 'note': 'Private details of the original customer'}
+        self.assertEqual(execute('add_contact_note', payload, leg.sid), {'ok': False, 'error': 'contact_not_found'})
+        for tool in ('upsert_crm_lead', 'upsert_helpdesk_ticket'):
+            self.assertEqual(execute(tool, payload, leg.sid), {'ok': False, 'error': 'company_record_required'})
+        self.assertFalse(call.telnyx_ai_note_keys)
+        self.assertEqual(call.partner, first)
+
     def test_shared_phone_does_not_redirect_ticket_notes(self):
         self.assistant.with_context(skip_telnyx_ai_sync=True).enable_helpdesk_tools = True
         if not self.assistant._helpdesk_tool_available():

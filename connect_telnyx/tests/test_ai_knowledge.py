@@ -48,6 +48,18 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         first.phone = False
         self.assertEqual(match(number, self.env.company), (second, 1))
 
+    def test_reassigned_number_does_not_select_another_customers_language(self):
+        first, second = self.env['res.partner'].create([
+            {'name': 'Original customer', 'phone': self.call.caller}, {'name': 'New subscriber'}])
+        self.call.partner = first
+        first.phone = False
+        second.phone = self.call.caller
+        self.assertEqual(self.assistant._strict_partner_match(self.call.caller, self.env.company), (second, 1))
+        with patch.object(type(self.assistant), '_language_values',
+                          return_value={'conversation_language': 'en-US'}) as language:
+            self.assertTrue(self._find()['ok'])
+        self.assertFalse(language.call_args.args[0])
+
     def test_only_published_answers_are_available_and_edits_require_approval(self):
         self.assertEqual(self._find()['answers'], [])
         self.article.action_publish()

@@ -202,6 +202,17 @@ class TestTelnyxOrderStatus(OrderCase):
         self.portal.active = True
         self.assertEqual(self.check(), DENIED)
 
+    def test_number_reassignment_blocks_approved_order(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.partner.phone = False
+        replacement = self.env['res.partner'].create({
+            'name': 'New number owner', 'phone': self.leg.caller, 'country_id': self.partner.country_id.id})
+        self.assertEqual(self.assistant._strict_partner_match(self.leg.caller, self.env.company), (replacement, 1))
+        self.assertEqual(self.call.partner, self.partner)
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+
     def test_reassignment_withdraws_permission(self):
         self.assertEqual(self.approve(), 'approved')
         self.order.partner_id = self.env['res.partner'].create({'name': 'Another buyer'})

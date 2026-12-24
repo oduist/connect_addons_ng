@@ -765,16 +765,17 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
 
-    def _live_tool(self):
+    def _live_tool(self, *, scoped=True):
         agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
             'name': 'Tool fixture', 'sid': 'tool-http-test', 'enable_contact_tools': True,
             'callback_employee': self.connect_user.id})
         # A populated upgrade database can already contain our example caller.
         phones = ('+120255501%02d' % suffix for suffix in range(29, 100))
-        caller = next(phone for phone in phones if not agent._strict_partner_match(phone, self.env.company)[1])
+        company = self.env.company if scoped else self.env['res.company']
+        caller = next(phone for phone in phones if not agent._strict_partner_match(phone, company)[1])
         call = self.env['connect.call'].create({
             'caller': caller, 'called': '+12025550119', 'direction': 'incoming',
-            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'status': 'in-progress', 'routing_company_id': company.id,
             'telnyx_ai_assistant': agent.id})
         leg = self.env['connect.channel'].create({
             'call': call.id, 'sid': 'voice-tools-qa', 'caller': call.caller, 'status': 'in-progress'})
@@ -873,6 +874,45 @@ class TestTelnyxWebhookSignature(HttpCase):
         leg.call.telnyx_ai_assistant = agent
         leg.status = 'completed'
         self.assertEqual(submit().json()['error'], 'voice_call_required')
+
+    def test_voice_retries_after_contact_number_reassignment(self):
+        agent, leg = self._live_tool(scoped=False)
+        agent.memory_enabled = True
+        original = self.env['res.partner'].create({'name': 'Original caller', 'phone': leg.caller})
+        base = f'/telnyx/webhook/assistant/{agent.id}'
+        headers = {'X-Odoo-Telnyx-Token': agent.tool_token, 'x-telnyx-call-control-id': leg.sid}
+        event = {'payload': {'assistant_id': agent.sid, 'call_control_id': leg.sid,
+                             'telnyx_conversation_id': 'contact-retry', 'telnyx_end_user_target': leg.caller}}
+        note = {'note': 'Confirmed private order details'}
+
+        def post(path, data):
+            response = self._post_body(base + path, json.dumps(data), content_type='application/json', extra=headers)
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        first = post('/variables', event)
+        self.assertIn('memory', first)
+        self.assertEqual(first['dynamic_variables']['partner_id'], original.id)
+        self.assertEqual(post('/tool/lookup_contact', {})['partner_id'], original.id)
+        self.assertEqual(post('/tool/add_contact_note', note)['partner_id'], original.id)
+        original.phone = False
+        replacement = self.env['res.partner'].create({
+            'name': 'Replacement customer', 'phone': leg.caller, 'email': 'replacement@example.test'})
+        self.assertEqual(agent._strict_partner_match(leg.caller)[0], replacement)
+        retry = post('/variables', event)
+        self.assertNotIn('memory', retry)
+        self.assertNotIn('odoo_memory_assistant', retry['conversation']['metadata'])
+        self.assertFalse(retry['conversation']['metadata']['odoo_partner_id'])
+        for values in (retry['dynamic_variables'], post('/tool/lookup_contact', {})):
+            self.assertFalse(values['found'])
+            self.assertNotIn('partner_id', values)
+            self.assertNotIn(replacement.name, str(values))
+            self.assertNotIn(replacement.email, str(values))
+        self.assertEqual(post('/tool/add_contact_note', note), {'ok': False, 'error': 'contact_not_found'})
+        self.env.invalidate_all()
+        self.assertEqual(leg.call.partner, original)
+        self.assertEqual(len(original.message_ids.filtered(lambda m: note['note'] in (m.body or ''))), 1)
+        self.assertFalse(replacement.message_ids.filtered(lambda m: note['note'] in (m.body or '')))
 
     def test_confirmed_callback_retry_returns_the_existing_request(self):
         agent, leg = self._live_tool()

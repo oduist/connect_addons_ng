@@ -466,7 +466,7 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response({'error': 'assistant_mismatch'}, status=403)
         company = call._telnyx_route_company()
         phone = call.caller if call.telnyx_ai_fallback_user else payload.get('telnyx_end_user_target')
-        partner, match_count = assistant.sudo()._strict_partner_match(phone, company)
+        partner, match_count, conflict = assistant.sudo()._call_partner_match(phone, call)
         if call and partner and not call.partner:
             call.sudo().partner = partner
         fallback_user = call.telnyx_ai_fallback_user
@@ -498,7 +498,7 @@ class ConnectTelnyxController(Controller):
                 }
             },
         }
-        if (assistant.memory_enabled and phone and not shared and not company
+        if (assistant.memory_enabled and phone and not shared and not company and not conflict
                 and not assistant._redaction() and not call._redaction_scope()):
             # Only private conversations carry this marker, even after sharing is turned off.
             result['conversation']['metadata']['odoo_memory_assistant'] = str(assistant.id)

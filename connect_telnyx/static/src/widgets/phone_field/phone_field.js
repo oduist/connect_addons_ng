@@ -3,10 +3,13 @@
 
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
 import {patch} from "@web/core/utils/patch"
-import {PhoneField} from "@web/views/fields/phone/phone_field"
+import {status} from "@odoo/owl"
+import {formPhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
 
-patch(PhoneField.prototype, {
+// Only web.FormPhoneField has these buttons. Other providers may patch the
+// base PhoneField later, but the form must still offer the selected device.
+patch(formPhoneField.component.prototype, {
 
     setup() {
         super.setup()
@@ -16,29 +19,39 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
-        const args = [this.props.record.data[this.props.name], resModel, resId]
+        // The root model may be the parent company of a contact dialog.
+        const {record, name} = this.props
+        const {resModel, resId} = record
+        const args = [record.data[name], resModel, resId]
+        const current = () => status(this) === "mounted" && this.props.record === record &&
+            this.props.name === name && record.resId === resId && record.data[name] === args[0]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
         const kwargs = {}
         if (mobileDialer()) {
             const methods = await this.env.model.orm.call("connect.user", "telnyx_call_methods", [true])
+            if (!current()) return
             if (methods.length) {
                 const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods)
-                if (!method) return
+                if (!method || !current()) return
                 kwargs.telnyx_method = method.id
             }
         }
         const action = await this.env.model.orm.call("connect.settings", "originate_call", args, kwargs)
-        if (action?.type === "ir.actions.act_url") {
+        if (action?.type) {
             return this.action.doAction(action)
         }
     },
 
     async _onClickTelnyxWhatsappMessageButton(e) {
         e.preventDefault()
-        if (!await this.props.record.save()) return
-        this.action.doAction(
+        const {record, name} = this.props
+        const recordId = record.resId
+        const current = id => status(this) === "mounted" && this.props.record === record &&
+            this.props.name === name && (!id || record.resId === id)
+        if (!await record.save() || !current(recordId) || !record.data[name]) return
+        const {resId} = record
+        return this.action.doAction(
             {
                 type: "ir.actions.act_window",
                 target: "new",
@@ -46,15 +59,14 @@ patch(PhoneField.prototype, {
                 res_model: "connect.telnyx.whatsapp_composer",
                 views: [[false, "form"]],
                 context: {
-                    active_model: this.props.record.resModel,
-                    active_id: this.props.record.resId,
-                    default_phone: this.props.record.data[this.props.name],
+                    active_model: record.resModel,
+                    active_id: resId,
+                    default_phone: record.data[name],
                 },
             },
             {
                 onClose: () => {
-                    this.props.record.load()
-                    this.props.record.model.notify()
+                    if (current(resId) && !record.dirty) return record.load()
                 },
             }
         )

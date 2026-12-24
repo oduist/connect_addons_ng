@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 FAILED_STATUSES = ['sending_failed', 'delivery_failed', 'expired']
 POOL_PENDING = 'Awaiting Telnyx sender'
+FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id'}
@@ -397,9 +398,9 @@ class ConnectMessage(models.Model):
 
     @api.model
     def _telnyx_history_domain(self):
-        # A ported number can retain Twilio history under the same address.
+        # Ported numbers can retain other providers' documents at the same address.
         # Legacy Telnyx messages have neither a profile nor an inbound key.
-        return [('account_sid', '=', False)] if 'account_sid' in self._fields else []
+        return [(field, '=', False) for field in FOREIGN_RECEIPTS if field in self._fields]
 
     @api.model
     def _telnyx_receive(self, event):
@@ -736,7 +737,7 @@ class ConnectMessage(models.Model):
     @api.private
     def telnyx_client_send(self, recipient, sender, body):
         self.check_access('create')
-        self._check_sms_route(recipient, sender)
+        profile = self._check_sms_route(recipient, sender)
         private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
             # A lost response can follow acceptance. Do not replay a billable POST.
@@ -745,6 +746,7 @@ class ConnectMessage(models.Model):
                 to=recipient,
                 from_=sender,
                 text=body,
+                **({'messaging_profile_id': profile} if profile else {}),
             )
             message = response.data
             logger.info('Telnyx message submitted.')
@@ -776,9 +778,11 @@ class ConnectMessage(models.Model):
                 raise ValidationError('Review the original conversation before sending another message.')
             if provider and provider != 'telnyx' and rec.telnyx_sms_profile_sid:
                 raise ValidationError('Select the original messaging provider before retrying.')
-            if (provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES
-                    and (rec.message_type != 'sms' or rec.num_media or rec.media_url)):
-                raise ValidationError('Resend this message from its original channel composer.')
+            if provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES:
+                if any(getattr(rec, field) for field in FOREIGN_RECEIPTS if field in rec._fields):
+                    raise ValidationError('Select the original messaging provider before retrying.')
+                if rec.message_type != 'sms' or rec.num_media or rec.media_url:
+                    raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
         if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):

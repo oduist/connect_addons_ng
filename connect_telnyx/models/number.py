@@ -225,7 +225,7 @@ class Number(models.Model):
 
     @api.model
     def sync(self):
-        from .inventory import CONFIRMED_SYNC
+        from .inventory import CONFIRMED_SYNC, _matching_routes
         settings = self.env['connect.settings']
         settings._telnyx_require_admin()
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
@@ -240,11 +240,10 @@ class Number(models.Model):
                 raise ValidationError('The Telnyx routing changed during sync. Review the numbers again.')
         client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)
+        matches = _matching_routes(local.search([]), numbers)
         for sid, number in numbers.items():
             phone = number['phone_number']
-            rec = local.search([('sid', '=', sid)], limit=1)
-            if not rec:
-                rec = local.search([('phone_number', '=', phone), ('released_at', '=', False)], limit=1)
+            rec = matches[sid]
             if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
             if rec and not rec.active and rec.sid == sid and self.env.context.get('telnyx_switch_account'):

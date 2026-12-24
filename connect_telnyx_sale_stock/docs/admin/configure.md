@@ -27,6 +27,10 @@ Odoo 18 and some Odoo 19 builds leave the delivery field empty in both
 cases. With delivery consent, the assistant checks the linked transfers
 to distinguish a cancellation from an order awaiting its first transfer.
 
+For two-step delivery, complete the internal pick and cancel the outgoing
+shipment. With zero units delivered, verify that the assistant gives only
+the order status even if Sales marks delivery complete.
+
 Odoo sends no warehouse
 name, location, stock count, tracking reference, package detail or
 address to the assistant. It neither reserves inventory nor validates

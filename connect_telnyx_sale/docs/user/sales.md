@@ -11,6 +11,10 @@ salesperson for a quotation, discounts, taxes and delivery charges.
 If a salesperson does not answer and the assistant takes over, you can
 still ask about prices or approve an order status on the same call.
 
+If someone reassigns your phone number to another contact during the call,
+you may hear product information in the assistant's default language.
+Order status checks stop while the number and caller details disagree.
+
 If a reference is missing, private or no longer on sale, ask for a
 salesperson. The assistant cannot look through the catalog for a similar
 description. Checking a price never creates an order or reserves a product.

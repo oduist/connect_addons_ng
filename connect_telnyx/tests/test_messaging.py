@@ -249,6 +249,38 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         reply = messages.search([('message_sid', '=', 'after-port')]).ensure_one()
         self.assertEqual((reply.res_model, reply.res_id), (customer._name, customer.id))
 
+    def test_profileless_reply_skips_other_identifiable_providers(self):
+        messages = self.env['connect.message'].sudo()
+        markers = [key for key in ('voicetel_account_sid', 'bird_message_id', 'infobip_bulk_id')
+                   if key in messages._fields]
+        if not markers:
+            self.skipTest('Requires VoiceTel, Bird or Infobip')
+        current, former = self.env['res.partner'].sudo().create([{'name': 'Current'}, {'name': 'Former'}])
+        values = {'from_number': self.callerid.number, 'to_number': '+12025550129', 'status': 'sent',
+                  'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': 'res.partner'}
+        messages.create(dict(values, res_id=current.id, message_sid='legacy-telnyx'))
+        for marker in markers:
+            messages.create({**values, 'res_id': former.id, marker: 'former-provider',
+                             'message_sid': False if marker == 'bird_message_id' else 'foreign-' + marker})
+            sid = 'reply-' + marker
+            messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+                'event_type': 'message.received', 'payload': {
+                    'id': sid, 'type': 'SMS', 'text': 'New enquiry',
+                    'from': {'phone_number': values['to_number']}, 'to': {'phone_number': self.callerid.number}}}})
+            reply = messages.search([('message_sid', '=', sid)]).ensure_one()
+            self.assertEqual((reply.res_model, reply.res_id), (current._name, current.id), marker)
+
+    def test_expired_infobip_sms_stops_telnyx_retry_before_first_send(self):
+        messages = self.env['connect.message']
+        if 'infobip_bulk_id' not in messages._fields:
+            self.skipTest('Requires connect_infobip')
+        batch = self._failed_sms_batch()[:2]
+        batch[1].sudo().write({'status': 'expired', 'infobip_bulk_id': 'bulk-1', 'message_sid': 'foreign-sms'})
+        with patch.object(type(messages), 'send') as send:
+            with self.assertRaisesRegex(ValidationError, 'original messaging provider'):
+                batch.action_retry()
+            send.assert_not_called()
+
     def test_reply_survives_uninstalled_document_model(self):
         messages = self.env['connect.message'].sudo()
         customer = '+12025550129'
@@ -306,6 +338,35 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         target['status'] = 'expired'
         messages._telnyx_receive(event)
         self.assertEqual((row.status, row.error_code, row.has_error), ('failed', '40010', True))
+
+    def test_sms_composer_and_retry_submit_the_checked_profile_and_selected_number(self):
+        import json
+        import httpx
+        from telnyx import Telnyx
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'ordinary')
+        line = self.env['connect.telnyx.number'].sudo().create({'phone_number': '+12025550123'})
+        phone = '+12025550137'
+        wizard = self.env['sms.composer'].create({
+            'composition_mode': 'numbers', 'numbers': phone, 'body': 'Test', 'outgoing_callerid': line.phone_number})
+        requests = []
+
+        def accept(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={'data': {
+                'id': 'checked-route-%d' % len(requests), 'messaging_profile_id': 'ordinary',
+                'from': {'phone_number': line.phone_number}, 'to': [{'phone_number': phone, 'status': 'queued'}]}})
+
+        with httpx.Client(transport=httpx.MockTransport(accept)) as http:
+            client = Telnyx(api_key='test-key', http_client=http)
+            with patch.object(Settings, 'get_telnyx_client', return_value=client):
+                wizard.action_send_sms()
+                messages = self.env['connect.message']
+                messages._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+                    'id': 'checked-route-1', 'to': [{'phone_number': phone, 'status': 'delivery_failed'}]}}})
+                messages.search([('message_sid', '=', 'checked-route-1')]).ensure_one().action_retry()
+        expected = {'to': phone, 'from': line.phone_number, 'messaging_profile_id': 'ordinary', 'text': 'Test'}
+        self.assertEqual(requests, [expected, expected])
 
     def test_sdk_does_not_repeat_sms_after_lost_response(self):
         import httpx

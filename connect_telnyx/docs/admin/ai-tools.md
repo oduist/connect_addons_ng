@@ -17,6 +17,9 @@ Before archiving an assistant, update the numbers and extensions that
 route calls to it. A direct call to an archived assistant ends immediately.
 Fallback routes skip the archived assistant. Its conversations disappear
 from **My Chats** without affecting assignments for other assistants.
+For an assistant with a messaging profile, archiving and restoring are
+local operations. They retain assignments and publish no new version to
+Telnyx. Check routing in Mission Control separately.
 
 ## Book appointments during a call
 

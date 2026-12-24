@@ -136,6 +136,28 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.assertFalse(self.outside.supervision_board()['employees'])
         self.api.assert_not_called()
 
+    def test_group_answer_after_queue_exit_uses_only_the_new_offer(self):
+        extension = self.env['connect.telnyx.exten'].create({
+            'number': '8764', 'dst': f'connect.telnyx.ring_group,{self.team.id}'})
+        self.queue.write({'supervisors': [(4, self.other.id)], 'timeout_exten': extension.id,
+                          'overflow_exten': extension.id})
+        request = {'CallSid': self.parent.sid, 'From': self.call.caller, 'CallStatus': 'in-progress'}
+        for state in ('overflow', 'timeout'):
+            now = fields.Datetime.now()
+            self.call.write({'telnyx_queue_id': self.queue.id, 'telnyx_queue_state': 'waiting',
+                             'telnyx_queue_start': now, 'telnyx_queue_deadline': now + timedelta(seconds=60),
+                             'telnyx_queue_step': {'parent': self.parent.id, 'agents': []},
+                             'telnyx_group_steps': False})
+            self.assertIn(self.agent.telnyx_client_username,
+                          str(self.queue._route_exit(self.call, state, request)))
+            self.assertEqual(self.call.telnyx_queue_state, state)
+            self.assertFalse(self.outside.supervision_board()['employees'])
+            self.assertEqual(self.supervisor.supervision_board()['employees'][0]['route'], self.team.name)
+            self.call.telnyx_group_steps = {str(self.team.id): {
+                'index': 0, 'parallel': False, 'order': self.team.members.ids}}
+            self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.api.assert_not_called()
+
     def test_pending_supervision_must_stop_before_a_transfer_or_conference(self):
         request = self._ask()
         with self.assertRaisesRegex(UserError, 'Stop supervision'):

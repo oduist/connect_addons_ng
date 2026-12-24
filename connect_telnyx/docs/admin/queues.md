@@ -27,6 +27,12 @@ Supervision log** for requests, decisions, mode and connection status.
 The supervisor's pickup appears in this journal. It does not create a
 second customer call. If the end is uncertain, Connect checks the same
 line with Telnyx before trying to close it again.
+If a queue times out or overflows and routes the caller to a ring group,
+assign supervisors on that group for the new call attempt. A supervisor
+assigned only to the queue cannot join it. Once Telnyx confirms an answer
+for the group, a late missed call from another phone cannot turn the
+group call into a missed call. Earlier notifications remain in place.
+
 The supervisor board shows employee and route names only. A pending
 request or active connection blocks transfers until supervision ends.
 Supervisors see their own requests and administrators see their active
