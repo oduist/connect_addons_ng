@@ -96,11 +96,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
         self.settings.set_param('telnyx_outbound_voice_profile_id', 'existing-profile')
         settings = self.settings.with_user(admin)
         client = Mock()
-        def create_route(friendly_name, **kwargs):
-            sid = 'restored-app' if friendly_name == 'Number Calls' else 'app-' + friendly_name.replace(' ', '-')
-            return SimpleNamespace(data=SimpleNamespace(id=sid))
-
-        client.texml_applications.create.side_effect = create_route
+        client.texml_applications.create.side_effect = self._create_application
         with patch.object(type(settings), '_telnyx_api_request', side_effect=self.carrier), \
                 patch.object(type(settings), 'get_telnyx_client', return_value=client):
             plan = settings._telnyx_sync_snapshot()

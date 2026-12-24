@@ -56,12 +56,6 @@ class TestAccountChange(TelnyxTestCommon):
         self.download = self._mock(patch('odoo.addons.connect_telnyx.models.recording.requests.get'))
         self.download.side_effect = AssertionError('Account changes must not download media')
 
-    @staticmethod
-    def _create_application(friendly_name, **kwargs):
-        # Each stock route has its own carrier ID, including after an account reset.
-        sid = 'new-app' if friendly_name == 'Number Calls' else 'new-' + friendly_name.lower().replace(' ', '-')
-        return SimpleNamespace(data=SimpleNamespace(id=sid))
-
     def _inventory(self, path, **kwargs):
         if path == 'phone_numbers':
             return {item.id: dict(vars(item)) for item in self.inventory}
@@ -437,7 +431,7 @@ class TestAccountChange(TelnyxTestCommon):
                       'originate_provider', 'message_provider'):
             self.assertFalse(user[field], field)
         self.assertFalse(self.env['connect.telnyx.user_callflow'].search([('user', '=', user.id)]))
-        self.assertEqual(self.env.ref('connect_telnyx.number_route_call').sid, 'new-app')
+        self.assertEqual(self.env.ref('connect_telnyx.number_route_call').sid, 'restored-app')
         self.assertEqual(self.env['connect.telnyx.texml'].search_count([]), 4)
         new = numbers.search([])
         self.assertEqual(new.sid, 'new-id')
