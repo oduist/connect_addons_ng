@@ -244,6 +244,20 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(calendar.env.user, self.owner)
         self.assertEqual(calendar.env.companies, row.company_id)
 
+    def test_declined_invitation_releases_only_the_invitees_slot(self):
+        meeting = self._busy(user_id=self.peer.id, partner_ids=[
+            (6, 0, [self.peer.partner_id.id, self.owner.partner_id.id])])
+        attendee = meeting.attendee_ids.filtered(lambda row: row.partner_id == self.owner.partner_id)
+        self.assertNotIn(self.stamp, self._slots())
+        attendee.with_context(dont_notify=True).do_decline()
+        self.assertIn(self.owner.partner_id, meeting.partner_ids)
+        self.assertIn(self.stamp, self._slots())
+        attendee.with_context(dont_notify=True).do_accept()
+        self.assertNotIn(self.stamp, self._slots())
+        self.assertFalse(self._act('book_appointment', **self.data)['ok'])
+        attendee.with_context(dont_notify=True).do_decline()
+        self.assertEqual(self._book().start_at, self.start)
+
     def test_private_attendee_conflict_is_rechecked_before_confirming(self):
         self.assertIn(self.stamp, self._slots())
         self._busy(user_id=self.peer.id, partner_ids=[(6, 0, [self.peer.partner_id.id, self.owner.partner_id.id])])

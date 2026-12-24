@@ -23,6 +23,27 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.connections.create.return_value.data.id = 'replacement'
         self.startPatcher(patch.object(type(self.settings), 'get_telnyx_client', return_value=self.client))
 
+    def test_domain_replacement_checks_invitations_before_remote_create(self):
+        user = self._create_web_phone_user('linked_office')
+        device = self.env['connect.telnyx.device'].create({'name': 'Office', 'employee_id': user.id})
+        with patch.object(type(self.settings), '_telnyx_identity', return_value='office-account'):
+            device.action_invite()
+        with self.assertRaisesRegex(ValidationError, 'Revoke the additional'):
+            self.domain.create_telnyx_domain(self.client)
+        self.connections.create.assert_not_called()
+        self.assertEqual(self.domain.sid, 'connection-test')
+
+    def test_manual_number_edits_wait_for_inventory_id(self):
+        number = self.env['connect.telnyx.number'].create({'phone_number': '+12025550983'})
+        self.settings.set_param('telnyx_auto_sync', True)
+        number.write({'friendly_name': 'Office'})
+        number.write({'is_ignored': True})
+        number.write({'is_ignored': False})
+        self.client.phone_numbers.update.assert_not_called()
+        self.client.phone_numbers.messaging.update.assert_not_called()
+        self.assertFalse(number.sid)
+        self.assertEqual(number.friendly_name, 'Office')
+
     def test_domain_sync_repairs_missing_connection_and_reissues_both_credentials(self):
         user = self._create_web_phone_user(
             'reprovision', telnyx_client_credential_sid='old-browser',

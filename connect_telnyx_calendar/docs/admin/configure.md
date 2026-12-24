@@ -33,7 +33,9 @@ The assistant offers up to five starts per search, at 15-minute steps in
 the schedule's time zone, up to 60 days ahead. Working hours, public
 holidays and special days come from Connect. Busy Odoo Calendar meetings
 of the organizer or attendee also block time. Calendar entries marked
-**Available** leave time open.
+**Available** leave time open. Declining an invitation from another
+organizer frees the employee's time. Pending and tentative invitations
+still block it.
 
 Split an overnight shift into adjacent windows ending at midnight and
 starting at midnight. A visit can span that boundary. During a spring

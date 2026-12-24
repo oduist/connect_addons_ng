@@ -102,6 +102,11 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     meetings = env['calendar.event'].sudo().search(domain)
     busy = []
     for event in meetings:
+        # Calendar keeps declined invitees in partner_ids. The organizer still owns the slot.
+        if event.user_id != user and any(
+                attendee.partner_id == user.partner_id and attendee.state == 'declined'
+                for attendee in event.attendee_ids):
+            continue
         if event.allday:
             busy.append((
                 utc(tz.localize(datetime.combine(event.start_date, time.min))),

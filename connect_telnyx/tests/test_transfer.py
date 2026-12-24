@@ -138,6 +138,43 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.call.status = 'completed'
         self.assertEqual(self.call.telnyx_result, 'transferred')
 
+    def test_signed_answer_after_completion_only_reconciles_transfer_history(self):
+        from ..models.queue_agent import SIGNED_DOMAIN
+        webhook = self.call.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        self.call.called_users = self.operator.user
+        (self.parent | self.child).write({'telnyx_capture_verified': True})
+        self.child.write({'telnyx_forward_status': 'requested', 'telnyx_forward_to': '8250'})
+        event = {'CallSid': 'v3:late-answer', 'ParentCallSid': self.parent.sid,
+                 'Direction': 'inbound', 'CallStatus': 'in-progress', 'From': self.call.caller,
+                 'To': self.target._telnyx_credential_uri(self.target.telnyx_client_username)}
+        webhook._on_telnyx_call_status({'CallSid': self.child.sid, 'CallStatus': 'completed'})
+        webhook._on_telnyx_call_status(dict(event, CallStatus='completed', CallDuration='8'))
+        webhook._on_telnyx_call_status({'CallSid': self.parent.sid, 'CallStatus': 'completed',
+                                        'CallDuration': '20'})
+        recipient = self.call.channels.filtered(lambda leg: leg.sid == event['CallSid'])
+        self.assertEqual(self.call.answered_user, self.target.user)
+        for user in (self.operator.user, self.target.user):
+            history = self.call.with_user(user).get_widget_calls([('id', '=', self.call.id)])
+            self.assertEqual(history[0]['called_users'][0], user.id)
+            self.assertEqual(history[0]['caller'], self.call.caller)
+        self.assertEqual(self.call.telnyx_result, 'answered')
+        with patch.object(type(self.call), 'register_call') as register, \
+                patch.object(type(self.settings), '_telnyx_api_request') as send:
+            self.call._on_telnyx_call_status(event)
+            webhook._on_telnyx_call_status(dict(event, ParentCallSid='v3:other'))
+            webhook._on_telnyx_call_status(dict(event, To=self.child.called))
+            self.assertEqual(self.child.telnyx_forward_status, 'requested')
+            for _ in range(2):
+                self.assertEqual(webhook._on_telnyx_call_status(event), self.call.id)
+            register.assert_not_called()
+            send.assert_not_called()
+        self.assertEqual(self.child.telnyx_forward_status, 'answered')
+        self.assertEqual(self.call.telnyx_result, 'transferred')
+        self.assertEqual((self.call.status, self.call.duration), ('completed', 20))
+        self.assertEqual((recipient.status, recipient.duration), ('completed', 8))
+        self.assertFalse(recipient.telnyx_capture_verified)
+
     def test_transfer_requires_matching_verified_employee_on_same_call(self):
         (self.parent | self.child).write({'telnyx_capture_verified': True})
         self.child.write({'telnyx_forward_status': 'requested', 'telnyx_forward_to': '8250'})
@@ -546,6 +583,21 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             self.assertEqual(dial.findtext('Number'), '+12025550148')
             self.assertEqual(dial.get('callerId'), cid.number)
             send.assert_called_once()
+        self.assertFalse(self.call.routing_company_id or self.call.partner)
+        event = {'CallSid': 'v3:external', 'ParentCallSid': self.parent.sid,
+                 'Direction': 'outbound-dial', 'From': cid.number, 'To': contact.phone}
+        for status in ('initiated', 'in-progress', 'completed'):
+            self.call._on_telnyx_call_status(dict(event, CallStatus=status))
+            self.assertFalse(self.call.partner)
+        leg = self.call.channels.filtered(lambda channel: channel.sid == event['CallSid'])
+        self.assertEqual(leg.called, contact.phone)
+        self.assertFalse(leg.partner)
+        recordings = self.env['connect.recording']
+        with patch.object(type(recordings), '_queue_telnyx_archive'):
+            recordings._on_telnyx_recording_status({
+                'CallSid': leg.sid, 'RecordingSid': 'v3:external-recording', 'RecordingStatus': 'completed'})
+        self.assertTrue(self.call.recording_ids)
+        self.assertFalse(self.call.recording_ids.partner)
 
     def test_multiple_consultations_keep_history_and_ignore_old_end(self):
         from ..models.utils import format_telnyx_debug_payload

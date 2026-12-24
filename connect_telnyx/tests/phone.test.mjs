@@ -677,3 +677,24 @@ test('agenda calls and edits never follow selection to another activity during a
     await agenda.change('call', selected)
     assert.deepEqual(requests, [['telnyx_agenda_call', 2, 'next', 'client']])
 })
+
+test('logging a manual call fills an empty agenda result but preserves notes typed before the refresh', async () => {
+    const Agenda = component('agenda/agenda', 'CallAgenda', {
+        Dialog: class {}, registry: {category: () => ({add() {}})},
+    })
+    for (const result of ['', 'Customer requested a written quote']) {
+        let saved
+        const row = {id: 5, number: '+12025550144'}
+        const agenda = Object.assign(Object.create(Agenda.prototype), {
+            state: {rows: [row], selected: row.id, drafts: {5: {result}}},
+            dialog: {add(_, props) { saved = props.saved }},
+            notify: {add() {}},
+            async load() { this.state.rows = [{...row, call: {id: 77, summary: 'Discussed pricing'}}] },
+        })
+        agenda.manual(row)
+        await saved(77)
+        assert.equal(agenda.draft.result, result || 'Discussed pricing')
+        agenda.useSummary()
+        assert.equal(agenda.draft.result, 'Discussed pricing')
+    }
+})

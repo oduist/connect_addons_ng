@@ -5,7 +5,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .number_catalog import NUMBER, TYPES
-from .number_order import INTERNAL, LINE, ORDER, REF, _internal, _order_rows
+from .number_order import INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
 
 DID = 'connect.telnyx.number'
 CALLER = 'connect.telnyx.outgoing_callerid'
@@ -89,13 +89,20 @@ class Number(models.Model):
     def action_resume_inbound(self):
         return self._pause(False)
 
-    def _check_unused(self, remote):
+    def _check_unused(self, remote, account):
         self.ensure_one()
         if not self.inbound_paused:
             raise UserError('Pause inbound calls before releasing this number.')
         number = self.phone_number
         env = self.sudo().with_context(active_test=False).env
         blocked = []
+        # Inventory can show an active DID before its order result arrives.
+        # A late success would otherwise keep its lock or link a future repurchase.
+        if env[LINE].search_count([
+                ('phone', '=', number), ('order_id.customer_account', '=', account),
+                ('order_id.mode', 'in', ('purchase', 'special')), ('order_id.state', 'in', POLL),
+                ('carrier_status', 'in', [False, 'pending'])], limit=1):
+            blocked.append('pending number order')
         if self.destination or self.closed_exten or self.schedule_id:
             blocked.append('inbound routing or working hours')
         if env['connect.telnyx.exten'].search_count([('number', 'in', [number, number[1:]])], limit=1):
@@ -142,7 +149,7 @@ class Number(models.Model):
             raise UserError('Release is disabled or already in progress.')
         account = settings._telnyx_identity()
         remote = _get_number(settings, self.sid, self.phone_number)
-        self._check_unused(remote)
+        self._check_unused(remote, account)
         kind = remote.get('phone_number_type')
         if kind == 'tollfree':
             kind = 'toll_free'
@@ -172,7 +179,7 @@ class OrderLifecycle(models.Model):
         number._lock_number()
         if number.sid != line.carrier_id or number.phone_number != line.phone:
             return False
-        number._check_unused(_get_number(settings, line.carrier_id, line.phone))
+        number._check_unused(_get_number(settings, line.carrier_id, line.phone), self.customer_account)
         return True
 
     def _lookup_release(self, settings):

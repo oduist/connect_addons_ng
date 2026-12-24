@@ -33,6 +33,10 @@ the same call confirms that the visit is already canceled.
 Once a transfer connects, the assistant can no longer change the visit
 on that call. The employee can still use the appointment form.
 
+Decline an invitation in Calendar to make that time available for bookings.
+Accepting it again blocks new bookings. Check for appointments already
+confirmed in the meantime. Meetings you organize still reserve your time.
+
 If you also work in CRM, **AI intake → View appointment** can open
 the visit created from that particular call.
 

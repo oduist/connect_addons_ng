@@ -108,14 +108,14 @@ class Channel(models.Model):
             'answered' if params.get('DialCallStatus') == 'completed' else 'ended')
         return response
 
-    def _confirm_telnyx_employee_transfer(self):
+    def _confirm_telnyx_employee_transfer(self, *, late_answer=False):
         """A caller-first hangup can omit the final Dial action entirely."""
         self.ensure_one()
         parent = self.parent_channel
         if (not parent or parent.parent_channel or self.parent_sid != parent.sid
                 or not self.call or self.call != parent.call or self.call.direction != 'incoming'
                 or self.status not in ('in-progress', 'completed') or not self.called_pbx_user
-                or not self.telnyx_capture_verified or not parent.telnyx_capture_verified):
+                or not (self.telnyx_capture_verified or late_answer) or not parent.telnyx_capture_verified):
             return
         pending = self.call.channels.filtered(lambda leg: (
             leg.parent_channel == parent and leg.id < self.id and leg.telnyx_capture_verified

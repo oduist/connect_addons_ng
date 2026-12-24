@@ -938,6 +938,31 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(reply.json()['error'], 'voice_call_required')
         self.assertNotIn(partner.name, reply.text)
 
+    def test_text_variables_after_profile_reassignment(self):
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
+        former = assistants.create({'name': 'Former agent', 'sid': 'former-chat', 'memory_enabled': True})
+        replacement = assistants.create({'name': 'New agent', 'sid': 'new-chat'})
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({'number': '+12025550172'})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Support', 'profile_sid': 'chat-support', 'assistant_id': former.id,
+            'whatsapp_id': sender.id,
+        })
+        path = f'/telnyx/webhook/assistant/{former.id}/variables'
+        body = json.dumps({'data': {'payload': {
+            'assistant_id': former.sid, 'telnyx_end_user_target': '+12025550173',
+            'telnyx_conversation_channel': 'whatsapp_chat',
+        }}})
+        profile.assistant_id = replacement
+        self.assertFalse(former._messaging_profile())
+        with patch.object(type(former), '_strict_partner_match', return_value=(self.env['res.partner'], 0)) as lookup:
+            response = self._post_body(path, body, content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            lookup.assert_not_called()
+        result = response.json()
+        self.assertNotIn('memory', result)
+        self.assertFalse(result['dynamic_variables']['found'])
+        self.assertFalse(result['dynamic_variables']['transfer_targets'])
+
     def _direct_number_setup(self):
         settings = self.env['connect.settings'].sudo()
         self.env['ir.config_parameter'].sudo().set_param(

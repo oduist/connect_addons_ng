@@ -289,6 +289,30 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertFalse(replacement.inbound_paused)
         self.assertEqual(purchase.line_ids.number_id.id, self.number.id)
 
+    def test_release_waits_for_imported_number_in_partial_purchase(self):
+        order = self.orders._new_order('purchase', 'US', 'local', 2, {
+            'customer_account': 'org-life', 'line_ids': [
+                (0, 0, {'phone': phone, 'reserved_phone': phone})
+                for phone in (self.phone, '+12025550039')]})
+        result = {'id': 'batch', 'customer_reference': order.reference, 'status': 'pending',
+                  'phone_numbers': [{'id': 'item-2', 'phone_number': '+12025550039', 'status': 'success'}]}
+        self.assertTrue(order._apply_result(result))
+        self.assertEqual(order.state, 'partial')
+        self.number.action_pause_inbound()
+        with self.assertRaisesRegex(UserError, 'pending number order'):
+            self.number.action_review_release()
+        self.assertFalse(self.deleted)
+        result['phone_numbers'].append({'id': 'item-1', 'phone_number': self.phone, 'status': 'success'})
+        self.assertTrue(order._apply_result(dict(result, status='success')))
+        release = self.release()
+        self.assertTrue(release._claim())
+        release._send_claimed()
+        first, second = order.line_ids
+        self.assertEqual(first.number_id, self.number)
+        self.assertFalse(first.reserved_phone)
+        self.assertEqual(second.reserved_phone, second.phone)
+        self.assertEqual(self.deleted, ['phone_numbers/did-38'])
+
     def test_release_of_imported_purchase_before_line_setup(self):
         purchase = self.purchase()
         self.assertFalse(purchase.line_ids.number_id)

@@ -195,6 +195,10 @@ the same routing. The pause does not affect outgoing calls, messages,
 other applications or carrier billing. The Telnyx outcome reads **Incoming
 calls paused** even if the carrier reports a no-answer status.
 
+Edits to a local number stay local until inventory links it to a Telnyx ID.
+If a purchase still shows the number as pending, wait for that line to
+finish before releasing it, even if it already appears in **Numbers**.
+
 Release is permanent. First pause the number and remove dependencies,
 including inbound routes, schedule, caller ID assignments, emergency
 settings, messaging and any carrier lock. Check the carrier portal for

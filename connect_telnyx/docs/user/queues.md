@@ -75,6 +75,8 @@ a change on the newly selected activity.
    the number. Click its status to open the call.
 3. If you have already spoken elsewhere, use **Log manually** instead.
    Select direction and result, enter the duration and write a summary.
+   The summary fills an empty **Call result**. Any notes you have already
+   typed stay in place.
    **Log a call** also works independently from the agenda header or a
    number card. Manual entries have no carrier recording or charge.
 4. After a completed call, you can select **New task** next to its status

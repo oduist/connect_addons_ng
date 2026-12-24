@@ -136,6 +136,9 @@ more while the caller remains connected.
 In **Forward**, press Enter to use the exact extension or number you typed.
 To use a longer number that contains those digits, select it from the list.
 After the call ends, **Contacts** returns to calling mode.
+An external transfer keeps the original caller in the call history.
+An unknown caller stays unidentified even if the transfer destination
+is a saved contact.
 
 If the phone reports that it could not confirm the transfer, check whether
 the call is still connected before retrying. For external transfers, your administrator must enable access.

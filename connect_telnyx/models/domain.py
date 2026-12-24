@@ -136,6 +136,9 @@ class Domain(models.Model):
     def create_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        # A linked phone would reject the new connection ID after the remote POST.
+        users = self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', '=', self.id)])
+        users._check_linked_telnyx_devices()
         username, password = self._generate_connection_credentials(self.subdomain)
         create_params = {
             'connection_name': self.friendly_name,
@@ -153,7 +156,7 @@ class Domain(models.Model):
         connection = client.credential_connections.create(**create_params)
         if self.sid and self.sid != connection.data.id:
             # A replacement connection cannot use the old account's credentials.
-            for user in self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', '=', self.id)]):
+            for user in users:
                 user._clear_telnyx_credentials(('sip', 'client'))
         self.write(
             {

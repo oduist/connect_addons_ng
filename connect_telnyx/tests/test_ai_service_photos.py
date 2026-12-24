@@ -84,6 +84,51 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(receipts.media_url)
         self.assertNotIn(self.payload['text'], receipts.body)
 
+    def test_disconnected_number_keeps_only_matching_replies_private(self):
+        self.offer()
+        self.profile.action_disconnect()
+        receive = self.signed._receive_telnyx_photos
+        for _ in range(2):
+            self.assertTrue(receive(dict(self.payload, messaging_profile_id='ordinary')))
+        self.assertFalse(receive(dict(self.payload, text='Ordinary message')))
+        self.assertFalse(receive(dict(self.payload, **{'from': {'phone_number': '+12025550180'}})))
+        self.assertFalse(receive(dict(self.payload, to=[{'phone_number': '+12025550181'}])))
+        self.assertEqual(self.call.telnyx_photo_status, 'waiting')
+        self.assertFalse(self.env['connect.message'].search([('message_sid', '=', self.payload['id'])]))
+
+    def _replace_profile(self):
+        self.profile.action_disconnect()
+        self.profile.write({'profile_sid': 'replacement', 'rcs_id': False})
+        self.provider['messaging_profiles/replacement'] = {
+            'id': 'replacement', 'enabled': True, 'ai_assistant_id': self.assistant.sid}
+        self.provider['messaging_profiles/replacement/phone_numbers'] = [
+            dict(self.provider['messaging_profiles/assistant-profile/phone_numbers'][0],
+                 messaging_profile_id='replacement')]
+        self.provider['ai/assistants/assistant-test']['messaging_settings'].update(
+            default_messaging_profile_id='replacement')
+        self.profile.action_review()
+        self.assertEqual(self.profile.state, 'active')
+
+    def test_replacement_profile_cannot_consume_old_code(self):
+        self.offer()
+        self._replace_profile()
+        self.assertEqual(self.invoke(confirmed=True)['error'], 'profile_changed')
+        self.assertTrue(self.signed._receive_telnyx_photos(dict(self.payload, messaging_profile_id='replacement')))
+        self.assertEqual(self.call.telnyx_photo_status, 'waiting')
+
+    def test_consumed_code_replay_and_pending_download_after_profile_change(self):
+        self.offer()
+        self.assertTrue(self.signed._receive_telnyx_photos(self.payload))
+        self.assertEqual(self.call.telnyx_photo_status, 'pending')
+        self._replace_profile()
+        with patch('requests.get') as get:
+            self.call._process_telnyx_photos()
+            get.assert_not_called()
+        self.assertEqual(self.call.telnyx_photo_status, 'failed')
+        self.assertFalse(self.call.telnyx_photo_job)
+        self.profile.action_disconnect()
+        self.assertTrue(self.signed._receive_telnyx_photos(self.payload))
+
     def test_multiple_calls_same_sender_need_unique_match(self):
         self.offer()
         other = self.call.copy({'telnyx_call_sid': 'other-line', 'telnyx_ai_assistant': self.assistant.id,

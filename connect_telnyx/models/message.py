@@ -72,12 +72,16 @@ def whatsapp_inbound(payload):
     target = payload.get('to')
     body = payload.get('body')
     if isinstance(target, str) and E164.fullmatch(target):
-        # Edits and revocations are changes to earlier messages, not new enquiries.
-        if isinstance(body, dict) and body.get('type') in ('edit', 'revoke'):
-            return {}
         payload = dict(payload, to=[{'phone_number': target}])
     if not isinstance(body, dict):
         return payload
+    # Edits and revocations are changes to earlier messages, not new enquiries.
+    if body.get('type') in ('edit', 'revoke'):
+        return {}
+    # Native WhatsApp also exposes the Telnyx message ID inside the body.
+    # Never substitute Meta's foreign_id or the webhook delivery ID.
+    if 'id' not in payload and 'id' in body:
+        payload = dict(payload, id=body['id'])
     source = body.get('from')
     if isinstance(source, str) and E164.fullmatch(source):
         if 'from' not in payload:
@@ -719,6 +723,12 @@ class ConnectMessage(models.Model):
     def _check_sms_route(self, recipient, sender):
         if not isinstance(sender, str) or not E164.fullmatch(sender):
             raise ValidationError('Choose a valid outgoing SMS number.')
+        # Retries and default caller IDs bypass the composer's active number list.
+        # A caller ID may predate the local DID inventory.
+        lines = self.env['connect.telnyx.number'].sudo().with_context(active_test=False).search([
+            ('phone_number', '=', sender)])
+        if lines and not any(line.active and not line.released_at and not line._release_pending() for line in lines):
+            raise ValidationError('Select an active Telnyx number before sending SMS.')
         if sender in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
             raise ValidationError('This number is reserved for an assistant.')
         return self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)

@@ -378,7 +378,7 @@ class User(models.Model):
             username = rec.telnyx_sip_username or rec.telnyx_client_username
             rec.telnyx_uri = '{}@sip.telnyx.com'.format(username) if username else ''
 
-    def _create_telnyx_credential(self, channel, client=None, *, replace=False):
+    def _create_telnyx_credential(self, channel, client=None, *, replace=False, staged=None):
         """Create one telephony credential (channel: 'sip' or 'client')."""
         self.ensure_one()
         if self.telnyx_practice:
@@ -416,7 +416,9 @@ class User(models.Model):
             if channel == 'sip':
                 vals['telnyx_sip_password'] = data.sip_password
             self.with_context(skip_telnyx_sync=True).write(vals)
-            if old_sid:
+            if staged is not None:
+                staged.append(data.id)
+            elif old_sid:
                 try:
                     self._revoke_telnyx_credential(client, old_sid)
                 except ValidationError:
@@ -482,6 +484,30 @@ class User(models.Model):
             title='Telnyx SIP Credential', sticky=True)
         return True
 
+    def _replace_telnyx_phones(self, channels):
+        """Keep both old phones working until all replacements are available."""
+        self.ensure_one()
+        old = [self[f'telnyx_{channel}_credential_sid'] for channel in channels]
+        enabled = [channel for channel in channels if self[f'telnyx_{channel}_enabled']]
+        if not enabled:
+            self._clear_telnyx_credentials(channels, revoke=True)
+            return
+        settings = self.env['connect.settings']
+        settings._telnyx_check_binding()
+        client = settings.get_telnyx_client()
+        staged = []
+        try:
+            for channel in enabled:
+                self._create_telnyx_credential(channel, client, replace=True, staged=staged)
+            self._clear_telnyx_credentials(set(channels) - set(enabled))
+            for sid in old:
+                if sid:
+                    self._revoke_telnyx_credential(client, sid)
+        except ValidationError:
+            for sid in staged:
+                self._revoke_telnyx_credential(client, sid)
+            raise
+
     def _clear_telnyx_credentials(self, channels, revoke=False):
         self.ensure_one()
         vals = {}
@@ -530,32 +556,38 @@ class User(models.Model):
             domain, owner = previous[rec.id]
             moved = domain != rec.telnyx_domain.id
             reassigned = owner != rec.user.id
-            if reassigned and sync:
-                # A former employee's registered phones must not follow the PBX account.
-                # Validate each replacement before retiring its previous login.
-                for channel in ('sip', 'client'):
-                    if rec[f'telnyx_{channel}_enabled']:
-                        rec._create_telnyx_credential(channel, replace=True)
-                    else:
-                        rec._clear_telnyx_credentials((channel,), revoke=True)
+            channels = ('sip', 'client')
+            if not sync:
+                if moved or reassigned:
+                    rec._clear_telnyx_credentials(channels)
                 continue
-            disabled = [
-                channel for channel in ('sip', 'client')
-                if moved or reassigned or (sync and vals.get('telnyx_{}_enabled'.format(channel)) is False)
-            ]
-            if disabled:
-                rec._clear_telnyx_credentials(disabled, revoke=sync)
-            if sync and (rec.telnyx_sip_enabled or rec.telnyx_client_enabled):
-                rec._ensure_telnyx_credentials()
+            if not (moved or reassigned):
+                # Preserve working logins when only the phone types change.
+                channels = [
+                    channel for channel in channels
+                    if vals.get(f'telnyx_{channel}_enabled') is False
+                    or (rec[f'telnyx_{channel}_enabled'] and not rec[f'telnyx_{channel}_credential_sid'])
+                ]
+            if channels:
+                rec._replace_telnyx_phones(channels)
         return res
 
     def unlink(self):
-        self._check_linked_telnyx_devices()
-        if self.env['connect.settings'].get_param('telnyx_auto_sync'):
-            for rec in self:
-                if rec.telnyx_sip_credential_sid or rec.telnyx_client_credential_sid:
-                    rec._clear_telnyx_credentials(('sip', 'client'), revoke=True)
-        return super().unlink()
+        if self.env['connect.telnyx.device'].sudo().search_count([('employee_id', 'in', self.ids)], limit=1):
+            raise ValidationError('Remove draft phones first. For linked phones, revoke them and archive the employee.')
+        settings = self.env['connect.settings']
+        sids = []
+        if settings.get_param('telnyx_auto_sync'):
+            sids = [sid for channel in ('sip', 'client')
+                    for sid in self.mapped(f'telnyx_{channel}_credential_sid') if sid]
+            if sids:
+                settings._telnyx_check_binding()
+                client = settings.get_telnyx_client()
+        # Other local references (for example a queue callback owner) can still prevent deletion.
+        result = super().unlink()
+        for sid in sids:
+            self._revoke_telnyx_credential(client, sid)
+        return result
 
     def _telnyx_client_uri(self, request, params):
         caller_name = self._get_telnyx_caller_name(request, params)

@@ -67,6 +67,22 @@ class TestTelnyxMms(TelnyxTestCommon):
             return {'data': {'id': 'test-mms-submitted'}}
         raise AssertionError((method, path))
 
+    def test_composer_preserves_native_editors_in_both_provider_orders(self):
+        form = self.env.ref('sms.sms_composer_view_form')
+        telnyx = self.env.ref('connect_telnyx.view_sms_composer_form_connect')
+        twilio = self.env.ref('connect_twilio.view_sms_composer_form_connect', raise_if_not_found=False)
+        priorities = (twilio.priority - 1, twilio.priority + 1) if twilio else (telnyx.priority,)
+        for priority in priorities:
+            with self.subTest(priority=priority):
+                telnyx.priority = priority
+                bodies = form._get_combined_arch().xpath("//field[@name='body']")
+                self.assertEqual([body.get('widget') for body in bodies[:3]], ['sms_widget'] * 3)
+                self.assertIn('telnyx_uploads', bodies[2].get('invisible', ''))
+                if twilio:
+                    for body in bodies[:3]:
+                        self.assertIn('twilio_use_rcs', body.get('invisible', ''))
+                self.assertEqual(sum(body.get('invisible') == 'not telnyx_uploads' for body in bodies), 1)
+
     def test_media_base_allows_https_root_and_keeps_path(self):
         for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):
             self.assertEqual(media_base(root), root + '/')

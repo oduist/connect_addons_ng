@@ -17,7 +17,9 @@ mentions both the order and delivery. Enter the digits spoken on this
 call and choose **Approve once**. Tell the assistant it can now check.
 
 Progress comes from transfers recorded in Odoo. It can show a pending,
-started, partial, complete or cancelled shipment. If the seller cancels
+started, partial, complete or cancelled shipment. If the seller ships
+part of your order and cancels the remaining transfer, the assistant
+still reports a partial shipment. If the seller cancels
 all transfers, the assistant can report a cancelled shipment even when
 the order remains confirmed. If your order has no transfer yet, the
 assistant gives the order status alone. A completed transfer
