@@ -18,3 +18,4 @@ from . import test_user_voicemail
 from . import test_webhook_token
 from . import test_xmlrpc_tls
 from . import test_routing_regressions
+from . import test_exten_destination
