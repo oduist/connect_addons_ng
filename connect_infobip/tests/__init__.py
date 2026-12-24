@@ -7,3 +7,4 @@ from . import test_outgoing_callerid
 from . import test_settings
 from . import test_voice_events
 from . import test_whatsapp
+from . import test_exten_destination

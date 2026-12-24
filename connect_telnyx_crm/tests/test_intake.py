@@ -123,6 +123,21 @@ class TestTelnyxCRMIntake(TransactionCase):
         with self.assertRaises(AccessError):
             lead.action_telnyx_intake_callback()
 
+    def test_sales_access_alone_does_not_grant_intake_or_followup_actions(self):
+        seller = new_test_user(self.env, login='tnx_crm_sales_only',
+                               groups='base.group_user,sales_team.group_sale_salesman_all_leads')
+        self.assistant.with_context(skip_telnyx_ai_sync=True).callback_employee = self._staff(self.owner)
+        call = self.call('restricted', self.lead)
+        self.facts(call, 'Private request')
+        self.env['connect.telnyx.callback']._from_assistant(self.assistant, call, 'Call Alex', 'Today', False)
+        self.assertTrue(self.lead.with_user(self.owner).action_telnyx_intake_callback())
+        lead = self.lead.with_user(seller)
+        self.assertTrue(lead.has_access('read'))
+        self.assertNotIn('telnyx_intake_recording', lead.fields_get(['telnyx_intake_recording']))
+        for action in (lead.action_telnyx_intake_callback, lead.action_telnyx_intake_booking):
+            with self.assertRaises(AccessError):
+                action()
+
     def test_optional_appointment_follows_the_intake_call(self):
         call = self.call('booking', self.lead)
         self.facts(call, 'Inspection')

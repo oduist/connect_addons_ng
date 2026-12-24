@@ -18,6 +18,12 @@
    fixes to those areas must be applied in `connect_twilio`,
    `connect_freeswitch`, `connect_telnyx` AND `connect_voicetel`.
 
+   Each provider's computed extension destination (`dst` and `dst_name`) depends
+   on both `model` and `res_id`. Writing either column must refresh the destination
+   in the same transaction so the previous destination loses its back-link and
+   the current one receives it. The extension name and dialplan preview follow
+   the current number and destination.
+
 3. **Integration modules still extend core models via `_inherit`.** Modules like
    `connect_twilio`, `connect_voicetel`, `connect_freeswitch`,
    `connect_asterisk`, `connect_telnyx`, `connect_infobip`, `connect_bird` and

@@ -476,6 +476,36 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
 
+    def test_reminder_cron_checks_access_and_binding_before_claiming_and_sends_once(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        # Both worker cursors must see the uncommitted fixture and roll back with it.
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+        with patch.object(fields.Datetime, 'now', return_value=row.sms_due), patch.object(
+                type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready') as binding:
+            self.Booking.with_user(self.owner)._cron_booking_sms()
+            binding.assert_not_called()
+            binding.return_value = 'moved'
+            self.Booking.sudo()._cron_booking_sms()
+            row.invalidate_recordset()
+            self.assertEqual(row.sms_state, 'scheduled')
+            api.assert_not_called()
+            binding.return_value = 'ready'
+            self.Booking.sudo()._cron_booking_sms()
+            self.Booking.sudo()._cron_booking_sms()
+        row.invalidate_recordset()
+        api.assert_called_once()
+        self.assertEqual(api.call_args.args, ('POST', 'messages'))
+        self.assertTrue(api.call_args.kwargs['idempotency_key'])
+        self.assertEqual(row.sms_state, 'submitted')
+        self.assertEqual(row.sms_sid, 'calendar-message')
+        self.assertFalse(row.sms_token)
+
     def test_move_replaces_due_time_cancel_removes_reminder(self):
         row = self._sms_booking()
         first_due = self.start - timedelta(minutes=90)
