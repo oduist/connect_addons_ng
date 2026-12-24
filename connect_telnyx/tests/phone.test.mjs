@@ -14,7 +14,7 @@ const localStorage = {getItem(key) { return this[key] }, setItem(key, value) { t
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
     document: {getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
-    clearTimeout, clearInterval, mobileDialer: () => false,
+    clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
     microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
@@ -362,6 +362,48 @@ test('tray hangup reflects the surviving call or opens controls on a non-control
     p.lines.active = {}
     tray._onClickHangUp()
     assert.deepEqual(tray.state, {inCall: true, isDisplay: true})
+})
+
+test('the audio tab tray opens controls until the controller returns the line', async () => {
+    const p = phone()
+    let ended = 0
+    p._disconnect = () => ended++
+    p.toggleDisplay = () => { p.state.isDisplay = true }
+    p.lines.active = {}
+    p.state.controlledBy = 'second'
+    await p._busPhoneHangUp()
+    assert.equal(p.state.isDisplay, true)
+    assert.equal(ended, 0)
+    p.state.controlledBy = ''
+    await p._busPhoneHangUp()
+    assert.equal(ended, 1)
+})
+
+test('switching from favorites shows just the chosen call panel', () => {
+    const p = phone()
+    p.tabs = {phone: 'phone', favorites: 'favorites'}
+    p.phoneInput = {}
+    p.setLastActiveTab = () => {}
+    for (const panel of ['DialingPanel', 'Keypad', 'Forward']) {
+        p._onClickFavorites()
+        assert.equal(p.state.isFavorites, true)
+        p['_onClick' + panel]()
+        assert.equal(p.state.isFavorites, false)
+        assert.equal(p.state['is' + panel], true)
+    }
+})
+
+test('the shared Call link is only added when the other form extension is absent', () => {
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session, formPhoneField: {component: class {}}, patch(target, props) {
+            Object.defineProperties(target, Object.getOwnPropertyDescriptors(props))
+        },
+    })
+    const widget = Object.create(field)
+    assert.equal(widget.telnyxCallLink, true)
+    widget.twilioShortcuts = {}
+    assert.equal(widget.telnyxCallLink, false)
+    assert.equal(widget.telnyxShortcuts.whatsapp, true)
 })
 
 test('the assistant call wizard has only the assistant-specific call action', () => {

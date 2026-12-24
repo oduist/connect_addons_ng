@@ -391,6 +391,10 @@ export class Phone extends Component {
     }
 
     async _busPhoneHangUp() {
+        if (this.state.controlledBy) {
+            if (!this.state.isDisplay) this.toggleDisplay()
+            return
+        }
         await this._onClickEndCall()
     }
 
@@ -1501,6 +1505,8 @@ export class Phone extends Component {
     }
 
     _onClickFavorites(ev) {
+        this.state.isTransfer = false
+        this.state.isForward = false
         this.state.activeTab = this.tabs.favorites
         this.setLastActiveTab()
         this.state.isKeypad = false
@@ -1524,28 +1530,35 @@ export class Phone extends Component {
     }
 
     _onClickDialingPanel(ev) {
+        this.state.isFavorites = false
+        this.state.isContactList = false
+        this.state.isCalls = false
         this.state.activeTab = this.tabs.phone
         this.state.isContacts = false
         this.state.isTransfer = false
         this.state.isForward = false
-        this.state.isCalls = false
         this.state.isKeypad = false
         this.state.isDialingPanel = true
     }
 
     _onClickKeypad(ev) {
+        this.state.isFavorites = false
+        this.state.isContactList = false
+        this.state.isCalls = false
         this.state.showSecondDial = false
         this.state.activeTab = this.tabs.phone
         this.state.isContacts = false
         this.state.isTransfer = false
         this.state.isForward = false
-        this.state.isCalls = false
         this.state.isKeypad = true
         this.state.isDialingPanel = false
         setFocus(this.phoneInput.el)
     }
 
     _onClickTransfer(ev) {
+        this.state.isFavorites = false
+        this.state.isContactList = false
+        this.state.isCalls = false
         if (this.state.isTransfer) return
         this.state.isForward = false
         this.state.isKeypad = false
@@ -1556,6 +1569,9 @@ export class Phone extends Component {
     }
 
     _onClickForward(ev) {
+        this.state.isFavorites = false
+        this.state.isContactList = false
+        this.state.isCalls = false
         this.state.showSecondDial = false
         if (this.state.isForward) {
             this._onClickDialingPanel()

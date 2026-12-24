@@ -172,6 +172,8 @@ class TelnyxWhatsappTemplate(models.Model):
                 or (account is not None and (not isinstance(account, dict) or account.get('id', waba_id) != waba_id))
                 or data.get('name', self.name) != self.name or data.get('language', self.language) != self.language):
             raise ValidationError('Template submission unconfirmed. Sync templates in Telnyx before retrying.')
+        if 'components' in data and self._template_body_from_components(data['components']) != self.body:
+            raise ValidationError('Template text not confirmed. Sync the template before using it.')
         self.write({
             'telnyx_id': data['id'],
             'template_id': data.get('template_id', False),
@@ -215,6 +217,8 @@ class TelnyxWhatsappTemplate(models.Model):
             if body:
                 vals['body'] = body
             rec = self.search([('telnyx_id', '=', telnyx_id)])
+            if not body and not rec:
+                continue
             if not rec and vals['waba_id']:
                 rec = self.search([
                     ('telnyx_id', '=', False),

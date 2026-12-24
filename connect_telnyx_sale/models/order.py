@@ -193,6 +193,11 @@ class SaleOrder(models.Model):
             return False
         return leg
 
+    def _voice_binding(self, leg):
+        data = leg.telnyx_order_check
+        return tools.hmac(self.sudo().env, 'connect.telnyx.sales.consent',
+                          (self.id, self.env.uid, data['binding'], data['nonce']))
+
     def _voice_panel(self):
         if not self._voice_owner():
             return {}
@@ -208,10 +213,10 @@ class SaleOrder(models.Model):
         leg = self._voice_channel()
         if not leg:
             return {}
-        return {'state': leg.telnyx_order_check['state'],
+        return {'state': leg.telnyx_order_check['state'], 'binding': self._voice_binding(leg),
                 'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled()}
 
-    def _voice_decide(self, action, code):
+    def _voice_decide(self, action, code, binding=None):
         # Withdrawing a specific approval never grants access. A second
         # live call must not prevent the buyer revoking the first one.
         if action == 'revoke' and self._voice_owner():
@@ -231,7 +236,9 @@ class SaleOrder(models.Model):
         if not leg:
             return 'unavailable'
         data = leg.telnyx_order_check
-        if action != 'approve' or data['state'] != 'waiting':
+        if (action != 'approve' or data['state'] != 'waiting'
+                or not isinstance(binding, str) or not binding.isascii()
+                or not hmac.compare_digest(binding, self._voice_binding(leg))):
             return 'unavailable'
         if (not isinstance(code, str) or not re.fullmatch('[0-9]{6}', code)
                 or not hmac.compare_digest(code, leg._order_code(data))):

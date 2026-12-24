@@ -42,6 +42,8 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertEqual(numbers('22 181 10 03', 'PL'), self.number)
         self.assertEqual(numbers('+48 22-181-10-03', 'GB'), self.number)
         self.assertEqual(numbers('0048 22-181-10-03', 'GB'), self.number)
+        self.assertEqual(numbers('11 6123 4560', 'BR'), '+5511961234560')
+        self.assertEqual(numbers('11 2345 6789', 'BR'), '+551123456789')
         self.assertEqual(numbers('8296', 'PL'), '8296')
         self.assertEqual(numbers('*72*8925', 'PL'), '*72*8925')
         self.assertEqual(numbers('020 7946 0001', 'GB'), '+442079460001')

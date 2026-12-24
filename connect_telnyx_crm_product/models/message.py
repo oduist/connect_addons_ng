@@ -130,6 +130,7 @@ class Message(models.Model):
                 or not isinstance(data.get('id'), str)
                 or not IDENTIFIER.fullmatch(data['id'])
                 or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid
+                or self._pending_delivery_target(data['id'])
                 or self.search_count([('message_sid', '=', data['id'])], limit=1)):
             raise ValidationError('Review the unconfirmed offer in Telnyx.')
         if payload['type'] == 'SMS':
@@ -138,6 +139,21 @@ class Message(models.Model):
         else:
             check_message_destination(data, 'RCS', self.from_number, self.to_number)
         self.write({'message_sid': data['id'], 'status': text_target(data).get('status', 'queued')})
+
+    def _current_offer_lead(self):
+        self.ensure_one()
+        lead = self.env['crm.lead'].sudo().browse(self.res_id).exists()
+        return (lead and lead.active and lead.company_id == self.telnyx_offer_company
+                and lead.phone_normalized == self.to_number and lead.partner_id == self.partner
+                and (not self.telnyx_offer_items or self.telnyx_offer_items[0].get(
+                    'partner_id', self.partner.id) == lead.partner_id.id))
+
+    def _telnyx_allow_reply_fallback(self):
+        # Never rematch a stale offer to the lead via general CRM routing.
+        return not self.telnyx_offer_mode and super()._telnyx_allow_reply_fallback()
+
+    def _telnyx_document_exists(self):
+        return super()._telnyx_document_exists() and (not self.telnyx_offer_mode or self._current_offer_lead())
 
     def _receive_offer_reply(self, payload, matched):
         if not self.env['connect.call']._telnyx_signed_event() or not matched:
@@ -148,7 +164,7 @@ class Message(models.Model):
         origin, dest = payload.get('from'), payload.get('to')
         if (len(row) != 1 or row.telnyx_offer_mode != ('carousel' if position else 'card')
                 or (position and position > len(row.telnyx_offer_items or []))
-                or row.res_model != 'crm.lead' or row.message_type != 'RCS' or not row.message_sid
+                or row.res_model != 'crm.lead' or row.message_type != 'RCS'
                 or row.direction != 'outgoing' or payload.get('direction') != 'inbound'
                 or payload.get('record_type', 'message') != 'message' or payload.get('id') == row.message_sid
                 or not isinstance(payload.get('id'), str) or not IDENTIFIER.fullmatch(payload['id'])
@@ -158,12 +174,26 @@ class Message(models.Model):
                 or dest[0].get('agent_id') != row.from_number
                 or not hmac.compare_digest(signature, row._choice_signature(choice, position))):
             return
-        lead = self.env['crm.lead'].sudo().browse(row.res_id).exists()
-        if (not lead or not lead.active or lead.company_id != row.telnyx_offer_company
-                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner
-                or (row.telnyx_offer_items and row.telnyx_offer_items[0].get(
-                    'partner_id', row.partner.id) != lead.partner_id.id)):
+        if not row._current_offer_lead():
             return
+        # The submitting worker holds the message lock during the carrier request.
+        # Store validated choices independently, without the phone or message body.
+        pending = self.env['connect.telnyx.delivery'].sudo()
+        installation = self.env['connect.settings']._telnyx_installation_key()
+        if not row.message_sid:
+            pending.with_context({}).create({
+                'event_type': 'offer.reply', 'sid': key, 'installation': installation,
+                'payload': {'id': payload['id'], 'token': matched.group(0)}})
+            return
+        for earlier in pending.search([('event_type', '=', 'offer.reply'), ('sid', '=', key),
+                                       ('installation', '=', installation)], order='id'):
+            earlier._apply_pending(self)
+            earlier.unlink()
+        row._record_offer_choice(slot, choice)
+
+    def _record_offer_choice(self, slot, choice):
+        row = self
+        position = int(slot) if slot else None
         # A concurrent write retries under Odoo's transaction isolation.
         row.flush_recordset(['telnyx_offer_reply', 'telnyx_offer_answers'])
         row.env.cr.execute('SELECT id FROM connect_message WHERE id=%s FOR UPDATE', (row.id,))
@@ -211,3 +241,28 @@ class Message(models.Model):
                           or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
                 return ''
         return super()._telnyx_receive(event)
+
+
+class PendingOfferReply(models.Model):
+    _inherit = 'connect.telnyx.delivery'
+
+    event_type = fields.Selection(selection_add=[('offer.reply', 'Offer reply')], ondelete={'offer.reply': 'cascade'})
+
+    def _apply_pending(self, messages):
+        if self.event_type != 'offer.reply':
+            return super()._apply_pending(messages)
+        row = messages.sudo().search([('telnyx_offer_key', '=', self.sid)], limit=2)
+        if len(row) != 1 or not row.message_sid:
+            return False
+        if not row._current_offer_lead():
+            return True
+        # Earlier arrivals might already be scheduled for a later cron pass.
+        for event in self.search([('event_type', '=', 'offer.reply'), ('sid', '=', self.sid),
+                                  ('installation', '=', self.installation), ('id', '<=', self.id)], order='id'):
+            if row.message_sid == event.payload['id']:
+                continue
+            key, slot, choice, signature = TOKEN.fullmatch(event.payload['token']).groups()
+            expected = row._choice_signature(choice, int(slot) if slot else None)
+            if key == self.sid and hmac.compare_digest(expected, signature):
+                row._record_offer_choice(slot, choice)
+        return True

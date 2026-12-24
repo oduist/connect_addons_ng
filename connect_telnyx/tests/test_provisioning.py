@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -204,6 +204,19 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(params['voice_url'], f'https://odoo.example.test/telnyx/webhook/texml/{self.app.id}')
         self.assertEqual(params['status_callback'], 'https://odoo.example.test/telnyx/webhook/callstatus')
         self.assertEqual(params['outbound'], {'outbound_voice_profile_id': 'voice-profile'})
+        self.apps.delete.assert_not_called()
+
+    def test_same_name_cannot_take_over_a_bound_application(self):
+        self.settings.set_param('telnyx_auto_sync', False)
+        self.apps.create.side_effect = RuntimeError('10015 already in use')
+        self.apps.list.return_value = [SimpleNamespace(id=self.app.sid, friendly_name=self.app.name)]
+        apps = self.env['connect.telnyx.texml']
+        url = self.app.voice_url
+        with self.assertRaises(UserError):
+            apps.create({'name': self.app.name, 'code_type': 'texml'})
+        self.assertEqual(apps.search([('sid', '=', 'route-app')]), self.app)
+        self.assertEqual(self.app.voice_url, url)
+        self.apps.update.assert_not_called()
         self.apps.delete.assert_not_called()
 
     def test_transient_update_errors_do_not_replace_remote_resources(self):

@@ -50,7 +50,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 if not phone:
                     phone = rec.phone_sanitized
             if phone:
-                phone = rec._phone_format(number=phone)
+                country = rec.partner_country_id if res_model == 'payment.transaction' and rec else False
+                phone = rec._phone_format(number=phone, country=country)
         except Exception:
             pass
         if phone:
@@ -129,7 +130,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
             body_to_send = self._render_preview(self.template_id.body, json_text)
             if self.body != body_to_send:
                 raise ValidationError('The WhatsApp template changed. Refresh the preview before sending.')
-        self.whatsapp_sender_id.send_whatsapp(
+        self.whatsapp_sender_id.with_context(telnyx_single=self).send_whatsapp(
             recipient=self.phone,
             body=body_to_send,
             res_model=self.res_model,

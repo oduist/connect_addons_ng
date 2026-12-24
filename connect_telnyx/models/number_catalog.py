@@ -7,6 +7,8 @@ import phonenumbers
 from odoo import api, models
 from odoo.exceptions import UserError, ValidationError
 
+from .utils import has_errors
+
 TYPES = [('local', 'Local'), ('national', 'National'), ('mobile', 'Mobile'), ('toll_free', 'Toll-free')]
 FEATURES = ('voice', 'sms', 'mms', 'fax', 'emergency')
 NUMBER = re.compile(r'\+[1-9][0-9]{6,14}')
@@ -63,7 +65,10 @@ class Catalog(models.Model):
 
     @api.model
     def _catalog_balance(self):
-        value = self._telnyx_api_request('GET', 'balance', timeout=8).get('data') or {}
+        result = self._telnyx_api_request('GET', 'balance', timeout=8)
+        if has_errors(result) or not isinstance(result.get('data'), dict):
+            raise UserError('Could not verify the Telnyx balance.')
+        value = result['data']
         return {'amount': money(value.get('balance'), signed=True),
                 'available': money(value.get('available_credit'), signed=True),
                 'currency': value.get('currency') or False}
@@ -112,6 +117,8 @@ class Catalog(models.Model):
         if consecutive > 1:
             params['filter[consecutive]'] = consecutive
         result = self._telnyx_api_request('GET', 'available_phone_numbers', params=params, timeout=12)
+        if has_errors(result) or any(has_errors(item) for item in result.get('data') or []):
+            raise UserError('Could not verify available numbers and prices.')
         items = []
         for record in result.get('data') or []:
             offer = normalize_offer(record)

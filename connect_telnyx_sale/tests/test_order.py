@@ -87,7 +87,10 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertRegex(first['pairing_code'], r'^[0-9]{6}$')
         self.assertEqual(first['expires_in_seconds'], 180)
         self.assertEqual(self.check()['pairing_code'], first['pairing_code'])
-        self.assertEqual(self.own._voice_panel(), {'state': 'waiting', 'delivery': False})
+        panel = self.own._voice_panel()
+        self.assertEqual(panel['state'], 'waiting')
+        self.assertFalse(panel['delivery'])
+        self.assertTrue(panel['binding'])
         self.assertEqual(self.approve(), 'approved')
         self.assertEqual(self.own._voice_panel()['state'], 'approved')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
@@ -131,10 +134,11 @@ class TestTelnyxOrderStatus(OrderCase):
     def test_wrong_code_lockout_does_not_refresh_on_tool_retry(self):
         first = self.check()
         wrong = '000000' if first['pairing_code'] != '000000' else '000001'
+        binding = self.own._voice_panel()['binding']
         for expected in ('incorrect', 'incorrect', 'locked'):
             self.assertEqual(self.check()['pairing_code'], first['pairing_code'])
-            self.assertEqual(self.own._voice_decide('approve', wrong), expected)
-        self.assertEqual(self.own._voice_decide('approve', first['pairing_code']), 'unavailable')
+            self.assertEqual(self.own._voice_decide('approve', wrong, binding), expected)
+        self.assertEqual(self.own._voice_decide('approve', first['pairing_code'], binding), 'unavailable')
         self.assertEqual(self.check(), DENIED)
         self.assertEqual(self.leg.telnyx_order_check, {'state': 'locked'})
 
@@ -168,7 +172,7 @@ class TestTelnyxOrderStatus(OrderCase):
         for user in (peer, self.env.ref('base.user_admin'), self.env.ref('base.public_user')):
             order = self.order.with_user(user)
             self.assertFalse(order._voice_panel())
-            self.assertEqual(order._voice_decide('approve', code), 'unavailable')
+            self.assertEqual(order._voice_decide('approve', code, self.own._voice_panel()['binding']), 'unavailable')
         self.assertFalse(self.order._voice_panel())
         self.assertEqual(self.leg.telnyx_order_check['mistakes'], 0)
 
@@ -275,9 +279,13 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         root = html.fromstring(page.content)
         self.assertFalse(root.xpath('//*[@id="voice-pairing"]/@value'))
         csrf = root.xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
-        body = {'csrf_token': csrf, 'decision': 'approve', 'pairing_code': code}
+        binding = root.xpath('//*[@id="voice-status"]//input[@name="binding"]/@value')[0]
+        body = {'csrf_token': csrf, 'decision': 'approve', 'pairing_code': code, 'binding': binding}
         refused = self.url_open(path + '/voice-status', data=body)
         self.assertIn('Confirm that you want', refused.text)
+        self.assertEqual(self._tool().json()['pairing_code'], code)
+        stale = self.url_open(path + '/voice-status', data=dict(body, binding='stale', allow='yes'))
+        self.assertIn('This request is no longer available', stale.text)
         self.assertEqual(self._tool().json()['pairing_code'], code)
         approved = self.url_open(path + '/voice-status', data=dict(body, allow='yes'))
         self.assertIn('Withdraw permission', approved.text)
@@ -290,11 +298,12 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         path = '/my/orders/%d' % self.order.id
         self.authenticate(self.portal.login, 'synthetic-order-client')
 
-        def csrf(page):
-            return html.fromstring(page.content).xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
+        def form(page):
+            return {node.get('name'): node.get('value') for node in html.fromstring(page.content).xpath(
+                '//*[@id="voice-status"]//input[@type="hidden"]')}
 
         approved = self.url_open(path + '/voice-status', allow_redirects=False, data={
-            'csrf_token': csrf(self.url_open(path)), 'decision': 'approve', 'pairing_code': code, 'allow': 'yes'})
+            **form(self.url_open(path)), 'decision': 'approve', 'pairing_code': code, 'allow': 'yes'})
         self.assertEqual(approved.status_code, 303)
         second = self.env['connect.call'].create({
             'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
@@ -302,7 +311,7 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         self.assertIn('Withdraw permission', self.url_open(path).text)
         page = self.url_open(path)
         self.assertIn('Withdraw permission', page.text)
-        result = self.url_open(path + '/voice-status', data={'csrf_token': csrf(page), 'decision': 'revoke'})
+        result = self.url_open(path + '/voice-status', data={**form(page), 'decision': 'revoke'})
         self.assertIn('You withdrew permission', result.text)
         second.status = 'completed'
         self.assertEqual(self._tool().json(), DENIED)
@@ -320,7 +329,8 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
             'access_token': other._portal_ensure_token()})
         self.assertEqual(result.status_code, 404)
         self.assertEqual(self._tool().json()['pairing_code'], code)
-        self.assertEqual(self.own._voice_decide('approve', code), 'approved')
+        binding = self.own._voice_panel()['binding']
+        self.assertEqual(self.own._voice_decide('approve', code, binding), 'approved')
 
     def test_competing_http_request_never_reveals_database_errors(self):
         self.assertEqual(self.approve(), 'approved')

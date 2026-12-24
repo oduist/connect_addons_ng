@@ -87,3 +87,5 @@ credential expiry as a UTC instant. Keep the credential ID on ambiguous
 deletion or expiry so the next cleanup can reconcile it.
 
 Reject conflicting connection and invitation responses. Recheck the terminal state after a provisional queue outcome.
+
+Credential cleanup checks the issuing installation and original connection. Never carry cleanup permission across installation changes.

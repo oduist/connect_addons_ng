@@ -67,6 +67,8 @@ class Assistant(models.Model):
     def _booking_config(self):
         self.ensure_one()
         user, company, schedule = self.booking_employee.user, self.booking_company, self.booking_schedule
+        if self.receptionist_mode == 'employee':
+            raise ValidationError('Disable appointments before using an employee assistant.')
         if not self.booking_enabled:
             raise ValidationError('This assistant does not accept appointments.')
         if (not self.booking_employee.active or not user or not user.active or user.share
@@ -78,7 +80,7 @@ class Assistant(models.Model):
             raise ValidationError('Use a multiple of 15 minutes between 15 and 180.')
         return user, schedule, company, self.booking_minutes
 
-    @api.constrains(*sorted(OPTIONS))
+    @api.constrains('receptionist_mode', *sorted(OPTIONS))
     def _check_booking_config(self):
         for rec in self.sudo().filtered('booking_enabled'):
             rec._booking_config()

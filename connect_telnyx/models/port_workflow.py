@@ -228,6 +228,8 @@ class Port(models.Model):
             path, method = path + '/actions/confirm', 'POST'
         result = settings._telnyx_api_request(method, path, payload=payload or None, timeout=20,
                                               idempotency_key=reference)
+        if has_errors(result):
+            raise UserError(PENDING)
         data = result.get('data') if isinstance(result, dict) else None
         if task in ('loa', 'invoice'):
             self._upload_result(data)
@@ -248,7 +250,7 @@ class Port(models.Model):
         values = self._validated(data)
         if task == 'subscriber':
             customer = data.get('end_user')
-            if has_errors(result) or not isinstance(customer, dict):
+            if not isinstance(customer, dict):
                 raise UserError(PENDING)
             for group, requested in payload['end_user'].items():
                 actual = customer.get(group)

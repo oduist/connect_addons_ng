@@ -140,3 +140,5 @@ The early delivery reconciler checks the booking phone by SMS SID and
 passes matching results through the normal signed reminder handler.
 
 A reminder cannot claim an existing message or booking SID. An ambiguous submission remains under review.
+
+Booking validation covers both appointment settings and changes to receptionist mode.

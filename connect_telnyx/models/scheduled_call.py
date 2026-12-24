@@ -11,6 +11,7 @@ if release.version_info[0] >= 19:
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .utils import has_errors
 
 
 _logger = logging.getLogger(__name__)
@@ -353,10 +354,10 @@ class ScheduledCall(models.Model):
         self.assistant_id._check_outbound_assistant(self.company_id)
         if not self.caller_id.active or not E164.fullmatch(self.caller_id.number or ''):
             raise ValidationError('Choose a valid active outgoing number.')
-        number = self.env['connect.telnyx.number'].with_context(active_test=False).search(
-            [('phone_number', '=', self.caller_id.number)], limit=2)
-        if len(number) > 1 or (number and (
-                not number.active or number.is_ignored or number.released_at or number._release_pending())):
+        inventory = self.env['connect.telnyx.number'].with_context(active_test=False).search(
+            [('phone_number', '=', self.caller_id.number)])
+        number = inventory.filtered('active')
+        if inventory and (len(number) != 1 or number.is_ignored or number.released_at or number._release_pending()):
             raise ValidationError('Choose an unambiguous active outgoing number.')
         if number.routing_company_id and number.routing_company_id != self.company_id:
             raise ValidationError('This outgoing number belongs to another company.')
@@ -484,9 +485,10 @@ class ScheduledCall(models.Model):
         row._store_remote(current, cancel=not move)
         try:
             result = row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
-            data = result.get('data') if isinstance(result, dict) else None
-            if (not isinstance(result, dict) or result.get('errors') or result.get('error')
-                    or isinstance(data, dict) and (data.get('errors') or data.get('error'))):
+            if (has_errors(result) or ('data' in result and not isinstance(result['data'], dict))
+                    or any(item.get('status', 'canceled') not in ('canceled', 'cancelled', 'deleted')
+                           or any(item.get(key, row.event_sid) != row.event_sid for key in ('scheduled_event_id', 'id'))
+                           for item in (result, result.get('data', {})))):
                 return row._review(cancel=True)
         except UserError:
             return row._review(cancel=True)

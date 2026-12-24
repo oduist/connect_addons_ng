@@ -188,6 +188,16 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             'name': 'Group', 'strategy': 'all',
             'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}))
 
+    def _parallel_flow(self):
+        return self.env['connect.telnyx.callflow'].create({
+            'name': 'Ring users', 'ring_users': [(6, 0, [self.agents[i].id for i in (1, 2)])]})
+
+    def test_late_flow_answer_after_losing_leg_and_parent_end(self):
+        self._check_late_parallel_answer(self._parallel_flow())
+
+    def test_flow_completed_winner_before_dial_and_losing_leg_registers_once(self):
+        self._check_late_parallel_answer(self._parallel_flow(), winner_first=True)
+
     def test_queue_completed_winner_before_dial_and_losing_leg_registers_once(self):
         self._check_late_parallel_answer(self.env['connect.telnyx.queue'].create({
             'name': 'Queue', 'strategy': 'all', 'direct_agents': [(6, 0, [self.agents[i].id for i in (1, 2)])]}),
@@ -308,6 +318,21 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             send(dict(root, CallStatus='completed'))
             send(dict(child, CallSid='v3:late', To=self.address(self.agents[2])))
             self.assertEqual(alert.call_count, 2)
+
+    def test_incoming_sip_offer_alerts_once_with_or_without_scheme(self):
+        send = self.calls._on_telnyx_call_status
+        for index, prefixes in enumerate((('', 'sip:'), ('sip:', ''))):
+            root = {'CallSid': f'v3:sip-{index}', 'Direction': 'inbound', 'From': '+12025550101',
+                    'To': '+12025550102', 'CallStatus': 'in-progress'}
+            send(root)
+            with patch.object(type(self.env['connect.channel']), 'telnyx_connect_notify',
+                              autospec=True) as alert:
+                for prefix in prefixes:
+                    send(dict(root, CallSid=f'v3:alert-{index}', ParentCallSid=root['CallSid'],
+                              To=f'{prefix}{self.agents[1].telnyx_client_username}@sip.telnyx.com',
+                              CallStatus='initiated'))
+                    alert.assert_called_once()
+                self.assertEqual(alert.call_args.args[0].called_user, self.agents[1].user)
 
     def test_outgoing_completed_duration_correction_registers_once(self):
         event = {'CallSid': 'v3:duration-root', 'Direction': 'outbound-api',

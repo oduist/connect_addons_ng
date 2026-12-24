@@ -411,7 +411,7 @@ class Call(models.Model):
                 and channel.call.direction == 'incoming'
                 and params.get('CallStatus') == 'initiated' and not repeat_initiated
                 and channel.parent_channel.status not in CALL_END_STATUSES
-                and params.get('To', '').startswith('sip:') and channel.called_user
+                and channel.called_user and '@' in (params.get('To') or '')
                 and not channel.call.channels.filtered(
                     lambda ch: ch.id < channel.id and ch.called_user == channel.called_user
                     and ch.status not in CALL_END_STATUSES)):

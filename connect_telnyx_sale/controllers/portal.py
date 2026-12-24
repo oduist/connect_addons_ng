@@ -30,6 +30,6 @@ class SalesPortal(CustomerPortal):
         if decision == 'approve' and form.get('allow') != 'yes':
             result = 'consent'
         else:
-            result = order._voice_decide(decision, form.get('pairing_code'))
+            result = order._voice_decide(decision, form.get('pairing_code'), form.get('binding'))
         request.session['telnyx_order_feedback'] = {'order': order.id, 'result': result}
         return request.redirect('/my/orders/%s#voice-status' % order.id, code=303)

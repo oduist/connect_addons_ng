@@ -450,8 +450,10 @@ class OrderNumber(models.Model):
             raise UserError('No new destination is available. Review the carrier settings.')
         key = 'connection_id' if voice else 'messaging_profile_id'
         path = 'phone_numbers/' + number.sid + ('' if voice else '/messaging')
-        updated = settings._telnyx_api_request('PATCH', path, payload={key: target}).get('data') or {}
-        if str(updated.get(key)) != target or updated.get('phone_number') != number.phone_number:
+        result = settings._telnyx_api_request('PATCH', path, payload={key: target})
+        updated = result.get('data') if not has_errors(result) else None
+        if (not isinstance(updated, dict) or str(updated.get(key)) != target
+                or updated.get('phone_number') != number.phone_number):
             raise UserError('Verify the carrier result before continuing. Refresh the preview.')
         self.with_context(telnyx_order_internal=INTERNAL).write({'preview_at': False})
         self.order_id._log('route', user=self.env.uid)

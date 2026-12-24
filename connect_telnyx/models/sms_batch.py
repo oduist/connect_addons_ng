@@ -18,7 +18,7 @@ REPLAY = 'Check this SMS in Telnyx before composing a new one.'
 
 
 class SmsDispatch(models.Model):
-    """Only the queue worker may reserve an outbound request."""
+    """Only the queue worker and validated Telnyx wizards reserve outbound requests."""
     _name = 'connect.telnyx.sms.dispatch'
     _description = 'Telnyx SMS dispatch reservation'
     _rec_name = 'sms_uuid'
@@ -35,8 +35,42 @@ class SmsDispatch(models.Model):
                             ('intent_unique', 'UNIQUE(intent_key)', REPLAY)]
 
     @api.model
+    def _reserve_wizard(self, wizard):
+        # Odoo can retry the whole RPC after the carrier accepted the request.
+        # The transient record ID survives that retry, the local receipt does not.
+        if not isinstance(wizard, models.BaseModel):
+            return
+        wizard.ensure_one()
+        wizard.check_access('write')
+        if not wizard.id:
+            raise UserError('Save the request before submitting it.')
+        key = 'wizard:%s:%s' % (wizard._name, wizard.id)
+        warning = 'Check this request in Telnyx before opening a new wizard.'
+        try:
+            with self.env.registry.cursor() as cr:
+                dispatch = api.Environment(cr, SUPERUSER_ID, {})[self._name]
+                if dispatch.search_count([('sms_uuid', '=', key)], limit=1):
+                    raise UserError(warning)
+                dispatch.create({'sms_uuid': key})
+        except UniqueViolation:
+            raise UserError(warning) from None
+
+    @api.model
+    def _check_exclusions(self, recipient, route):
+        if route.get('use_exclusion_list', True) and self.env['phone.blacklist'].search_count(
+                [('number', '=', recipient)], limit=1):
+            raise UserError('The recipient has blocked SMS in Odoo.')
+        lists = route.get('lists')
+        if lists and route.get('model') == 'mailing.contact':
+            # Match SMS Marketing: one remaining subscribed list suffices.
+            if not self.env['mailing.subscription'].search_count([
+                    ('contact_id', '=', route['id']), ('list_id', 'in', lists), ('opt_out', '=', False)], limit=1):
+                raise UserError('The recipient is no longer subscribed to the mailing.')
+
+    @api.model
     def _reserve(self, recipient, profile):
         if self.env.context.get('telnyx_batch') is not MASS_SMS:
+            self._reserve_wizard(self.env.context.get('telnyx_single'))
             return None
         uuid = self.env.context['telnyx_sms_uuid']
         # Retrying the whole composer action or a failed marketing campaign
@@ -55,6 +89,7 @@ class SmsDispatch(models.Model):
         try:
             with self.env.registry.cursor() as cr:
                 env = api.Environment(cr, SUPERUSER_ID, {})
+                env[self._name]._check_exclusions(recipient, self.env.context['telnyx_exclusions'])
                 if env['connect.telnyx.sms.consent']._send_blocked(recipient, profile):
                     raise UserError('The recipient opted out of SMS.')
                 if not uuid or env[self._name].search_count(domain, limit=1):
@@ -123,6 +158,11 @@ class SmsSms(models.Model):
             telnyx_composer=route.get('composer'), telnyx_mailing=route.get('mailing') or (
                 self.sudo().mailing_id.id if 'mailing_id' in self._fields else False),
             telnyx_sms_uuid=self.uuid, telnyx_tracker_id=self.sudo().sms_tracker_id.id).env
+        # Include legacy queued campaigns created before we stored list IDs.
+        if 'lists' not in route and 'mailing_id' in self._fields and self.sudo().mailing_id:
+            route = dict(route, lists=self.sudo().mailing_id.contact_list_ids.ids)
+        self.env['connect.telnyx.sms.dispatch'].sudo()._check_exclusions(self.number, route)
+        env = env['connect.message'].with_context(telnyx_exclusions=route).env
         profile = env['connect.telnyx.sms.profile']._current()
         if (env['connect.settings']._get_message_provider() != 'telnyx'
                 or profile._private() or profile._sid() != route['profile']

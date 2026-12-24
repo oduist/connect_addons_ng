@@ -450,6 +450,39 @@ class TestNumberLifecycle(TelnyxTestCommon):
         line.action_apply_voice()
         self.assertEqual(self.updated, [('phone_numbers/did-38', {'connection_id': 'voice-app'})])
 
+    def _check_route_confirmation(self, voice):
+        line = self.purchase().line_ids
+        line.action_setup()
+        if voice:
+            self.number.get_number_app().with_context(skip_telnyx_sync=True).write({'sid': 'voice-app'})
+            employee = self._create_web_phone_user('route_confirmation')
+            self.number.write({'destination': 'user', 'user': employee.id})
+        apply_route = line.action_apply_voice if voice else line.action_apply_profile
+        line.action_preview()
+        for nested in (False, True):
+            def conflict(method, path, **kwargs):
+                if method != 'PATCH':
+                    return self.carrier(method, path, **kwargs)
+                result = {'data': {**self.remote, **kwargs['payload']}}
+                target = result['data'] if nested else result
+                target['errors'] = [{'code': 'route_unconfirmed'}]
+                return result
+
+            with patch.object(type(self.s), '_telnyx_api_request', side_effect=conflict):
+                with self.assertRaises(UserError):
+                    apply_route()
+            self.assertTrue(line.preview_at)
+            self.assertFalse(line.order_id.event_ids.filtered(lambda e: e.kind == 'route'))
+        apply_route()
+        self.assertFalse(line.preview_at)
+        self.assertEqual(len(line.order_id.event_ids.filtered(lambda e: e.kind == 'route')), 1)
+
+    def test_voice_assignment_needs_error_free_confirmation(self):
+        self._check_route_confirmation(True)
+
+    def test_messaging_assignment_needs_error_free_confirmation(self):
+        self._check_route_confirmation(False)
+
     def test_order_setup_checks_remote_assistants_on_both_profiles(self):
         line = self.purchase().line_ids
         line.action_setup()

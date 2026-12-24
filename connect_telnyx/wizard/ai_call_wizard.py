@@ -60,8 +60,10 @@ class TelnyxAICallWizard(models.TransientModel):
         channels = self.env['connect.channel'].with_context({}, allowed_company_ids=[self.env.company.id]).sudo()
         calls = channels.env['connect.call']
         partner = self.partner or calls._telnyx_scoped_partner(number, self.env.company)
+        connection = self._texml_connection_id()
+        self.env['connect.telnyx.sms.dispatch']._reserve_wizard(self)
         response = self.env['connect.settings']._telnyx_api_request(
-            'POST', 'texml/ai_calls/{}'.format(self._texml_connection_id()),
+            'POST', 'texml/ai_calls/{}'.format(connection),
             payload={
                 'From': self.caller_id.number,
                 'To': number,

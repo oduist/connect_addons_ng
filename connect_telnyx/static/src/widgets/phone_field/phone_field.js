@@ -23,6 +23,11 @@ patch(formPhoneField.component.prototype, {
         return session.connect_telnyx_shortcuts || {}
     },
 
+    get telnyxCallLink() {
+        // The Twilio extension already renders a shared provider-dispatched link.
+        return this.telnyxShortcuts.call && !this.twilioShortcuts
+    },
+
     async _onClickCallButton(e) {
         if (!this.telnyxShortcuts.call) return
         e.preventDefault()

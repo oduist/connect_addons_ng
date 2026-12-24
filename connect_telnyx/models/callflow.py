@@ -21,7 +21,7 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -63,7 +63,7 @@ class CallFlow(models.Model):
     exhausted_exten = fields.Many2one('connect.telnyx.exten', string='Final Extension', ondelete='restrict')
     exhausted_message = fields.Text(string='Final Message')
     gather_digits = fields.Integer(required=True, default=1)
-    choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow')
+    choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow', copy=True)
     route_to_salesperson = fields.Boolean(
         string='Route to Salesperson',
         help='Try the caller’s assigned salesperson before playing the call flow prompt. '
@@ -390,6 +390,8 @@ class CallFlow(models.Model):
                     response = VoiceResponse()
                     response.say('Your must configure a default number for caller ID!')
                     return response
+            if call and len(uris) > 1 and not call.telnyx_parallel_flow:
+                call.telnyx_parallel_flow = 'offered'
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
             ))

@@ -172,6 +172,12 @@ class ConnectMessage(models.Model):
     else:
         _sql_constraints = [('telnyx_inbound_unique', 'UNIQUE(telnyx_received_id)', REPEAT)]
 
+    def copy_data(self, default=None):
+        self.check_access('read')
+        if any(row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
+            raise UserError('Queue receipts cannot be duplicated. Open the original message or campaign.')
+        return super().copy_data(default=default)
+
     @api.model_create_multi
     def create(self, vals_list):
         if not self.env.su and any(
@@ -405,6 +411,9 @@ class ConnectMessage(models.Model):
         return (self.res_id and self.res_model and self.res_model in self.env
                 and self.env[self.res_model].browse(self.res_id).exists())
 
+    def _telnyx_allow_reply_fallback(self):
+        return True
+
     @api.model
     def _telnyx_history_domain(self):
         # Ported numbers can retain other providers' documents at the same address.
@@ -416,6 +425,27 @@ class ConnectMessage(models.Model):
         row = self.sudo().search([('message_sid', '=', sid)], limit=2)
         if len(row) == 1:
             return row.to_number, row.telnyx_masked
+
+    def _mark_campaign_failed(self):
+        # Native Retry selects error rows by mailing_id and drops their traces.
+        # If vacuum already ran, restore only an unsendable failure marker.
+        tracker = self.telnyx_tracker_id
+        if 'mailing_trace_id' not in tracker._fields or not tracker.mailing_trace_id:
+            return
+        trace = tracker.mailing_trace_id
+        mailing = trace.mass_mailing_id
+        if not mailing or mailing.id != self._telnyx_mailing():
+            return
+        queue = self.env['sms.sms'].sudo()
+        row = queue.search([('uuid', '=', tracker.sms_uuid), ('mailing_id', '=', mailing.id)], limit=1)
+        failure = {'state': 'error', 'failure_type': 'sms_server', 'to_delete': False,
+                   'telnyx_route': {'excluded': True}}
+        if row:
+            row.write(failure)
+        else:
+            row = queue.with_context({}).create(dict(failure, uuid=tracker.sms_uuid,
+                                                     mailing_id=mailing.id, number=trace.sms_number))
+            trace.sms_id_int = row.id
 
     @api.model
     def _telnyx_receive(self, event):
@@ -478,7 +508,7 @@ class ConnectMessage(models.Model):
                 if not message:
                     return ''
                 # Message destination handling
-                if not target_msg:
+                if not target_msg and (not last_message or last_message._telnyx_allow_reply_fallback()):
                     target_msg = message
                     config = self.env[
                         'connect.telnyx.message_configuration'
@@ -627,6 +657,7 @@ class ConnectMessage(models.Model):
                         self.env['connect.telnyx.sms.dispatch'].sudo().search([
                             ('sms_uuid', '=', message.telnyx_tracker_id.sms_uuid),
                             ('mailing_ref', '!=', False)]).write({'intent_key': False})
+                        message._mark_campaign_failed()
                         message.telnyx_tracker_id._action_update_from_sms_state('error', failure_type='sms_server')
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the

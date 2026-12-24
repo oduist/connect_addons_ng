@@ -36,6 +36,7 @@ class GuestSession(models.Model):
     credential_id = fields.Char(readonly=True, copy=False)
     cleanup_checked_at = fields.Datetime(copy=False, readonly=True)
     sip_username = fields.Char(copy=False)
+    installation = fields.Char(copy=False, readonly=True)
     connection = fields.Char(copy=False)
     started = fields.Boolean(copy=False)
     sid = fields.Char(copy=False, index=True)
@@ -53,9 +54,12 @@ class GuestSession(models.Model):
         sessions = self.sudo()
         settings = sessions.env['connect.settings']
         connection = settings.get_param('telnyx_website_connection')
-        if not connection or settings._telnyx_binding_state() != 'ready':
+        if settings._telnyx_binding_state() != 'ready':
             return
-        due = [('connection', '=', connection), ('credential_id', '!=', False),
+        # Legacy sessions can only be attributed to the configured connection.
+        due = ['|', ('installation', '=', settings._telnyx_installation_key()),
+               '&', ('installation', '=', False), ('connection', '=', connection or False),
+               ('connection', '!=', False), ('credential_id', '!=', False),
                ('create_date', '<', fields.Datetime.now() - timedelta(minutes=11))]
         batch = sessions.search(due, limit=30, order='cleanup_checked_at ASC NULLS FIRST, create_date, id')
         deadline = monotonic() + 18
@@ -76,7 +80,7 @@ class GuestSession(models.Model):
                         continue
                     data = result['data']
                     if (data.get('expired') is not True or data.get('id') != guest.credential_id
-                            or data.get('resource_id') != 'connection:' + connection
+                            or data.get('resource_id') != 'connection:' + guest.connection
                             or data.get('sip_username') != guest.sip_username
                             or not isinstance(data.get('name'), str)
                             or not re.fullmatch(r'Website call [a-f0-9]{16}', data.get('name') or '')):
@@ -157,7 +161,8 @@ class GuestSession(models.Model):
         if (not GUEST_ID.fullmatch(data.get('id') or '') or not SIP_USER.fullmatch(data.get('sip_username') or '')
                 or data.get('resource_id') != 'connection:' + connection):
             raise UserError(self.env._('Telnyx returned an invalid guest address.'))
-        self.write({'connection': connection, 'credential_id': data['id'], 'sip_username': data['sip_username']})
+        self.write({'installation': settings._telnyx_installation_key(), 'connection': connection,
+                    'credential_id': data['id'], 'sip_username': data['sip_username']})
         # Preserve the reference for cleanup even if no token can safely be issued.
         try:
             expiry = datetime.fromisoformat(data.get('expires_at', '').replace('Z', '+00:00'))

@@ -244,6 +244,35 @@ class TestWebsiteCalls(TelnyxTestCommon):
                 api.assert_called_with('DELETE', 'telephony_credentials/case-123', timeout=4)
                 self.assertFalse(guest.credential_id)
 
+    def test_cleanup_uses_issued_connection_only_within_the_same_installation(self):
+        now = self.guest.create_date
+        data = {'id': 'old-guest', 'sip_username': 'visitor', 'resource_id': 'connection:' + CONNECTION,
+                'expires_at': (now + timedelta(minutes=10)).isoformat() + 'Z'}
+        with patch.object(type(self.settings), '_check_guest_connection', return_value=CONNECTION), \
+                patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': data}) as api, \
+                patch.object(fields.Datetime, 'now', return_value=now):
+            self.assertEqual(self.guest._issue(), 'old-guest')
+            name = api.call_args.kwargs['payload']['name']
+        self.assertEqual(self.guest.installation, self.settings._telnyx_installation_key())
+        self.settings.set_param('telnyx_website_connection', '451230001')
+        foreign = self.guest.copy({'ticket': 'other-account', 'connection': CONNECTION,
+                                   'credential_id': 'foreign', 'sip_username': 'visitor',
+                                   'installation': 'previous-account'})
+        expired = dict(data, name=name, expired=True)
+        with patch.object(type(self.settings), '_telnyx_api_request') as api, \
+                patch.object(fields.Datetime, 'now', return_value=now + timedelta(minutes=15)):
+            api.return_value = {'data': dict(expired, resource_id='connection:451230001')}
+            self.sessions._remove_expired_credentials()
+            api.assert_called_once_with('GET', 'telephony_credentials/old-guest', timeout=4, allow_missing=True)
+            self.assertTrue(self.guest.credential_id)
+            api.reset_mock()
+            api.return_value = {'data': expired}
+            self.sessions._remove_expired_credentials()
+            self.assertEqual(api.call_count, 2)
+            api.assert_called_with('DELETE', 'telephony_credentials/old-guest', timeout=4)
+            self.assertFalse(self.guest.credential_id)
+            self.assertEqual(foreign.credential_id, 'foreign')
+
     def test_cleanup_rotates_and_retains_unresolved_references(self):
         guests = self.sessions.browse()
         for index in range(31):
@@ -590,6 +619,12 @@ class TestWebsiteCallHTTP(HttpCase):
         self.assertFalse(self.guest.desk_proof)
 
     def test_staff_signed_website_to_confirmed_quotation_dial(self):
+        self._desk_dial({}, {'ok': True, 'status': 'dial_requested'})
+
+    def test_sales_desk_provider_error_consumes_confirmation(self):
+        self._desk_dial({'errors': [{'code': 'rejected'}]}, {'ok': False, 'error': 'transfer_unconfirmed'})
+
+    def _desk_dial(self, dial_response, expected):
         if 'employee_quotes' not in self.env['connect.telnyx.ai_assistant']._fields:
             self.skipTest('Optional Telnyx Sales bridge is not installed')
         employee, assistant, pin = self._desk()
@@ -652,8 +687,8 @@ class TestWebsiteCallHTTP(HttpCase):
             confirmation = tool('call_quotation_customer', confirmation=None, **selection)['confirmation']
             self.assertEqual(tool('call_quotation_customer', confirmation='', **selection)['status'], 'confirm_call')
             api.assert_not_called()
-            self.assertEqual(tool('call_quotation_customer', confirmation=confirmation, **selection)['status'],
-                             'dial_requested')
+            api.return_value = dial_response
+            self.assertEqual(tool('call_quotation_customer', confirmation=confirmation, **selection), expected)
             self.assertFalse(tool('call_quotation_customer', confirmation=confirmation, **selection).get('ok'))
             api.assert_called_once()
             self.assertEqual(api.call_args.args, ('POST', f'texml/Accounts/{ACCOUNT}/Calls/v3%3Adesk'))

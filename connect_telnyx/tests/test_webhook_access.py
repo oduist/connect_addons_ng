@@ -78,6 +78,21 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
             self.callflow.id, {'Digits': '1'}))
         self.assertIn('<Dial', result)
 
+    def test_duplicate_flow_keeps_independent_choices_and_needs_its_own_extension(self):
+        extension = self.env['connect.telnyx.exten'].create({
+            'number': '8300', 'dst': f'connect.telnyx.callflow,{self.callflow.id}'})
+        duplicate = self.callflow.copy()
+        self.assertEqual(self.callflow.exten, extension)
+        self.assertFalse(duplicate.exten)
+        self.assertFalse(duplicate.create_extension()['res_id'])
+        self.assertNotEqual(duplicate.choices, self.callflow.choices)
+        for flow in (self.callflow, duplicate):
+            self.assertEqual(flow.choices.exten, self.exten)
+            result = self._as_webhook(flow._name).gather_action(flow.id, {'Digits': '1'})
+            self.assertIn(self.user.telnyx_client_username, str(result))
+        duplicate.choices.choice_digits = '2'
+        self.assertEqual(self.callflow.choices.choice_digits, '1')
+
     def test_gather_action_replays_prompt_on_invalid_input(self):
         result = str(self._as_webhook('connect.telnyx.callflow').gather_action(
             self.callflow.id, {'Digits': '9'}))

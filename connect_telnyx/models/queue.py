@@ -54,6 +54,8 @@ class QueueCall(models.Model):
     telnyx_queue_seconds = fields.Integer(groups=ADMIN, copy=False, readonly=True,
                                           string='Queue wait (seconds)')
 
+    telnyx_parallel_flow = fields.Selection([('offered', 'Offered'), ('registered', 'Registered')],
+                                            copy=False, readonly=True, groups=ADMIN)
     telnyx_registration_due = fields.Datetime(copy=False, readonly=True, index='btree_not_null', groups=ADMIN)
 
     telnyx_queue_last_active = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
@@ -81,8 +83,8 @@ class QueueCall(models.Model):
         if group_id:
             step = groups[group_id]
         offered = group_id or (call.telnyx_queue_state in ('ringing', 'ended', 'answered') and step.get('agents'))
-        if offered:
-            if step.get('registered'):
+        if offered or call.telnyx_parallel_flow:
+            if step.get('registered') or call.telnyx_parallel_flow == 'registered':
                 return
             winner = step.get('answer_sid')
             # A winning child can be known before Dial, or Dial can omit its SID.
@@ -97,8 +99,10 @@ class QueueCall(models.Model):
             if winner or call.answered_user:
                 if group_id:
                     call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
-                else:
+                elif offered:
                     call.telnyx_queue_step = dict(step, registered=True)
+                else:
+                    call.telnyx_parallel_flow = 'registered'
         if call.telnyx_registration_due:
             call.telnyx_registration_due = False
         return super().register_call(channel, params)
@@ -118,6 +122,8 @@ class QueueCall(models.Model):
             if (call.channels and all(leg.status in CALL_END_STATUSES for leg in call.channels)
                     and not (call.telnyx_queue_step or {}).get('answer_sid')
                     and not any(step.get('answer_sid') for step in (call.telnyx_group_steps or {}).values())):
+                if call.telnyx_parallel_flow:
+                    call.telnyx_parallel_flow = 'registered'
                 super(QueueCall, call).register_call(call.channels[:1], {})
         for call in self.sudo().search([
                 ('telnyx_queue_state', 'in', OPEN),

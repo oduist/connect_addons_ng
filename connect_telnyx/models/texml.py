@@ -19,7 +19,7 @@ class TeXMLApp(models.Model):
     _description = 'TeXML app'
     _order = 'name'
 
-    sid = fields.Char('SID', readonly=True)
+    sid = fields.Char('SID', readonly=True, copy=False)
     name = fields.Char(required=True)
     description = fields.Text()
     code_type = fields.Selection([
@@ -38,6 +38,12 @@ class TeXMLApp(models.Model):
     voice_status_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True)
     exten_number = fields.Char(related='exten.number')
+
+    @api.constrains('sid')
+    def _check_sid_owner(self):
+        for app in self.sudo().filtered('sid'):
+            if self.sudo().search_count([('sid', '=', app.sid), ('id', '!=', app.id)], limit=1):
+                raise ValidationError('This Telnyx application already has a route. Use another name.')
 
     def _texml_app_params(self):
         self.ensure_one()
@@ -82,11 +88,11 @@ class TeXMLApp(models.Model):
             existing = self._find_telnyx_app_by_name(client)
             if not existing:
                 raise
-            self.write({'sid': existing.id})
+            self.with_context(skip_telnyx_sync=True).write({'sid': existing.id})
             debug(self, 'Adopted existing TeXML app {} ({}).'.format(
                 self.name, existing.id))
             return self.update_telnyx_app(client)
-        self.write({'sid': application.data.id})
+        self.with_context(skip_telnyx_sync=True).write({'sid': application.data.id})
         debug(self, 'Created TeXML app {} in Telnyx.'.format(self.name))
         return application.data
 
@@ -129,6 +135,7 @@ class TeXMLApp(models.Model):
     def update_telnyx_app(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        self._check_sid_owner()
         if self.sid:
             try:
                 application = client.texml_applications.update(
@@ -151,6 +158,7 @@ class TeXMLApp(models.Model):
             return super().unlink()
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
+        self._check_sid_owner()
         for rec in self:
             if rec.sid:
                 try:

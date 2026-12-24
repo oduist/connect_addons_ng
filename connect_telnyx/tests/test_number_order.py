@@ -161,6 +161,27 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertFalse(order.line_ids.filtered('reserved_phone'))
         self.assertFalse(self.posts)
 
+    def test_final_price_or_balance_error_stops_purchase_despite_matching_data(self):
+        order = self.cart()
+        for endpoint in ('available_phone_numbers', 'balance'):
+            def conflict(method, path, **kwargs):
+                result = self.carrier(method, path, **kwargs)
+                if path == endpoint:
+                    result['errors'] = [{'code': 'unconfirmed'}]
+                return result
+
+            self.confirm(order)
+            self.assertEqual(order.state, 'confirmed')
+            with patch.object(type(self.settings), '_telnyx_api_request', side_effect=conflict):
+                if order._claim():
+                    order._send_claimed()
+            self.assertFalse(self.posts)
+            self.assertEqual(order.state, 'changed')
+            self.assertFalse(order.line_ids.filtered('reserved_phone'))
+            order.action_refresh_quote()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+
     def test_expired_quote_and_insufficient_credit(self):
         order = self.cart()
         order._change(quoted_until=fields.Datetime.now() - timedelta(seconds=1))

@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from odoo import SUPERUSER_ID, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .document_verification import checked_delivery, checked_profile
@@ -137,11 +137,13 @@ class EmployeeCall(models.Model):
         data['closed'] = True
         self._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
         try:
-            settings._telnyx_api_request(
+            result = settings._telnyx_api_request(
                 'POST', self._keypad_path() + '/Calls/' + quote(data['root'], safe=''),
                 payload={'Texml': str(response)}, timeout=3,
                 idempotency_key=tools.hmac(self.env, 'connect.telnyx.employee.dial', (self.id, data['binding'])))
         except UserError:
+            return {'ok': False, 'error': 'transfer_unconfirmed'}
+        if has_errors(result):
             return {'ok': False, 'error': 'transfer_unconfirmed'}
         return {'ok': True, 'status': 'dial_requested'}
 

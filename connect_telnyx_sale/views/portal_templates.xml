@@ -22,6 +22,7 @@
                           t-attf-action="/my/orders/#{sale_order.id}/voice-status">
                         <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
                         <t t-if="voice_status['state'] == 'waiting'">
+                            <input type="hidden" name="binding" t-att-value="voice_status['binding']"/>
                             <p>Only continue if you are on a call you started. Enter the six digits the
                                assistant just read out. They expire after three minutes.
                                Never tell the assistant a password or a login code.</p>

@@ -59,3 +59,5 @@ over the queued default.
 Use the standard SMS receipt validation on explicit SMS fallback. Keep deferred and delivery_unconfirmed linked to the provider message ID.
 
 Reject additional recipients at offer submission and delivery. A reconciled early read is terminal.
+
+A signed choice can wait in the existing delivery queue by offer key. Recheck the installation, signature, lead and receipt before recording the first choice per item. Reminder identifiers cannot become offer identifiers.

@@ -108,13 +108,11 @@ class Directory(models.Model):
             return number
         if not isinstance(country, str) or country not in phonenumbers.SUPPORTED_REGIONS:
             raise ValidationError('Choose a supported country.')
-        try:
-            parsed = phonenumbers.parse(number, country)
-        except phonenumbers.NumberParseException:
-            parsed = None
-        if not parsed or not phonenumbers.is_possible_number(parsed):
+        region = self.env['res.country'].search([('code', '=', country)], limit=1)
+        normalized = self._phone_format(number=number, country=region) if region else False
+        if not normalized:
             raise ValidationError('Check the number and the selected country.')
-        return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+        return normalized
 
     @api.model
     def telnyx_normal_number(self, value, country=None):

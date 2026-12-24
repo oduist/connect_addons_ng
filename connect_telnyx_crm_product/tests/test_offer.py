@@ -271,6 +271,59 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(self.lead.stage_id, stage)
         self.assertFalse(self.env['connect.message'].search([('message_sid', '=', 'suggestion-test')]))
 
+    def test_early_card_reply_precedes_later_choice_only_after_submission(self):
+        wizard = self.composer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        receipt = wizard._queue_offer()
+        early = receipt.sudo()._suggestion('details', 'Need details')['reply']['postback_data']
+        later = receipt.sudo()._suggestion('no', 'Not now')['reply']['postback_data']
+        self._reply(early)
+        self._reply(early)
+        delivery = self.env['connect.telnyx.delivery']
+        delivery._reconcile()
+        self.assertFalse(receipt.message_sid)
+        self.assertFalse(receipt.telnyx_offer_reply)
+        wizard._submit_offer(receipt.id)
+        self._reply(later, 'response-b')
+        self.assertEqual(receipt.telnyx_offer_reply, 'details')
+        delivery._reconcile()
+        self.assertEqual(receipt.telnyx_offer_reply, 'details')
+        self.assertEqual(len(self.requests), 1)
+
+    def test_early_reply_rechecked_against_confirmed_offer(self):
+        wizard = self.composer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        receipt = wizard._queue_offer()
+        self._reply(receipt.sudo()._suggestion('yes', 'Interested')['reply']['postback_data'])
+        wizard._submit_offer(receipt.id)
+        self.lead.phone = '+12025550049'
+        self.env['connect.telnyx.delivery']._reconcile()
+        self.assertFalse(receipt.telnyx_offer_reply)
+
+    def test_text_replies_follow_only_the_current_customer_and_company(self):
+        self.receipt_data = {'to': [{'phone_number': self.phone, 'status': 'delivered'}]}
+        self.send()
+        customer = self.env['res.partner'].create({'name': 'Another customer', 'phone': '+12025550049'})
+
+        def receive(sid, expected):
+            self.signed._telnyx_receive({'data': {'event_type': 'message.received', 'payload': {
+                'direction': 'inbound', 'type': 'RCS', 'messaging_profile_id': self.agent.profile_id,
+                'id': sid, 'from': {'phone_number': self.phone}, 'to': [{'agent_id': self.agent.agent_id}],
+                'body': {'text': 'Please send details.'}}}})
+            incoming = self.messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
+            self.assertEqual((incoming.res_model, incoming.res_id) == ('crm.lead', self.lead.id), expected)
+            self.assertEqual(bool(self.env['mail.message'].sudo().search_count([
+                ('model', '=', 'crm.lead'), ('res_id', '=', self.lead.id),
+                ('connect_message', '=', incoming.id)])), expected)
+
+        receive('offer-text-current', True)
+        self.lead.sudo().write({'partner_id': customer.id, 'phone': customer.phone})
+        receive('offer-text-new-buyer', False)
+        self.lead.sudo().write({'partner_id': False, 'phone': self.phone, 'company_id': False})
+        receive('offer-text-shared-lead', False)
+
     def test_send_action_defers_delivery_until_the_receipt_exists(self):
         wizard = self.composer()
         wizard.action_check_device()

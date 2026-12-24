@@ -308,3 +308,5 @@ after discovering the voice profile. Confirm changes in the carrier portal
 if Telnyx returns errors alongside a successful reservation or linked
 order. A subscriber change stays under review until all submitted customer
 and address fields match the response.
+
+If a response contains errors, check the price, balance, port documents or routing before proceeding. A re-purchased number can be scheduled once there is exactly one active record.

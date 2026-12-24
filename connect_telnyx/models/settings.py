@@ -956,6 +956,8 @@ class Settings(models.Model):
                 flow = exten._stored_dst().sudo()
                 if flow.ring_group:
                     raise ValidationError('Dial the ring group call flow directly from your phone.')
+                if flow.voicemail_enabled and flow.mailbox_id and not flow.ring_users and not flow.gather_input:
+                    raise ValidationError('Dial this mailbox call flow directly from your phone.')
                 version = flow.published_version_id
                 if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
                     raise ValidationError('Dial the call flow extension directly from your phone.')
@@ -980,12 +982,10 @@ class Settings(models.Model):
                 company = obj.company_id
         if (obj and not exten and not voice and not digits.startswith(('+', '00'))
                 and len(digits) > MAX_EXTEN_LEN):
-            country = (obj.partner_country_id if res_model == 'payment.transaction'
-                       else obj.country_id if res_model in ('res.partner', 'crm.lead') else False)
-            if country:
-                number = obj._phone_format(number=digits, country=country)
-                if not number:
-                    raise ValidationError('Check the phone number and country before calling.')
+            country = obj.partner_country_id if res_model == 'payment.transaction' else False
+            number = obj._phone_format(number=digits, country=country)
+            if not number:
+                raise ValidationError('Check the phone number and country before calling.')
         if voice:
             company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):
@@ -1035,6 +1035,8 @@ class Settings(models.Model):
             texml = voice._voice_xml(status_url, int(self.sudo().get_param('call_duration_limit')))
         elif exten:
             callerId = connect_user.telnyx_exten.number
+            if not callerId:
+                raise ValidationError('Set your extension before placing an internal call.')
             texml = self.env['connect.call']._telnyx_inline_route(exten, company, callerId)
         else:
             default_number = self.env[
