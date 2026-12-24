@@ -67,3 +67,7 @@ The lead history uses the same recipient checks as incoming replies. Offer recei
 ## Checking the recipient
 
 Check the international destination in the offer preview. Local numbers use the CRM country when formatting is enabled. The product card and its SMS fallback use the same checked destination.
+
+## Recipient and delivery checks
+
+A lead without a country uses the contact country, then the company on the lead. The product card and SMS fallback share that destination. If the device check reports an error, review it before sending. A receipt with an error requires reconciliation even when it contains a message ID.

@@ -124,7 +124,8 @@ class QuotationAssistant(models.Model):
             [(line.id, str(line.write_date)) for line in order.order_line]))
         pending = data.get('pending', {})
         if not extra:
-            if pending.get('fingerprint') != fingerprint or pending['until'] <= stamp():
+            if (pending.get('fingerprint') != fingerprint or pending['until'] <= stamp()
+                    or (data.get('challenge') and data['challenge']['until'] <= stamp())):
                 data.pop('challenge', None)
                 pending = data['pending'] = dict(fingerprint=fingerprint, token=secrets.token_hex(8), until=stamp(240))
             if name == CALL:

@@ -599,9 +599,19 @@ class TestWebsiteCallHTTP(HttpCase):
         call.telnyx_ai_assistant = assistant
         self.assertFalse(assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)['ok'])
 
+    def test_archiving_employee_revokes_desk_pin(self):
+        employee, assistant, pin = self._desk()
+        self.assertIsNone(self.guest._desk_sign_in(pin))
+        employee.active = False
+        self.assertFalse(employee.desk_enabled)
+        self.assertFalse(self.guest._desk_authorized())
+
     def test_desk_prevents_reuse_on_a_new_account_or_route(self):
         employee, assistant, pin = self._desk()
         self.assertIsNone(self.guest._desk_sign_in(pin))
+        self.assertTrue(self.guest._desk_authorized())
+        employee.write({'user': employee.user.id, 'telnyx_external_transfer': False})
+        self.assertTrue(employee.desk_enabled)
         self.assertTrue(self.guest._desk_authorized())
         self.guest.browser = 'changed'
         self.assertFalse(self.guest._desk_authorized())

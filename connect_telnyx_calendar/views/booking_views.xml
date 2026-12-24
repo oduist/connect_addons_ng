@@ -84,7 +84,7 @@
             <form duplicate="0">
                 <header>
                     <button name="action_move" type="object" string="Move Appointment" class="btn-primary"
-                            invisible="not id or not proposed_at or state != 'booked'"
+                            invisible="not id or not proposed_at or state != 'booked' or start_at &lt;= now"
                             confirm="Move this appointment to the selected time after checking availability?"/>
                     <button name="action_finish" type="object" string="Mark Completed"
                             invisible="not id or state != 'booked' or stop_at &gt; now"/>
@@ -179,7 +179,7 @@
                 <filter name="done" string="Completed" domain="[('state','=','done')]"/>
                 <filter name="canceled" string="Canceled" domain="[('state','=','canceled')]"/>
                 <separator/>
-                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked'])]"/>
+                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked','missed'])]"/>
             </search>
         </field>
     </record>

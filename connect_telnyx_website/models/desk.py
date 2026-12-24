@@ -57,9 +57,12 @@ class Employee(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def write(self, vals):
+        revoke = self if vals.get('active') is False else self.browse()
+        if 'user' in vals:
+            revoke |= self.filtered(lambda row: row.user.id != vals['user'])
         result = super().write(vals)
-        if 'user' in vals or vals.get('active') is False:
-            self.sudo().filtered('desk_digest').write({'desk_digest': False})
+        if revoke:
+            revoke.sudo().filtered('desk_digest').write({'desk_digest': False})
         return result
 
     def _desk_eligible(self, company):

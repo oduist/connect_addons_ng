@@ -148,3 +148,7 @@ Revocation checks the original portal owner, approval and call binding independe
 ## Withdrawing permission
 
 Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.
+
+## Renewing a quotation code
+
+If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.

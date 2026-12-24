@@ -149,6 +149,19 @@ class SmsSms(models.Model):
 
     telnyx_route = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
 
+    def copy_data(self, default=None):
+        self.check_access('read')
+        if any(row.telnyx_route for row in self.sudo()):
+            raise UserError('Queued Telnyx messages cannot be duplicated. Start a new message instead.')
+        return super().copy_data(default=default)
+
+    def write(self, vals):
+        if 'number' in vals:
+            self.check_access('write')
+            if any(row.telnyx_route and row.number != vals['number'] for row in self.sudo()):
+                raise UserError('Start a new message to change the recipient of a queued Telnyx SMS.')
+        return super().write(vals)
+
     def _split_by_api(self):
         batch = self.filtered(lambda sms: sms.sudo().telnyx_route)
         if batch:
