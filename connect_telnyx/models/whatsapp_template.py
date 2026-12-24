@@ -59,11 +59,17 @@ class TelnyxWhatsappTemplate(models.Model):
         for rec in self:
             if not rec.variables:
                 continue
-            try:
-                dict(json.loads(rec.variables))
-            except Exception as e:
-                raise ValidationError(
-                    'Variables must be a JSON object like {"1": "value"}.') from e
+            rec._variable_mapping(rec.variables)
+
+    @api.model
+    def _variable_mapping(self, variables_json):
+        try:
+            mapping = json.loads(variables_json) if variables_json else {}
+        except (ValueError, TypeError):
+            mapping = None
+        if not isinstance(mapping, dict):
+            raise ValidationError('Variables must be a JSON object like {"1": "value"}.')
+        return mapping
 
     @api.constrains('name')
     def _check_name(self):
@@ -106,15 +112,9 @@ class TelnyxWhatsappTemplate(models.Model):
     def _ordered_variable_values(self, variables_json):
         """Return body parameter values ordered by the {{n}} index."""
         self.ensure_one()
-        try:
-            mapping = json.loads(variables_json) if variables_json else {}
-        except Exception:
-            mapping = {}
-        indices = []
-        for idx in re.findall(r"{{\s*(\d+)\s*}}", self.body or ''):
-            if idx not in indices:
-                indices.append(idx)
-        return [mapping.get(idx, '') for idx in indices]
+        mapping = self._variable_mapping(variables_json)
+        indices = set(re.findall(r"{{\s*(\d+)\s*}}", self.body or ''))
+        return [mapping.get(idx, '') for idx in sorted(indices, key=int)]
 
     def create_in_telnyx(self):
         """Submit the template for Meta approval via Telnyx."""
@@ -198,11 +198,14 @@ class TelnyxWhatsappTemplate(models.Model):
             if body:
                 vals['body'] = body
             rec = self.search([('telnyx_id', '=', telnyx_id)], limit=1)
-            if not rec:
+            if not rec and vals['waba_id']:
                 rec = self.search([
                     ('telnyx_id', '=', False),
+                    ('waba_id', '=', vals['waba_id']),
                     ('name', '=', item.get('name')),
-                    ('language', '=', item.get('language'))], limit=1)
+                    ('language', '=', item.get('language'))], limit=2)
+                if len(rec) > 1:
+                    rec = self.browse()
             if rec:
                 rec.write(vals)
                 debug(self, 'Updated WhatsApp template {}'.format(rec.name))

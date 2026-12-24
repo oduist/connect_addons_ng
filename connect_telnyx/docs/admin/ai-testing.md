@@ -65,6 +65,9 @@ avoid duplicating the test. If the ID is missing, look for the displayed
 reference in the test description in Telnyx. Odoo cannot start a chat
 without first saving the test ID.
 
+If Telnyx reports an error alongside a result, Odoo leaves the result
+unconfirmed. Check the test or rollout in Telnyx before trying again.
+
 With a confirmed ID use **Check Run History**. It only reads data and
 requires the original test settings and one matching run. If the history
 is missing or ambiguous, verify the outcome in Telnyx. **Close Review**

@@ -22,7 +22,14 @@ TeXML routing application; do not assign it directly to the assistant in
 Mission Control.
 
 The **Call with Assistant** button starts an outbound call using an existing
-owned caller ID. When a tool needs a contact and no phone number is supplied,
+owned caller ID. Choose an active, synced assistant. If it has a messaging
+profile, switch to that profile's company. Enter an international number.
+An optional contact must be active, shared or in this company, and have
+that number on its phone or mobile field. Odoo keeps the selected contact
+and company on the call. A confirmed call closes the wizard. If the
+request times out, check Telnyx before trying again to avoid a second call.
+
+When a tool needs a contact and no phone number is supplied,
 Odoo looks up the customer being called. CRM tools require **Connect CRM**,
 and ticket tools require **Connect Helpdesk**. Enable the corresponding
 option on the assistant and push it again after installing the bridge.

@@ -108,6 +108,69 @@ class TestTelnyxWebhookSignature(HttpCase):
             ('CallSid', 'signed-call'), ('CallStatus', 'initiated')])
         self.assertEqual(response.status_code, 200)
         self.assertIn('<Reject', response.text)
+        self.assertEqual(response.headers['Content-Type'].split(';')[0], 'application/xml')
+        self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
+
+    def test_signed_action_ignores_unsigned_dial_failure(self):
+        for path in (
+            f'callflow/{self.callflow.id}/salesperson_action',
+            f'connect.telnyx.callflow/call_action/{self.callflow.id}',
+        ):
+            with self.subTest(path=path):
+                response = self._post_body(
+                    f'/telnyx/webhook/{path}?DialCallStatus=busy', 'CallStatus=in-progress')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([node.tag for node in ElementTree.fromstring(response.content)], ['Hangup'])
+
+    def test_gather_passes_only_menu_cursor_from_url(self):
+        path = f'/telnyx/webhook/callflow/{self.callflow.id}/gather?attempt=2&silence=1&Digits=9'
+        with patch.object(type(self.callflow), 'gather_action', return_value='<Response/>') as gather:
+            response = self._post_body(path, 'CallSid=menu-leg')
+        self.assertEqual(response.status_code, 200)
+        gather.assert_called_once_with(self.callflow.id, {'CallSid': 'menu-leg', 'attempt': '2', 'silence': '1'})
+
+    def test_custom_texml_receives_only_form_fields(self):
+        path = f'/telnyx/webhook/texml/{self.texml.id}?CallSid=unsigned'
+        with patch.object(type(self.texml), 'render', return_value='<Response/>') as render:
+            response = self._post_body(path, 'CallStatus=initiated')
+        self.assertEqual(response.status_code, 200)
+        render.assert_called_once_with({'CallStatus': 'initiated'})
+
+    def test_unknown_action_and_stale_routes_hang_up_on_retry(self):
+        for path in ('res.partner/call_action/1', 'connect.telnyx.callflow/call_action/2147483647',
+                     'texml/2147483647'):
+            with self.subTest(path=path):
+                for _ in range(2):
+                    response = self._post_body(f'/telnyx/webhook/{path}', 'DialCallStatus=busy')
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIsNotNone(ElementTree.fromstring(response.content).find('Hangup'))
+
+    def test_invalid_call_status_form_does_not_create_channel(self):
+        for body in ('CallStatus=completed', 'CallSid=bad-leg&CallSid=other&CallStatus=completed',
+                     'CallSid=bad-leg&CallStatus=completed&CallDuration=NaN',
+                     'CallSid=bad-leg&CallStatus=completed&CallDuration=2147483648'):
+            with self.subTest(body=body):
+                response = self._post_body('/telnyx/webhook/callstatus', body)
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.content)
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', 'bad-leg')]))
+
+    def test_malformed_assistant_envelopes_return_json_errors(self):
+        for route in ('1/variables', 'insights'):
+            for body in ('{"data":[1]}', '{"data":{"payload":"bad"}}',
+                         '{"payload":{"call_control_id":[]}}', '[' * 1200 + ']' * 1200):
+                with self.subTest(route=route, body=body[:40]):
+                    response = self._post_body(
+                        f'/telnyx/webhook/assistant/{route}', body, content_type='application/json')
+                    self.assertEqual(response.status_code, 400)
+                    self.assertEqual(response.json(), {'error': 'invalid_json'})
+
+    def test_plain_conversation_and_speech_are_redacted(self):
+        for key in ('MessageHistory', 'messages', 'SpeechResult', 'UnstableSpeechResult'):
+            with self.subTest(key=key):
+                output = format_telnyx_debug_payload({'nested': [{key: 'private conversation'}]})
+                self.assertNotIn('private conversation', output)
+                self.assertIn('[redacted]', output)
 
     def test_pay_forms_do_not_reach_call_or_media_handlers(self):
         form = {'CallSid': 'v3:not-a-call-event', 'CallStatus': 'in-progress',

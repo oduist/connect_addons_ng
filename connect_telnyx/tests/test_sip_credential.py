@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from psycopg2.errors import SerializationFailure
 
@@ -65,6 +65,27 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.user.write({'telnyx_sip_enabled': False})
         self.assertFalse(self.user.get_user_by_telnyx_uri(
             'sip:old-username@sip.telnyx.com'))
+
+    def test_missing_application_does_not_replace_or_preserve_connection(self):
+        client = Mock()
+        missing = Exception('Application not found')
+        missing.status_code = 404
+        with patch.object(type(self.domain), '_set_app_subdomain', side_effect=missing), \
+                patch.object(type(self.domain), '_connection_outbound_params', return_value={}):
+            with self.assertRaisesRegex(ValidationError, 'Application not found'):
+                self.domain.update_telnyx_domain(client)
+            client.credential_connections.update.assert_called_once()
+            client.credential_connections.create.assert_not_called()
+            self.user.write({'telnyx_sip_enabled': False})
+            self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+            with patch.object(Settings, 'get_telnyx_client', return_value=client):
+                self.domain.with_context(force_delete=True).unlink()
+            client.credential_connections.delete.assert_called_once_with('connection-test')
+
+    def test_archived_enabled_phone_still_requires_its_domain(self):
+        self.user.active = False
+        with self.assertRaisesRegex(ValidationError, 'Disable the Telnyx phones'):
+            self.domain.with_context(force_delete=True).unlink()
 
     def test_batch_disable_and_remove_domain_preserves_users(self):
         other = self._create_web_phone_user('telnyx_domain_other')

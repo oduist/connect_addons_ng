@@ -66,6 +66,19 @@ class TestTelnyxCRMIntake(TransactionCase):
         rec.sid = 'unrelated'
         self.assertFalse(self.lead.telnyx_topic)
 
+    def test_recording_partner_company_change_invalidates_cached_intake(self):
+        call = self.call('partner-change', self.lead)
+        rec = self.facts(call, 'Visible')
+        extra = self.env['res.company'].create({'name': 'Different recording office'})
+        partner = self.env['res.partner'].with_company(extra).create({
+            'name': 'Other customer', 'company_id': extra.id})
+        lead = self.lead.with_user(self.owner).with_context(allowed_company_ids=[self.env.company.id])
+        self.assertEqual(lead.telnyx_product, 'Visible')
+        rec.partner = partner
+        self.assertFalse(rec.with_env(lead.env).has_access('read'))
+        self.assertFalse(lead.telnyx_product)
+        self.assertFalse(lead.telnyx_intake_recording)
+
     def test_selected_companies_are_part_of_intake_cache(self):
         extra = self.env['res.company'].create({'name': 'Intake branch'})
         lead = self.env['crm.lead'].with_company(extra).create({

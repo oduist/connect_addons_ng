@@ -155,9 +155,26 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         with patch.object(
                 type(self.env['res.partner']), 'get_partner_by_number') as lookup:
             for change in ({'id': False}, {'id': ' '}, {'id': 'x' * 256}, {'id': 'bad\x00id'},
-                           {'direction': 'outbound'}, {'from': {}}, {'to': []}):
+                           {'direction': 'outbound'}, {'record_type': 'event'}, {'from': {}}, {'to': []},
+                           {'to': base['to'] + [{'phone_number': '+12025550130'}]}):
                 messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': dict(base, **change)}})
             lookup.assert_not_called()
+
+    def test_sms_reply_uses_last_successful_text_thread(self):
+        messages = self.env['connect.message'].sudo()
+        customer = '+12025550129'
+        first, current = self.env['res.partner'].sudo().create([{'name': 'First'}, {'name': 'Current'}])
+        values = {'from_number': self.callerid.number, 'to_number': customer, 'status': 'sent',
+                  'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': 'res.partner',
+                  'res_id': first.id}
+        messages.create([values.copy(), dict(values, message_type='mms', res_id=current.id),
+                         dict(values, status='failed'), dict(values, message_type='WhatsApp')])
+        messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+            'event_type': 'message.received', 'payload': {
+                'id': 'text-thread', 'type': 'SMS', 'text': 'Reply',
+                'from': {'phone_number': customer}, 'to': {'phone_number': self.callerid.number}}}})
+        reply = messages.search([('message_sid', '=', 'text-thread')])
+        self.assertEqual((reply.res_model, reply.res_id), ('res.partner', current.id))
 
     def test_delivery_failure_exposes_sms_retry(self):
         message = self.env['connect.message'].sudo().create({
@@ -247,6 +264,12 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             })
             with self.assertRaisesRegex(ValidationError, 'opted out'):
                 failed.with_user(self.sender.user).action_retry()
+            allowed = messages.sudo().create({
+                'message_sid': 'sms-allowed', 'message_type': 'sms', 'status': 'failed',
+                'from_number': self.callerid.number, 'to_number': '+12025550138',
+            })
+            with self.assertRaisesRegex(ValidationError, 'opted out'):
+                (allowed | failed).with_user(self.sender.user).action_retry()
             api.assert_not_called()
         self.assertTrue(consent._check_send('+12025550137', self.callerid.number, 'different-profile'))
         self.assertTrue(consent._check_send('+12025550138', self.callerid.number))
@@ -365,6 +388,17 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         self.assertTrue(self.draft.exists())
         for rec in (stale, stale_template, stale_agent):
             self.assertFalse(rec.exists())
+
+    def test_template_sync_never_claims_another_business_account_draft(self):
+        self.draft.waba_id = 'original'
+        row = {'id': 'other-template', 'name': self.draft.name, 'language': self.draft.language,
+               'category': 'UTILITY', 'whatsapp_business_account': {'id': 'other'},
+               'components': [{'type': 'BODY', 'text': 'Other account'}]}
+        with patch.object(Settings, '_telnyx_api_request', return_value=self._page(row)):
+            self.templates.sync()
+        self.assertFalse(self.draft.telnyx_id)
+        self.assertEqual(self.draft.body, 'Unsubmitted')
+        self.assertEqual(self.templates.search([('telnyx_id', '=', row['id'])]).waba_id, 'other')
 
     def test_incomplete_or_unstable_inventory_leaves_mirrors_untouched(self):
         row = {'phone_number': self.wa.number, 'phone_number_id': 'changed'}
@@ -491,6 +525,57 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Missing', res_model='res.partner', res_id=2147483647)
             get_client.assert_not_called()
+
+    def test_whatsapp_preview_and_positional_parameters(self):
+        self.template.body = '{{2}} for {{1}} and {{2}}'
+        wizard = self.env['connect.telnyx.whatsapp_composer']
+        data = '{"2": "Order", "1": "Alex"}'
+        self.assertEqual(wizard._render_preview(self.template.body, data), 'Order for Alex and Order')
+        self.assertEqual(self.template._ordered_variable_values(data), ['Alex', 'Order'])
+        for invalid in ('[]', 'null', '{'):
+            self.assertEqual(wizard._render_preview(self.template.body, invalid), self.template.body)
+            with self.assertRaises(ValidationError):
+                self.template._ordered_variable_values(invalid)
+
+    def test_chat_delivery_matches_route_and_advances_once(self):
+        messages = self.env['connect.message'].sudo()
+        customer = '+12025550147'
+        for channel, sender, key in [('WhatsApp', self.wa, 'number'), ('RCS', self.rcs, 'agent_id')]:
+            origin = 'phone_number' if channel == 'WhatsApp' else 'agent_id'
+            vals = {'from_number': sender[key], 'to_number': customer, 'message_type': channel,
+                    'status': 'sent', 'sender_user': self.env.uid, 'res_model': 'res.partner',
+                    'res_id': self.env.user.partner_id.id}
+            receipt, failed = messages.create([dict(vals, message_sid=channel + suffix)
+                                               for suffix in ('-ok', '-failed')])
+
+            def deliver(row, status, event='message.finalized', **changes):
+                payload = {'id': row.message_sid, 'type': channel.upper(), 'from': {origin: sender[key]},
+                           'to': [{'phone_number': customer, 'status': status}]}
+                messages._telnyx_receive({'data': {'event_type': event, 'payload': dict(payload, **changes)}})
+
+            for wrong in ({'direction': 'inbound'}, {'type': 'SMS'}, {'from': {origin: 'other'}},
+                          {'to': [{'phone_number': '+12025550148', 'status': 'delivered'}]}):
+                deliver(receipt, 'delivered', **wrong)
+                self.assertEqual(receipt.status, 'sent')
+            other = 'rcs' if channel == 'WhatsApp' else 'whatsapp'
+            for invalid in (other, None, False, 1, [], {}, '', channel + ' '):
+                deliver(receipt, 'delivered', type=invalid)
+                self.assertEqual(receipt.status, 'sent')
+            deliver(receipt, 'delivered', type=channel.lower())
+            self.assertEqual(receipt.status, 'delivered')
+            deliver(receipt, 'read', type=channel)
+            deliver(receipt, 'sent', 'message.sent')
+            deliver(receipt, 'delivery_failed')
+            self.assertEqual(receipt.status, 'read')
+            self.assertFalse(receipt.has_error)
+            with patch.object(type(sender), 'chatter_post', autospec=True) as post:
+                deliver(failed, 'delivery_failed')
+                deliver(failed, 'delivery_failed')
+                deliver(failed, 'delivered')
+                post.assert_called_once()
+                self.assertEqual(post.call_args.args[0], sender)
+            self.assertEqual(failed.status, 'failed')
+            self.assertTrue(failed.has_error)
 
     def test_manual_whatsapp_uses_the_operator_and_plain_text(self):
         operator = new_test_user(self.env, login='wa-operator',

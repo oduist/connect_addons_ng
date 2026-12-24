@@ -85,6 +85,8 @@ that a colleague has promised to make, use **Callback Requests**.
   **Telnyx → Attempted at** shows the time in your Odoo time zone.
   Use **Operator notes** to record any follow-up.
 - **Reschedule** cancels an unattempted event and reopens its draft.
+  If the time in Telnyx differs from Odoo, the event stays scheduled.
+  Check the time in Telnyx before deciding whether to cancel it.
   Choose the new time, save and schedule again. **Cancel Event** stops a
   pending event or remaining retries.
 - A retry warning means Telnyx reported a different calling plan or

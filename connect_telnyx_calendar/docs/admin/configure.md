@@ -91,6 +91,8 @@ the SMS profile. An effective block withdraws the reminder and keeps the
 appointment. A later opt-in cannot restart the withdrawn reminder.
 
 The SMS profile must allow unmasked incoming numbers so that STOP can
-cancel future reminders. Resolve pending or uncertain reminders before
-switching on carrier-level webhook masking. Masking only the Odoo message
+cancel future reminders. Resolve pending reminders and those marked
+**Check in Telnyx** or **Delivery unconfirmed** before switching on
+carrier-level webhook masking. Archived employees and companies cannot
+receive bookings or send pending reminders. Masking only the Odoo message
 history is compatible with appointment reminders.

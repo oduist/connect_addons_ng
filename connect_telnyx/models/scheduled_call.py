@@ -472,6 +472,9 @@ class ScheduledCall(models.Model):
             raise UserError('Telnyx reported a different retry policy. Cancel this event instead of moving it.')
         if move and (row.attempt_count or current.get('call_attempts') or current.get('retry_count')):
             raise UserError('A retry cannot be moved to a new event. Cancel remaining attempts instead.')
+        same_time = row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
+        if move and not same_time:
+            raise UserError('The scheduled time changed in Telnyx. Check the event before canceling it.')
         row._store_remote(current, cancel=not move)
         try:
             row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
@@ -480,8 +483,7 @@ class ScheduledCall(models.Model):
         vals = {'state': 'canceled', 'next_attempt_at': False}
         unattempted = (not row.retry_conflict and not row.attempt_count
                        and not current.get('call_attempts') and not current.get('retry_count')
-                       and row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
-                       and row.scheduled_at > fields.Datetime.now())
+                       and same_time and row.scheduled_at > fields.Datetime.now())
         if unattempted:
             vals.update(budget_month=False, budget_amount=0.0)
         if move and unattempted:

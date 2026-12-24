@@ -45,6 +45,14 @@ class TestTelnyxOrderStatus(OrderCase):
         self.order.state = 'cancel'
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'cancelled'})
 
+    def test_end_of_assistant_conversation_blocks_approved_live_leg(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.call._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
     def test_decline_revoke_and_no_retry(self):
         self.assertEqual(self.approve(), 'approved')
         self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')

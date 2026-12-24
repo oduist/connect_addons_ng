@@ -141,6 +141,25 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(self.call.telnyx_service_photos)
         self.assertFalse(self.call.telnyx_photo_job)
 
+    def test_attachment_rejection_rolls_back_only_the_failed_job(self):
+        self.offer()
+        self.signed._receive_telnyx_photos(self.payload)
+        other = self.call.copy({'telnyx_call_sid': 'other-line', 'telnyx_photo_status': 'pending',
+                                'telnyx_photo_expires': self.call.telnyx_photo_expires})
+
+        def save(call):
+            call.write({'telnyx_photo_status': 'saved', 'telnyx_photo_job': False})
+            if call == self.call:
+                call.telnyx_photo_ticket = 123
+                raise ValidationError('Attachment rejected.')
+
+        with patch.object(type(self.call), '_save_telnyx_photos', autospec=True, side_effect=save):
+            self.call._process_telnyx_photos()
+        self.assertEqual(self.call.telnyx_photo_status, 'failed')
+        self.assertFalse(self.call.telnyx_photo_job)
+        self.assertFalse(self.call.telnyx_photo_ticket)
+        self.assertEqual(other.telnyx_photo_status, 'saved')
+
     def test_privacy_and_expiry_stop_storage(self):
         self.settings.set_param('telnyx_private_analysis', True)
         self.assertFalse(self.invoke(confirmed=True)['ok'])
@@ -172,6 +191,21 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['from'], self.call.called)
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
+
+    def test_diagram_error_envelope_cannot_confirm_delivery(self):
+        original = self.request.side_effect
+
+        def carrier(method, path, **kwargs):
+            if path == 'messages':
+                return {'errors': ['rejected'], 'data': {
+                    'id': 'rejected-images', 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+                    'from': {'phone_number': self.call.called},
+                    'to': [{'phone_number': self.call.caller, 'status': 'queued'}]}}
+            return original(method, path, **kwargs)
+
+        self.request.side_effect = carrier
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
 
     def test_diagram_receipt_for_another_caller_does_not_confirm_delivery(self):
         self.provider['messages'] = {'id': 'wrong-recipient', 'to': [{'phone_number': '+12025550094'}]}

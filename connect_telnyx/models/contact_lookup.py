@@ -41,7 +41,7 @@ def parse_response(response, number):
     if not data['valid_number']:
         return {'state': 'invalid'}
     carrier = data.get('carrier')
-    if not isinstance(carrier, dict) or carrier.get('error_code'):
+    if not isinstance(carrier, dict) or carrier.get('error_code') or carrier.get('errors'):
         return {'state': 'unconfirmed'}
     name = carrier.get('name') or carrier.get('normalized_carrier') or ''
     kind = carrier.get('type', 'unknown')

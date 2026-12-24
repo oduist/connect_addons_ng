@@ -120,6 +120,10 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(UserError):
                 self.test.action_stop_rollout()
             req.assert_called_once()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {'errors': ['refused']}]):
+            with self.assertRaises(ValidationError):
+                self.test.action_stop_rollout()
+        self.assertTrue(self.test.deployment)
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {}]) as req:
             self.test.action_stop_rollout()
             self.assertEqual(req.call_args.args[0], 'DELETE')
@@ -210,7 +214,11 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
 
     def test_unrelated_or_conflicting_criterion_cannot_unlock_traffic(self):
         self._start()
-        for change in ({'destination_version_id': 'wrong'},
+        response = {'data': dict(self.run, status='passed'), 'errors': ['unavailable']}
+        with patch.object(Settings, '_telnyx_api_request', return_value=response):
+            with self.assertRaises(ValidationError):
+                self.test.action_refresh_run()
+        for change in ({'destination_version_id': 'wrong'}, {'detail_status': {}}, {'errors': ['failed']},
                        {'detail_status': [{'name': 'Expected outcome', 'status': 'failed'}]},
                        {'detail_status': [{'name': 'unrelated', 'status': 'passed'}]}):
             with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.run, status='passed', **change)):

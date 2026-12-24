@@ -49,7 +49,9 @@ original configuration. Keep a backup of assistant knowledge and tests.
 A confirmed reset removes them along with assistant messaging profiles,
 clears queue and ring group fallback routes and retires additional phones
 and invitations locally. Revoke old phone credentials separately in Telnyx.
-Completed order history stays in Odoo.
+Completed order history stays in Odoo. A partial order stops blocking the
+switch once no further check is scheduled. Switching clears local number
+locks for successful purchases. Temporary reservations expire as usual.
 
 Assistants reuse the **Number Calls** application and its outbound profile.
 **Review and sync account** restores a missing application even on accounts
@@ -108,6 +110,15 @@ Connect checks the full list of numbers again when importing routes and
 outgoing caller IDs. Missing pages, duplicate numbers or changes since
 review stop the import. Check the current assignments and open a fresh
 review before retrying.
+
+If the carrier does not confirm SMS support, sync keeps the existing
+messaging profile. A missing routing application does not mean the SIP
+connection is missing. Check the application before replacing a connection.
+When removing a domain, check linked phones on archived users too.
+
+Custom TeXML applications receive the submitted form fields. Keep caller
+details out of the callback URL. A callback for a removed application or
+Dial flow ends the call silently. TeXML responses use `application/xml`.
 
 Repeat authorization after a move, a database rename, an API key rotation
 or a public Connect URL change. Verify the configured account SID before

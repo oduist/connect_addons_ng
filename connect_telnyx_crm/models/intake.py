@@ -34,6 +34,8 @@ class Lead(models.Model):
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('company_id', 'connect_calls.company_id', 'connect_calls.telnyx_ai_conversation_id',
                  'connect_calls.caller_user', 'connect_calls.answered_user', 'connect_calls.called_users',
+                 'connect_calls.partner.company_id', 'connect_calls.telnyx_ai_fallback_company',
+                 'connect_calls.recording_ids.partner.company_id',
                  'connect_calls.recording_ids.called_user', 'connect_calls.recording_ids.sid',
                  'connect_calls.recording_ids.source', 'connect_calls.recording_ids.telnyx_intake',
                  'connect_calls.recording_ids.telnyx_analysis_restricted')

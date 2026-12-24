@@ -21,7 +21,8 @@ changes during the visit, **Your local time** shows both UTC offsets.
 **Duration (min)** is the time actually reserved.
 
 If the assistant receives the same booking confirmation twice on one
-call, the appointment keeps its original reference.
+call, it returns the original reference only for the same caller number,
+service, assistant, company and time.
 If two customers confirm the same time, only one gets the appointment.
 The other caller can choose a different time. Repeating the same move
 leaves any newer staff proposal intact. Repeating a cancellation during

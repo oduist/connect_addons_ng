@@ -85,6 +85,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.status, expected['status'])
         self.assertEqual(call.duration, expected['duration'])
         self.assertEqual(call.telnyx_result, expected['result'])
+        self.assertTrue(call._telnyx_dial_ended(root))
         if trace.get('route_reason'):
             self.assertEqual(call.telnyx_route_reason, trace['route_reason'])
             self.assertFalse(call.handled_call)
@@ -104,6 +105,48 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertEqual(call.telnyx_queue_state, expected['queue'])
             self.assertEqual(call.telnyx_queue_agent, call.answered_pbx_user)
             self.assertFalse(queue._roster().telnyx_reserved_call)
+
+    def test_ai_api_origin_resolves_destination_once_in_wizard_company(self):
+        office = self.env['res.company'].create({'name': 'AI outbound office'})
+        partners = self.env['res.partner']
+        sender = partners.create({'name': 'Office line', 'company_id': office.id, 'phone': '+12025550183'})
+        customer = partners.create({'name': 'Callee', 'company_id': office.id, 'phone': '+12025550184'})
+        customer.copy({'name': 'Other office', 'company_id': self.env.company.id, 'phone': customer.phone})
+        # Match the channel persisted by ai_call_wizard before the first status.
+        channel = self.env['connect.channel'].create({
+            'sid': 'v3:ai-origin', 'technical_direction': 'outbound-api', 'status': 'initiated',
+            'telnyx_origin_company_id': office.id, 'caller': sender.phone, 'called': customer.phone})
+        with patch.object(type(self.calls), 'register_call'):
+            call = self.calls.browse(self.calls._on_telnyx_call_status({
+                'CallSid': channel.sid, 'CallStatus': 'ringing'}))
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertEqual(call.routing_company_id, office)
+            self.assertEqual(call.company_id, office)
+            self.assertEqual(channel.partner, customer)
+            self.assertEqual(call.partner, customer)
+            customer.phone = False
+            with patch.object(type(self.calls), '_telnyx_scoped_partner') as lookup:
+                result = self.calls._on_telnyx_call_status({
+                    'CallSid': channel.sid, 'CallStatus': 'completed', 'CallDuration': '12'})
+                lookup.assert_not_called()
+            self.assertEqual(result, call.id)
+            self.assertEqual(call.partner, customer)
+            self.assertEqual(call.routing_company_id, office)
+
+    def test_ai_api_origin_keeps_explicit_contact_on_shared_number(self):
+        selected = self.env['res.partner'].create({
+            'name': 'Selected AI callee', 'company_id': False, 'phone': '+12025550185'})
+        selected.copy({'name': 'Same phone', 'phone': selected.phone})
+        channel = self.env['connect.channel'].create({
+            'sid': 'v3:ai-selected', 'technical_direction': 'outbound-api', 'status': 'initiated',
+            'telnyx_origin_company_id': self.env.company.id, 'partner': selected.id,
+            'caller': '+12025550186', 'called': selected.phone})
+        call = self.calls.browse(self.calls._on_telnyx_call_status({
+            'CallSid': channel.sid, 'Direction': 'outbound-api', 'CallStatus': 'in-progress',
+            'From': channel.caller, 'To': channel.called}))
+        self.assertEqual(call.routing_company_id, self.env.company)
+        self.assertEqual(call.partner, selected)
+        self.assertEqual(channel.partner, selected)
 
     def test_captured_progress_and_reordered_end(self):
         with patch.object(type(self.calls), 'register_call'), \

@@ -75,6 +75,7 @@ class TestTelnyxCatalog(SalesCase):
                 (self.call, 'caller', '+12025550101'), (self.call, 'telnyx_logged', False),
                 (self.call, 'direction', 'outgoing'), (self.call, 'routing_company_id', False),
                 (self.call, 'telnyx_ai_assistant', False), (self.call, 'answered_user', self.env.user.id),
+                (self.call, 'caller_user', self.env.user.id),
                 (self.call, 'status', 'completed'), (self.assistant, 'active', False),
                 (self.settings, 'telnyx_verify_requests', False)):
             with self.subTest(field=attr):

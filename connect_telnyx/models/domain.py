@@ -153,7 +153,7 @@ class Domain(models.Model):
         connection = client.credential_connections.create(**create_params)
         if self.sid and self.sid != connection.data.id:
             # A replacement connection cannot use the old account's credentials.
-            for user in self.env['connect.user'].search([('telnyx_domain', '=', self.id)]):
+            for user in self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', '=', self.id)]):
                 user._clear_telnyx_credentials(('sip', 'client'))
         self.write(
             {
@@ -233,7 +233,7 @@ class Domain(models.Model):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
-        users = self.env['connect.user'].search([('telnyx_domain', 'in', self.ids)])
+        users = self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', 'in', self.ids)])
         users._check_linked_telnyx_devices()
         if any(user.telnyx_sip_enabled or user.telnyx_client_enabled for user in users):
             raise ValidationError('Disable the Telnyx phones on this domain first.')
@@ -245,47 +245,46 @@ class Domain(models.Model):
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env["connect.settings"].get_telnyx_client()
         for rec in self:
+            # A missing application says nothing about the credential connection.
             try:
-                # Detach the subdomain from the routing app, then remove
-                # the credential connection (its telephony credentials are
-                # removed by Telnyx together with the connection).
                 rec._set_app_subdomain(client, subdomain='')
-                if rec.sid:
-                    client.credential_connections.delete(rec.sid)
-                debug(self, "Domain removed.")
             except Exception as e:
-                if "not found" in str(e).lower() or '404' in str(e):
-                    # Domain was removed from Telnyx, remove here.
-                    pass
-                else:
-                    raise ValidationError(format_connect_response(e))
+                if getattr(e, 'status_code', None) != 404:
+                    raise ValidationError(format_connect_response(e)) from e
+            if rec.sid:
+                try:
+                    client.credential_connections.delete(rec.sid)
+                except Exception as e:
+                    if getattr(e, 'status_code', None) != 404:
+                        raise ValidationError(format_connect_response(e)) from e
+            debug(self, "Domain removed.")
         return super().unlink()
 
     @api.private
     def update_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        update_params = {
+            'connection_name': self.friendly_name,
+            'sip_uri_calling_preference': 'internal',
+        }
+        outbound = self._connection_outbound_params()
+        if outbound:
+            update_params['outbound'] = outbound
         try:
-            update_params = {
-                'connection_name': self.friendly_name,
-                'sip_uri_calling_preference': 'internal',
-            }
-            outbound = self._connection_outbound_params()
-            if outbound:
-                update_params['outbound'] = outbound
             client.credential_connections.update(self.sid, **update_params)
-            self._set_app_subdomain(client)
-            debug(self, "Domain {} updated".format(self.friendly_name))
         except Exception as e:
-            if "not found" in str(e).lower() or '404' in str(e):
-                logger.warning(
-                    "Telnyx domain %s not found, creating.", self.friendly_name
-                )
-                self.create_domain(client)
-            elif "already exists" in str(e) or "must be unique" in str(e):
-                raise ValidationError("This subdomain is already used in Telnyx!")
-            else:
+            if getattr(e, 'status_code', None) != 404:
                 raise
+            logger.warning("Telnyx domain %s not found, creating.", self.friendly_name)
+            return self.create_domain(client)
+        try:
+            self._set_app_subdomain(client)
+        except Exception as e:
+            if "already exists" in str(e) or "must be unique" in str(e):
+                raise ValidationError("This subdomain is already used in Telnyx!") from e
+            raise ValidationError(format_connect_response(e)) from e
+        debug(self, "Domain {} updated".format(self.friendly_name))
 
     def write(self, vals):
         if 'sid' in vals:

@@ -45,7 +45,8 @@ def redact_telnyx_debug_payload(payload):
                 char for char in str(key).lower() if char.isalnum()
             )
             if normalized_key in ('recordingurl', 'digits', 'dtmf', 'pin', 'phonepin',
-                                   'base64result', 'base64messagehistory',
+                                   'base64result', 'base64messagehistory', 'messagehistory', 'messages',
+                                   'speechresult', 'unstablespeechresult',
                                    'sipheaderxrtccallid', 'sipheaderxrtcsessid', 'sipheaderxconnectvoice',
                                    'deepfakeresult', 'deepfakescore', 'deepfakeconsistency', 'deepfakeerror'):
                 redacted[key] = REDACTED

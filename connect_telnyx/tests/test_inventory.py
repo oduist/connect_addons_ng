@@ -118,6 +118,8 @@ class TestTelnyxInventory(TelnyxTestCommon):
             with self.assertRaises(UserError):
                 self.number.update_telnyx_number(Mock())
             with self.assertRaises(UserError):
+                self.env['connect.telnyx.outgoing_callerid'].sudo().sync()
+            with self.assertRaises(UserError):
                 self.settings.get_telnyx_client()
             self.config.set_param('database.is_neutralized', 'True')
             with self.assertRaises(UserError):
@@ -226,6 +228,17 @@ class TestTelnyxInventory(TelnyxTestCommon):
             callers.with_context(telnyx_reviewed_numbers=reviewed).sync()
         self.assertFalse(stale.exists())
         self.assertEqual(set(callers.search([]).mapped('number')), {phone for sid, phone in reviewed})
+
+    def test_malformed_capabilities_preserve_current_profile(self):
+        self.remote['phone_numbers'][0]['messaging_profile_id'] = 'keep'
+        item = self.remote['phone_numbers/messaging'][0]
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):
+            for changes in ({'features': ['sms']}, {'eligible_messaging_products': 'unknown'},
+                            {'eligible_messaging_products': [True]}):
+                self.remote['phone_numbers/messaging'] = [dict(item, **changes)]
+                row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+                self.assertEqual(row['messaging'], 'unknown')
+                self.assertEqual(row['next_profile'], 'keep')
 
     def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):

@@ -620,11 +620,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         with patch.object(
                 Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
-            wizard.action_call()
+            wizard.with_context(default_parent_sid='unrelated').action_call()
         channel = self.env['connect.channel'].search([
             ('sid', '=', 'v3:test-ai-call')])
         self.assertEqual(len(channel), 1)
         self.assertEqual(channel.called, '+15550008888')
+        self.assertFalse(channel.parent_sid)
+        self.assertEqual(channel.telnyx_origin_company_id, self.env.company)
+        self.assertFalse(wizard.exists())
 
     def test_contact_tool_is_allowlisted(self):
         partner = self.env['res.partner'].create({
@@ -1099,6 +1102,38 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 # Company creation must run with every installed accounting extension loaded.
 @tagged('post_install', '-at_install')
 class TestTelnyxAICompany(TelnyxAssistantCommon):
+
+    def test_ai_call_validates_contact_and_receipt(self):
+        partner = self.env['res.partner'].create({
+            'name': 'Customer', 'mobile': '+12025550138', 'email': 'private@example.test'})
+        caller = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550009999', 'friendly_name': 'Test caller'})
+        wizard = self.env['connect.telnyx.ai_call_wizard'].create({
+            'assistant': self.assistant.id, 'caller_id': caller.id,
+            'partner': partner.id, 'to_number': '+12025550137'})
+        office = self.env['res.company'].create({'name': 'Other AI company'})
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            for number in ('+12025550137', '123x'):
+                wizard.to_number = number
+                with self.assertRaises(ValidationError):
+                    wizard.action_call()
+            wizard.to_number = partner.mobile
+            partner.company_id = office
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+            partner.company_id = False
+            with patch.object(type(self.assistant), '_messaging_profile') as profile:
+                profile.return_value.company_id = office
+                with self.assertRaisesRegex(ValidationError, 'profile company'):
+                    wizard.action_call()
+            request.assert_not_called()
+            for receipt in ({}, {'data': None}, {'id': 42}, {'id': 'wrong', 'To': '+12025550137'},
+                            {'errors': ['rejected'], 'data': {'CallSid': 'wrong'}}):
+                request.return_value = receipt
+                with self.assertRaisesRegex(ValidationError, 'not confirmed'):
+                    wizard.action_call()
+            self.assertEqual(request.call_count, 5)
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'wrong')]))
 
     def test_standalone_recordings_keep_their_own_access_rules(self):
         agent = self._create_web_phone_user('ai_standalone_owner')

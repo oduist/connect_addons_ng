@@ -363,6 +363,21 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual([op[1] for op in self.writes],
                          [self.path, 'messages/whatsapp', self.path + '/message', self.path])
 
+    def test_lost_reply_blocks_resend_after_admin_takeover(self):
+        employee = self._chat_employee('handover_receipt')
+        assignment = self._assign(employee).with_user(employee)
+        chat = assignment.read_assistant_chat()
+        taken = assignment.set_assistant_chat_mode(chat['revision'], 'mine')
+        self.provider['messages/whatsapp'] = {}
+        self.assertEqual(assignment.reply_assistant_chat(taken['revision'], 'Hello'),
+                         {'status': 'unconfirmed'})
+        assignment.set_assistant_chat_mode(taken['revision'], 'ai')
+        admin = self.take()
+        self.assertEqual(self.profile.read_assistant_chat(admin['id'])['receipt'], 'check')
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(admin['id'], admin['revision'], 'Hello')
+        self.assertEqual(sum(path == 'messages/whatsapp' for _, path, _ in self.writes), 1)
+
     def test_employee_rcs_reply_uses_the_bound_agent_without_profile_access(self):
         employee = self._chat_employee('take_rcs')
         assignment = self._assign(employee, 'conversation-b').with_user(employee)

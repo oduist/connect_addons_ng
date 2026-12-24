@@ -12,6 +12,7 @@ from telnyx.lib.webhook_verification import (
 )
 
 from ..models.ai_briefing import MESSAGE_EVENTS
+from ..models.ai_results import IDENTIFIER
 from ..models.queue_agent import SIGNED_DOMAIN
 from ..models.utils import payment_form
 from ..models.whatsapp_routing import REJECT as WHATSAPP_REJECT
@@ -25,8 +26,13 @@ class ConnectTelnyxController(Controller):
 
     @staticmethod
     def _texml_response(content):
-        return request.env[
+        xml = request.env[
             'connect.settings'].sudo().telnyx_apply_system_voice(content)
+        return request.make_response(str(xml or ''), headers=[
+            ('Content-Type', 'application/xml; charset=utf-8'),
+            ('X-Content-Type-Options', 'nosniff'),
+            ('Cache-Control', 'no-store'),
+        ])
 
     @staticmethod
     def signed_body():
@@ -88,7 +94,15 @@ class ConnectTelnyxController(Controller):
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        params = request.httprequest.form.to_dict()
+        form = request.httprequest.form
+        if (not form.get('CallSid') or any(len(form.getlist(key)) > 1 for key in
+                ('CallSid', 'ParentCallSid', 'CallStatus', 'CallDuration', 'ConversationId'))):
+            return ''
+        params = form.to_dict()
+        duration = params.get('CallDuration')
+        if duration and (len(duration) > 10 or not duration.isascii()
+                         or not duration.isdigit() or int(duration) >= 2 ** 31):
+            return ''
         if 'DeepfakeResult' in params or 'DeepfakeError' in params:
             return ''
         if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
@@ -169,18 +183,19 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response('<Response><Hangup/></Response>')
         return self._texml_response(
-            request.env['connect.channel']._telnyx_transfer_result(channel_id, kw))
+            request.env['connect.channel']._telnyx_transfer_result(
+                channel_id, request.httprequest.form.to_dict()))
 
     @route('/telnyx/webhook/flow/<string:step>', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False, save_session=False)
     def flow_step(self, step, **kw):
         req = request.httprequest
         if req.mimetype != 'application/x-www-form-urlencoded' or not self.check_signature():
-            return '<Response><Hangup/></Response>'
+            return self._texml_response('<Response><Hangup/></Response>')
         # Inspect the signed MultiDict before the default first-value projection.
         repeated = {name for name, values in req.form.lists() if len(values) != 1}
         if repeated - {'Status', 'Base64Result', 'Base64MessageHistory'}:
-            return '<Response><Hangup/></Response>'
+            return self._texml_response('<Response><Hangup/></Response>')
         form = req.form.to_dict()
         form.pop('Base64MessageHistory', None)
         if repeated.intersection({'Status', 'Base64Result'}):
@@ -194,16 +209,21 @@ class ConnectTelnyxController(Controller):
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         callflow = self._domain_model('connect.telnyx.callflow')
-        res = callflow.gather_action(flow_id, kw)
+        req = request.httprequest
+        form = req.form.to_dict()
+        # Only the menu cursor is part of the generated action URL.
+        form.update(attempt=req.args.get('attempt', '1'), silence=req.args.get('silence'))
+        res = callflow.gather_action(flow_id, form)
         return self._texml_response(res)
 
     @route('/telnyx/webhook/callflow/<int:flow_id>/salesperson_action', methods=['POST'],
            type='http', auth='public', csrf=False, readonly=False)
     def salesperson_action_webhook(self, flow_id, **kw):
         if not self.check_signature():
-            return '<Response><Hangup/></Response>'
+            return self._texml_response('<Response><Hangup/></Response>')
         callflow = self._domain_model('connect.telnyx.callflow')
-        return self._texml_response(callflow._on_salesperson_call_action(flow_id, kw))
+        return self._texml_response(callflow._on_salesperson_call_action(
+            flow_id, request.httprequest.form.to_dict()))
 
     @route('/telnyx/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def vm_recording_status_webhook(self, **kw):
@@ -216,24 +236,29 @@ class ConnectTelnyxController(Controller):
 
     @route('/telnyx/webhook/<string:model_name>/call_action/<int:record_id>', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def call_action_edit_webhook(self, model_name, record_id, **kw):
-        if not self.check_signature():
-            return '<Response><Hangup/></Response>'
+        if (model_name not in ('connect.user', 'connect.telnyx.callflow',
+                               'connect.telnyx.queue', 'connect.telnyx.ring_group')
+                or not self.check_signature()):
+            return self._texml_response('<Response><Hangup/></Response>')
+        model = self._domain_model(model_name)
+        form = request.httprequest.form.to_dict()
+        if model_name == 'connect.telnyx.callflow' and not model.sudo().browse(record_id).exists():
+            return self._texml_response('<Response><Hangup/></Response>')
         if model_name in ('connect.telnyx.queue', 'connect.telnyx.ring_group'):
             # Only the routing cursor is in the callback URL. The signed
             # form carries the identities and result of the Dial attempt.
-            kw = dict(request.httprequest.form, step=request.httprequest.args.get('step'))
-        model = self._domain_model(model_name)
+            form['step'] = request.httprequest.args.get('step')
         # connect.user is a shared ledger model, so its Telnyx call-action
         # method carries the telnyx_ prefix (connect_twilio owns the
         # unprefixed name).
         if model_name == 'connect.user':
-            form = dict(request.httprequest.form, attempt_id=request.httprequest.args.get('attempt_id'))
+            form['attempt_id'] = request.httprequest.args.get('attempt_id')
             res = model.telnyx_on_call_action(record_id, form)
             parent = self._domain_model('connect.channel')._caption_parent(form)
             if parent and (parent.telnyx_caption_data or {}).get('operator') == record_id:
                 res = parent._stop_captions(res)
         else:
-            res = model.on_call_action(record_id, kw)
+            res = model.on_call_action(record_id, form)
         return self._texml_response(res)
 
     @route('/telnyx/webhook/captions/<string:kind>/<string:reference>', methods=['POST'],
@@ -266,9 +291,9 @@ class ConnectTelnyxController(Controller):
     @route('/telnyx/webhook/callaction', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def call_action_webhook(self, **kw):
         if not self.check_signature():
-            return '<Response><Hangup/></Response>'
+            return self._texml_response('<Response><Hangup/></Response>')
         call = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = call.telnyx_on_call_action(kw)
+        res = call.telnyx_on_call_action(request.httprequest.form.to_dict())
         return self._texml_response(res)
 
     @route('/telnyx/webhook/texml/<int:texml_id>', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -277,10 +302,10 @@ class ConnectTelnyxController(Controller):
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         texml = self._domain_model('connect.telnyx.texml')
-        app = texml.browse(texml_id)
-        if app.sudo().code_type == 'model_method' and app.sudo().method == 'route_call':
-            kw = request.httprequest.form.to_dict()
-        res = app.render(kw)
+        app = texml.browse(texml_id).exists()
+        if not app:
+            return self._texml_response('<Response><Hangup/></Response>')
+        res = app.render(request.httprequest.form.to_dict())
         return self._texml_response(res)
 
     @route('/telnyx/webhook/number_order', methods=['POST'], type='http',
@@ -299,11 +324,11 @@ class ConnectTelnyxController(Controller):
             return 'Invalid Telnyx request!'
         try:
             event = json.loads(request.httprequest.get_data() or b'{}')
-        except ValueError:
+        except (ValueError, RecursionError):
             logger.error('Cannot parse Telnyx message webhook body!')
             return ''
         data = event.get('data') if isinstance(event, dict) else None
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or not isinstance(data.get('payload'), dict):
             return ''
         if self._domain_model('connect.telnyx.sms.consent')._receive(data):
             return ''
@@ -321,9 +346,31 @@ class ConnectTelnyxController(Controller):
             return None
         try:
             value = json.loads(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return None
         return value if isinstance(value, dict) else None
+
+    def _ai_event_body(self):
+        """Validate both v2 envelopes and legacy flat insight events."""
+        event = self._ai_json_body()
+        if event is None:
+            return None
+        data = event.get('data', {})
+        if not isinstance(data, dict):
+            return None
+        for part in (event, data, event.get('payload', {}), data.get('payload', {})):
+            if not isinstance(part, dict):
+                return None
+            for key in ('call_control_id', 'telnyx_end_user_target', 'telnyx_conversation_id',
+                        'conversation_id', 'assistant_id'):
+                if part.get(key) is not None and not isinstance(part[key], str):
+                    return None
+            if part.get('conversation_id') and not IDENTIFIER.fullmatch(part['conversation_id']):
+                return None
+            for key in ('results', 'insights'):
+                if part.get(key) is not None and not isinstance(part[key], list):
+                    return None
+        return event
 
     @route('/telnyx/webhook/assistant/<int:assistant_id>/history', methods=['POST'],
            type='http', auth='public', csrf=False, readonly=False)
@@ -345,7 +392,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return request.make_json_response(
                 {'error': 'invalid_signature'}, status=403)
-        event = self._ai_json_body()
+        event = self._ai_event_body()
         if event is None:
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
@@ -474,7 +521,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return request.make_json_response(
                 {'error': 'invalid_signature'}, status=403)
-        payload = self._ai_json_body()
+        payload = self._ai_event_body()
         if payload is None:
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
