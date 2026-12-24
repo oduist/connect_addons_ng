@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {PhoneLines, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
+import {PhoneLines, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
@@ -17,7 +17,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false, respondToSupervision,
 })
@@ -310,9 +310,75 @@ test('device errors are reported and release the chooser without redialing', asy
 function component(path, name, globals = {}) {
     const source = readFileSync(new URL('../static/src/components/' + path + '.js', import.meta.url), 'utf8')
     return runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\n' + name, {
-        Component: class {}, _t: text => text, ...globals,
+        Component: class {}, _t: text => text, isDialNumber, ...globals,
     })
 }
+
+test('a browser callback can dial a second line without consulting, transferring or hosting', async () => {
+    global.document = {getElementById: id => ({id})}
+    const p = phone()
+    p.props.token_data.hostConference = true
+    const line = p.lines.attach({
+        id: 'root', direction: 'inbound', telnyxIDs: {telnyxCallControlId: 'v3:root'},
+        options: {customHeaders: [{name: 'X-autoAnswer', value: 'yes'}]},
+    })
+    p.lines.select(line)
+    Object.assign(line, {accepted: true, held: true})
+    Object.assign(p.state, {showSecondDial: true, secondNumber: '102', isHeld: true, inCall: true})
+    p._showLines()
+    assert.equal(p.state.canForward, false)
+    p._confirmConference()
+    const dialed = []
+    p.makeCall = ({phone}) => dialed.push(phone)
+    await p._dialSecond()
+    assert.deepEqual(dialed, ['102'])
+    line.headers.delete('autoAnswer')
+    p._showLines()
+    assert.equal(p.state.canForward, true)
+})
+
+function tabHandlers(p) {
+    const start = component('phone/phone/tab_controls', 'startPhoneTabs', {
+        URL, location: {href: 'https://example.test'}, clearInterval,
+        PhoneTabs: class {
+            constructor(scope, handler) { this.handler = handler }
+            start() {}
+        },
+    })
+    return start(p).handler
+}
+
+test('remote dial preserves long extensions but rejects oversized international numbers', async () => {
+    const p = phone()
+    const handler = tabHandlers(p)
+    const dialed = [], errors = []
+    p.state.health.status = 'ready'
+    p.peers.command = (command, number) => handler.control(command, number, 'peer')
+    p.makeCall = ({phone}) => dialed.push(phone)
+    p.notifyError = message => errors.push(message)
+    p.orm = {call: async (model, method, [digits]) => digits}
+    for (const digits of ['8'.repeat(16), '8'.repeat(18)]) {
+        await p.prepareCall({phone: digits})
+        await p.prepareCall({phone: '+' + digits})
+        await handler.control('dial', '+' + digits, 'peer')
+    }
+    assert.deepEqual(dialed, ['8'.repeat(16), '8'.repeat(18)])
+    assert.equal(errors.length, 2)
+})
+
+test('peer clears the normalized number when the audio tab ends a call', () => {
+    const p = phone()
+    p._health = () => {}
+    p.phoneInput = {el: {value: '02079460001'}}
+    p.state.phoneNumber = '02079460001'
+    p.state.normalized = '+442079460001'
+    const handler = tabHandlers(p)
+    handler.received({line: {id: 'call'}, status: 'ready'}, false)
+    handler.received({line: null, status: 'ready'}, false)
+    assert.equal(p.phoneInput.el.value, '')
+    assert.equal(p.state.phoneNumber, '')
+    assert.equal(p.state.normalized, '')
+})
 
 test('replacing a waiting caller invalidates the snapshot used by remote switch', () => {
     let key = 0
@@ -1081,6 +1147,8 @@ test('voice preview ignores superseded samples and refuses invalid speeds before
 test('Contacts and second lines use the resolved extension or international destination', async () => {
     const Contacts = component('phone/contacts/contacts', 'Contacts')
     for (const [number, expected] of [
+        ['8'.repeat(16), '8'.repeat(16)],
+        ['8'.repeat(18), '8'.repeat(18)],
         ['12025550144', '12025550144'],
         ['12025550144', '+12025550144'],
         ['0012025550144', '0012025550144'],

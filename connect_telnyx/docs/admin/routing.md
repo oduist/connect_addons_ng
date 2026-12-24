@@ -287,3 +287,10 @@ winning phone is known, its missed-call notification can be delayed
 while Odoo waits for the final result.
 
 Choose a distinct name for each TeXML application. A copied call flow has independent menu choices and needs its own extension. A personal ring sequence keeps the recording policy that applied at the start of the call.
+
+## Changes during calls
+
+Change one employee at a time when disabling or replacing synchronized
+phones. Disabling a device preserves earlier attempts on live calls.
+Repeated routing events can recover the same fallback while the parent is
+active. A missed queue call leaves one note on the contact.

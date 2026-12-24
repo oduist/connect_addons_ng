@@ -91,6 +91,7 @@ class TestAccountChange(TelnyxTestCommon):
 
     def test_invalid_identity_stops_before_inventory(self):
         for result in ({'data': {'organization_id': 'new'}, 'errors': [{'detail': self.key}]},
+                       {'data': {'organization_id': 'new', 'errors': [{'code': 'refused'}]}},
                        {'data': {'organization_id': True}}, {'data': {'user_id': ' '}}):
             self.request.return_value = result
             with self.assertRaisesRegex(ValidationError, 'Cannot verify the new Telnyx account') as caught:

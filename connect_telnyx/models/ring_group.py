@@ -130,7 +130,20 @@ class RingGroup(models.Model):
             index += 1
         if replay:
             return hangup()
-        self._save_step(call, {'finished': True})
+        finished = {'finished': True}
+        if self.fallback_exten and 'previous' in step:
+            finished['fallback_event'] = self._fallback_event(request)
+        self._save_step(call, finished)
+        return self._fallback(request)
+
+    def _fallback_event(self, request):
+        return {
+            'parent': request.get('CallSid'), 'step': str(request.get('step', '')),
+            'status': request.get('DialCallStatus'), 'extension': self.fallback_exten.id,
+            'child': request.get('DialCallSid') or request.get('DialCallSidLegacy'),
+        }
+
+    def _fallback(self, request):
         if self.fallback_exten:
             path = self.env.context.get('telnyx_group_path', ())
             return self.fallback_exten.with_context(
@@ -146,7 +159,12 @@ class RingGroup(models.Model):
         group = self.sudo().browse(record_id).exists()
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         step = (call.telnyx_group_steps or {}).get(str(record_id))
-        if not group or not step or step.get('finished'):
+        if not group or not step:
+            return hangup()
+        if step.get('finished'):
+            if (step.get('fallback_event') == group._fallback_event(request) and dial_outcome(request)
+                    and not call._telnyx_dial_ended(request.get('CallSid'))):
+                return group._fallback(request)
             return hangup()
         key = str(request.get('step', ''))
         if key != str(step['index']) and ('previous' not in step or key != str(step['previous'])):

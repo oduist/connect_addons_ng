@@ -71,3 +71,7 @@ zero days and oldest first by default.
 For browser calls enable quotation listing and calling on a Website PIN
 employee assistant. Use a valid external caller ID. The email tool is
 available only with Phone and SMS sign-in.
+
+## Withdrawing permission
+
+Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.

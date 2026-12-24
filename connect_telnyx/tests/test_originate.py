@@ -2,7 +2,7 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
-from odoo import fields
+from odoo import api, fields, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -39,7 +39,14 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             captured['method'] = method
             captured['path'] = path
             captured.update(payload or {})
-            return {'sid': 'call-sid-test', 'status': 'queued'}
+            sid = 'call-sid-test'
+            if _self.env['connect.channel'].sudo().search_count([('sid', '=', sid)]):
+                sid += '-' + str(_self.env.cr.postrollback.data['telnyx_call'])
+            if captured.get('early'):
+                self.env['connect.call']._on_telnyx_call_status({
+                    'CallSid': sid, 'Direction': 'outbound-api', 'From': payload['From'],
+                    'To': payload['To'], 'CallStatus': 'initiated'})
+            return {'sid': sid, 'status': 'queued'}
 
         with patch.object(Settings, 'get_telnyx_client', autospec=True,
                           return_value=object()), patch.object(
@@ -47,6 +54,91 @@ class TestTelnyxOriginate(TelnyxTestCommon):
                               side_effect=api_response):
             self.env['connect.settings'].originate_call(
                 number, user=self.caller.user, **kwargs)
+
+    def test_early_status_and_recording_share_the_origin_leg(self):
+        self.settings.set_param('telnyx_fetch_call_prices', False)
+        captured = {'early': True}
+        self._originate(captured)
+        leg = self.env['connect.channel'].search([('sid', '=', 'call-sid-test')]).ensure_one()
+        self.assertEqual(leg.caller_pbx_user, self.caller)
+        self.assertEqual(leg.call.caller_user, self.caller.user)
+        self.assertEqual(leg.call.called, '+15559998888')
+        self.env['connect.call']._on_telnyx_call_status({
+            'CallSid': leg.sid, 'Direction': 'outbound-api', 'From': captured['From'],
+            'To': captured['To'], 'CallStatus': 'completed', 'CallDuration': '10'})
+        recordings = self.env['connect.recording']
+        with patch.object(type(recordings), '_queue_telnyx_archive'):
+            recordings._on_telnyx_recording_status({
+                'CallSid': leg.sid, 'RecordingSid': 'early-record', 'RecordingStatus': 'completed',
+                'RecordingDuration': '10'})
+        self.assertEqual(recordings.search([('sid', '=', 'early-record')]).channel, leg)
+
+    def test_concurrent_callback_wins_the_unique_sid_during_rpc(self):
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.service.model import retrying
+        from odoo.tools.misc import mute_logger
+
+        self.registry_enter_test_mode()
+        with self.registry.cursor() as callback_cr:
+            event = api.Environment(callback_cr, self.env.uid, {})
+            event['connect.call']._on_telnyx_call_status({
+                'CallSid': 'racing-leg', 'Direction': 'outbound-api', 'From': '+15550001234',
+                'To': self.caller._telnyx_credential_uri(self.caller.telnyx_client_username),
+                'CallStatus': 'initiated'})
+            callback_cr.commit()
+
+        model = type(self.env['connect.channel'])
+        search = model.search
+        attempts = []
+
+        def snapshot(channels, domain, *args, **kwargs):
+            # Test cursors share a transaction. Simulate only the stale
+            # initial read and exercise the real constraint and RPC retry.
+            if domain == [('sid', '=', 'racing-leg')]:
+                attempts.append(True)
+                if len(attempts) == 1:
+                    return channels.browse()
+            return search(channels, domain, *args, **kwargs)
+
+        with self.registry.cursor() as cr, patch.object(Settings, 'get_telnyx_client', return_value=object()), \
+                patch.object(Settings, '_telnyx_api_request', return_value={'sid': 'racing-leg'}) as submit, \
+                patch.object(model, 'search', snapshot), mute_logger('odoo.sql_db'):
+            env = api.Environment(cr, self.env.uid, {})
+            retrying(lambda: env['connect.settings'].originate_call(
+                '+15559998888', user=self.caller.user.with_env(env)), env)
+            self.assertGreaterEqual(len(attempts), 2)
+            submit.assert_called_once()
+            leg = env['connect.channel'].search([('sid', '=', 'racing-leg')]).ensure_one()
+            self.assertEqual(leg.call.caller_user, self.caller.user)
+            self.assertEqual(leg.call.called, '+15559998888')
+
+    def test_rpc_retry_preserves_accepted_call(self):
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.exceptions import ConcurrencyError
+        from odoo.service.model import retrying
+
+        self.registry_enter_test_mode()
+        with self.registry.cursor() as cr, patch.object(Settings, 'get_telnyx_client', return_value=object()), \
+                patch.object(Settings, '_telnyx_api_request', return_value={'sid': 'retry-leg'}) as submit:
+            env = api.Environment(cr, self.env.uid, {})
+            attempts = []
+
+            def call():
+                if len(attempts) == 1:
+                    attempts.append(True)
+                    raise ConcurrencyError('Intervening retry before submission')
+                env['connect.settings'].originate_call('+15559998888', user=self.caller.user.with_env(env))
+                attempts.append(True)
+                if len(attempts) == 1:
+                    raise ConcurrencyError('Retry after submission')
+
+            retrying(call, env)
+            self.assertEqual(len(attempts), 3)
+            submit.assert_called_once()
+            self.assertEqual(env['connect.channel'].search([('sid', '=', 'retry-leg')]).caller_user,
+                             self.caller.user)
 
     def test_payment_local_number_uses_payment_country(self):
         if 'payment.transaction' not in self.env:
@@ -65,6 +157,12 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         captured = {}
         self._originate(captured, number=tx.partner_phone, res_model=tx._name, res_id=tx.id)
         self.assertIn('+442079460001', str(captured))
+
+    def test_unsaved_applicant_never_dials_unformatted_local_number(self):
+        captured = {}
+        with self.assertRaisesRegex(ValidationError, 'Save the source record'):
+            self._originate(captured, number='0456998877', res_model='hr.applicant', res_id=False)
+        self.assertFalse(captured)
 
     def test_national_number_on_other_documents_uses_native_country_fallback(self):
         self.env.company.country_id = self.env.ref('base.be')
@@ -140,6 +238,27 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         colleague.telnyx_dnd_until = False
         self._originate(captured, number='8457')
         self.assertIn(colleague.telnyx_client_username, captured['Texml'])
+
+    def test_sip_click_to_call_rejects_employee_routes_needing_a_live_parent(self):
+        self.caller.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'test-internal'})
+        target = self._create_web_phone_user('telnyx_personal_target')
+        self._grant_group(target.user, 'connect.group_user')
+        self.env['connect.telnyx.mailbox'].create({'name': 'Office', 'owner_id': target.user.id})
+        for number, employee in [('8458', target), ('8459', self.caller)]:
+            self.env['connect.telnyx.exten'].create({'number': number, 'dst': f'connect.user,{employee.id}'})
+        target.write({
+            'telnyx_busy_action': 'voicemail', 'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        captured = {}
+        with self.assertRaisesRegex(ValidationError, 'Dial this employee'):
+            self._originate(captured, number='8458', telnyx_method='sip')
+        self.assertFalse(captured)
+        target.with_context(no_telnyx_create=True).write({
+            'telnyx_dnd_until': False, 'telnyx_sip_enabled': True, 'telnyx_sip_username': 'second-device',
+            'telnyx_ring_strategy': 'sequence'})
+        with self.assertRaisesRegex(ValidationError, 'Dial this employee'):
+            self._originate(captured, number='8458', telnyx_method='sip')
+        self.assertFalse(captured)
 
     def test_internal_sip_call_requires_the_callers_extension(self):
         self.caller.with_context(no_telnyx_create=True).write({

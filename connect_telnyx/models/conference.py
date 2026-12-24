@@ -106,8 +106,8 @@ class HostedConference(models.Model):
             member = parties.get(keys.get(key), {})
             status = member.get('status', 'absent' if key in keys else 'unconfirmed')
             rows.append({'key': key, 'suffix': suffix, 'status': status, 'muted': member.get('muted', False)})
-        unknown = sum(1 for sid, party in parties.items()
-                      if sid not in keys.values() and party['status'] != 'completed')
+        # Like mute and invite, require every provider SID to be accounted for.
+        unknown = len(set(parties) - set(keys.values()))
         return {'participants': rows, 'unidentified': unknown,
                 'canInvite': bool(source.called_pbx_user.telnyx_external_transfer and not unknown
                                   and len(guests) < GUESTS and not any(not g.get('sid') for g in guests))}

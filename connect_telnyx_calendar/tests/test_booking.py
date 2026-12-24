@@ -709,6 +709,37 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertEqual(row.state, 'booked')
 
+    def test_recovered_stop_before_newer_start(self):
+        provider = self._mock_sms()
+        row = self._sms_booking()
+        stop = row.sms_planned_at + timedelta(seconds=1)
+        provider.return_value = {
+            'data': [{'from': row.sms_sender, 'to': row.phone, 'messaging_profile_id': row.sms_profile,
+                      'created_at': stop.isoformat() + 'Z'}],
+            'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+        with patch.object(fields.Datetime, 'now', return_value=stop + timedelta(seconds=10)):
+            self._keyword('START', (stop + timedelta(seconds=3)).isoformat() + 'Z')
+            for _ in range(2):
+                self.env['connect.telnyx.sms.consent']._import_profile_blocks(
+                    self.env['connect.settings'], {'id': row.sms_profile})
+                self.assertEqual((row.sms_state, row.state), ('canceled', 'booked'))
+        self.assertFalse(self.Booking._claim_sms(self.start))
+        self.assertEqual([x.args[0] for x in provider.call_args_list], ['GET', 'GET'])
+
+    def test_readback_disables_reminders_before_submission(self):
+        provider = self._mock_sms()
+        row = self._sms_booking()
+        profiles = self.env['connect.telnyx.sms.profile']
+        profile = profiles.new({'profile_sid': row.sms_profile, 'enabled': False,
+                                'snapshot': {'attached': [{'number': row.sms_sender,
+                                                           'company': self.env.company.id}]}})
+        with patch.object(type(profiles), '_current', return_value=profile):
+            self.assertEqual(row._sms_check(row.sms_due), 'blocked')
+            profile.update({'enabled': True, 'snapshot': {'attached': []}})
+            self.assertFalse(self.Booking.sudo()._claim_sms(row.sms_due)[1])
+        self.assertEqual((row.sms_state, row.state), ('blocked', 'booked'))
+        provider.assert_not_called()
+
     def test_delayed_stop_withdraws_old_reminder_only(self):
         api = self._mock_sms()
         row = self._sms_booking()

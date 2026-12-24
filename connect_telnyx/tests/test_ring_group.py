@@ -126,7 +126,12 @@ class TestRingGroup(TelnyxTestCommon):
         result = self.action(0, 'no-answer')
         self.assertIn('Outside', result)
         self.assertNotIn('<Dial', result)
+        self.assertEqual(self.action(0, 'no-answer'), result)
+        self.assertIn('<Hangup', self.action(0, 'busy'))
+        self.assertIn('<Hangup', self.action(0, 'no-answer', DialCallSid='different'))
         self.assertIn('<Hangup', str(self.group.render(self.request)))
+        self.channel.status = 'completed'
+        self.assertIn('<Hangup', self.action(0, 'no-answer'))
 
     def test_invalid_settings(self):
         for vals in [{'timeout': 4}, {'fallback_exten': self.ext.id},

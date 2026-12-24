@@ -110,13 +110,17 @@ class QueueCall(models.Model):
                 if not call.telnyx_registration_due:
                     call.telnyx_registration_due = fields.Datetime.now() + timedelta(minutes=2)
                 return
-            if winner or call.answered_user:
-                if group_id:
-                    call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
-                elif offered:
-                    call.telnyx_queue_step = dict(step, registered=True)
-                else:
-                    call.telnyx_parallel_flow = 'registered'
+            if not winner and not call.answered_user:
+                # A failed parent can arrive before the first missed child.
+                # Keep its note and notify only new recipients on later events.
+                call.telnyx_registration_due = False
+                return call._telnyx_register_timeout(channel, params)
+            if group_id:
+                call.telnyx_group_steps = {**groups, group_id: dict(step, registered=True)}
+            elif offered:
+                call.telnyx_queue_step = dict(step, registered=True)
+            else:
+                call.telnyx_parallel_flow = 'registered'
         if call.telnyx_registration_due:
             call.telnyx_registration_due = False
         return super().register_call(channel, params)

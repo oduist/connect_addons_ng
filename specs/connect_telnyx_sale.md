@@ -144,3 +144,7 @@ The portal exposes withdrawal for the current owner and approved order during ov
 The approval form binds the displayed scope to the call, order and signed-in buyer. Withdrawal is independent of the current call. A transfer response with errors consumes the confirmation without reporting success.
 
 Revocation checks the original portal owner, approval and call binding independently of current phone matching. Disclosure still requires a unique match. Quotation timestamps use the employee context before conversion to dates.
+
+## Withdrawing permission
+
+Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.

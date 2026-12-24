@@ -5,6 +5,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from ..models.inventory import BINDING, reset_unreviewed_sync
+from ..models.reputation import INTERNAL
 from .common import TelnyxTestCommon
 
 
@@ -323,6 +324,27 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertEqual(manual.sid, 'new-owner')
             self.assertFalse(self.number.active)
             update.assert_called_once()
+
+    def test_reassigned_id_or_failed_number_row_keeps_assignments(self):
+        callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
+        caller = callers.create({'number': self.number.phone_number, 'sid': 'first',
+                                 'friendly_name': 'Saved', 'is_default': True})
+        caller.with_context(reputation_service=INTERNAL).write({'reputation_snapshot': '{"risk":"high"}'})
+        self.employee.telnyx_outgoing_callerid = caller
+        for item in ({'id': 'first', 'phone_number': '+12025550009'},
+                     {'id': 'replacement', 'phone_number': self.number.phone_number, 'errors': ['refused']}):
+            self.remote['phone_numbers'] = [item]
+            with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                    patch.object(type(self.numbers), 'update_telnyx_number') as update:
+                for action in (self.settings.telnyx_review_sync, self.numbers.sudo().sync, callers.sync):
+                    with self.assertRaises(UserError):
+                        action()
+                update.assert_not_called()
+            self.assertTrue(caller.exists() and caller.is_default)
+            self.assertEqual(caller.sid, 'first')
+            self.assertEqual(caller.number, self.number.phone_number)
+            self.assertEqual(caller.reputation_snapshot, '{"risk":"high"}')
+            self.assertEqual(self.employee.telnyx_outgoing_callerid, caller)
 
     def test_incomplete_or_changed_numbers_keep_routes_and_caller_ids(self):
         callers = self.env['connect.telnyx.outgoing_callerid'].sudo()

@@ -48,12 +48,17 @@ class Assistant(models.Model):
         number = self.booking_sms_sender
         settings = self.env['connect.settings'].sudo()
         profile = settings.get_param('telnyx_messaging_profile_id')
+        current = self.env['connect.telnyx.sms.profile']._current()
+        if current and current.snapshot and (not current.enabled or not any(
+                item['number'] == number.phone_number and item['company'] == self.booking_company.id
+                for item in current.snapshot.get('attached', []))):
+            return False
         if (not self.active or not self.booking_enabled or not number or not number.active
                 or number.is_ignored or number.released_at or number._release_pending()
                 or number.routing_company_id != self.booking_company
                 or not E164.fullmatch(number.phone_number or '') or not profile
                 or not settings.get_param('telnyx_verify_requests')
-                or self.env['connect.telnyx.sms.profile']._current()._blocked_automation()
+                or current._blocked_automation()
                 or number.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
                 or self.env['connect.telnyx.number'].sudo().search_count([
                     ('phone_number', '=', number.phone_number)], limit=2) != 1):

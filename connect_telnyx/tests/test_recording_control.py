@@ -248,6 +248,29 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             self.rpc.start_softphone_recording(self.payload)
         self.send.assert_not_called()
 
+    def test_outgoing_uuid_accepts_only_resolved_long_extensions(self):
+        actor = self.actor
+        self.call.caller_user = actor.user
+        self.parent.write({'caller_pbx_user': actor.id, 'caller_user': actor.user.id})
+        signed = self.parent.with_user(self.env.ref('connect.user_connect_webhook')).sudo().with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        extension = self.env['connect.telnyx.exten'].create({'number': '88442', 'dst': f'connect.user,{self.other.id}'})
+        for length in (16, 18):
+            digits = '8' * length
+            self.parent.telnyx_rtc_uuid = False
+            key = {'provider': 'telnyx', 'rtc_id': str(uuid4())}
+            params = {'From': actor._telnyx_credential_uri(actor.telnyx_client_username),
+                      'To': f'sip:{digits}@{actor.telnyx_domain.domain_name}', 'CallStatus': 'in-progress',
+                      'SipHeader_X-RTC-CALLID': key['rtc_id']}
+            signed._telnyx_capture_leg(params)
+            self.assertFalse(self.parent.telnyx_rtc_uuid)
+            extension.number = digits
+            signed._telnyx_capture_leg(dict(params, To=f'sip:+{digits}@{actor.telnyx_domain.domain_name}'))
+            self.assertFalse(self.parent.telnyx_rtc_uuid)
+            signed._telnyx_capture_leg(params)
+            self.assertEqual(self.parent.telnyx_rtc_uuid, key['rtc_id'])
+            self.assertTrue(self.rpc.get_softphone_recording_state(key)['supported'])
+
     def test_outgoing_uuid_requires_signed_browser_and_correct_employee(self):
         actor = self.actor
         self.call.caller_user = actor.user

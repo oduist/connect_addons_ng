@@ -41,6 +41,13 @@ class TestTelnyxCRMIntake(TransactionCase):
                                    'requested_date': '2027-01-21', 'next_step': 'Prepare quote'})
         return rec
 
+    def test_imported_local_number_uses_lead_country(self):
+        self.env.company.country_id = self.env.ref('base.fr')
+        self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877', 'mobile': '0456998876'})
+        for suffix in ('7', '6'):
+            self.assertEqual(self.lead.get_lead_by_number('+3245699887' + suffix), self.lead)
+            self.assertFalse(self.lead.get_lead_by_number('+3345699887' + suffix))
+
     def test_latest_visible_call_and_recording(self):
         older = self.call('first', self.lead)
         newer = self.call('second', self.lead)

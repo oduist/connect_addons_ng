@@ -125,6 +125,21 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
             self.user.unlink()
         self.assertEqual(deleted, ['old-credential'])
 
+    def test_batch_disable_rejected_before_first_revocation(self):
+        second = self._create_connect_user(
+            'telnyx_second', telnyx_domain=self.domain.id,
+            telnyx_sip_enabled=True, telnyx_client_enabled=False,
+            telnyx_sip_credential_sid='other-credential', telnyx_sip_username='other-username',
+            telnyx_sip_password='other-password')
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, 'get_telnyx_client') as client:
+            with self.assertRaisesRegex(ValidationError, 'one employee'), self.env.cr.savepoint():
+                (self.user | second).write({'telnyx_sip_enabled': False})
+            client.assert_not_called()
+        self.assertTrue(self.user.telnyx_sip_enabled and second.telnyx_sip_enabled)
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+        self.assertEqual(second.telnyx_sip_credential_sid, 'other-credential')
+
     def test_disable_revokes_only_the_configured_phone(self):
         deleted = []
         self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)

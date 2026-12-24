@@ -195,6 +195,7 @@ class TelnyxRcsAgent(models.Model):
 
         try:
             receipt = sdk_receipt(message, 'RCS', self.agent_id, recipient, profile_id)
+            self.env['connect.message']._check_new_receipt(message.id)
         except ValidationError:
             if raise_on_error:
                 raise
@@ -219,11 +220,11 @@ class TelnyxRcsAgent(models.Model):
         if res_model and res_id:
             chatter_message = Markup("<div class='d-flex flex-row'>"
                                      "<p class='px-1'>{}</p></div>").format(body or '')
-            self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
+            self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message, receipt=msg)
         return msg
 
     @api.private
-    def chatter_post(self, res_model, res_id, author, body):
+    def chatter_post(self, res_model, res_id, author, body, *, receipt=None):
         try:
             mt_note = self.env.ref('mail.mt_note').id
             obj = self.env[res_model].browse(res_id)
@@ -234,15 +235,8 @@ class TelnyxRcsAgent(models.Model):
                     message_type='RCS',
                     author_id=author,
                 )
-                self.env['mail.notification'].with_context({}).sudo().create([{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': self.agent_id,
-                    'notification_type': 'RCS',
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }])
+                if receipt:
+                    receipt._track_chat_notification(chatter)
                 self.env['connect.settings'].connect_reload_view(res_model)
         except Exception as e:
             logger.warning('Failed to post RCS chatter message on %s,%s: %s', res_model, res_id, e)

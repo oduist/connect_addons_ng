@@ -325,6 +325,15 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.assertFalse(second.sid)
         self.assertEqual(self.sessions.search([('sid', '=', 'v3:guest')]), self.guest)
 
+    def test_number_removal_must_keep_cleanup_reference(self):
+        self.guest.credential_id = 'pending'
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            self.number.unlink()
+        self.assertEqual(self.guest.credential_id, 'pending')
+        self.guest.credential_id = False
+        self.number.unlink()
+        self.assertFalse(self.guest.exists())
+
     def test_website_removal_must_keep_cleanup_reference(self):
         other = self.env['website'].create({'name': 'Temporary site'})
         guest = self.guest.copy({'ticket': 'temporary', 'website_id': other.id, 'credential_id': 'pending'})

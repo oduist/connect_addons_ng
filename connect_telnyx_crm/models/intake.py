@@ -32,6 +32,19 @@ class Lead(models.Model):
     telnyx_intake_callback = fields.Char('Callback', **FOLLOWUP)
     telnyx_intake_booking = fields.Char('Appointment', **FOLLOWUP)
 
+    @api.depends('phone', 'mobile', 'country_id', 'partner_id.country_id')
+    def _get_phone_normalized(self):
+        super()._get_phone_normalized()
+        if self.env['connect.settings'].sudo().get_param('disable_phone_format'):
+            return
+        for lead in self:
+            country = lead.country_id or lead.partner_id.country_id
+            if country:
+                # Never reinterpret an invalid local number in the company's country.
+                for name in ('phone', 'mobile'):
+                    if lead[name] and not lead[name].startswith('+'):
+                        lead[name + '_normalized'] = lead._phone_format(fname=name, country=country)
+
     def _inverse_phone(self):
         # A caller can match the mobile of a contact with a different main phone.
         if self.env.context.get('telnyx_voice_upsert') is not VOICE_UPSERT:

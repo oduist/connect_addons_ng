@@ -230,6 +230,34 @@ class TestTelnyxAgenda(TelnyxTestCommon):
                     api.assert_called_once()
                     self.assertFalse(channels.search([('caller_user', '=', self.user.id)]))
 
+    def test_callback_request_keeps_call_when_provider_matches_contact(self):
+        settings = self._callback_settings()
+        self.employee.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'agenda-sip'})
+        source = self.env['connect.call'].create({
+            'direction': 'incoming', 'caller': self.number, 'called': '+12025550195',
+            'status': 'completed', 'routing_company_id': self.env.company.id, 'telnyx_logged': True})
+        request, _ = self.env['connect.telnyx.callback']._assign_callback(
+            source, self.employee, 'Queue callback', 'Please call back', False)
+        activity = request._phone_activities()
+
+        def plan():
+            return next(item for item in self.agenda.telnyx_agenda()['rows'] if item['id'] == activity.id)
+
+        revision = plan()['revision']
+        with patch.object(type(settings), '_telnyx_api_request', return_value={'sid': 'queue-agenda'}):
+            self.agenda.telnyx_agenda_call(activity.id, revision, 'sip')
+        channel = self.env['connect.channel'].search([('sid', '=', 'queue-agenda')])
+        call = self.env['connect.call'].create({
+            'direction': 'outgoing', 'caller_user': self.user.id, 'called': self.number,
+            'status': 'completed', 'partner': self.contact.id})
+        channel.call = call
+        call._assign_originate_origin()
+        self.assertEqual(plan()['call']['id'], call.id)
+        with self.assertRaisesRegex(UserError, 'already linked'):
+            self.agenda.telnyx_log_call(self.number, 'outgoing', 'completed', 4, 'duplicate',
+                                        activity_id=activity.id, revision=revision)
+
     def test_callback_pins_origin_and_activity_on_channel(self):
         settings = self._callback_settings()
         plan = self.plan()

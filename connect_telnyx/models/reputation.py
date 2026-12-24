@@ -9,6 +9,8 @@ import phonenumbers
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .utils import has_errors
+
 
 ADMIN = 'connect.group_admin'
 INTERNAL = object()
@@ -58,14 +60,14 @@ def instant(value):
 def risk_report(response, phone):
     rows = response.get('data') if isinstance(response, dict) else None
     meta = response.get('meta') if isinstance(response, dict) else None
-    if (not isinstance(rows, list) or not isinstance(meta, dict) or len(rows) > 1
+    if (has_errors(response) or not isinstance(rows, list) or not isinstance(meta, dict) or len(rows) > 1
             or type(meta.get('total_results')) is not int or meta['total_results'] != len(rows)
             or meta.get('page_number') != 1 or meta.get('total_pages') not in ((1,) if rows else (0, 1))):
         raise UserError(INVALID)
     if not rows:
         return {'risk': 'missing'}
     row = rows[0]
-    if not isinstance(row, dict) or row.get('phone_number') != phone:
+    if has_errors(row) or row.get('phone_number') != phone:
         raise UserError(INVALID)
     if row.get('ownership_status') != 'verified':
         return {'risk': 'ownership'}
@@ -73,7 +75,7 @@ def risk_report(response, phone):
     data = row.get('reputation_data')
     if data is None:
         return {'risk': 'waiting', 'enterprise': enterprise}
-    if not isinstance(data, dict) or data.get('spam_risk') not in ('low', 'medium', 'high', None):
+    if has_errors(data) or data.get('spam_risk') not in ('low', 'medium', 'high', None):
         raise UserError(INVALID)
     label = data.get('spam_category')
     if label is not None and (not isinstance(label, str) or not label.isprintable() or len(label) > 160):
@@ -90,7 +92,7 @@ def risk_report(response, phone):
 
 
 def review_report(data, request_id, phone):
-    if (not isinstance(data, dict) or identifier(data.get('id')) != request_id
+    if (has_errors(data) or identifier(data.get('id')) != request_id
             or not isinstance(data.get('status'), str) or data['status'] not in STAGES):
         raise UserError(INVALID)
     results = data.get('results')
@@ -205,7 +207,7 @@ class CallerReputation(models.Model):
                 reply = settings._telnyx_api_request('GET', path, timeout=9)
             except UserError:
                 raise UserError('Could not read this request. Check the enterprise and remediation ID.') from None
-            report['review'] = review_report(reply.get('data') if isinstance(reply, dict) else None,
+            report['review'] = review_report(reply.get('data') if not has_errors(reply) else None,
                                              request_id, self.number)
         report.pop('enterprise', None)
         report.update(key=self._reputation_key(), checked=fields.Datetime.to_string(fields.Datetime.now()))

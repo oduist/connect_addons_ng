@@ -2,7 +2,7 @@
 "use strict"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {contactNumber, microphoneConstraints, PhoneLines} from "./lines"
+import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
@@ -403,7 +403,7 @@ export class Phone extends Component {
         if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending ||
             this.state.forwardPending || this.state.switchPending || this.lines.other) return
         const sid = session.call.telnyxIDs?.telnyxCallControlId
-        if (!sid || !session.incoming || !phoneNumber) {
+        if (!sid || !session.incoming || session.callback || !phoneNumber) {
             this.notifyError(_t("Select an employee extension during an incoming call."))
             return
         }
@@ -473,6 +473,10 @@ export class Phone extends Component {
             }
         }
         const digits = String(props.phone).replace(/[().\s-]/g, "")
+        if (/^\+\d{16,}$/.test(digits)) {
+            this.notifyError(_t("Check the international number."))
+            return
+        }
         if (/^[0-9]{9,}$/.test(digits)) {
             const {phoneNumber, country} = this.state
             this.choosingDevice = true
@@ -486,7 +490,7 @@ export class Phone extends Component {
         this.state.isDisplayLastState = this.state.isDisplay
         if (!this.peers.owner) {
             const number = String(props.phone).replace(/[().\s-]/g, "")
-            if (!/^\+?\d{1,15}$/.test(number)) {
+            if (!isDialNumber(number)) {
                 this.notification.add(_t("Use the tab with audio for service codes."), {type: "info"})
             } else if (!["ready", "practice"].includes(this.state.health.status) || !this.peers.command("dial", number)) {
                 this.notification.add(_t("Wait for the other phone window to connect."), {type: "warning"})
@@ -844,7 +848,7 @@ export class Phone extends Component {
             recording: second.capture?.state === "on",
         } : null
         this.state.hasConsultation = Boolean(second && this.consultation)
-        this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
+        this.state.canForward = Boolean(this.session?.accepted && this.session.incoming && !this.session.callback &&
                                         this.session.sid && !isCoachInvite(this.session) && !second)
     }
 
@@ -946,7 +950,7 @@ export class Phone extends Component {
 
     _confirmConference() {
         const first = this.session
-        if (!this.props.token_data.hostConference || !first?.incoming || !first.sid ||
+        if (!this.props.token_data.hostConference || !first?.incoming || first.callback || !first.sid ||
             first.ended || this.practice || this.lines.other || this.state.switchPending) return
         this.dialog.add(ConfirmationDialog, {
             title: _t("Start conference"),
@@ -989,7 +993,7 @@ export class Phone extends Component {
         const query = this.state.secondNumber
         const current = () => this.state.showSecondDial && query === this.state.secondNumber
         const phone = String(number || query).replace(/[() -]/g, '')
-        if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,15})$/.test(phone) || this.lines.other) {
+        if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,18})$/.test(phone) || this.lines.other) {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
         }
@@ -997,7 +1001,7 @@ export class Phone extends Component {
             if (!current()) return
             const first = this.session
             let code = false
-            if (first?.incoming && first.sid) {
+            if (first?.incoming && !first.callback && first.sid) {
                 try {
                     code = await this.orm.call('connect.channel', 'telnyx_prepare_consultation',
                         [{channel_sid: first.sid, number: phone}])

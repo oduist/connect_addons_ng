@@ -365,6 +365,37 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
                     ('sms_uuid', '=', 'retry:%s' % row.id)]).unlink()
 
+    def test_chat_receipts_keep_one_owner_and_track_the_customer(self):
+        signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        self.template.write({'telnyx_id': 'approved-id', 'waba_id': self.wa.waba_id, 'status': 'APPROVED'})
+
+        def send(channel):
+            if channel == 'RCS':
+                self._composer('rcs', body='Review', sms_fallback=False).action_send_rcs()
+            else:
+                composer = self._composer('whatsapp', template_id=self.template.id)
+                composer._onchange_template()
+                composer.action_send_whatsapp()
+
+        for channel, submit in [('WhatsApp', self.sdk.messages.whatsapp), ('RCS', self.sdk.messages.rcs.send)]:
+            for status, expected in [('delivered', 'sent'), ('delivery_failed', 'exception')]:
+                sid = channel + '-' + status
+                submit.return_value.data = SimpleNamespace(id=sid, errors=[])
+                send(channel)
+                receipt = self.messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
+                with self.assertRaises(UserError):
+                    receipt.copy()
+                with self.assertRaises(UserError), self.env.cr.savepoint():
+                    send(channel)
+                self.assertEqual(self.messages.sudo().search([('message_sid', '=', sid)]), receipt)
+                notification = receipt.telnyx_tracker_id.mail_notification_id
+                self.assertEqual(notification.res_partner_id, self.contact)
+                self.assertEqual(notification.sms_number, self.contact.phone)
+                signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+                    'id': sid, 'type': channel, 'to': [{'phone_number': self.contact.phone, 'status': status}]}}})
+                self.assertEqual(notification.notification_status, expected)
+
     def test_single_sms_tracks_recipient_and_final_delivery(self):
         signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
             telnyx_signed_domain=SIGNED_DOMAIN)
@@ -432,6 +463,30 @@ class TestTelnyxComposers(TelnyxTestCommon):
             'name': 'Collection', 'subject': 'Pickup', 'mailing_type': 'sms',
             'body_plaintext': 'Pickup today', 'sms_force_send': False,
             'mailing_model_id': self.env.ref('base.model_res_partner').id})
+
+    def _process_marketing_cron(self, scheduled):
+        mailing = self._marketing_campaign()
+        mailing.write({'state': 'in_queue', 'user_id': self.employee.id,
+                       'schedule_date': '2020-01-01 12:00:00' if scheduled else False,
+                       'mailing_domain': repr([('id', '=', self.contact.id)])})
+        cron = self.env.ref('mass_mailing.ir_cron_mass_mailing_queue')
+        self.sdk.messages.send.return_value = SimpleNamespace(data=SimpleNamespace(
+            id='cron-receipt', errors=[], media=[]))
+        with patch.object(type(cron), '_commit_progress', create=True):
+            mailing.with_user(cron.user_id)._process_mass_mailing_queue()
+        row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
+        self.assertEqual(row.create_uid, cron.user_id)
+        self.assertEqual(row.telnyx_route['sender_user'], self.employee.id)
+        row.send()
+        self.sdk.messages.send.assert_called_once()
+        self.assertEqual(self.sdk.messages.send.call_args.kwargs['to'], self.contact.phone)
+        self.assertEqual(self.messages.search([('message_sid', '=', 'cron-receipt')]).sender_user, self.employee)
+
+    def test_marketing_queue_owner(self):
+        self._process_marketing_cron(False)
+
+    def test_marketing_scheduled_owner(self):
+        self._process_marketing_cron(True)
 
     def test_odoo_blacklist_updated_after_queueing(self):
         mailing = self._marketing_campaign()

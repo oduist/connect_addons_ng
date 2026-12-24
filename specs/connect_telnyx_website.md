@@ -91,3 +91,7 @@ Reject conflicting connection and invitation responses. Recheck the terminal sta
 Credential cleanup checks the issuing installation and original connection. Never carry cleanup permission across installation changes.
 
 Guest call SIDs are unique. A website with pending guest credentials cannot be deleted. Verified key rotation updates their installation binding within the same account. Cleanup still verifies connection, name, expiry and SIP user.
+
+## Removing a number
+
+Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.

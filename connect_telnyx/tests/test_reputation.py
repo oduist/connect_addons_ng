@@ -115,6 +115,16 @@ class TestTelnyxReputation(TelnyxTestCommon):
             self.caller.action_read_reputation()
         self.api.assert_not_called()
 
+    def test_failed_empty_risk_page_preserves_last_report(self):
+        self.caller.action_read_reputation()
+        saved = self.caller.reputation_snapshot
+        self.reply = {'data': [], 'errors': ['failed'],
+                      'meta': {'page_number': 1, 'total_results': 0, 'total_pages': 0}}
+        with self.assertRaises(UserError):
+            self.caller.action_read_reputation()
+        self.assertEqual(self.caller.reputation_snapshot, saved)
+        self.assertEqual(self.caller.reputation_risk, 'high')
+
     def test_malformed_or_ambiguous_evidence_is_rejected(self):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.caller.reputation_request = 'not-a-uuid'

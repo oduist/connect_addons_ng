@@ -118,6 +118,14 @@ class TestTelnyxStock(OrderCase):
         self.assertIn('delivery_status', self.assistant._effective_instructions())
         self.assertNotIn('availability', self.lookup())
 
+    def test_withdraw_while_delivery_setting_is_off(self):
+        self._consent(self.order)
+        self.assistant.share_delivery_status = False
+        self.assertEqual(self.own._voice_panel(), {'state': 'approved', 'delivery': True})
+        self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')
+        self.assistant.share_delivery_status = True
+        self.assertFalse(self.check()['ok'])
+
     def test_change_in_disclosure_scope_requires_new_consent(self):
         self.assertEqual(self.approve(), 'approved')
         self.assistant.share_delivery_status = True
