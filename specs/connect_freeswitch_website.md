@@ -13,7 +13,7 @@
 ## Overview
 
 Website snippets showing the working-schedule state of FreeSWITCH phone
-numbers to site visitors (issue #57, ADR-037). The module is the only place
+numbers to site visitors (issue #57, ADR-153). The module is the only place
 in the product with a `website` dependency: core `connect` owns the schedule
 engine, `connect_freeswitch` owns the routing, this module only renders.
 

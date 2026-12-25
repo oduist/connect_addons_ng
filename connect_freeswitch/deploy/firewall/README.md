@@ -5,16 +5,14 @@ FreeSWITCH SIP brute-force protection service paired with the
 for the architecture and `specs/decisions/015-firewall-token-controllers.md`
 for the current auth model.
 
-## Build
+## Local build
 
-```
-docker build --platform linux/amd64 \
-    --provenance=false --sbom=false \
-    -t oduist/freeswitch-firewall:2.1.1 \
-    -t oduist/freeswitch-firewall:latest \
-    .
-docker push oduist/freeswitch-firewall:2.1.1
-docker push oduist/freeswitch-firewall:latest
+Build a candidate from this directory. Follow [release instructions](../AGENTS.md)
+when publishing a main-branch release.
+
+```sh
+docker build --platform linux/amd64 --provenance=false --sbom=false \
+    -t oduist/freeswitch-firewall:local .
 ```
 
 ## Tests
@@ -36,9 +34,10 @@ pytest tests/
 | `AGENT_TOKEN` | **Required.** Shared secret. Must match `connect.settings.firewall_service_token` in Odoo. Used as `Authorization: Bearer …` in both directions (this service → Odoo and Odoo → `/firewall/sync` on this service). The service exits at boot if unset. |
 | `FS_ESL_HOST` | FreeSWITCH ESL host (default `127.0.0.1`). |
 | `FS_ESL_PORT` | FreeSWITCH ESL port (default `8021`). |
-| `FS_ESL_PASSWORD` | FreeSWITCH ESL password (default `ClueCon`). |
-| `DASHBOARD_USER` | Basic auth user for the dashboard / `/firewall/sync` endpoint. |
-| `DASHBOARD_PASSWORD` | Plaintext password (or set `DASHBOARD_PASSWORD_HASH` later). |
+| `FS_ESL_PASSWORD` | Use the same runtime ESL password as FreeSWITCH. |
+| `HTTP_BIND_HOST`, `HTTP_BIND_PORT` | Explicitly bind to `127.0.0.1` and `8081` behind the host TLS proxy, including on older images. |
+| `DASHBOARD_USER` | Basic auth user for the dashboard. |
+| `DASHBOARD_PASSWORD` | Set a dedicated dashboard password at deployment time. |
 
 The container must run with `--network host --cap-add NET_ADMIN` so it
 can manage `iptables`/`ipset` on the host kernel.

@@ -13,7 +13,7 @@
 ## Overview
 
 `connect_memory_sale` is a **domain module** on top of `connect_memory`
-(ADR-043): it feeds sales and finance activity into the same outbox/inbox
+(ADR-156): it feeds sales and finance activity into the same outbox/inbox
 contract. It captures sale-order lifecycle, posted invoices/refunds, customer
 payments, and an hourly per-customer payment-behavior digest. Like the base
 module, **capture never breaks the host operation** — every path snapshots

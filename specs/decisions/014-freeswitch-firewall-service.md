@@ -92,7 +92,7 @@ The service has no permission to create or modify whitelist/blacklist records �
 
 ### IPv4 only, single instance, in-memory state
 
-- **IPv4 only.** No public IPv6 in the current installation; if added later, a parallel `ip6tables` chain and `family inet6` ipsets can be layered in without changing the model. *(Superseded by ADR-037: IPv6 landed exactly this way in service 1.2.0.)*
+- **IPv4 only.** No public IPv6 in the current installation; if added later, a parallel `ip6tables` chain and `family inet6` ipsets can be layered in without changing the model. *(Superseded by [ADR-151](151-firewall-ipv6-support.md): IPv6 landed exactly this way in service 1.2.0.)*
 - **Single instance.** One FreeSWITCH = one firewall service. No `agent_id` keys in the data model.
 - **No SQLite.** Bans live in the kernel ipset (which survives container restart — only host reboot wipes them). The dashboard event stream is an in-memory ring buffer (lost on service restart; full history is in Odoo). Pending outbound events to Odoo are an in-memory queue with retry (some loss possible if Odoo is unreachable while the service restarts; the kernel-level bans are unaffected). If this proves insufficient in production, a SQLite outbox is a v2 addition.
 
@@ -147,13 +147,13 @@ already authenticated the reverse direction. All other decisions in
 this ADR (six ipset tables, challenge window, kernel UA filter,
 declarative sync semantics, IPv4 single-instance, in-memory state,
 Lit dashboard, everything-in-`connect_freeswitch`) remain in force,
-except "IPv4 only": ADR-037 added a parallel `family inet6` set of
+except "IPv4 only": [ADR-151](151-firewall-ipv6-support.md) added a parallel `family inet6` set of
 tables and an `ip6tables` chain in service 1.2.0.
 
 ## References
 
 - `.context/firewall_service_plan.md` — implementation plan derived from this ADR.
 - `.context/attachments/UPq7uy/pasted_text_2026-05-20_15-30-58.txt` — Asterisk-side reference agent (boot installation of the 6-table scheme).
-- ADR-004 `freeswitch-xml-rpc.md` — Odoo↔FreeSWITCH XML-RPC channel used by other features.
+- [ADR-004](004-freeswitch-xml-rpc.md) `freeswitch-xml-rpc.md` — Odoo↔FreeSWITCH XML-RPC channel used by other features.
 - ADR-008 `freeswitch-gateway-acl.md` — static ACL precedent at the SIP layer.
 - ADR-015 `firewall-token-controllers.md` — the replacement control plane.

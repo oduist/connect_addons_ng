@@ -45,17 +45,17 @@ profile only when present (empty string otherwise). A fresh env therefore serves
 a valid `sofia.conf`, and the `external` profile starts and accepts
 registrations without any gateway, DID, or firewall record.
 
-This does **not** revert ADR-028: the post-commit deferral of
+This does **not** revert [ADR-028](028-freeswitch-first-gateway-profile-start.md): the post-commit deferral of
 `_reload_sofia_profile()` / `_reload_acl()` is still required so that a
 newly-created gateway is committed (and thus visible to the separate xml_curl
 cursor) before FreeSWITCH re-fetches the profile. ADR-047 only removes the
-"empty config when zero gateways" failure mode; ADR-028 continues to govern the
+"empty config when zero gateways" failure mode; [ADR-028](028-freeswitch-first-gateway-profile-start.md) continues to govern the
 reload timing and the `start`-vs-`restart` status check.
 
 ## Alternatives considered
 
 - **Auto-start `external` from static config at FreeSWITCH boot.** Rejected for
-  the same reason as in ADR-028: the profile config is intentionally dynamic
+  the same reason as in [ADR-028](028-freeswitch-first-gateway-profile-start.md): the profile config is intentionally dynamic
   (served from Odoo) and booting it statically races Odoo availability and
   duplicates the xml_curl-driven model.
 
@@ -75,15 +75,13 @@ reload timing and the `start`-vs-`restart` status check.
 
 ## Cross-branch backport
 
-Per `AGENTS.md` versioning rules the same fix ports to `18.0` with the aligned
-tail version (Python source stays byte-identical). The `18.0` branch still
-carries the gate and needs the port.
+On each target series, verify that the external profile starts without gateways.
 
 ## History
 
 Originally proposed as PR #137 (branch `19.0-sofia-external-profile`, numbered
-ADR-034 at the time). That PR went stale: the `034` number was taken by
-ADR-034 "colocated module tests", and its regression test lived in the
+034 at the time). That PR went stale: the `034` number was taken by
+[ADR-145](145-colocated-module-tests.md) "colocated module tests", and its regression test lived in the
 now-removed `tests_suite` gitlink. This ADR supersedes that numbering; the fix
 was rebuilt on top of `19.0` with the test colocated in
 `connect_freeswitch/tests/`.

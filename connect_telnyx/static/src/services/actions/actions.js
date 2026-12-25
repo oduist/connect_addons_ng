@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-// Odoo 15 variant (ADR-062): the wowl bus_service with typed subscribe()
+// Odoo 15 variant (ADR-172): the wowl bus_service with typed subscribe()
 // is 17+. On 15 the longpolling bus is a legacy AbstractService, so this
 // bridge subscribes on the legacy side and reaches the wowl notification
 // and action services through the root env (owl.Component.env, set by

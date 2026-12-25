@@ -67,9 +67,9 @@ applies to call recording (ADR-005).
 Inside the FreeSWITCH container:
 
 ```bash
-fs_cli -x "module_exists mod_valet_parking"      # → true
-fs_cli -x "sofia status profile internal"        # PRESENCE-HOSTS present?
-fs_cli -x "valet_info default"                   # list occupied slots
+fs_cli -p "$FS_ESL_PASSWORD" -x "module_exists mod_valet_parking"      # → true
+fs_cli -p "$FS_ESL_PASSWORD" -x "sofia status profile external"        # PRESENCE-HOSTS present?
+fs_cli -p "$FS_ESL_PASSWORD" -x "valet_info default"                   # list occupied slots
 ```
 
 End-to-end test:

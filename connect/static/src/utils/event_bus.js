@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-// Odoo 15 variant (ADR-062): owl 1.x has no EventTarget-based EventBus.
+// Odoo 15 variant (ADR-172): owl 1.x has no EventTarget-based EventBus.
 // This class provides the same addEventListener/trigger({detail}) API on
 // top of the native EventTarget, so the component code stays as close as
 // possible to the 19.0 branch.

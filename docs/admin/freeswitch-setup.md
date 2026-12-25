@@ -501,7 +501,7 @@ The expected registration gap after the Odoo save is a few seconds.
 1. Check the registration state — `State` must be `REGED`:
 
    ```
-   fs_cli -x "sofia status gateway mytrunk"
+   fs_cli -p "$FS_ESL_PASSWORD" -x "sofia status gateway mytrunk"
    ```
 
 2. Smoke test: one outbound call through the trunk and one inbound call
@@ -516,7 +516,7 @@ The expected registration gap after the Odoo save is a few seconds.
 - If the profile looks stuck, force the reload manually:
 
   ```
-  fs_cli -x "sofia profile external restart reloadxml"
+  fs_cli -p "$FS_ESL_PASSWORD" -x "sofia profile external restart reloadxml"
   ```
 
 ## Troubleshooting
@@ -527,7 +527,7 @@ If a SIP phone can make outgoing calls but does not ring for incoming calls:
 
 1. Check the registration contact address:
     ```bash
-    fs_cli -x "sofia status profile external reg"
+    fs_cli -p "$FS_ESL_PASSWORD" -x "sofia status profile external reg"
     ```
     The contact should show the phone's **public** IP, not a private IP (10.x, 172.16-31.x, 192.168.x).
 
@@ -535,7 +535,7 @@ If a SIP phone can make outgoing calls but does not ring for incoming calls:
 
 3. After upgrading the module, restart the sofia profile:
     ```bash
-    fs_cli -x "sofia profile external restart reloadxml"
+    fs_cli -p "$FS_ESL_PASSWORD" -x "sofia profile external restart reloadxml"
     ```
 
 ### Inbound call dropped with 404 (DID format mismatch)
@@ -570,10 +570,10 @@ not normalized and require the stored number to match the delivered digits.
 
 - Check the `ODOO_URL` environment variable
 - Verify Odoo is accessible from the FreeSWITCH container
-- Check FreeSWITCH logs: `docker exec -it freeswitch fs_cli -x "xml_curl debug_on"`
+- Check FreeSWITCH logs: `docker exec -it freeswitch sh -c 'fs_cli -p "$FS_ESL_PASSWORD" -x "xml_curl debug_on"'`
 
 ### Gateway registration failures
 
 - Verify gateway credentials in **Connect > FreeSWITCH > Configuration > SIP Gateways**
 - Check SIP trunk provider firewall rules
-- Review registration status: `docker exec -it freeswitch fs_cli -x "sofia status"`
+- Review registration status: `docker exec -it freeswitch sh -c 'fs_cli -p "$FS_ESL_PASSWORD" -x "sofia status"'`

@@ -88,7 +88,7 @@ call is only a short `completed` entry — remains open.
 `voice` was a free-form Char, so the assistant form showed the raw identifier
 an administrator had to copy from the Telnyx portal — for a cloned voice a
 bare UUID such as `Telnyx.Ultra.00a77add-…`. The account catalog and its
-filtered autocomplete already existed for System Voice (ADR-052), which is
+filtered autocomplete already existed for System Voice ([ADR-052](052-telnyx-system-voice.md)), which is
 why the assistant now reuses them instead of growing a second mechanism:
 
 1. The `telnyx_voice` widget takes the names of its filter fields as options,
@@ -104,7 +104,7 @@ why the assistant now reuses them instead of growing a second mechanism:
    selectors.
 3. `language_boost` becomes a Selection over the language list Telnyx
    documents for `voice_settings`. That list is a closed enum, unlike the
-   voice catalog whose drift is what ADR-052 rejected a Selection for. An
+   voice catalog whose drift is what [ADR-052](052-telnyx-system-voice.md) rejected a Selection for. An
    unknown remote value is dropped on read rather than failing the sync.
 4. Expressive mode is only offered while a `Telnyx.Ultra.*` voice is
    selected, and clears itself when the voice moves to another provider.

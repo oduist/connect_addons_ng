@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """connect.settings Vonage extension tests: client assembly, secret
-masking, webhook URLs, originate (ADR-036)."""
+masking, webhook URLs, originate (ADR-149)."""
 from unittest.mock import patch
 
 import jwt as pyjwt

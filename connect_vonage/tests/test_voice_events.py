@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Voice event mapping and channel/call machine tests (ADR-036)."""
+"""Voice event mapping and channel/call machine tests (ADR-149)."""
 from odoo.tests import tagged
 
 from .common import VonageTestCommon, make_channel_event

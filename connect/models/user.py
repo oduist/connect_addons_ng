@@ -82,10 +82,8 @@ class User(models.Model):
     def _get_language_selection(self):
         """BCP-47 languages for the user's TTS prompts.
 
-        Deliberate copy of the provider callflow lists (ADR-031/ADR-037):
-        the same list exists in connect_twilio, connect_telnyx and
-        connect_freeswitch callflow models. Providers never import this
-        one; keep all four lists in sync when editing.
+        Keep this list in sync with all provider callflows and core
+        connect.user (ADR-031 and ADR-037).
         """
         return [
             ('ca-ES', 'Catalan (Spain)'),

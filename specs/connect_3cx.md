@@ -14,11 +14,11 @@
 The `connect_3cx` module integrates an existing customer **3CX V20** PBX
 with the Connect ledger at two tiers:
 
-- **Phase 1 (ADR-034, PRO or AI edition)** — 3CX's server-side CRM
+- **Phase 1 ([ADR-034](decisions/034-connect-3cx-crm-template-integration.md), PRO or AI edition)** — 3CX's server-side CRM
   integration: the 3CX System Service executes an XML template on every
   external call, calling back into Odoo webhook controllers (lookup,
   journal at call end, contact creation).
-- **Phase 2 / deep tier (ADR-035, AI edition 8SC+ only, opt-in)** — a
+- **Phase 2 / deep tier ([ADR-035](decisions/035-connect-3cx-callcontrol-agent.md), AI edition 8SC+ only, opt-in)** — a
   sidecar agent (`oduist/3cx-agent`, `deploy/agent/`) holding the Call
   Control WebSocket for **live call events**, server-side click-to-call
   through Call Control makecall, and an XAPI poller that downloads
@@ -118,7 +118,7 @@ Methods:
 
 The module generates the API key in `post_init_hook` (`setup_threecx_api_key(env)`).
 
-Deep-tier fields (ADR-035): `threecx_agent_enabled`,
+Deep-tier fields ([ADR-035](decisions/035-connect-3cx-callcontrol-agent.md)): `threecx_agent_enabled`,
 `threecx_agent_url`, `threecx_client_id`, `threecx_client_secret` +
 masked `display_threecx_client_secret` (in `PROTECTED_FIELDS`),
 `threecx_recordings_enabled`, `threecx_originate_timeout`, status
@@ -216,7 +216,7 @@ Processing (under `connect.user_connect_webhook`):
 
 Creates a `res.partner` from `first_name`/`last_name`/`number`/`email`/
 `company` (token-gated `sudo()` — the webhook group has no partner ACL;
-blast radius documented in ADR-034) and returns the full contact JSON
+blast radius documented in [ADR-034](decisions/034-connect-3cx-crm-template-integration.md)) and returns the full contact JSON
 (single scenario, no fetch chain).
 
 ### Deep-tier routes (ADR-035)
@@ -286,7 +286,7 @@ dispatcher.
 
 No new models → no new ACLs. Webhook ledger writes run under the core
 webhook user/group; lookup and contact creation are token-gated
-`sudo()` (documented in ADR-034).
+`sudo()` (documented in [ADR-034](decisions/034-connect-3cx-crm-template-integration.md)).
 
 ## Menus
 
@@ -298,7 +298,7 @@ admin-only).
 ## Sidecar agent (`deploy/agent/`, `oduist/3cx-agent` — ADR-035)
 
 Python package `connect_3cx_agent` on the asterisk-agent skeleton
-(ADR-026): asyncio tasks + FastAPI, batched event outbox, config pull
+([ADR-026](decisions/026-asterisk-sidecar-agent.md)): asyncio tasks + FastAPI, batched event outbox, config pull
 with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
 
 - `tcx_api.py` — the process-wide 3CX token owner (client_credentials

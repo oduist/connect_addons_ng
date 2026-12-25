@@ -3,6 +3,11 @@
 Module-specific guidance. The repository-wide rules in the root `AGENTS.md`
 still apply.
 
+Read the [spec](../specs/connect_telnyx.md) and [Odoo 15 compatibility notes](../specs/decisions/172-15-series-branch-policy.md).
+Preserve the post-load capture of raw request bytes before form parsing.
+Exercise signed form and JSON requests and test the OWL 1 client with the
+legacy field registry.
+
 ## Debugging a call
 
 A Telnyx call leaves three independent trails: the Odoo ledger, the Odoo debug
@@ -22,7 +27,7 @@ print(call.status, call.duration, call.has_error, call.error_code,
       call.error_message, call.telnyx_ai_conversation_id)
 for record in env['connect.debug'].search(
         [('create_date', '>=', '2026-08-17 18:28:00')], order='id asc'):
-    print(record.id, record.create_date, record.message[:200])
+    print(record.id, record.create_date)
 ```
 
 A call that is short and unremarkable in the ledger is the usual sign that the
@@ -67,7 +72,7 @@ message list with a populated `error` means the assistant never spoke.
 
 **`GET /v2/ai/assistants/<sid>/versions`** — every published assistant
 version. When calls that used to work start failing, diff the current version
-against the last good one; the field that changed is the cause. Flattening
+against the last good one to identify candidate causes. Flattening
 both versions and comparing key by key is faster than reading the JSON.
 
 ### 3. Reproducing a synthesis failure without a call

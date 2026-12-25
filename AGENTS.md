@@ -1,408 +1,139 @@
-# AGENTS.md
+# Connect development guide
 
-Guidance for coding agents working in this repository. `CLAUDE.md` imports this file.
+**MAIN_BRANCH = `19.0`**
 
-## Project Overview
+**SUPPORTED_SERIES = `15.0`, `16.0`, `17.0`, `18.0`, `19.0`, `20.0`**
 
-Modular telephony integration platform for Odoo with a technology-agnostic core plus provider-specific extensions.
+The main branch is the development and release source. All supported series
+target feature parity. Some modules are still being ported. Read the
+[Odoo 15 compatibility notes](specs/decisions/172-15-series-branch-policy.md).
+Confirm installability and runtime support per module before relying on it.
 
-## Modules
+## Start with the working tree
 
-- **`connect`** — Technology-agnostic core: the shared call/message ledger (`connect.call`, `connect.channel`, `connect.recording`, `connect.message`), PBX people (`connect.user`), common settings, OpenAI transcription/summarization, partner integration. **Never imports provider-specific code and holds NO PBX-configuration models.**
-- **`connect_twilio`** — Twilio integration. Owns its PBX configuration: `connect.twilio.{exten,callflow,callflow_choice,number,outgoing_callerid,user_callflow,message_configuration,twiml,domain}`, WhatsApp, sms.composer, webhook handlers, Twilio Voice JS SDK phone widget. **Twilio** submenu under the Connect app (incl. Messages).
-- **`connect_freeswitch`** — FreeSWITCH integration. Owns `connect.freeswitch.{exten,callflow,callflow_choice,number,endpoint,outgoing_callerid}` plus gateways/routes/FIFO/parking/firewall, Verto WebRTC client, XML dialplan generation. **FreeSWITCH** submenu under the Connect app.
-- **`connect_freeswitch_website`** — website widgets for FreeSWITCH number working schedules (ADR-037): Phone Status and Phone Opening Hours snippets + public JSON endpoints under `/freeswitch/schedule/*`. The only module that may depend on `website`; not auto-installed. Core `connect` owns the schedule engine (`connect.schedule` on top of `resource.calendar`).
-- **`connect_asterisk`** — Asterisk integration for existing customer PBXs (FreePBX/Issabel/plain). Owns `connect.asterisk.{endpoint,number}`; AMI events arrive via a thin sidecar agent (`oduist/asterisk-agent`, `connect_asterisk/deploy/agent/`), click-to-call via AMI Originate through the agent, JsSIP web phone over WSS directly to Asterisk, config snippet generation (pjsip wizard, manager.conf). **Asterisk** submenu under the Connect app. See ADR-026.
-- **`connect_telnyx`** — Telnyx integration (TeXML-first, ADR-032). Owns `connect.telnyx.{exten,callflow,callflow_choice,number,outgoing_callerid,user_callflow,message_configuration,texml,domain}`; SIP domain = credential connection + TeXML app SIP subdomain, per-user telephony credentials, @telnyx/webrtc phone widget, SMS/WhatsApp/RCS via messaging profile (ADR-033: `connect.telnyx.{whatsapp_sender,whatsapp_template,rcs_agent}` + composers), Ed25519 webhook validation. **Telnyx** submenu under the Connect app.
-- **`connect_livekit`** — LiveKit integration (self-hosted realtime stack, ADR-036). Owns `connect.livekit.{room,trunk,number,outgoing_callerid,agent}`; three levels: video rooms with public guest links + Egress recording, SIP telephony via the livekit-sip bridge (BYO carrier trunk) with a browser web phone joining rooms by short-TTL JWT, and voice-AI agents served by the `oduist/livekit-agent` sidecar (LiveKit Agents, plugin cascade Deepgram/OpenAI/ElevenLabs). LiveKit webhooks (`/livekit/webhook`) verified with the JWT WebhookReceiver. **LiveKit** submenu under the Connect app; all models admin-only.
-- **`connect_infobip`** — Infobip integration (event-driven Calls API, NO TwiML analog — ADR-036). Owns `connect.infobip.{exten,number,outgoing_callerid,user_callflow,message_configuration,whatsapp_sender,whatsapp_template}`; voice = webhook events → REST actions (Dialog bridges, platform-side `connectTimeout`), per-user WebRTC identities (no per-user SIP), vendored infobip-rtc phone widget, SMS + WhatsApp, recordings downloaded into attachments. No IVR/callflows in v1. **Infobip** submenu under the Connect app.
-- **`connect_dograh`** — Dograh AI voice agents on FreeSWITCH (ADR-041). Owns `connect.dograh.agent`; depends on `connect` AND `connect_freeswitch`. Inbound: per-call dialplan posts Dograh's `/inbound/run` webhook and attaches mod_audio_fork (L16/16 kHz) to the returned media WebSocket; outbound: Dograh calls `/dograh/api/originate`. Ships a vendored freeswitch provider package for Dograh under `connect_dograh/deploy/` (overlay image `oduist/dograh-api`). **Dograh** submenu under the Connect app.
-- **`connect_bird`** — Bird.com (ex-MessageBird) integration. Owns `connect.bird.{number,message_template,message_configuration,webhook}`; SMS/WhatsApp send/receive via the Bird developer platform (`{region}.platform.bird.com/v1`, Bearer `bk_...` keys, raw httpx — the official SDK covers only email and is not used), template-first messaging (SMS + WhatsApp templates), voice-call ledger from `voice.*` events, click-to-call via two-leg callback originate (no web phone — Bird has no WebRTC SDK), recordings fetched by cron, delivery statuses polled until the platform ships `sms.*` webhook events. Single `/bird/webhook` endpoint with Standard-Webhooks signature. **Bird** submenu under the Connect app. See ADR-038.
-- **`connect_3cx`** — 3CX integration for existing customer 3CX V20 PBXs. Owns **no** PBX-configuration models. Phase 1 (ADR-034, PRO/AI editions): server-side CRM template — `/3cx/webhook/*` controllers (contact lookup at call arrival, call journaling at call end, contact creation) + a generated CRM template downloaded from the settings form; click-to-call opens the 3CX Web Client dial URL (`originate_call` returns an act_url; core `redial()` returns it through). Phase 2 / deep tier (ADR-035, AI 8SC+ only, opt-in, mock-validated): `oduist/3cx-agent` sidecar (`connect_3cx/deploy/agent/`) holding the Call Control WSS — live channel events via `connect.channel.on_threecx_participant_event`, originate through the agent (dial-URL fallback), XAPI recording download; ReportCall then merges into agent-created calls. No web phone (3CX exposes no third-party WebRTC/WSS) and no SMS. **3CX** submenu under the Connect app.
-- **`connect_elevenlabs`** — ElevenLabs Conversational-AI voice agents, as a **Twilio add-on** (ADR-046). Owns `connect.elevenlabs_{agent,agent_tool,agent_prompt,agent_template,agent_transfer,voice,file}` + `connect.agent_tool_params`; retargets the PBX `_inherit`s to `connect.twilio.{callflow,number,exten,outgoing_callerid}` and adds `is_published` to `connect.twilio.exten`; webhook-driven (conversation-initiation + HMAC post-call), agent calling over ElevenLabs native SIP ingress. **ElevenLabs** submenu under the Connect app. Depends `['connect','connect_twilio','calendar']`. Sub-modules: `connect_elevenlabs_helpdesk` (needs Enterprise `helpdesk`), `connect_elevenlabs_knowledge`, `connect_elevenlabs_sale`. See `specs/connect_elevenlabs.md`.
-- **`connect_memory`** — external AI memory base (ADR-043): `connect.memory.{outbox,inbox,mixin,backfill}` outbox/inbox pull contract + `mail.thread` correspondence capture + `res.partner` summary/backfill; provider-neutral (Hindsight/Cognee); Odoo emits events and never calls the engine; external sidecar in `deploy/`. **Memory** submenu under the Connect app. Depends on `connect`.
-- **`connect_memory_sale`** — domain module for memory events on `sale.order`/`account.move`/`account.partial.reconcile` + hourly payment-behavior digest (`connect.memory.sale.mixin`). Depends on `connect_memory`, `sale`, `account`.
-- **`connect_crm_twilio`** — auto-installed bridge (connect_crm + connect_twilio): message routing to CRM leads.
-- **`connect_hr`** — provider-agnostic HR bridge — links `connect.call` to `hr.employee` (by number, no auto-create); depends `connect` + `hr`.
-- **`connect_sale`** — provider-agnostic Sale bridge — links `connect.call` to `sale.order` (by partner, open orders); depends `connect` + `sale`.
-- **`connect_account`** — provider-agnostic Accounting bridge — links `connect.call` to `account.move` (by partner, open customer invoices only); depends `connect` + `account`.
-- **`connect_project`** — provider-agnostic Project bridge — links `connect.call` to `project.task`/`project.project` (by partner, open task first); depends `connect` + `project`.
-
-Dependencies: `connect_twilio`, `connect_freeswitch`, `connect_asterisk`, `connect_telnyx`, `connect_livekit`, `connect_infobip`, `connect_bird`, `connect_3cx` and `connect_dograh` all depend on `connect` but are independent of each other. `connect_elevenlabs` depends on `connect_twilio` (it is a Twilio add-on, ADR-046). `connect_crm`, `connect_hr`, `connect_sale`, `connect_account` and `connect_project` are likewise independent, provider-agnostic bridges that only depend on `connect` plus their respective host app. **Co-installation of several providers in one database is supported** (per-user `originate_provider` selects the click-to-call module, per-user `message_provider` selects the messaging module). `connect_memory` depends on `connect`; the domain module `connect_memory_sale` depends on `connect_memory` + `sale` + `account`.
+- Check the branch, base commit, `git status` and relevant staged and unstaged
+  changes. Preserve other people's work, including untracked files. Stage only
+  your changes. Avoid unrelated formatting, resets, force pushes and cleanup of
+  branches or worktrees owned by others.
+- Read the applicable nested `AGENTS.md` files, starting with the module.
+  Add a short local guide for each new module, including upgrade-only packages.
+  Check its `__manifest__.py` for dependencies, data order, assets and hooks.
+  Use [architecture](specs/architecture.md), the relevant `specs/<module>.md`
+  and [decisions](specs/decisions/) for design intent. Check current code and
+  tests for actual behavior. Flag discrepancies that affect the task.
+- Keep source and configuration comments in English. Translate non-English
+  comments in the code you change. Preserve upstream and generated files.
 
 ## Architecture
 
-Provider model separation (ADR-031): each telephony system lives in its own
-numbering plan and business logic. Extensions, numbers, call flows, caller IDs
-and endpoints are **independent per-provider models** — a FreeSWITCH extension
-has nothing to do with a Twilio extension. Provider modules still `_inherit`
-the shared ledger models (call/channel/user/settings) to add adapter
-fields/methods that normalize provider events into the common history.
-
-```
-Ledger:  _name = 'connect.call'              → shared, providers _inherit adapters
-Config:  _name = 'connect.<provider>.<noun>' → fully owned by the provider module
-```
-
-**Boundary rules:**
-- Core never imports `twilio` or references Twilio-specific concepts (SIDs, TwiML)
-- OpenAI transcription (Whisper transcript + GPT summary, model set by the `openai_summary_model` setting) lives in core — it's provider-agnostic
-- `connect.message` (ledger) stays in core; `send()` is a dispatcher like `originate_call()`: provider overrides check `_get_message_provider()` for their key and fall through to `super()` (per-user `connect.user.message_provider`). sms.composer UI and message menus live in the messaging provider modules
-- `connect.settings` is a single model; provider modules ship their own settings form view + menu, opened via the parametrized `connect.settings.open_settings_form(view_xmlid, name)`
-- `connect.settings.originate_call()` is a dispatcher: provider overrides check `_get_originate_provider(user)` for their key and fall through to `super()`
-- Special webhook user (`connect.user_connect_webhook`) is defined in core data, used by all integrations
-
-> **Deliberately duplicated code (no mixins — ADR-031).** The exten
-> dst-Reference mechanics and the caller-ID E.164/is_default logic exist
-> as full copies in connect_twilio, connect_freeswitch, connect_telnyx
-> AND connect_infobip; the BCP-47 language selection list is copied in
-> the connect_twilio, connect_freeswitch and connect_telnyx callflows
-> (connect_infobip has no IVR in v1) AND in core
-> `connect.user._get_language_selection()` (ADR-037). When you fix or
-> change one copy, apply the same change to the other modules in the
-> same commit.
-
-**Security groups:** `connect.group_user` (read), `connect.group_admin` (full CRUD), `connect.group_webhook` (webhook record creation)
-
-> **New models — confirm Connect User access first.** When you add a new model,
-> do **not** assume the `connect.group_user` access level. Stop and ask the user
-> what access (none / read / read+write / own-records-only via a record rule)
-> the **Connect User** group should have on it, then write the `ir.model.access`
-> rows (and any `ir.rule`) accordingly. `connect.group_admin` defaults to full
-> CRUD. Admin-only infrastructure/config models (e.g. `connect.settings`,
-> `connect.debug`, `connect.twilio.message_configuration`, the firewall
-> models) must grant the user group **no** access.
-
-## Key Files
-
-- `specs/architecture.md` — Authoritative design specification (boundaries, extension pattern, data flow)
-- `specs/connect_core.md` — Core module spec (models, fields, methods, security, views)
-- `specs/connect_twilio.md` — Twilio module spec (models, webhooks, controllers, frontend)
-- `specs/connect_asterisk.md` — Asterisk module spec (models, agent contract, controllers, frontend)
-- `specs/connect_telnyx.md` — Telnyx module spec (models, TeXML routing, controllers, frontend)
-- `specs/connect_livekit.md` — LiveKit module spec (rooms, SIP bridge, AI agents, sidecar worker)
-- `specs/connect_infobip.md` — Infobip module spec (models, event-driven voice, controllers, frontend)
-- `specs/connect_dograh.md` — Dograh module spec (models, dialplan flow, controllers, vendored Dograh provider package)
-- `specs/connect_freeswitch_website.md` — Website widgets module spec (snippets, public endpoints)
-- `specs/connect_bird.md` — Bird module spec (models, webhooks, controllers, wizards)
-- `specs/connect_3cx.md` — 3CX module spec (settings/user/channel extensions, webhook controllers, CRM template, sidecar agent)
-- `specs/connect_hr.md` — HR bridge module spec (models, security, views)
-- `specs/connect_sale.md` — Sale bridge module spec (models, security, views)
-- `specs/connect_account.md` — Accounting bridge module spec (models, security, views)
-- `specs/connect_project.md` — Project bridge module spec (models, security, views)
-- `specs/connect_memory.md` — Memory base module spec (outbox/inbox contract, capture, backfill, controllers, deploy sidecar)
-- `specs/connect_memory_sale.md` — Memory Sale domain module spec (sale/invoice/payment events, payment digest)
-- `docs/user/` and `docs/admin/` — Odoo 15 guides. The public [Fumadocs portal](https://connect.docs.oduist.com/) is maintained on `19.0`.
-
-## Version Compatibility
-
-**Python source is identical across series branches — this is an invariant, not
-a preference.** A module's `.py` files must be byte-for-byte the same on `17.0`,
-`18.0` and `19.0`. This is the whole point: it turns a backport into a
-near-empty diff (a clean cherry-pick instead of a manual merge), keeps review
-trivial (only non-Python assets change between branches), and stops the two
-series from silently drifting into two different products. Holding this
-invariant is worth far more than avoiding the occasional version check.
-
-Where Odoo genuinely behaves differently between versions, branch **inside the
-same file** on `release.version_info[0]` — never fork the file per series and
-never keep a series-specific copy of a `.py` file. Existing checks include, for
-example, Html field sanitize, the `Constraint` class, the `user_ids` attribute
-and `clear_cache`. On the `18.0` branch the `>= 19` arm is simply dead code
-that never runs; that is expected and acceptable noise — the price you pay to
-keep the file identical.
-
-If version branching in one file grows past a couple of spots and starts to
-dominate the real logic, do **not** relieve the pressure by forking the file.
-Concentrate all the version-specific code in one thin compat helper/adapter that
-branches internally, and have the business logic call it uniformly — the file
-stays identical across branches.
-
-**Only non-Python assets may differ between branches:** XML views, QWeb/HTML
-templates, and per-series `migrations/` entry points. Everything else — models,
-controllers, wizards, business logic, tests — stays identical across series.
-
-### Cross-branch versioning rules
-
-The same product ships on each Odoo branch; only the leading series prefix
-differs. Concretely:
-
-- **Python source is byte-identical across branches (see
-  [Version Compatibility](#version-compatibility) above).** A backport touches
-  only XML/HTML views and per-series `migrations/` entry points — never the
-  `.py` files, which must match the source branch exactly. Version-specific
-  behavior is handled by `release.version_info[0]` branching inside the shared
-  file, not by forking it. If a diff between the same module on `18.0` and
-  `19.0` shows differing `.py` files (beyond the manifest version string), treat
-  that as drift to be reconciled, not as normal state.
-- **Manifest versions are aligned across branches.** If a module is at
-  `19.0.1.8.13` on the `19.0` branch, the same module on the `18.0`
-  branch must be at `18.0.1.8.13` once the corresponding change is
-  ported. The tail (`1.8.13`) is the product version; the head (`19.0`,
-  `18.0`) only marks the target Odoo series.
-- **Each branch keeps only its own series migrations.** The `18.0` branch
-  carries `migrations/18.0.x.x.x/`, the `19.0` branch carries
-  `migrations/19.0.x.x.x/`. Do not leave migration folders for other
-  Odoo series sitting in a branch — they never run there and only
-  confuse readers.
-- **Backports use the same Python helpers.** When the change involves a
-  Python migration script, both branches should call the same module
-  function (e.g. `setup_firewall(env)`), with the per-series migration
-  folder acting purely as the entry point Odoo can match.
-- **Clean up the backport branch as soon as the PR is open.** After
-  `gh pr create` returns the backport PR URL, automatically:
-  1. `git worktree remove <path>` if a worktree was used for the port;
-  2. `git branch -D <port-branch>` to drop the local ref;
-  3. leave the remote branch in place — it backs the PR and GitHub
-     deletes it on merge (repo has "Automatically delete head branches"
-     enabled).
-  Do this without asking; treat it as part of the backport workflow.
-
-### Bump the manifest version at most once per session / feature branch
-
-A `__manifest__.py` `version` bump marks one logical release unit of the
-module — the same unit that ships as one PR — so bump it at most once per
-working session / feature branch, however many fix commits the branch holds.
-Extra bumps add noisy history, force a flatten before merge and have no
-functional effect: the development environment applies changes from the diff
-without a manifest change (Python → restart, schema/field change → upgrade,
-views/assets → hot-reload). Fold the bump into the first commit that changes
-module behavior or into one cleanup commit just before the PR, never a
-standalone "chore: bump version" commit. If the branch already carries a bump,
-keep working at that version.
-
-## Conventions
-
-- **Always write comments in English.** This applies to all source and
-  config files (Python, JS, XML, YAML, Dockerfiles, etc.). Do not leave
-  comments in any other language; translate existing
-  non-English comments to English when you touch the surrounding code.
-- Models follow `connect.<name>` naming (e.g., `connect.call`, `connect.recording`)
-- Protected settings fields (API keys, tokens) are masked with `****` for non-managers
-- Debug logging uses `connect.debug` model with daily cron cleanup
-- Twilio webhook routes are all under `/twilio/webhook/*` and validate `X-Twilio-Signature` when enabled
-- Asterisk webhook/API routes are under `/asterisk/webhook/*` and `/asterisk/api/*` and require `Authorization: Bearer <asterisk_agent_token>`
-- Telnyx webhook routes are all under `/telnyx/webhook/*` and validate the Ed25519 `telnyx-signature-ed25519` header when enabled
-- Infobip webhook routes are all under `/infobip/webhook/*` and require the shared `infobip_webhook_token` (`?token=` or Basic Auth password) when enabled — Infobip does not sign webhooks
-- Dograh control routes are all under `/dograh/api/*` and require `Authorization: Bearer <dograh_service_token>` (fail-closed; the same shared secret authenticates Odoo→Dograh inbound webhooks)
-- 3CX webhook routes are all under `/3cx/webhook/*` and require the `X-Connect-Api-Key: <threecx_api_key>` header (`Authorization: Bearer` also accepted); they are additionally gated on `threecx_enabled` (agent routes also on `threecx_agent_enabled`)
-- Bird events arrive on the single `/bird/webhook` route and validate the Standard-Webhooks signature (`webhook-id` / `webhook-timestamp` / `webhook-signature`, `whsec_` secret) when enabled
-- Frontend assets: Twilio phone widget in `connect_twilio/static/src/`, Verto client in `connect_freeswitch/static/src/`, JsSIP web phone in `connect_asterisk/static/src/`, Telnyx WebRTC phone in `connect_telnyx/static/src/`, LiveKit web phone in `connect_livekit/static/src/`, Infobip WebRTC phone in `connect_infobip/static/src/`
-- **Module Apps Store descriptions** (`<module>/static/description/index.html`)
-  follow the fixed Oduist house style. To write or regenerate one, use the
-  `writing-odoo-module-description` skill (`.claude/skills/`), which carries the
-  template and the code→features extraction procedure.
-
-## FreeSWITCH & Firewall Docker Images
-
-- FreeSWITCH image: `oduist/freeswitch` — Dockerfile: `connect_freeswitch/deploy/Dockerfile`, config: `connect_freeswitch/deploy/freeswitch/conf/`
-- Firewall image: `oduist/freeswitch-firewall` — Dockerfile: `connect_freeswitch/deploy/firewall/Dockerfile`, sources: `connect_freeswitch/deploy/firewall/src/`
-- Asterisk agent image: `oduist/asterisk-agent` — Dockerfile: `connect_asterisk/deploy/agent/Dockerfile`, sources: `connect_asterisk/deploy/agent/src/`. Same versioning policy: rebuilt only when a release changes files under `connect_asterisk/deploy/agent/`; tag = short `connect_asterisk` manifest version; build multi-arch (`linux/amd64,linux/arm64`) — the agent runs on customer hardware.
-- LiveKit agent image: `oduist/livekit-agent` — Dockerfile: `connect_livekit/deploy/agent/Dockerfile`, sources: `connect_livekit/deploy/agent/src/`. One image, two commands (`run` = LiveKit Agents worker, `upload-recordings` = egress uploader). Same versioning policy: rebuilt only when a release changes files under `connect_livekit/deploy/agent/`; tag = short `connect_livekit` manifest version; build multi-arch (`linux/amd64,linux/arm64`) — the worker runs on customer hardware. The LiveKit server/sip/egress images in `connect_livekit/deploy/docker-compose.yml` are pinned upstream `livekit/*` images.
-
-### Versioning policy
-
-The image tag is **decoupled** from both the upstream FreeSWITCH version and from the `connect_freeswitch` module version. Images are **not rebuilt on every manifest bump** — only when a release actually changes files under `connect_freeswitch/deploy/` (FreeSWITCH) or `connect_freeswitch/deploy/firewall/` (firewall service).
-
-As a result, the published image tags **lag behind** the module manifest version. That is expected. When a module release happens to coincide with a deploy-folder change, the new image tag will match the current short manifest version — and that match acts as a useful sync marker, not a contract.
-
-### Workflow when changing files under `connect_freeswitch/deploy/`
-
-1. Read the current version from `connect_freeswitch/__manifest__.py` (e.g. `19.0.1.10.4`).
-2. Strip the leading `19.0.` (Odoo series) prefix → short version (e.g. `1.10.4`).
-3. Build and push using that short version:
-   - FreeSWITCH (deploy folder changed):
-     ```
-     docker build --platform linux/amd64 --provenance=false --sbom=false \
-       -t oduist/freeswitch:<short> -t oduist/freeswitch:latest \
-       connect_freeswitch/deploy/
-     docker push oduist/freeswitch:<short> && docker push oduist/freeswitch:latest
-     ```
-   - Firewall (firewall folder changed):
-     ```
-     docker build --platform linux/amd64 --provenance=false --sbom=false \
-       -t oduist/freeswitch-firewall:<short> -t oduist/freeswitch-firewall:latest \
-       connect_freeswitch/deploy/firewall/
-     docker push oduist/freeswitch-firewall:<short> && docker push oduist/freeswitch-firewall:latest
-     ```
-4. The two images are independent — only rebuild the one whose source files actually changed in this release.
-
-### Deploying the `fs` and `firewall` services
-
-`connect_freeswitch` generates the two service credentials automatically on
-install and repairs missing values on upgrade (ADR-045). Do not invent new
-tokens in deployment files and do not rotate an existing token during a
-routine service update.
-
-Use this order:
-
-1. Install or upgrade `connect_freeswitch` before creating the services.
-2. Read the stored values from an Odoo shell under `sudo()`:
-
-   ```python
-   settings = env["connect.settings"].sudo()
-   print("FS_WEBHOOK_TOKEN=" + (settings.get_param("freeswitch_webhook_token") or ""))
-   print("AGENT_TOKEN=" + (settings.get_param("firewall_service_token") or ""))
-   ```
-
-   Treat that output as secret material: use it only for the immediately
-   following service changes, never quote it in the final response, commit it,
-   or write it into a repository file. If either value is empty, upgrade
-   `connect_freeswitch` and read it again instead of generating a parallel
-   value outside Odoo.
-3. Update an existing service in place instead of deleting and recreating it.
-   Read its current configuration first, add the new token to the complete
-   existing set of environment variables, and keep its image, host networking,
-   volumes, capabilities and unrelated variables.
-4. The `fs` service runs with host networking and receives at least
-   `ODOO_URL`, `FS_DOMAIN`, `FS_WEBHOOK_TOKEN`, and `FS_ESL_PASSWORD`. Do not
-   mount anything over `/usr/local/freeswitch/etc/freeswitch`; the bootstrap
-   config is owned by the image. Preserve the sounds and Traefik ACME volumes
-   where configured.
-5. The `firewall` service runs with host networking and the `NET_ADMIN`
-   capability, and receives `ODOO_URL`, the Odoo token as `AGENT_TOKEN`,
-   `FS_ESL_HOST=127.0.0.1`, and the same `FS_ESL_PASSWORD` as `fs`. Preserve
-   its cache volume and dashboard variables. Its HTTP listener stays on
-   `127.0.0.1:8081` behind the host-network TLS edge.
-6. Verify with `fs_cli` inside the `fs` container using the runtime ESL
-   password, then inspect both service logs. Confirm XML-RPC listens on
-   `127.0.0.1:8080`, ESL on `127.0.0.1:8021`, the firewall reports
-   `esl_connected`, and Odoo's **Check Status** succeeds through HTTPS.
-
-The FreeSWITCH bootstrap and the maintained upstream source patch are
-documented in `connect_freeswitch/deploy/freeswitch/README.md`.
-
-## Testing FreeSWITCH SIP Calls
-
-Run `fs_cli` commands directly inside the FreeSWITCH container — no external SIP client needed.
-
-```bash
-# Originate a test call (echo app mirrors audio back)
-fs_cli -x "originate sofia/internal/1000@localhost &echo"
-
-# Check SIP registration status
-fs_cli -x "sofia status profile internal"
-
-# Show active calls
-fs_cli -x "show calls"
-```
-
-Check the FreeSWITCH container logs after originating calls.
-
-## Decision Log (ADR)
-
-Architecture Decision Records are stored in `specs/decisions/`. Each file documents one decision: the problem, options considered, and chosen approach with rationale.
-
-**Format:** `NNN-short-title.md` (e.g. `001-freeswitch-log-levels.md`)
-
-**Workflow:** Every development session must start in plan mode. When the plan contains a decision worth recording (see below), it produces an ADR entry before implementation begins, so the context is captured while it's fresh.
-
-**Write an ADR only for decisions with architectural weight**, i.e. work a future reader could not reconstruct from the code and the commit message alone:
-
-- a new module or model, or a change to module boundaries and dependencies;
-- a change to an external contract — webhook routes, sidecar/agent protocol, payload shape, authentication;
-- a security or access-rights model decision;
-- a non-obvious trade-off between real alternatives, especially a deliberate duplication or a rejected option someone will otherwise "fix" later;
-- a data or migration decision that is hard to reverse.
-
-**Do not write an ADR** for a bug fix, a validation range or other guard, help/label wording, documentation-only work, test changes, dependency bumps, or a provider quirk discovered while debugging. Those belong in the commit message, the field help, and the user/admin docs.
-
-**Refining an existing decision amends its ADR** — add a short section to that file instead of allocating a new number. A new number means a new decision, not a new detail.
-
-## Documentation & Specs Maintenance
-
-When making code changes, **always** keep these in sync:
-
-1. **User documentation** (`docs/user/`) — Update if the change affects what users see or do (UI, workflows, features)
-2. **Admin documentation** (`docs/admin/`) — Update if the change affects installation, configuration, or infrastructure
-3. **Specifications** (`specs/`) — Update if the change affects models, fields, methods, security, controllers, or architecture
-
-If a code change adds, removes, or modifies a feature, the corresponding documentation and spec files must be updated in the same commit.
-
-# Testing
-
-## Architecture
-
-Tests live next to the module they cover, under `<module>/tests/`, and are
-committed in the main repository with the implementation they verify.
-
-```
-connect_addons_ng/
-├── connect/tests/test_*.py
-├── connect_twilio/tests/test_*.py
-├── connect_freeswitch/tests/test_*.py
-├── connect_asterisk/tests/test_*.py
-├── connect_crm/tests/test_*.py
-├── connect_telnyx/tests/
-├── connect_infobip/tests/test_*.py
-├── connect_bird/tests/test_*.py
-├── connect_dograh/tests/test_*.py
-├── connect_hr/tests/test_*.py
-├── connect_sale/tests/test_*.py
-├── connect_account/tests/test_*.py
-├── connect_project/tests/test_*.py
-├── connect_memory/tests/test_*.py
-├── connect_memory_sale/tests/test_*.py
-└── connect_helpdesk/tests/
-```
-
-Every populated test package has a plain `tests/__init__.py` with explicit
-imports for each `test_*.py` file:
-
-```python
-from . import test_call
-from . import test_settings
-```
-
-Helper modules such as `common.py` stay in the same `tests/` package and can be
-imported with normal relative imports (`from .common import BaseCase`).
-
-## Agent Behavior
-
-- When writing or changing tests, place them in the owning module's `tests/`
-  directory, not in a shared test repository.
-- Add every new `test_*.py` file to that module's `tests/__init__.py`.
-- Keep tests and implementation in the same feature branch and pull request.
-- Do not create test submodules, gitlinks, dynamic import loaders, or manual
-  test-copy steps.
-
-## Adding Tests to a Module
-
-When creating tests for a module that has no tests yet:
-
-1. Create `<module>/tests/__init__.py`.
-2. Add one or more `<module>/tests/test_*.py` files.
-3. Import each test module from `<module>/tests/__init__.py`.
-
-## Running Tests
-
-Run the tests in an Odoo environment where the module is installed: commit
-and push the branch first, update the environment from it, then run the
-tests of every module whose code or tests you changed.
-
-Tests run through Odoo's normal module test discovery, so the module must
-already be installed in the environment. If a module is not installed, install
-or upgrade it before testing.
-
-## Self-driven verification of changes
-
-When a change can realistically be checked in the UI, verify it yourself — do not delegate the check to the user.
-
-### Resetting the admin password
-
-Reset the admin password after creating a new environment. After reset: login `admin`, password `test`.
-
-### UI tests via agent-browser
-
-Use the `agent-browser` skill (available locally) for scenarios like "open a form / click / type / check result". Typical cycle:
-
-1. `agent-browser open <environment URL>`.
-2. Log in (`admin` / `test` after password reset).
-3. `agent-browser snapshot -i` → act via `@eN` refs. After any action that changes the page (navigation, submit, opening a dialog), take a **new snapshot** — refs become stale.
-4. For elements that do not appear in the a11y snapshot (Odoo autocomplete, jQuery UI popups), use `agent-browser eval --stdin` with a short JS query.
-5. `agent-browser screenshot /tmp/<name>.png` + read the file via `Read` to visually confirm the result.
-6. At the end — `agent-browser close`.
-
-### When a UI test does not apply
-
-Server-side / background changes with no visual effect — verify through an Odoo shell, the module tests, or HTTP requests to Odoo. Read module install/upgrade logs from the install or upgrade output; the environment's runtime log is for errors during request handling only.
+- `connect` owns the shared call, channel, recording and message ledgers, people,
+  common settings, schedules and transcription. Treat SID fields as opaque
+  identifiers. Keep provider SDKs, protocols and PBX configuration in providers.
+- Providers extend shared models with `_inherit` and own independent numbering
+  plans and routing models. Keep independent providers installable together.
+  Avoid unconditional provider requirements on shared records and assumptions
+  about load order. See [provider separation](specs/decisions/031-provider-model-separation.md).
+- For click-to-call and messaging, resolve the user's provider through
+  `connect.settings._get_originate_provider(user)` or `_get_message_provider()`.
+  Delegate other providers to `super()`. Preserve the single-provider fallback
+  and explicit selection when several providers are available.
+- Extension destination handling, E.164/default caller ID and BCP-47 prompt
+  lists are deliberately duplicated. Keep them provider-owned without shared
+  mixins. Search all modules for `_set_dst`, `_get_dst`, `_check_number`,
+  `_reset_default` or `_get_language_selection` as applicable. Fix and test
+  every affected copy in the same commit, preserving provider-specific behavior.
+- Put optional app dependencies in bridges. Use `connect_<provider>_<integration>`
+  for new provider bridges. Preserve upgrade-only packages, external IDs,
+  business records and third-party dependencies. Review existing installations before renaming or retiring a module.
+
+## Access and sensitive data
+
+- Choose access for new models autonomously from the intended workflows and
+  least privilege. Define ACLs and record rules, checking implied groups,
+  field restrictions, RPC methods and controllers. Admin normally gets full CRUD.
+  Keep infrastructure, secrets and administrative settings inaccessible to
+  ordinary users. Grant webhook, portal and public identities only required access.
+- Preserve existing ownership and company boundaries. When touching scoped data,
+  check allowed companies, linked records, searches and direct reads. Verify
+  actual module support before assuming a company field or a per-company setting.
+- Validate external requests using the provider's existing authentication contract
+  before side effects. Preserve raw payloads for signature checks where required.
+  Handle retries and out-of-order events. Use the webhook user for ledger writes
+  where appropriate. Keep `sudo()` narrowly scoped and explain why it is needed.
+- Protect actual settings fields with appropriate groups. A masked display field
+  alone does not restrict RPC access. Check `get_param()` and privileged callers.
+  Keep credentials, signed URLs, OTPs, PINs and customer data out of commits,
+  agent output, logs, screenshots and public docs. Use synthetic fixtures,
+  redact diagnostic payloads and pass secrets directly to their consumers.
+
+## Versions and ports
+
+- Base product branches on the main branch unless the task targets a specific
+  series. After each main-branch PR merges, automatically assess every other
+  supported series and open port PRs for applicable changes without waiting
+  for another request. Backport to older series and forward-port to newer
+  ones. Use the merged change as the baseline.
+- Check for existing ports and parallel work first. Skip changes already present
+  or specific to another series. For a missing module, record the pending change
+  for its separate port. Report skipped and blocked targets with reasons.
+  Preserve unrelated target-branch changes and test each port on its own series.
+- Preserve behavior, access controls and upgrade paths. Adapt Python, XML,
+  JavaScript, tests and APIs to each series as needed.
+- Bump each affected module's manifest version at most once per PR for behavior
+  changes. Check the base and existing branch bump first. Include the bump with
+  the change. Documentation and test-only edits need no bump.
+- Use the target Odoo series prefix and align product version tails for equivalent
+  releases. Keep only the target series' migration entry points and preserve its
+  history. Make data repairs safe to repeat and preserve user configuration.
+
+## Verification
+
+- Add regression coverage with the implementation. Test every changed module
+  and affected consumers, including auto-installed bridges. For shared dispatch,
+  test a single provider and multiple providers together. For access changes,
+  test allowed and denied paths with realistic users and applicable company scope.
+- Keep Odoo tests in the owning module's `tests/test_*.py` with explicit imports in
+  `tests/__init__.py`. Keep helpers beside them. Avoid test submodules, dynamic
+  loaders and copying tests between repositories.
+- For branch-based Odoo tests, commit and push the working branch, update the
+  isolated test environment to that commit, install or upgrade affected modules
+  and run their suites. Check install/upgrade output and actual executed test
+  counts. Zero discovered tests is not a pass. For schema, hook and migration
+  changes, exercise fresh installation and upgrade from the previous release.
+- Run any available frontend tests with their declared runner.
+  Run service tests in their own deploy directories with their declared
+  dependencies. For protocol changes verify both sides, including failures.
+- Verify visible workflows yourself with `agent-browser` when available.
+  Use shell, HTTP or service checks for background behavior. Distinguish mocked
+  checks from live results. Inspect relevant runtime logs after requests.
+- Paid resources are authorized for testing, including live calls, messages and
+  AI APIs. Use designated test accounts, controlled destinations and bounded
+  runs. Stop temporary resources you created when finished. Keep customer
+  traffic and production configuration outside test runs.
+
+## Documentation and decisions
+
+- Update affected user guides, admin guides and specs in the same commit as
+  the feature. Maintain `docs/user/` and `docs/admin/` in this series. Keep both
+  suitable for public release. The portal and shared catalog live on the main branch.
+- For Odoo Apps descriptions use the [module description skill](.claude/skills/writing-odoo-module-description/SKILL.md).
+- Record significant architectural decisions before implementation, including
+  new models or modules, dependency boundaries, external contracts, security
+  policy, non-obvious trade-offs and hard-to-reverse data changes. Amend an
+  existing decision when refining it. Routine fixes, documentation, tests,
+  dependency bumps and provider quirks belong in their usual files.
+- Use `specs/decisions/NNN-short-title.md`. Check the latest main branch and
+  working tree for a free number, link the full file in Markdown and recheck
+  before merge. Run `python3 tools/check_agent_guidance.py` after changing
+  instructions, module structure, prompt lists, tests or decisions.
+
+## Delivery
+
+- Keep local builds and tests separate from publication. Merge only when
+  requested. For changes to image inputs, publish the affected images only
+  from the merged main-branch revision as part of its release. Never publish
+  images or update `latest` from feature or port branches. Follow module notes
+  for tags, platforms and verification. Deployments to running systems and
+  public documentation or marketplace releases require an explicit release task.
+- Review the final diff and run `git diff --check`. Report changes, tests,
+  unverified behavior and any pending ports or release steps.

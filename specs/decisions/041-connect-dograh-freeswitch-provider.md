@@ -75,7 +75,7 @@ provider's `start_inbound_stream` returns
 `{"websocket_url": …, "workflow_run_id": …}`; Odoo renders a dialplan
 that answers, exports the run id into channel vars, attaches
 `uuid_audio_fork` (bidirectional raw L16 @ 16 kHz, `{"type":
-"killAudio"}` barge-in — mechanics proven by connect_pipecat/ADR-035)
+"killAudio"}` barge-in — mechanics proven by connect_pipecat/ADR-147)
 to that URL, optionally starts `record_session` via the existing
 recording webhook, and parks. The webhook round-trip during dialplan
 rendering matches the Twilio-style latency budget (~one HTTP call).
@@ -135,7 +135,7 @@ instances per Dograh org.
   host and duplicates call-control logic Odoo already owns via
   XML-RPC. Rejected.
 - **mod_audio_stream / WAV-over-ESL** instead of mod_audio_fork:
-  already rejected in ADR-035 (no reliable return path / latency).
+  already rejected in [ADR-147](147-pipecat-ai-voice-agent.md) (no reliable return path / latency).
 - **Wait for upstream FreeSWITCH support**: issue open since 2026-05
   with no movement; we control neither timeline nor design. Rejected,
   but upstreaming our provider is the planned follow-up.

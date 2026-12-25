@@ -56,7 +56,7 @@ Methods:
 
 - `dograh_originate(to_number, websocket_url, from_number=None,
   run_id=None)` — validates inputs against originate-dialstring
-  metacharacters (ADR-026), resolves the outgoing route
+  metacharacters (ADR-140), resolves the outgoing route
   (`connect.freeswitch.outgoing_route`), falls back to the default
   `outgoing_callerid`, and runs
   `originate {origination_uuid,...,dograh_ws_url=...}<gateway-leg>
