@@ -120,6 +120,7 @@
                                     groups="connect.group_admin"/>
                         </group>
                         <group string="Web Phone">
+                            <field name="telnyx_practice" invisible="1" groups="!connect.group_admin"/>
                             <field name="telnyx_practice" groups="connect.group_admin"/>
                             <div class="alert alert-info" colspan="2" role="status" invisible="not telnyx_practice"
                                  groups="connect.group_admin">
