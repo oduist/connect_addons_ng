@@ -64,7 +64,7 @@ class Callback(models.Model):
         _sql_constraints = [('one_per_call', 'UNIQUE(source_call_id)', 'A callback already exists for this call.')]
 
     def _phone_activities(self):
-        return self.activity_ids.filtered(lambda act: act.active and act.activity_type_id.category == 'phonecall')
+        return self.activity_ids.filtered(lambda act: act.activity_type_id.category == 'phonecall')
 
     @api.depends('queue_due_at', 'state')
     def _compute_queue_overdue(self):
@@ -85,7 +85,7 @@ class Callback(models.Model):
             '&', ('state', '=', 'open'), '&', ('queue_due_at', '!=', False),
             ('queue_due_at', '<', fields.Datetime.now())]
 
-    @api.depends('activity_ids.active', 'activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
+    @api.depends('activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
     def _compute_deadline(self):
         for rec in self:
             rec.deadline = min(rec._phone_activities().mapped('date_deadline'), default=False)
@@ -102,8 +102,9 @@ class Callback(models.Model):
             return [('id', '=', 0)]
         if values.issuperset({'open', 'closed'}):
             return []
-        return [('activity_ids', 'any' if 'open' in values else 'not any',
-                 [('active', '=', True), ('activity_type_id.category', '=', 'phonecall')])]
+        # Completed activities are unlinked in Odoo 15.
+        return ([] if 'open' in values else ['!']) + [
+            ('activity_ids.activity_type_id.category', '=', 'phonecall')]
 
     def _set_deadline(self):
         for rec in self:
@@ -188,9 +189,9 @@ class Callback(models.Model):
 class CallbackActivity(models.Model):
     _inherit = 'mail.activity'
 
-    @api.constrains('user_id', 'res_id', 'res_model_id', 'active', 'activity_type_id')
+    @api.constrains('user_id', 'res_id', 'res_model_id', 'activity_type_id')
     def _check_callback_operator(self):
-        for activity in self.filtered(lambda act: act.res_model == CALLBACK and act.active):
+        for activity in self.filtered(lambda act: act.res_model == CALLBACK):
             request = self.env[CALLBACK].browse(activity.res_id)
             if activity.user_id != request.user_id:
                 raise ValidationError('Reassign the callback request before assigning its activities.')

@@ -130,7 +130,7 @@ def read_group(records, domain, groupby, aggregates=(), limit=None):
             if field.type == 'many2one':
                 value = records.env[field.comodel_name].browse(value[0] if value else [])
             elif value and key.endswith(':day'):
-                start = fields.Datetime.to_datetime(value[0].split('/')[0])
+                start = fields.Datetime.to_datetime(row['__range'][name]['from'])
                 value = fields.Datetime.context_timestamp(records, start).date()
             values.append(value)
         result.append(tuple(values + [row[key] for key in keys]))

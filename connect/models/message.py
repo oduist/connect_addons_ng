@@ -8,11 +8,9 @@ from phonenumbers import parse, format_number, PhoneNumberFormat
 
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError, UserError
-from odoo.tools import mail
 
 logger = logging.getLogger(__name__)
 
-mail.safe_attrs = mail.safe_attrs | frozenset(['controls'])
 
 
 def composer_recipient(wizard):

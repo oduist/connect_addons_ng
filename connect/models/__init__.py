@@ -3,6 +3,7 @@ from . import dashboard
 from . import channel
 from . import debug
 from . import favorite
+from . import ir_model_fields
 from . import mail
 from . import message
 from . import recording

@@ -13,5 +13,13 @@ before form parsing and selects ordinary HTTP dispatch for Telnyx webhook
 POSTs. The same Telnyx SDK verifies the original bytes for both encodings.
 Other endpoints keep the standard Odoo dispatch.
 
-The BSL release updates all addon manifests. The compatibility changes and
-Odoo 15 runtime tests in this port cover connect and connect_telnyx.
+The port of the remaining 19.0 providers and integration modules uses
+Odoo 15 access checks, native phone validation, the SMS queue and the
+mailing trace associated with the original queue entry. Connect supplies a
+JSONB field for this series. Existing Memory installs retain their model
+and table names through the upgrade-only packages and Hindsight bridges.
+Use the 15.0 manifests and migration directories on this branch.
+
+The VoiceTel SDK requires Python 3.10 or newer. Environments running
+Python 3.9 cannot install that addon. Helpdesk and Subscriptions require
+their respective Enterprise applications.
