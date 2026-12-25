@@ -1,4 +1,4 @@
-"""Backfill Vonage usernames on databases upgraded from 19.0.1.0.0."""
+"""Backfill Vonage usernames on databases upgraded from 17.0.1.0.0."""
 
 from odoo import api, SUPERUSER_ID
 
