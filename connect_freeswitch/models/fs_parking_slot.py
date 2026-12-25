@@ -231,7 +231,7 @@ class FreeSwitchParkingSlot(models.Model):
         # parked_caller_name / parked_caller_number originate from the
         # parking webhook (the inbound caller's SIP caller-id) and are
         # interpolated into the FreeSWITCH originate dialstring, so strip
-        # originate metacharacters before use (ADR-026). The number keeps
+        # originate metacharacters before use (ADR-140). The number keeps
         # only dialable characters; the name drops {}[]<>,&|'"\ entirely.
         raw_name = (self.parked_caller_name or self.parked_caller_number or
                     'Slot %s' % self.exten)

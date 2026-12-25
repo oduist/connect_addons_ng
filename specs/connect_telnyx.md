@@ -55,15 +55,15 @@ WhatsApp and RCS **messaging** are integrated (ADR-033).
 
 Manages Telnyx Voice AI Assistants through the v2 API. Odoo is authoritative:
 account sync pushes local assistants and ignores unknown Telnyx assistants;
-there is no remote Pull/import workflow (ADR-054). Stores the prompt, greeting,
+there is no remote Pull/import workflow ([ADR-054](decisions/054-telnyx-ai-receptionist-routing.md)). Stores the prompt, greeting,
 model/voice/transcription settings, recording/memory switches and the Odoo
 tool allowlist. Voice settings include `voice`, `voice_speed`, optional
-`language_boost`, and opt-in `expressive_mode` (ADR-057). Empty
+`language_boost`, and opt-in `expressive_mode` ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)). Empty
 `language_boost` is omitted from the Telnyx payload; expressive mode is always
 published as a Boolean. `voice_speed` is constrained to `[0.5, 1.5]` and a
 remote value is clamped into that range on read, because a speed the selected
 voice cannot honor makes Telnyx fail greeting synthesis and end the call after
-one second with `Reason=greeting_error` (ADR-057).
+one second with `Reason=greeting_error` ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)).
 
 `voice` is chosen through the same catalog-backed `telnyx_voice` widget as
 System Voice, filtered by the non-published `voice_language` /
@@ -79,7 +79,7 @@ Model methods `telnyx_get_voice_options(language, provider, search, limit)`,
 `connect.settings` catalog with `sudo()`, since assistants are readable by
 `connect.group_user`; both preview entry points (assistant and settings)
 check `connect.group_admin` in the method, because `call_kw` runs no access
-check and the sample spends Telnyx TTS credit (ADR-057). A voice without
+check and the sample spends Telnyx TTS credit ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)). A voice without
 expressive support publishes `expressive_mode: false` and a stored
 `language_boost` outside the published list is omitted.
 
@@ -110,7 +110,7 @@ webhook overrides the greeting and conversation-language variables from the
 strictly matched partner's `lang`; ambiguous matches expose neither identity
 nor contact language. Russian and Polish standard receptionist greeting
 translations ship with the module. TTS language coverage remains a property
-of the selected Telnyx voice (ADR-055). Supported multilingual voices may use
+of the selected Telnyx voice ([ADR-164](decisions/164-telnyx-ai-assistant-contact-language.md)). Supported multilingual voices may use
 `language_boost=auto` or an explicit language hint. Expressive mode must only
 be enabled for voices whose provider supports it, such as Telnyx Ultra.
 
@@ -140,7 +140,7 @@ fall back to the configured credential as an advisory unknown state.
 The built-in Telnyx Transfer tool provides caller-side transfer progress and
 does not expose hold music. Music on hold requires a separate custom Call
 Control or conference transfer flow that owns playback, recipient dialing and
-leg bridging (ADR-054).
+leg bridging ([ADR-054](decisions/054-telnyx-ai-receptionist-routing.md)).
 
 Phone numbers and `connect.telnyx.exten` records route to assistants through
 the existing TeXML applications using `<Connect><AIAssistant>`. An assistant
@@ -168,7 +168,7 @@ same goodbye indefinitely.
 Completed AI conversations are linked to `connect.call` by conversation and
 Call Control IDs. Transcript, Telnyx Insight summary, and the downloaded MP3
 are stored on one idempotent `connect.recording` row with
-`source = telnyx-ai` (ADR-056). The documented insight event is resolved by
+`source = telnyx-ai` ([ADR-165](decisions/165-telnyx-ai-conversation-media-sync.md)). The documented insight event is resolved by
 `data.payload.call_control_id`; `data.payload.results` supplies the summary.
 The conversation batch is a repair path for delayed or missed webhooks.
 Because Telnyx has already transcribed these calls, every create/update uses
@@ -189,7 +189,7 @@ by `_ensure_summary_group(instructions=None)` and stored as
 `connect.settings.telnyx_ai_summary_instructions`; writing it calls
 `_refresh_telnyx_ai_summary_insight()`, which deletes the remote insight
 best-effort, clears the stored ID and lets `_ensure_summary_group()` recreate
-and re-assign it inside the surviving insight group (ADR-058). Speech
+and re-assign it inside the surviving insight group ([ADR-167](decisions/167-telnyx-ai-summary-instructions.md)). Speech
 recognition language stays per assistant (`transcription_language`,
 `transcription_model`).
 
@@ -199,13 +199,13 @@ recognition language stays per assistant (`transcription_language`,
 `pretty_xml()`, `apply_say_voice()` — an ElementTree-based mini-clone of
 `twilio.twiml.voice_response` covering the verbs the module renders.
 The finalizer adds the configured System Voice to every `<Say>` that does not
-already have an explicit voice (ADR-052).
+already have an explicit voice ([ADR-052](decisions/052-telnyx-system-voice.md)).
 
 ### settings.py - `_inherit = 'connect.settings'`
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `telnyx_api_key` | Char | Groups: `base.group_erp_manager` (ADR-025 pattern) |
+| `telnyx_api_key` | Char | Groups: `base.group_erp_manager` ([ADR-025](decisions/025-freeswitch-webhook-token-auth.md) pattern) |
 | `display_telnyx_api_key` | Char | Masked display |
 | `telnyx_public_key` | Char | Ed25519 public key for webhook verification |
 | `telnyx_account_sid` | Char | TeXML Account SID — required for click-to-call |
@@ -222,7 +222,7 @@ already have an explicit voice (ADR-052).
 | `telnyx_tts_voices` | Text | Readonly JSON cache from `GET /v2/text-to-speech/voices` |
 | `telnyx_ai_summary_insight_id` | Char | Readonly; the conversation insight Odoo owns |
 | `telnyx_ai_summary_group_id` | Char | Readonly; the insight group carrying the Odoo webhook |
-| `telnyx_ai_summary_instructions` | Text | Required prompt of that insight; a write deletes and recreates the insight (ADR-058) |
+| `telnyx_ai_summary_instructions` | Text | Required prompt of that insight; a write deletes and recreates the insight ([ADR-167](decisions/167-telnyx-ai-summary-instructions.md)) |
 
 Methods: `get_telnyx_client()` (SDK client), `telnyx_sync()` (apps →
 domains → numbers → caller IDs + messaging profile),
@@ -248,7 +248,7 @@ hides the TeXML-only basic voices from the AI assistant selector),
 supports it — `telnyx`/`rime` `voice_speed`, `minimax` `speed`),
 `telnyx_apply_system_voice()` (finalize all missing Say voices),
 `get_telnyx_balance()`,
-`telnyx_check_call_failure(cause, sip_code)` (ADR-040: web-phone RPC
+`telnyx_check_call_failure(cause, sip_code)` ([ADR-040](decisions/040-telnyx-call-failure-notifications.md): web-phone RPC
 for unanswered outbound failures; verifies `GET /v2/balance` with
 `sudo` and returns `{balance_blocked, message}` — Connect groups only,
 the amount appears only for `connect.group_admin`, API errors are
@@ -340,12 +340,12 @@ changes too; `connect.group_admin` only); `telnyx_render()` +
 `telnyx_render_sip/client/voicemail` (user_callflow chain, TeXML
 `<Dial><Sip>`; user greeting/voicemail `<Say>` carries
 `connect.user.language`/`voice`, with `en-US` / System Voice fallbacks —
-ADR-037/ADR-052); `get_telnyx_client_token()` (JWT via
+[ADR-037](decisions/037-user-prompt-language-voice.md)/[ADR-052](decisions/052-telnyx-system-voice.md)); `get_telnyx_client_token()` (JWT via
 `telephony_credentials.create_token` + `sip_domain` for the web phone);
 `get_user_by_telnyx_uri()`; `_telnyx_registration_status()` (`GET
 /v2/sip_registration_status` with `credential_type=telephony_credential`) /
 `_telnyx_transfer_target()` (priority-ordered registered SIP/WebRTC target,
-advisory API-error fallback); `telnyx_on_call_action()` (ADR-051: the child
+advisory API-error fallback); `telnyx_on_call_action()` ([ADR-051](decisions/051-telnyx-texml-callback-handling.md): the child
 `DialCallStatus` takes precedence over the parent `CallStatus`; completed
 destinations hang up, explicit failure statuses advance the user callflow,
 and unknown statuses fail closed); callflow-managing constraints
@@ -377,7 +377,7 @@ The domain router accepts routing destinations both as
 callbacks. Real credential usernames routed back into the subdomain remain
 blocked as loops. Call-progress mapping retains the initial channel parties,
 direction, parent, status and duration when a later callback omits them
-(ADR-051).
+([ADR-051](decisions/051-telnyx-texml-callback-handling.md)).
 
 ### outgoing_callerid.py - `connect.telnyx.outgoing_callerid`
 
@@ -486,7 +486,7 @@ validation: Ed25519 over the raw body
 are cached in `ir.http._pre_dispatch` before Odoo parses TeXML form data;
 reconstructed or canonicalized form bodies are never accepted. Invalid Dial
 action callbacks fail closed with a silent `<Hangup/>` response so no security
-error is played into a remaining live leg (ADR-053).
+error is played into a remaining live leg (ADR-162).
 
 | Route | Description |
 |-------|-------------|
@@ -585,7 +585,7 @@ bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`):
   `ORIGINATOR_CANCEL`/`NORMAL_CLEARING` stay silent); the ambiguous
   404/`UNALLOCATED_NUMBER` case additionally calls
   `connect.settings.telnyx_check_call_failure()` and shows a sticky
-  danger notification when the account balance is exhausted (ADR-040).
+  danger notification when the account balance is exhausted ([ADR-040](decisions/040-telnyx-call-failure-notifications.md)).
   Connection errors are handled by `_onTelnyxError()`: the SDK's
   self-healing ones (45002 `WEBSOCKET_ERROR`, 45004 `GATEWAY_FAILED`,
   48001 `NETWORK_OFFLINE`, non-fatal, typically after a laptop wakes from

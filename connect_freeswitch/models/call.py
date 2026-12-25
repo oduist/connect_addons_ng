@@ -102,7 +102,7 @@ class Call(models.Model):
         # dialstring (channel variables and bridge data) via str.format,
         # so it must not carry originate metacharacters ({}[]<>,&'|" etc.).
         # Restrict to an optional leading '+' followed by digits and the
-        # DTMF feature-code characters '*'/'#' (ADR-026).
+        # DTMF feature-code characters '*'/'#' (ADR-140).
         if not re.fullmatch(r'\+?[0-9*#]{1,20}', number):
             raise UserError("Invalid phone number: {}".format(number))
 

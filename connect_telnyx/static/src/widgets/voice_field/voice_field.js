@@ -1,7 +1,7 @@
 /** @odoo-module **/
 "use strict"
 
-// Odoo 15 variant (ADR-062): the OWL field registry is 16+; the
+// Odoo 15 variant (ADR-172): the OWL field registry is 16+; the
 // telnyx_voice widget is implemented as a legacy AbstractField with a
 // jQuery UI autocomplete (the same machinery the legacy many2one uses)
 // plus the Telnyx sample-playback button of the 19.0 branch.

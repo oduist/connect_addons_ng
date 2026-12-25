@@ -41,7 +41,7 @@ class FreeSwitchOutgoingRoute(models.Model):
         #
         # We deliberately push only the NUMBER outwards. The display name is
         # always blanked on the trunk leg (see the template) so the outside
-        # world never learns the internal caller's name. See ADR-026.
+        # world never learns the internal caller's name. See ADR-139.
         #
         # Number resolution order: the user's own outgoing_callerid, else the
         # system-wide default DID (is_default), else nothing — in which case

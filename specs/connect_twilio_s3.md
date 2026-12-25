@@ -4,7 +4,7 @@
 
 - **Part of:** `connect_twilio` (since 19.0.2.5.0). It was the separate
   `connect_s3` module (19.0.1.0.0) until it was folded into `connect_twilio`;
-  see the amendment in ADR-060 and *Migration from connect_s3* below.
+  see the amendment in [ADR-060](decisions/060-s3-recording-storage.md) and *Migration from connect_s3* below.
 - **Optional Python dependency:** `boto3`, imported lazily and not declared in
   `external_dependencies`: it is needed only once S3 storage is configured, and
   a missing package fails at the button with a clear message.
@@ -27,7 +27,7 @@ Because that write path belongs to Twilio, the module cannot serve
 `connect_freeswitch`, `connect_asterisk`, `connect_telnyx`, `connect_infobip`
 or `connect_livekit` — hence the hard `connect_twilio` dependency. A
 provider-agnostic offload (Odoo pulling recordings and pushing them to S3) was
-considered and rejected for v1; see ADR-060.
+considered and rejected for v1; see [ADR-060](decisions/060-s3-recording-storage.md).
 
 Responsibilities:
 
@@ -169,9 +169,7 @@ the audio expires; only the audio is gone.
 
 The old implementation lived inside the core module and needed no seams. Here
 the S3 code lives outside `connect`, so two blocks are extracted into
-overridable methods. Both are pure extract-method refactors: no behavior change,
-no `release.version_info` branching, so the "Python source identical across
-series branches" invariant is unaffected.
+overridable methods. Both extractions preserve the existing behavior.
 
 | Seam | Extracted from | Default behavior |
 |------|----------------|------------------|
@@ -206,7 +204,7 @@ with `account_sid` / `auth_token`. There is **no controller subclass in
 (`connect_twilio/models/settings.py`) to return `(account_sid, auth_token)` for
 `*.twilio.com` hosts only — an External Storage bucket URL must never receive
 the Twilio token. `ConnectS3Controller._serve_media` simply falls through to
-`super()` for non-S3 URLs, which picks up that auth (ADR-060).
+`super()` for non-S3 URLs, which picks up that auth ([ADR-169](decisions/169-recording-media-proxy-auth.md)).
 
 ---
 

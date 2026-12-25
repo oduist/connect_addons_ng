@@ -15,7 +15,7 @@ CALL_ACTION_MODELS = ('connect.user', 'connect.callflow')
 
 
 class ConnectVonageController(Controller):
-    """Vonage webhook endpoints (ADR-036).
+    """Vonage webhook endpoints (ADR-149).
 
     All routes are public POST JSON endpoints authenticated by the signed
     callback JWT (Authorization: Bearer, HS256 with the account signature

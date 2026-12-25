@@ -60,7 +60,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | Field | Type | Notes |
 |-------|------|-------|
 | `account_sid` | Char | Twilio Account SID |
-| `auth_token` | Char | Groups: `base.group_erp_manager` — never grant `connect.group_webhook` (the public-webhook identity); signature validation reads it via `sudo()` (ADR-025) |
+| `auth_token` | Char | Groups: `base.group_erp_manager` — never grant `connect.group_webhook` (the public-webhook identity); signature validation reads it via `sudo()` ([ADR-025](decisions/025-freeswitch-webhook-token-auth.md)) |
 | `display_auth_token` | Char | Masked display |
 | `twilio_api_key` | Char | |
 | `twilio_api_secret` | Char | Groups: `base.group_erp_manager` |
@@ -340,7 +340,7 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | `_get_gather_action_url()` | Compute gather action webhook URL |
 | `on_call_action()` | Handle call action from gather input |
 | `create_extension()` | Create associated `connect.twilio.exten` |
-| `_get_language_selection()` | BCP-47 language list — **duplicated** with `connect.freeswitch.callflow`, `connect.telnyx.callflow` and core `connect.user`; changes must be applied to all four (ADR-031/ADR-037) |
+| `_get_language_selection()` | BCP-47 language list — **duplicated** across provider callflows and core `connect.user`. Update every implementation (ADR-031/[ADR-037](decisions/037-user-prompt-language-voice.md)) |
 
 `connect.twilio.callflow_choice`: `callflow` (required), `choice_digits`
 (required), `exten` (`connect.twilio.exten`, required), `speech`.

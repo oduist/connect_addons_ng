@@ -105,7 +105,7 @@ The service container must:
 | `FS_ESL_HOST` | usually `127.0.0.1` |
 | `FS_ESL_PORT` | usually `8021` |
 | `FS_ESL_PASSWORD` | password of FreeSWITCH `mod_event_socket`. The shipped FS image bakes in `ConnectNGESLPassword`; set `FS_ESL_PASSWORD` on both containers if you want a different value. |
-| `HTTP_BIND_HOST`, `HTTP_BIND_PORT` | where the service listens. The production compose binds `127.0.0.1:8081` and exposes `/firewall` through Traefik. |
+| `HTTP_BIND_HOST`, `HTTP_BIND_PORT` | Set these explicitly to `127.0.0.1` and `8081` on the host network. Older images can otherwise listen on all interfaces. Expose `/firewall` through Traefik only. |
 | `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | basic-auth credentials for the dashboard / JSON API |
 
 Optionally:
@@ -126,7 +126,7 @@ firewall:
     ODOO_URL: https://pbx.example.com
     AGENT_TOKEN: <copy from Firewall Service Token in Odoo settings>
     FS_ESL_HOST: 127.0.0.1
-    FS_ESL_PASSWORD: ConnectNGESLPassword
+    FS_ESL_PASSWORD: ${FS_ESL_PASSWORD}
     HTTP_BIND_HOST: 127.0.0.1
     DASHBOARD_USER: admin
     DASHBOARD_PASSWORD: <pick a strong password>
@@ -255,5 +255,5 @@ If you see events arrive in Odoo but no auto-bans land in `ipset`:
 See `specs/decisions/014-freeswitch-firewall-service.md` for the
 design decisions behind this stack (six-table ipset model, direct
 HTTP control plane, hardcoded UA blacklist, single-instance) and
-`specs/decisions/037-firewall-ipv6-support.md` for how IPv6 was
+`specs/decisions/151-firewall-ipv6-support.md` for how IPv6 was
 layered in (parallel `inet6` sets + `ip6tables` chain).

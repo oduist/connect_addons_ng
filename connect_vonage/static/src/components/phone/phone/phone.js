@@ -16,7 +16,7 @@ const uid = user.userId
 // Vonage Client SDK call, so the phone logic ported from connect_twilio
 // stays close to the original. The Client SDK dispatches call events at
 // the client level (by callId); initUserAgent() routes them into the
-// active session (ADR-036). Remote audio is handled by the SDK itself.
+// active session (ADR-149). Remote audio is handled by the SDK itself.
 class VonageSession {
     constructor(client, callId, from) {
         this.client = client
@@ -724,7 +724,7 @@ export class Phone extends Component {
 
         // serverCall() hits the application answer_url with from_user and
         // this custom data; connect.user.on_client_call builds the
-        // outbound NCCO (ADR-036).
+        // outbound NCCO (ADR-149).
         let callId
         try {
             callId = await self.userAgent.serverCall(

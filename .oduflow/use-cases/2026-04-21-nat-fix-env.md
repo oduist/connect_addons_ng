@@ -2,7 +2,7 @@
 
 **Branch:** `litnimax/fix-sip-ring-both`
 **Goal:** Provision a disposable FreeSWITCH test environment to validate NAT handling fixes for SIP phones registering from behind NAT.
-**Related files/PR:** `connect_freeswitch/data/fs_templates.xml`, `connect_freeswitch/views/fs_template_views.xml`, `specs/decisions/012-freeswitch-nat-handling.md`
+**Related files/PR:** `connect_freeswitch/data/fs_templates.xml`, `connect_freeswitch/views/fs_template_views.xml`, `specs/decisions/136-freeswitch-nat-handling.md`
 
 ## Context
 

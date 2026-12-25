@@ -1,7 +1,7 @@
 # connect_vonage — Vonage Integration Module Specification
 
 Vonage (ex-Nexmo) provider module for Oduist Connect. Implements the core
-provider contract (ADR-036) on top of the official `vonage` v4 Python SDK:
+provider contract ([ADR-149](decisions/149-connect-vonage-module.md)) on top of the official `vonage` v4 Python SDK:
 NCCO-driven voice, Client SDK web phone, Messages API SMS, recordings with
 JWT-authenticated download.
 
@@ -170,5 +170,5 @@ answers the ringing web phone).
 ## Known limitations (v1)
 
 - Simultaneous ring, call transfer, WhatsApp/MMS send, machine
-  detection, call price fetching — deferred (ADR-036).
+  detection, call price fetching — deferred ([ADR-149](decisions/149-connect-vonage-module.md)).
 - Client SDK browser integration pending live verification.

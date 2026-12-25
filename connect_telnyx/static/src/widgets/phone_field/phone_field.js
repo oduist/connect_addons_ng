@@ -1,7 +1,7 @@
 /** @odoo-module **/
 "use strict"
 
-// Odoo 15 variant (ADR-062): the OWL field component API is 16+; on 15 the
+// Odoo 15 variant (ADR-172): the OWL field component API is 16+; on 15 the
 // phone widget is the legacy basic_fields.FieldPhone. Rebind its readonly
 // link so a click originates the call through Odoo instead of tel: — the
 // core connect.settings.originate_call dispatches by the user's

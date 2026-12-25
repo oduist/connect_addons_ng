@@ -20,7 +20,7 @@ webhook:
   # Must be one of the keys above; Odoo verifies the JWT with it.
   api_key: APIconnect
   urls:
-    # The paired Odoo instance (one stack = one Odoo, ADR-037).
+    # The paired Odoo instance (one stack = one Odoo, ADR-152).
     - https://odoo.example.com/livekit/webhook
 logging:
   level: info

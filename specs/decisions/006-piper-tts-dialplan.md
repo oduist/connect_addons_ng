@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR-004 added mod_piper_tts to the FreeSWITCH Docker image, providing local neural TTS with English and Russian voice models. However, the dialplan generation code in `connect_freeswitch` still used the generic `say:'text'` syntax for IVR prompts in `play_and_get_digits`. The `say:` prefix uses whatever TTS engine FreeSWITCH defaults to, which may not be piper.
+[ADR-133](133-mod-piper-tts.md) added mod_piper_tts to the FreeSWITCH Docker image, providing local neural TTS with English and Russian voice models. However, the dialplan generation code in `connect_freeswitch` still used the generic `say:'text'` syntax for IVR prompts in `play_and_get_digits`. The `say:` prefix uses whatever TTS engine FreeSWITCH defaults to, which may not be piper.
 
 ## Decision
 

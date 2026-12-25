@@ -12,7 +12,7 @@
 
 ## Overview
 
-`connect_memory` gives Odoo an **external, engine-neutral AI memory** (ADR-043).
+`connect_memory` gives Odoo an **external, engine-neutral AI memory** (ADR-156).
 Odoo is strictly an **event emitter**: it never calls a memory engine. It writes
 neutral domain events into `connect.memory.outbox` (a JSON envelope per row); an
 external per-engine sidecar **pulls** pending rows over HTTP, loads them into its
@@ -33,7 +33,7 @@ Design invariants:
   edit (new `content_hash`) produces a new event.
 - **Provider-neutral.** The envelope carries an optional `engine`; the sidecar,
   not Odoo, decides how to load it.
-- **Byte-identical Python across series.** `memory_outbox.py` branches on
+- **Series-specific APIs.** `memory_outbox.py` branches on
   `release.version_info[0] >= 19` for `models.Constraint` vs `_sql_constraints`;
   `controllers/main.py` branches the route type `json` vs `jsonrpc`.
 

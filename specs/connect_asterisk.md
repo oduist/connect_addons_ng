@@ -265,7 +265,7 @@ Connect > Asterisk (seq 50)
 | Inbound call routing | ✘ stays in the customer's dialplan; `connect.asterisk.number` DID-assist lookup provided instead |
 
 Deferred: voicemail (MiniVM), spy/whisper/barge, retention crons,
-multi-server, job-poll command channel for NATed agents (ADR-026 §6).
+multi-server, job-poll command channel for NATed agents ([ADR-026](decisions/026-asterisk-sidecar-agent.md) §6).
 
 ## Sidecar agent (`deploy/agent/`)
 

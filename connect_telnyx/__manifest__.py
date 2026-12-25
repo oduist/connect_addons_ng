@@ -36,7 +36,7 @@
     'post_load': 'post_load',
     'assets': {
         # Odoo 15: owl templates must go to web.assets_qweb; the mail
-        # message-action patches have no 15 counterpart (ADR-062).
+        # message-action patches have no 15 counterpart (ADR-172).
         'web.assets_backend': [
             'connect_telnyx/static/src/icomoon/style.css',
             'connect_telnyx/static/src/components/phone/*/*.js',
