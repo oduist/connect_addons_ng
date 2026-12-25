@@ -964,8 +964,10 @@ class Settings(models.Model):
         # A provider-specific selection must never fall through to another adapter.
         if self._get_originate_provider() != 'telnyx':
             raise ValidationError('Your calling provider changed. Choose the phone again.')
-        return self._originate_telnyx(number, res_model, res_id, self.env.user, {
-            'telnyx_method': telnyx_method, 'telnyx_phone_field': telnyx_phone_field})
+        options = {'telnyx_method': telnyx_method}
+        if res_model == 'hr.employee' and telnyx_phone_field:
+            options['telnyx_phone_field'] = telnyx_phone_field
+        return self._originate_telnyx(number, res_model, res_id, self.env.user, options)
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):

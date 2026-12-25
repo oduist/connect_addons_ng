@@ -111,7 +111,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
             self.assertEqual(wizard.recipient_single_number_itf, '+32456998877')
             if edited:
                 wizard.recipient_single_number_itf = edited
-            send.return_value.data = SimpleNamespace(id='lead-' + expected, errors=[], media=[])
+            send.return_value.data = SimpleNamespace(id='lead-' + expected[1:], errors=[], media=[])
             wizard.action_send_sms()
             self.assertEqual(send.call_args.kwargs['to'], expected)
 
