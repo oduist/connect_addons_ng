@@ -1220,6 +1220,30 @@ class TestTelnyxWebhookSignature(HttpCase):
         self._post_body(path, urlencode(body))
         self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
 
+    def test_repeated_no_answer_stops_captions_before_forward(self):
+        self._direct_number_setup()
+        target = self.env['connect.user'].with_context(no_telnyx_create=True).create({
+            'user': new_test_user(self.env, login='caption_forward').id,
+            'telnyx_domain': self.connect_user.telnyx_domain.id,
+            'telnyx_client_enabled': True, 'telnyx_client_username': 'caption-backup'})
+        ext = self.env['connect.telnyx.exten'].create({'number': '8878', 'dst': f'connect.user,{target.id}'})
+        self.connect_user.write({'telnyx_no_answer_action': 'extension', 'telnyx_no_answer_exten': ext.id})
+        sid = 'caption-forwarding'
+        xml = self._caption_decide(sid, '1')
+        self.assertIsNotNone(xml.find('Start/Transcription'))
+        url = urlsplit(xml.find('Dial').get('action'))
+        data = urlencode({'CallSid': sid, 'CallStatus': 'in-progress', 'DialCallSid': 'missed-web',
+                          'From': '+12025550072', 'To': self.number.phone_number, 'DialCallStatus': 'no-answer'})
+        for _ in range(2):
+            result = ElementTree.fromstring(self._post_body(url.path + '?' + url.query, data).content)
+            self.assertEqual([verb.tag for verb in result], ['Stop', 'Dial'])
+            self.assertIsNotNone(result.find('Stop/Transcription'))
+            self.assertIn('caption-backup', result.findtext('Dial/Sip'))
+        parent = self.caption_channels.search([('sid', '=', sid)])
+        self.assertEqual(parent.telnyx_caption_data, {'phase': 'stopping', 'operator': self.connect_user.id})
+        parent.status = 'completed'
+        self.assertFalse(parent.telnyx_caption_data)
+
     def test_live_captions_disappear_on_hangup_or_missing_event(self):
         self._direct_number_setup()
         parent, leg, path, _ = self._caption_connected('caption-bounded')

@@ -737,6 +737,8 @@ class User(models.Model):
         if action == 'voicemail':
             self.telnyx_render_voicemail(response, request, {})
         elif action == 'ai_assistant':
+            if not call and self.env.context.get('telnyx_inline_dial'):
+                raise ValidationError('Dial this employee directly from your phone to reach the personal assistant.')
             if not self._telnyx_append_fallback_assistant(response, call):
                 if salesperson:
                     return None
@@ -804,13 +806,16 @@ class User(models.Model):
 
             params = dict(params, reachable={})
             pending = done._next_attempt(call, callflows, params['reachable']) if done or not reason else attempts
-            if pending and pending.callflow in callflows:
+            if pending and (pending.parallel_devices or pending.callflow in callflows):
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 params.setdefault('dial_action_url', callback_url(
                     api_url, f'telnyx/webhook/connect.user/call_action/{self.id}?attempt_id={pending.id}'))
                 if pending.parallel_devices:
                     devices = [d for d in pending.parallel_devices.split(',')
                                if d in callflows.mapped('callflow_type')]
+                    if not devices:
+                        response.hangup()
+                        return response.to_xml()
                     self._telnyx_dial_phones(response, request, params, devices, self.telnyx_parallel_timeout)
                 else:
                     getattr(self, pending.callflow.method)(response, request, params)
@@ -912,6 +917,7 @@ class User(models.Model):
                 user.telnyx_client_credential_sid)
             return {
                 'token': token,
+                'scope': self.telnyx_phone_context().get('scope'),
                 # The web phone dials through this SIP subdomain so Odoo
                 # keeps control of the routing (ADR-032).
                 'sip_domain': user.telnyx_domain.domain_name,

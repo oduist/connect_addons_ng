@@ -84,3 +84,6 @@ The buyer can still withdraw an approval from the order while the contact phone 
 ## Renewing a quotation code
 
 If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.
+
+Your code has three minutes from issue even if you took time to confirm the
+recipient. Changing the original call line ends employee access to quotations.

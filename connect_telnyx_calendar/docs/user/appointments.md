@@ -95,3 +95,7 @@ Offer appointments is unavailable on private employee assistants. Turn it off be
 ## Reviewing appointments
 
 Use Check SMS to find reminders that missed the sending window, including those marked Too late. Contact the customer separately when needed. A carrier error leaves the reminder for review. After the appointment starts, you can no longer propose or confirm a move.
+
+Use a voice assistant without recording redaction to offer appointments.
+Protected calls cannot use appointment tools. A reminder with conflicting
+delivery information stays pending until the carrier provides a reliable status.

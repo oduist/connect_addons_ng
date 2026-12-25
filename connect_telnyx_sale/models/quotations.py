@@ -145,7 +145,11 @@ class QuotationAssistant(models.Model):
         if 'request_code' in extra:
             if payload['request_code'] is not True or data.get('challenge'):
                 return DENIED
-            return call._employee_sms(employee, self, data, fingerprint)
+            result = call._employee_sms(employee, self, data, fingerprint)
+            if result.get('ok'):
+                # The employee just approved this exact recipient and order.
+                pending['until'] = data['challenge']['until']
+            return result
         if not call._employee_verify(employee, data, payload['code'], fingerprint):
             return DENIED
         data.pop('pending')

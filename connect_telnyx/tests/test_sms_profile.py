@@ -220,6 +220,17 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with self.assertRaises(UserError):
             row.action_apply()
         self.assertEqual(len(self.writes), 2)
+        for response in ({'data': self.item, 'error': 'refused'}, {'data': dict(self.item, error='refused')}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=response):
+                with self.assertRaises(ValidationError):
+                    row.action_refresh()
+            self.assertTrue(row.uncertain)
+            self.assertTrue(row._private())
+        with patch.object(type(self.Messages), 'telnyx_client_send', return_value=SimpleNamespace(id='uncertain')):
+            self.Messages.send('+12025550137', 'Private text', outgoing_callerid=self.number.phone_number)
+        receipt = self.Messages.search([('message_sid', '=', 'uncertain')]).ensure_one()
+        self.assertTrue(receipt.telnyx_masked)
+        self.assertFalse(receipt.body)
         row.action_refresh()
         self.assertFalse(row._private())
 
@@ -309,6 +320,16 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         notify('delivery_failed')
         self.assertEqual((row.status, row.from_number, row.has_error), ('delivered', self.number.phone_number, False))
         self.assertNotIn('Delivery unconfirmed', row.status_display)
+
+    def test_pool_rejects_error_alongside_id(self):
+        self.ready()
+        for response in ({'data': self.receipt, 'error': 'refused'},
+                         {'data': dict(self.receipt, error='refused')}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=response) as api:
+                with self.assertRaisesRegex(ValidationError, 'Unconfirmed'):
+                    self.Messages.send('+12025550137', 'Pool', telnyx_pool=True)
+                api.assert_called_once()
+        self.assertFalse(self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')]))
 
     def test_unrelated_pool_response_cannot_confirm_dispatch(self):
         self.ready()

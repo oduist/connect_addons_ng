@@ -125,7 +125,8 @@ class SmsConsent(models.Model):
     @api.model
     def _profile_for(self, sender):
         dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
-            ('mms_number_id.phone_number', '=', sender), ('state', '=', 'active')], limit=2)
+            ('state', '=', 'active'), '|',
+            ('mms_number_id.phone_number', '=', sender), ('whatsapp_id.number', '=', sender)], limit=2)
         if len(dedicated) > 1:
             raise ValidationError('The SMS sender belongs to more than one profile.')
         return (dedicated.profile_sid if dedicated else

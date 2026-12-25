@@ -69,9 +69,9 @@ class QueueCall(models.Model):
 
     telnyx_registration_snapshot = fields.Json(copy=False, readonly=True, groups=ADMIN)
 
-    def _telnyx_prepare_offer(self, sid, phones):
-        """Carry the parent policy and wait for siblings on any multi-phone Dial."""
-        if self and len(phones) > 1 and not self.telnyx_parallel_flow:
+    def _telnyx_prepare_offer(self, sid, phones, *, sequential=False):
+        """Carry the parent policy and wait for sibling events across phone offers."""
+        if self and (sequential or len(phones) > 1) and not self.telnyx_parallel_flow:
             self.telnyx_parallel_flow = 'offered'
         return self.channels.filtered(lambda leg: leg.sid == sid)[:1]
 
@@ -458,20 +458,29 @@ class Queue(models.Model):
 
     def _route_exit(self, call, state, request):
         call._finish_queue(state)
+        target = self.overflow_exten if state == 'overflow' else self.timeout_exten
+        call.telnyx_queue_step = dict(
+            call.telnyx_queue_step, exit_event=self._exit_event(state, target, request),
+            flow_exit=(call.telnyx_flow_cursor or {}).get('queue') == self.id)
         branch = call._flow_queue_exit(self, state, request)
         if branch is not None:
             return branch
-        target = self.overflow_exten if state == 'overflow' else self.timeout_exten
-        if not target:
-            return hangup()
-        if state == 'timeout':
-            call.telnyx_queue_step = dict(call.telnyx_queue_step, exit_event=self._timeout_event(request))
-        return self._render_exit(target, request)
+        return self._render_exit(target, request) if target else hangup()
 
-    def _timeout_event(self, request):
+    def _replay_exit(self, call, state, request):
+        target = self.overflow_exten if state == 'overflow' else self.timeout_exten
+        if (call.telnyx_queue_state != state or request.get('CallStatus') in CALL_END_STATUSES
+                or call._telnyx_dial_ended(request.get('CallSid'))
+                or (call.telnyx_queue_step or {}).get('exit_event') != self._exit_event(state, target, request)):
+            return hangup()
+        if call.telnyx_queue_step.get('flow_exit'):
+            return call._flow_queue_exit(self, state, request, replay=True)
+        return self._render_exit(target, request) if target else hangup()
+
+    def _exit_event(self, state, target, request):
         # Replay only the same exit without retaining keypad input.
-        return tools.hmac(self.sudo().env, 'connect.telnyx.queue.timeout', (
-            self.id, self.timeout_exten.id, request.get('CallSid'), str(request.get('step', '')),
+        return tools.hmac(self.sudo().env, 'connect.telnyx.queue.exit', (
+            self.id, state, target.id, request.get('CallSid'), str(request.get('step', '')),
             request.get('DialCallStatus'), request.get('DialCallSid') or request.get('DialCallSidLegacy'),
             request.get('Digits')))
 
@@ -479,7 +488,7 @@ class Queue(models.Model):
         clean = {k: v for k, v in request.items() if not k.startswith('Dial') and k != 'step'}
         return target.render(request=clean)
 
-    def _response(self, call):
+    def _response(self, call, *, replay=False):
         step = call.telnyx_queue_step
         base = self.env['connect.settings'].get_param('api_url')
         path = f'telnyx/webhook/{self._name}/call_action/{self.id}?step={step["index"]}'
@@ -487,6 +496,11 @@ class Queue(models.Model):
         if step['agents']:
             adapter = self.env['connect.telnyx.callflow']
             users = self.env['connect.user'].browse(step['agents']).exists()._queue_recipients(call)
+            if replay:
+                now = fields.Datetime.now()
+                users = users.filtered(lambda u: u.telnyx_reserved_call == call
+                                       and u.telnyx_reserved_until and u.telnyx_reserved_until > now)
+                users &= self._ready_agents(now, call)
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'),
                                           company=call._telnyx_route_company())
             if 'phones' in step:
@@ -591,11 +605,13 @@ class Queue(models.Model):
         if not call or call._telnyx_dial_ended(request.get('CallSid')):
             return hangup()
         if call.telnyx_queue_id:
+            if call.telnyx_queue_id == self and call.telnyx_queue_state == 'overflow':
+                return self._replay_exit(call, 'overflow', request)
             if (call.telnyx_queue_id == self and call.telnyx_queue_state in OPEN
                     and call.telnyx_queue_deadline > fields.Datetime.now()
                     and call.telnyx_queue_step['parent'] in call.channels.filtered(
                         lambda c: c.sid == request['CallSid']).ids):
-                return self._response(call)
+                return self._response(call, replay=True)
             return hangup()
         closed = render_closed(self, request, params)
         if closed is not None:
@@ -653,11 +669,8 @@ class Queue(models.Model):
                 if len(winner) == 1:
                     call._queue_channel_update(winner)
             return hangup()
-        if (call.telnyx_queue_state == 'timeout' and queue.timeout_exten
-                and step.get('exit_event') == queue._timeout_event(request)
-                and request.get('CallStatus') not in CALL_END_STATUSES
-                and not call._telnyx_dial_ended(parent.sid)):
-            return queue._render_exit(queue.timeout_exten, request)
+        if call.telnyx_queue_state == 'timeout':
+            return queue._replay_exit(call, 'timeout', request)
         if call.telnyx_queue_state not in OPEN:
             return hangup()
         if (request.get('CallStatus') in CALL_END_STATUSES
@@ -667,7 +680,7 @@ class Queue(models.Model):
         if key != str(step['index']):
             if (step['index'] > 0 and key == str(step['index'] - 1)
                     and call.telnyx_queue_deadline > fields.Datetime.now()):
-                return queue._response(call)
+                return queue._response(call, replay=True)
             return hangup()
         ringing = bool(step['agents'])
         if ringing and not dial_outcome(request):

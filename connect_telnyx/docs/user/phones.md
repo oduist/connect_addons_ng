@@ -189,3 +189,14 @@ Agenda also recognises calls from leads without linked contacts. Bare extensions
 Connect on mobile. For an external number that matches an extension, use the full
 international number with a plus sign. Use **Customer** on the connected line to
 link the caller. Returning to Contacts clears the pending forward selection.
+
+## Check the destination
+
+An extension outside your access cannot be converted into a paid call. To reach an
+external customer whose number matches an extension, enter the international number
+starting with **+**. Calls from a lead use its country, then the contact's country,
+then the lead company's country. Personal employee numbers use the private address
+country. Supply the international number if that country is missing.
+
+If your Odoo account changes while the web phone reconnects, reload the tab.
+A failed registration leaves dialing unavailable until you reconnect.

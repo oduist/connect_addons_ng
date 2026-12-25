@@ -472,3 +472,7 @@ does not use a Verify profile and cannot send email.
 ## Reassigning an employee
 
 Changing the Odoo user clears the employee verification phone. Enroll the new employee's own number after reassignment. A verification response containing an error cannot authorize access or an action. Preview voices at speeds from 0.5 to 1.5. Changing the voice, speed or greeting discards a pending preview. Check the active rollout in Telnyx if ending it reports an error.
+
+Delete synchronised assistants individually. If the carrier reports an error
+alongside a schedule or call ID, review the operation before retrying. A failed
+schedule check cannot authorise cancellation of the original event.

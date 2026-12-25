@@ -151,7 +151,7 @@ test('token renewal stops advertising registration while the old SDK disconnects
     const p = phone()
     let release
     p.orm = {call: async (_, method) => method === 'telnyx_phone_context' ?
-        {scope: 'alice'} : {token: 'local'}}
+        {scope: 'alice'} : {token: 'local', scope: 'alice'}}
     p.userAgent = {disconnect: () => new Promise(resolve => { release = resolve })}
     let starts = 0
     p.initUserAgent = () => starts++
@@ -198,7 +198,7 @@ test('a call arriving during a token refresh keeps its registered client', async
     p.orm = {call: (_, method) => {
         if (method === 'telnyx_phone_context') return {scope: 'alice'}
         requests++
-        return {token: 'replacement'}
+        return {token: 'replacement', scope: 'alice'}
     }}
     p.initUserAgent = () => restarts++
     const pending = p.updateToken(true)
@@ -566,11 +566,11 @@ test('restoring the page starts a fresh registration independent of the old toke
     p.peers = {owner: true}
     const current = p.updateToken(true)
     await Promise.resolve()
-    requests[0]({token: 'old'})
+    requests[0]({token: 'old', scope: 'alice'})
     await previous
     assert.deepEqual(starts, [])
     assert.equal(p.state.health.retrying, true)
-    requests[1]({token: 'new'})
+    requests[1]({token: 'new', scope: 'alice'})
     await current
     assert.deepEqual(starts, ['new'])
     assert.equal(p.state.health.retrying, false)
@@ -773,6 +773,38 @@ test('reconnect after another tab switches employees retires the idle SDK and re
     assert.equal(p.userAgent, null)
     assert.equal(p.token, null)
     assert.equal(p.state.health.status, 'error')
+})
+
+test('token refusal or an employee switch during refresh retires the idle registration', async () => {
+    for (const reply of [{token: false}, {token: 'bob-token', scope: 'bob'}, {token: 'unscoped'}]) {
+        const p = phone()
+        let starts = 0, stops = 0
+        p.userAgent = {disconnect() { stops++ }}
+        p.initUserAgent = () => starts++
+        p.orm = {call: async (_, method) => method === 'telnyx_phone_context' ? {scope: 'alice'} : reply}
+        await p.updateToken(true)
+        assert.equal(starts, 0)
+        assert.equal(stops, 1)
+        assert.equal(p.token, null)
+        assert.equal(p.sipRegistered, false)
+        assert.equal(p.state.health.status, 'error')
+        if (reply.token) assert.match(p.state.health.detail, /Reload/)
+    }
+})
+
+test('leaving Forward via call, history or hide restores a single click to open', () => {
+    const p = phone()
+    Object.assign(p, {tabs: {}, phoneInput: {}, mini: {}, setLastActiveTab() {}, getCalls() {}})
+    Object.assign(p.state, {isActive: true, inCall: true, isDisplay: true})
+    p._onClickForward()
+    for (const method of ['_onClickPhone', '_onClickHistory', 'toggleDisplay']) {
+        p[method]()
+        if (!p.state.isDisplay) p.toggleDisplay()
+        assert.equal(p.state.isForward, false)
+        p._onClickForward()
+        assert.equal(p.state.isForward, true)
+        assert.equal(p.state.isContacts, true)
+    }
 })
 
 test('a delayed first contact cannot open over the last selected number card', async () => {

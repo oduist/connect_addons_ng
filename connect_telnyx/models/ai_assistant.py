@@ -678,7 +678,7 @@ class TelnyxAIAssistant(models.Model):
     @api.model
     def _unwrap(self, response):
         data = response.get("data", response) if isinstance(response, dict) else response
-        if any(isinstance(item, dict) and item.get("errors") for item in (response, data)):
+        if isinstance(response, dict) and has_errors(response):
             raise ValidationError("Telnyx reported an error. Check the result in Telnyx.")
         return data
 
@@ -1338,6 +1338,8 @@ class TelnyxAIAssistant(models.Model):
                 and self.env["connect.settings"].sudo().get_param(
                     "telnyx_auto_sync"
                 )):
+            if len(self.filtered("sid")) > 1:
+                raise UserError("Delete synchronized assistants one at a time.")
             for rec in self:
                 if rec.sid:
                     # Recently Deleted assistants keep their shared tool links.

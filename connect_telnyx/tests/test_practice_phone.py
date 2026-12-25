@@ -71,6 +71,16 @@ class TestPracticePhone(TelnyxTestCommon):
         self.assertTrue(data['error'])
         self.assertNotIn('private-provisioning-details', data['error'])
 
+    def test_token_is_bound_to_the_current_browser_identity(self):
+        live = self._create_web_phone_user('scope_user', telnyx_client_credential_sid='web-scope')
+        operator = live.with_user(live.user)
+        with patch.object(type(self.env['connect.settings']), 'get_telnyx_client') as client:
+            client.return_value.telephony_credentials.create_token.return_value = 'browser-test'
+            result = operator.get_telnyx_client_token()
+        self.assertEqual(result['token'], 'browser-test')
+        self.assertEqual(result['scope'], operator.telnyx_phone_context()['scope'])
+        self.assertNotEqual(result['scope'], self.operator.telnyx_phone_context()['scope'])
+
     def test_tab_discovery_is_employee_scoped_without_a_token(self):
         second = self._create_web_phone_user('other_browser')
         other = second.with_user(second.user)

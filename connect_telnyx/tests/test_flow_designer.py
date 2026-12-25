@@ -306,6 +306,23 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                 self.settings._originate_telnyx('8353', None, None, self.employee.user, {})
             send.assert_not_called()
 
+    def test_queue_exit_replays_the_same_prompt_until_caller_advances(self):
+        self.publish(route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
+                            'exits': {'timeout': 'menu', 'overflow': 'menu'}}, self.menu(), self.box(), END))
+        call, params, _ = self.enter()
+        other, request, overflow = self.enter('overflow-call')
+        self.assertIn('<Redirect', overflow)
+        self.assertEqual(str(self.signed(self.flow).render(request)), overflow)
+        call.telnyx_queue_deadline = fields.Datetime.now() - timedelta(seconds=1)
+        action = self.signed(self.queue).on_call_action
+        timeout = str(action(self.queue.id, dict(params, step='0')))
+        self.assertIn('<Redirect', timeout)
+        cursor = call.telnyx_flow_cursor
+        self.assertEqual(str(action(self.queue.id, dict(params, step='0'))), timeout)
+        self.assertEqual(call.telnyx_flow_cursor, cursor)
+        self.signed(call)._flow_step(cursor['token'], dict(params, Digits='1'))
+        self.assertIn('<Hangup', str(action(self.queue.id, dict(params, step='0'))))
+
     def test_queue_uses_graph_exits_and_keeps_standalone_settings(self):
         graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
                        'exits': {'timeout': 'box', 'overflow': 'end'}}, self.box(), END)

@@ -3,6 +3,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from psycopg2.errors import UniqueViolation
+
+from odoo.tools.misc import mute_logger
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
@@ -60,7 +63,7 @@ class TestNumberPort(TelnyxTestCommon):
             if path == 'porting_orders' and params['params'].get('include_phone_numbers') != 'true':
                 rows = [dict(row, phone_numbers=None) for row in rows]
             return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
-        if (method, path) == ('GET', 'porting_orders/case-120'):
+        if (method, path) == ('GET', 'porting_orders/' + self.order['id']):
             return {'data': deepcopy(self.order)}
         if (method, path) == ('GET', 'porting_orders/case-120/allowed_foc_windows'):
             return {'data': self.windows}
@@ -106,6 +109,20 @@ class TestNumberPort(TelnyxTestCommon):
         self.assertEqual(len(self.port.event_ids), 2)
         with self.assertRaises(AccessError):
             self.port.event_ids[0].write({'label': 'Changed'})
+
+    def test_cancelled_case_keeps_history_and_releases_phone_for_new_order(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        self.assertEqual(self.port.state, 'cancelled')
+        self.order.update(id='case-121', status={'value': 'draft'})
+        replacement = self.Phone.create({'phone': self.phone, 'lookup_sid': 'case-121'})
+        replacement.action_refresh()
+        self.assertEqual(replacement.carrier_id, 'case-121')
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertEqual(self.port.event_ids.state, 'cancelled')
+        replacement.flush_recordset(['reserved_phone'])
+        with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
+            self.Phone.create({'phone': self.phone}).flush_recordset(['reserved_phone'])
 
     def test_status_issues_dates_and_replay(self):
         self.order['status'] = {'value': 'exception', 'details': [{

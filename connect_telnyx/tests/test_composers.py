@@ -634,6 +634,11 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 payload = {'type': 'SMS', 'id': 'early-' + row.number[1:], 'text': 'private text',
                            'to': [{'phone_number': row.number, 'status': status}]}
                 event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+                if status == 'delivered':
+                    for source in (payload, payload['to'][0]):
+                        source['error'] = 'refused'
+                        signed._telnyx_receive(event)
+                        del source['error']
                 self.messages._telnyx_receive(event)
                 signed._telnyx_receive(event)
         entries = pending.search([('sid', '=like', 'early-%')])

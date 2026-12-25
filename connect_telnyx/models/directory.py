@@ -68,6 +68,13 @@ class Directory(models.Model):
 
     @api.model
     def _dial_extension(self, digits, *, routes=None, strict=True):
+        # Visibility must not turn a reserved extension into a PSTN call.
+        # Resolve using the same precedence as the SIP domain, then restore ACLs.
+        if routes is None and not self.env.su and digits.isdigit():
+            route = self.sudo()._dial_extension(digits, strict=strict).with_env(self.env)
+            if route and not route.has_access('read'):
+                raise ValidationError('Check the destination or enter an international number starting with +.')
+            return route
         extensions = self.env['connect.telnyx.exten']
         exact = (extensions.search([('number', '=', digits)], limit=1) if routes is None
                  else routes.filtered(lambda line: line.number == digits))
@@ -84,7 +91,7 @@ class Directory(models.Model):
     def telnyx_mobile_dial_allowed(self, digits):
         self._telnyx_operator()
         return bool(isinstance(digits, str) and re.fullmatch(r'[0-9]{6,15}', digits)
-                    and not self._dial_extension(digits))
+                    and not self.sudo()._dial_extension(digits, strict=False))
 
     @api.model
     def telnyx_dial_destination(self, digits):
@@ -97,6 +104,24 @@ class Directory(models.Model):
         if not re.fullmatch('[1-9][0-9]{0,14}', external):
             raise ValidationError('Check the international number.')
         return '+' + external
+
+    @api.model
+    def _telnyx_document_country(self, record, phone):
+        if not record or phone.strip().startswith('+'):
+            return False
+        if record._name == 'payment.transaction':
+            return record.partner_country_id
+        if record._name == 'crm.lead':
+            return record.country_id or record.partner_id.country_id or record.company_id.country_id
+        if record._name == 'hr.employee':
+            # country_id is nationality. Never use it to route a personal call.
+            if ('private_phone' in record.fields_get(['private_phone'], attributes=['type'])
+                    and _digits(record.private_phone or '') == _digits(phone)):
+                if not record.private_country_id:
+                    raise ValidationError('Enter an international phone number starting with +.')
+                return record.private_country_id
+            return record.company_id.country_id or self.env.company.country_id
+        return False
 
     @api.model
     def _telnyx_normal_number(self, value, country=None):
@@ -251,7 +276,7 @@ class Directory(models.Model):
         calls = self.env['connect.call']
         variants = [number]
         digits = number.lstrip('+')
-        routes = self._dial_extension(digits, strict=False)
+        routes = self.sudo()._dial_extension(digits, strict=False)
         if not routes:
             if number.startswith('+'):
                 variants.append(digits)

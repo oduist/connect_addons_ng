@@ -322,3 +322,9 @@ For order documents, addresses and comments, an error in a success response stil
 Refreshing inventory preserves the number's existing assistant assignment. Resolve
 pending port orders before switching accounts. If a port response contains an error,
 verify the order with the carrier before treating the number as transferred.
+
+Cancelled port orders retain their history. Create a new case for a replacement
+order and enter its exact carrier ID. Only one non-cancelled case may hold a number.
+Before releasing or reassigning a number, Connect checks the separate messaging
+inventory. Missing permissions can block that operation. Verify the assignment
+before retrying. Resolve any reservation errors before purchase.

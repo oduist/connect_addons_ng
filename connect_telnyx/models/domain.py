@@ -466,8 +466,13 @@ class Domain(models.Model):
         status_url = callback_url(api_url, "telnyx/webhook/callstatus")
         settings = self.env['connect.settings']
         call_duration_limit = int(settings.get_param('call_duration_limit'))
+        sid = request.get('CallSid')
+        parent = self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=1) if sid else None
+        if parent and parent.telnyx_capture_policy == 'legacy':
+            # The employee's route preference can change before a retry.
+            parent.telnyx_capture_policy = 'mandatory' if user.record_calls else 'off'
         dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,
-                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer'))
+                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer', parent=parent))
         dial.number(
             number,
             statusCallback=status_url,

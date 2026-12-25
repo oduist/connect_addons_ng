@@ -271,10 +271,16 @@ class CaptionChannel(models.Model):
             return False
         return [line['text'] for line in parent.telnyx_caption_data['lines']]
 
-    def _stop_captions(self, xml):
+    def _stop_captions(self, xml, *, replayable=False):
         if not self or (self.sudo().telnyx_caption_data or {}).get('phase') not in ('live', 'stopping'):
             return xml
-        self._clear_captions()
+        if replayable and self.status not in CALL_END_STATUSES:
+            # A fallback response can be lost. Preserve only the operator
+            # marker until hangup so a retried Dial still begins with Stop.
+            if self.telnyx_caption_data['phase'] == 'live':
+                self._retire_captions()
+        else:
+            self._clear_captions()
         root = ET.fromstring(str(xml))
         stop = ET.Element('Stop')
         ET.SubElement(stop, 'Transcription')

@@ -242,7 +242,10 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertIn('<Dial', str(route.render(root)))
         with patch.object(CoreCall, 'register_call_post_message', autospec=True) as post:
             if finished:
-                route.on_call_action(route.id, dict(root, step='0', DialCallStatus='no-answer'))
+                response = route.on_call_action(route.id, dict(root, step='0', DialCallStatus='no-answer'))
+                if route.strategy == 'ordered':
+                    self.assertIn('<Dial', str(response))
+                    route.on_call_action(route.id, dict(root, step='1', DialCallStatus='no-answer'))
                 send(dict(root, CallStatus='completed'))
             send(dict(root, CallSid='v3:early', ParentCallSid=root['CallSid'],
                       To=self.address(first), CallStatus='no-answer'))
@@ -273,6 +276,11 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
     def test_group_parent_completed_after_unsuccessful_dial_before_missed_children(self):
         self._check_late_missed_recipient(self.env['connect.telnyx.ring_group'].create({
             'name': 'Group', 'strategy': 'all',
+            'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}), finished=True)
+
+    def test_ordered_group_parent_completed_before_missed_children(self):
+        self._check_late_missed_recipient(self.env['connect.telnyx.ring_group'].create({
+            'name': 'Group', 'strategy': 'ordered',
             'members': [(0, 0, {'employee': self.agents[i].id}) for i in (1, 2)]}), finished=True)
 
     def test_late_missed_flow_recipient_after_registration_timeout(self):

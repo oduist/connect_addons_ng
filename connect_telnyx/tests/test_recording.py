@@ -307,6 +307,8 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         recording = self._recording()
         valid = {'id': recording.telnyx_recording_id, 'download_urls': {'mp3': self.FRESH_URL}}
         for response in ({'data': dict(valid, id='other')}, {'data': dict(valid, errors=['failed'])},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'error': 'failed'})},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'errors': ['failed']})},
                          {'data': valid, 'error': 'refused'}):
             with self._patch_api(return_value=response):
                 self.assertFalse(recording._get_media_download_url())

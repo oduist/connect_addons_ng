@@ -30,11 +30,14 @@ class RecordingChannel(models.Model):
         if not self:
             return
         vals = {}
-        if not self.telnyx_redaction_scope:
-            scope = self.parent_channel.telnyx_redaction_scope or self.env['connect.settings']._redaction()
-            if scope:
-                vals['telnyx_redaction_scope'] = scope
+        # A recorded policy with no scope means redaction was off. Neither
+        # subsequent status events nor a later child can upgrade that request.
         if not self.telnyx_capture_policy:
+            parent = self.parent_channel
+            scope = (parent.telnyx_redaction_scope if parent.telnyx_capture_policy
+                     else self.env['connect.settings']._redaction())
+            if scope and not self.telnyx_redaction_scope:
+                vals['telnyx_redaction_scope'] = scope
             vals['telnyx_capture_policy'] = (
                 self.parent_channel.telnyx_capture_policy
                 or self.env['connect.settings'].get_param('telnyx_recording_policy') or 'legacy')

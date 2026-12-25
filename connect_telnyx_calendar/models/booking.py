@@ -593,7 +593,7 @@ class Booking(models.Model):
         status = target.get('status')
         if status in FAILED_STATUSES:
             super(Booking, rows).write({'sms_state': 'failed'})
-        elif payload.get('errors') or target.get('errors'):
+        elif has_errors(payload) or has_errors(target):
             return True
         elif status == 'delivered':
             super(Booking, rows).write({'sms_state': 'delivered'})

@@ -175,6 +175,20 @@ class TestTelnyxQueue(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.queue.with_user(self.first.user).on_call_action(self.queue.id, {})
 
+    def test_hidden_extension_cannot_become_an_external_call(self):
+        digits = '12025550144'
+        self.ext.number = digits
+        member = self.first.with_user(self.first.user)
+        other = self.outside.with_user(self.outside.user)
+        self.assertEqual(member.telnyx_dial_destination(digits), digits)
+        self.assertFalse(other.telnyx_mobile_dial_allowed(digits))
+        with self.assertRaisesRegex(ValidationError, 'Check the destination'):
+            other.telnyx_dial_destination(digits)
+        with self.assertRaisesRegex(ValidationError, 'Check the destination'):
+            self.env['connect.settings'].with_user(self.outside.user)._originate_telnyx(
+                digits, False, False, self.outside.user, {})
+        self.assertEqual(other.telnyx_normal_number('+' + digits), '+' + digits)
+
     def test_live_roster_filters_company_in_queue_group_and_menu(self):
         company = self.env['res.company'].create({'name': 'Second company'})
         self.second.user.write({'company_ids': [(4, company.id)]})
@@ -276,6 +290,34 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.queue.paused = self.second
         self.assertIn('<Pause', self.advance(1))
         self.assertFalse(self.first.telnyx_reserved_call)
+
+    def test_replay_cannot_reclaim_a_new_offer_in_another_queue(self):
+        self.queue.write({'timeout': 60, 'paused': [(4, self.second.id)]})
+        first, xml = self.enter()
+        self.assertIn('<Dial', xml)
+        other = self.env['connect.telnyx.queue'].create({
+            'name': 'Another queue', 'direct_agents': [(4, self.first.id)]})
+        second = self.env['connect.call'].create({'status': 'in-progress', 'caller': '+12025550130'})
+        self.env['connect.channel'].create({
+            'call': second.id, 'status': 'in-progress', 'sid': 'another', 'caller': second.caller})
+        with patch.object(fields.Datetime, 'now', return_value=first.telnyx_queue_start + timedelta(seconds=13)):
+            self.assertIn('<Dial', str(other.render({'CallSid': 'another', 'From': second.caller})))
+            self.assertNotIn('<Dial', str(self.ext.render({'CallSid': 'queue-a', 'From': first.caller})))
+            self.assertEqual(self.first.telnyx_reserved_call, second)
+
+    def test_overflow_replay_keeps_the_same_exit(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'code_type': 'texml', 'texml': '<Response><Say>Outside</Say></Response>'})
+        target = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        self.queue.write({'capacity': 1, 'overflow_exten': target.id})
+        self.enter()
+        call, xml = self.enter('overflow')
+        self.assertIn('Outside', xml)
+        request = {'CallSid': 'overflow', 'From': call.caller}
+        self.assertEqual(str(self.ext.render(request)), xml)
+        self.assertIn('<Hangup', str(self.ext.render(dict(request, CallStatus='completed'))))
+        self.assertEqual(call.telnyx_queue_state, 'overflow')
 
     def test_music_and_deadline(self):
         sound = self.env['connect.telnyx.sound'].create({
