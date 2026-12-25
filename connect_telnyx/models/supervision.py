@@ -450,7 +450,9 @@ class Supervision(models.Model):
                 'POST', path, payload=params, idempotency_key=reference, timeout=6)
         except UserError:
             result = {}
-        if isinstance(result, dict) and isinstance(result.get('data'), dict):
+        if has_errors(result):
+            result = {}
+        elif isinstance(result.get('data'), dict):
             result = result['data']
         sid = result.get('sid') if isinstance(result, dict) else False
         with self.env.registry.cursor() as cr:

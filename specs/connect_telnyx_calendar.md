@@ -152,3 +152,6 @@ A recovered STOP cancels reminders planned before the stop, even if a later STAR
 ## Reviewing appointments
 
 Use Check SMS to find reminders that missed the sending window, including those marked Too late. Contact the customer separately when needed. A carrier error leaves the reminder for review. After the appointment starts, you can no longer propose or confirm a move.
+
+Recording redaction and appointment tools are mutually exclusive. Reject both
+configuration orders and check again before publishing an existing configuration.

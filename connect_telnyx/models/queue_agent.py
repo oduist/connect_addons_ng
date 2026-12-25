@@ -64,8 +64,8 @@ class QueueAgent(models.Model):
         self.modified(columns)
 
     def _queue_busy(self, now, call=None):
-        reserved = self.filtered(lambda u: u.telnyx_reserved_call and u.telnyx_reserved_until
-                                 and u.telnyx_reserved_until > now)
+        reserved = self.filtered(lambda u: u.telnyx_reserved_call and u.telnyx_reserved_call != call
+                                 and u.telnyx_reserved_until and u.telnyx_reserved_until > now)
         if not self:
             return self
         domain = [

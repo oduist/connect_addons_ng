@@ -152,3 +152,6 @@ Only the login that confirmed the order can withdraw approval. That login can st
 ## Renewing a quotation code
 
 If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.
+
+A confirmed quotation email keeps its recipient and order fingerprint for the
+issued code's full lifetime. It remains single-use and requires a live employee session.

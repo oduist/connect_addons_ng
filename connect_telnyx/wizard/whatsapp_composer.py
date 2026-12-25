@@ -52,11 +52,13 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 if not phone:
                     phone = rec.phone_sanitized
             if phone:
-                country = rec.partner_country_id if res_model == 'payment.transaction' and rec else False
+                country = self.env['connect.user']._telnyx_document_country(rec, phone)
                 phone = rec._phone_format(number=phone, country=country)
-        except Exception:
-            pass
-        if phone:
+        except (AccessError, ValidationError):
+            raise
+        except (AttributeError, ValueError):
+            phone = False
+        if ctx.get('default_phone') or phone:
             vals['phone'] = phone
         return vals
 

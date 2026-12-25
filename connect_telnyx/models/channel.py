@@ -67,6 +67,7 @@ class Channel(models.Model):
             raise UserError('Conflicting Telnyx call ID. Check the call log before dialing again.')
         # The first callback describes the transport to the employee. Keep
         # its progress but restore the business destination and employee.
+        pending = leg._telnyx_pending_callback()
         device, user = leg.called_pbx_user, leg.called_user
         leg.write(dict(values, called_pbx_user=False, called_user=False))
         if leg.call:
@@ -74,6 +75,9 @@ class Channel(models.Model):
             if not partner and not leg._telnyx_dialed_extension():
                 partner = self.env['connect.call']._telnyx_scoped_partner(leg.called, leg.telnyx_origin_company_id)
             leg.partner = partner
+            if device and leg.call.answered_pbx_user == device:
+                # A completed callback to our own phone is not a customer answer.
+                leg.call.write({'answered_user': False, 'answered_pbx_user': False})
             leg.call.write({
                 'caller_user': leg.caller_user.id, 'caller_pbx_user': leg.caller_pbx_user.id,
                 'called_users': [fields.Command.unlink(user.id)] if user else [],
@@ -81,7 +85,12 @@ class Channel(models.Model):
                 'direction': 'outgoing', 'partner': partner.id, 'called': leg.called_number,
                 'call_type': leg.call_type, 'routing_company_id': leg.telnyx_origin_company_id.id,
             })
-            leg.call._assign_originate_origin()
+            if pending:
+                # Process a terminal first callback only after restoring the
+                # document. Repeated carrier statuses are already suppressed.
+                leg.call.process_call_event(leg)
+            else:
+                leg.call._assign_originate_origin()
         return leg
 
     telnyx_origin_company_id = fields.Many2one(
@@ -95,8 +104,12 @@ class Channel(models.Model):
         ('answered', 'Answered'), ('ended', 'Ended'),
     ], string='Transfer Status', readonly=True, copy=False)
 
+    def _telnyx_pending_callback(self):
+        return bool(self.telnyx_api_sid and not self.caller_pbx_user and '@' in (self.to or ''))
+
     def _ready_for_registration(self):
-        return super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
+        return (super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
+                and not self.sudo()._telnyx_pending_callback())
 
     @api.model
     def _softphone_forward_telnyx(self, payload):

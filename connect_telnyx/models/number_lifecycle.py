@@ -4,6 +4,7 @@ from datetime import timedelta
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from .inventory import _messaging_profile_id
 from .number_catalog import NUMBER, TYPES
 from .utils import has_errors
 from .number_order import INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
@@ -25,6 +26,17 @@ def _get_number(settings, sid, phone):
             or remote.get('status') != 'active'):
         raise UserError('The active carrier record does not match this number.')
     return remote
+
+
+def _messaging_route(settings, remote):
+    # Release and reassignment require complete inventory, even when a DID
+    # appears unused in the general numbers endpoint.
+    routes = settings._telnyx_inventory('phone_numbers/messaging')
+    if any(sid != remote['id'] and row.get('phone_number') == remote['phone_number']
+           for sid, row in routes.items()):
+        raise UserError('Review conflicting number assignments before continuing.')
+    row = routes.get(remote['id'])
+    return _messaging_profile_id(remote, row), (row or {}).get('messaging_campaign_id')
 
 
 class Number(models.Model):
@@ -132,7 +144,9 @@ class Number(models.Model):
         if (remote.get('emergency_enabled') or remote.get('emergency_address_id')
                 or remote.get('emergency_status') in ('active', 'provisioning', 'deprovisioning')):
             blocked.append('emergency service')
-        if remote.get('messaging_profile_id') or remote.get('messaging_campaign_id'):
+        profile, campaign = _messaging_route(self.env['connect.settings'], remote)
+        if (profile or campaign or remote.get('messaging_campaign_id')
+                or number in env['connect.telnyx.ai.messaging']._dedicated_numbers()):
             blocked.append('carrier messaging profile or campaign')
         if remote.get('call_forwarding_enabled'):
             blocked.append('carrier forwarding')
@@ -414,21 +428,24 @@ class OrderNumber(models.Model):
         assistants = self.env['connect.telnyx.ai.messaging'].sudo()
         if self.phone in assistants._dedicated_numbers():
             profile = False
+        current = remote.get('messaging_profile_id')
         if profile:
             # Recheck both ends of the transfer at preview and apply time.
             try:
+                current, _campaign = _messaging_route(settings, remote)
                 profiles = settings._telnyx_inventory('messaging_profiles')
             except UserError:
+                # Voice routing remains available without SMS permissions.
                 profiles = {}
             candidates = {profile}
-            if remote.get('messaging_profile_id'):
-                candidates.add(remote['messaging_profile_id'])
+            if current:
+                candidates.add(current)
             if (any(sid not in profiles or profiles[sid].get('ai_assistant_id') for sid in candidates)
                     or assistants.search_count([('profile_sid', 'in', list(candidates))], limit=1)):
                 profile = False
         return {'voice_before': str(remote.get('connection_id') or '') or False,
                 'voice_target': app.sid or False, 'profile_target': profile or False,
-                'profile_before': remote.get('messaging_profile_id') or False,
+                'profile_before': current or False,
                 'preview_installation': settings._telnyx_installation_key()}
 
     def action_preview(self):

@@ -69,12 +69,18 @@ export function arrange(graph) {
         }
     }
     const y = new Map(), layout = {}
-    for (const n of graph) {
-        const rank = ranks.get(n.id)
-        const top = y.get(rank) || 66
-        layout[n.id] = [Math.min(11800, 50 + rank * (WIDTH + 78)), Math.min(11800, top)]
+    const columns = 1 + Math.floor((11800 - 50) / (WIDTH + 78))
+    // Wrap long paths into the next free row of an existing column.
+    for (const n of [...graph].sort((a, b) => ranks.get(a.id) - ranks.get(b.id))) {
+        let column = ranks.get(n.id) % columns
         const rows = Math.max(ports(n).length, Object.keys(n.exits).length)
-        y.set(rank, top + HEAD + ROW * rows + 52)
+        const height = HEAD + ROW * rows
+        for (let i = 0; i < columns && (y.get(column) || 66) > Math.min(11800, 12000 - height); i++) {
+            column = (column + 1) % columns
+        }
+        const top = y.get(column) || 66
+        layout[n.id] = [50 + column * (WIDTH + 78), top]
+        y.set(column, top + height + 52)
     }
     return layout
 }

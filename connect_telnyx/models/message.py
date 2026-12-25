@@ -293,7 +293,7 @@ class ConnectMessage(models.Model):
             raise ValidationError('Check the Telnyx message log before trying this pool message again.') from None
         item = response.get('data') if isinstance(response, dict) else None
         if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
-                or not IDENTIFIER.fullmatch(item['id']) or item.get('errors') or response.get('errors')
+                or not IDENTIFIER.fullmatch(item['id']) or has_errors(response)
                 or item.get('messaging_profile_id', profile.profile_sid) != profile.profile_sid):
             raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
         origin = item.get('from')
@@ -649,7 +649,7 @@ class ConnectMessage(models.Model):
                 )
                 if event_type == 'message.read' and status != 'read':
                     return ''
-                if status not in FAILED_STATUSES and (payload.get('errors') or text_target(payload).get('errors')):
+                if status not in FAILED_STATUSES and (has_errors(payload) or has_errors(text_target(payload))):
                     return ''
                 if not message:
                     self.env['connect.telnyx.delivery']._defer(event_type, payload)

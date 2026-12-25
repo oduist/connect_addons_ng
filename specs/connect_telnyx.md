@@ -3082,3 +3082,21 @@ errors both prevent confirmation of messaging responses.
 - Keep assistant assignments during inventory sync. Pending ports block account changes.
   Reconcile a missing rollout against the verified account. Reject ambiguous provider
   responses and reused message identifiers before recording success.
+
+### Repeated events and ownership
+
+- Bind outbound history to the provider call ID. Merge early events before final
+  registration and keep the original recording policy and caption stop on replay.
+- Replay queue exits and active reservations only. Count a sequential group once.
+  Reject hidden destinations before external dialing. Preserve the international
+  prefix on browser callbacks and check the issuing employee on token renewal.
+- A dedicated opt-out covers both senders. Ignore contradictory successful receipts,
+  including early events. Reject errors alongside number, reservation, monitoring,
+  schedule and assistant identifiers. Check messaging routes before release or
+  reassignment and keep cancelled port history outside the active uniqueness key.
+- Replacing the inbound root ends employee authentication. Prevent partial remote
+  deletion by requiring individual removal of synchronised assistants.
+
+Release the stored port reservation on cancellation before a replacement is flushed.
+When a dedicated sender receives a STOP, include older scheduled SMS captured under
+the ordinary profile without changing the historical route.

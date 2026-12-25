@@ -306,6 +306,24 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(call.caller_user)
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', 'v3:busy-first')]), 1)
 
+    def test_submission_and_move_reject_single_errors(self):
+        responses = [{'data': self.pending, 'error': 'refused'}, {'data': dict(self.pending, error='refused')}]
+        for result in responses:
+            self.provider.return_value = result
+            row = self.Events.create(self.values)
+            self.submit(row)
+            self.assertEqual(row.state, 'review')
+            self.assertFalse(row.event_sid)
+            self.provider.reset_mock()
+        self.provider.return_value = self.pending
+        self.submit(self.event)
+        for result in responses:
+            self.provider.return_value = result
+            with self.assertRaises(UserError):
+                self.event.action_prepare_move()
+            self.assertEqual(self.event.state, 'pending')
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['POST', 'GET', 'GET'])
+
     def test_move_does_not_cancel_an_event_rescheduled_elsewhere(self):
         self.submit(self.event)
         changed = (self.when + timedelta(hours=1)).isoformat() + 'Z'
@@ -449,6 +467,51 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
                 patch.object(type(calls), '_telnyx_sync_ai_conversation', return_value=False) as sync:
             self.assertTrue(calls.telnyx_sync_ai_conversations_batch())
             sync.assert_called_once_with({'id': 'valid'})
+
+    def _check_assistant_stop(self, mms_phone):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        mms = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+            'phone_number': mms_phone, 'routing_company_id': self.env.company.id, 'sid': 'mms-assistant'})
+        wa = self.env['connect.telnyx.whatsapp_sender'].create({
+            'number': self.caller.number, 'phone_number_id': 'wa29', 'waba_id': 'business29'})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Service', 'profile_sid': 'service-profile', 'whatsapp_id': wa.id,
+            'assistant_id': self.assistant.id, 'mms_number_id': mms.id, 'vision_confirmed': True,
+            'company_id': self.env.company.id})
+        # Earlier versions recorded the default profile on the WhatsApp line.
+        vals = dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder')
+        legacy = self.Events.create(vals)
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat',
+                                          scheduled_event_id='old-default')
+        self.submit(legacy)
+        self.assertEqual(legacy.sms_profile_sid, 'sms-default')
+        self.provider.reset_mock()
+        profile._remember({'connected': True, 'name': 'Service', 'version': 'test', 'rcs': False,
+                           'numbers': [mms_phone, self.caller.number], 'default': profile.profile_sid,
+                           'template': False})
+        row = self.Events.create(vals)
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        self.submit(row)
+        self.assertEqual(row.sms_profile_sid, profile.profile_sid)
+        self.provider.reset_mock()
+        self.provider.return_value = {
+            'data': [{'from': mms_phone, 'to': row.to_number, 'messaging_profile_id': profile.profile_sid,
+                      'created_at': '2026-03-10T12:15:00Z'}],
+            'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+        self.env['connect.telnyx.sms.consent']._import_profile_blocks(settings, {'id': profile.profile_sid})
+        self.assertTrue(row.sms_revoked)
+        self.assertTrue(legacy.sms_revoked)
+        self.assertFalse(row.permission_confirmed)
+        with self.assertRaisesRegex(ValidationError, 'opted out'):
+            self.Events.create(vals).action_submit()
+        self.assertEqual([req.args[0] for req in self.provider.call_args_list], ['GET'])
+
+    def test_assistant_stop_covers_both_numbers(self):
+        self._check_assistant_stop('+12025550146')
+
+    def test_assistant_stop_on_shared_whatsapp_mms_number(self):
+        self._check_assistant_stop(self.caller.number)
 
     def test_opt_out_list_marks_existing_sms_for_normal_cancellation(self):
         settings = self.env['connect.settings'].sudo()

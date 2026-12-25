@@ -194,3 +194,7 @@ A repeated timeout event can replay the exit route. Repeated status events for
 the same completed attempt do not generate additional missed calls.
 Use an external number outside your local inventory for external backup, including
 when your own number has been archived. Queue service codes accept extensions up to 18 digits.
+
+An overflow or timeout retry can replay its existing exit while the caller is
+connected. A retry cannot offer the same call to an agent whose reservation has
+expired. Sequential groups record one missed call after the last attempt.

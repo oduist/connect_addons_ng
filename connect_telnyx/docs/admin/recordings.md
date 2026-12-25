@@ -142,3 +142,7 @@ request another transcript. Private transcripts stay on the recording.
 Subsequent attempts inherit the saved redaction scope of the parent leg. Archive
 and assistant attachments require a successful audio response. An error response
 cannot be used as a recording.
+
+Changes to recording and redaction settings apply to new calls. Replaying an external
+dial uses the original policy. Enabling redaction later cannot give an earlier file
+a protected label. Playback requires a confirmed download link.

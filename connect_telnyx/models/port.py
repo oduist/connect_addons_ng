@@ -1,4 +1,4 @@
-"""One administrator-managed, company-scoped Telnyx port-in per phone number."""
+"""One administrator-managed, company-scoped non-cancelled Telnyx port-in per phone number."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -112,6 +112,8 @@ class Port(models.Model):
     _order = 'write_date desc, id desc'
 
     phone = fields.Char('Phone number', required=True, index=True, copy=False)
+    # Cancelled orders keep their carrier ID and audit trail, but release the number.
+    reserved_phone = fields.Char(compute='_compute_reserved_phone', store=True)
     company_id = fields.Many2one('res.company', required=True, readonly=True, index=True,
                                 default=lambda self: self.env.company, ondelete='restrict')
     reference = fields.Char('Case reference', required=True, index=True, readonly=True, copy=False)
@@ -139,13 +141,18 @@ class Port(models.Model):
     event_ids = fields.One2many(EVENT, 'port_id', string='History', readonly=True, copy=False)
 
     if release.version_info[0] >= 19:
-        _one_phone = Constraint('UNIQUE(phone)', 'A porting case for this number already exists.')
+        _one_phone = Constraint('UNIQUE(reserved_phone)', 'A porting case for this number already exists.')
         _one_order = Constraint('UNIQUE(carrier_id)', 'This port order is already being tracked.')
     else:
         _sql_constraints = [
-            ('one_phone', 'UNIQUE(phone)', 'A porting case for this number already exists.'),
+            ('one_phone', 'UNIQUE(reserved_phone)', 'A porting case for this number already exists.'),
             ('one_order', 'UNIQUE(carrier_id)', 'This port order is already being tracked.'),
         ]
+
+    @api.depends('phone', 'state')
+    def _compute_reserved_phone(self):
+        for case in self:
+            case.reserved_phone = case.phone if case.state != 'cancelled' else False
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -173,7 +180,11 @@ class Port(models.Model):
                 raise UserError('A verified carrier order is already linked.')
             if vals['lookup_sid']:
                 _identifier(vals['lookup_sid'])
-        return super().write(vals)
+        result = super().write(vals)
+        if vals.get('state') == 'cancelled':
+            # Free this key before a replacement can be flushed in the same transaction.
+            self.flush_recordset(['reserved_phone'])
+        return result
 
     @api.ondelete(at_uninstall=False)
     def _protect_history(self):

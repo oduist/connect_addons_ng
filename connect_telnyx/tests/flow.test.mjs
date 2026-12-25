@@ -26,6 +26,22 @@ test("place convergent exits after their latest predecessor", () => {
     assert.equal(JSON.stringify(doc), before)
 })
 
+test("long paths wrap without overlapping nodes", () => {
+    for (const count of [46, 80]) {
+        const nodes = Array.from({length: count}, (_, i) => ({
+            id: String(i), type: !i ? "start" : i + 1 < count ? "sound" : "hangup",
+            exits: i + 1 < count ? {next: String(i + 1)} : {},
+        }))
+        const positions = Object.values(arrange(nodes))
+        for (const [i, [x, y]] of positions.entries()) {
+            assert.ok(x >= 0 && x <= 11800 && y >= 0 && y <= 11800)
+            for (const [a, b] of positions.slice(0, i)) {
+                assert.ok(Math.abs(x - a) >= 190 || Math.abs(y - b) >= 89)
+            }
+        }
+    }
+})
+
 test("incomplete drafts and cycles remain editable", () => {
     const doc = graph()
     doc[3].exits.timeout = "menu"

@@ -219,6 +219,18 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             owner.action_telnyx_quality_booking()
 
+    def test_appointment_tools_require_an_unprotected_assistant(self):
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=True)
+        protected = {'recording_redaction': 'pci', 'record_calls': True,
+                     'language_mode': 'fixed', 'transcription_language': 'en',
+                     'default_lang': self.env['res.lang'].search([('code', '=', 'en_US')], limit=1).id,
+                     'dialogue_policy': 'clear', 'delegation_policy': 'disabled'}
+        with self.assertRaisesRegex(ValidationError, 'Disable appointments'), self.env.cr.savepoint():
+            assistant.write(protected)
+        assistant.write(dict(protected, booking_enabled=False))
+        with self.assertRaisesRegex(ValidationError, 'Disable appointments'), self.env.cr.savepoint():
+            assistant.booking_enabled = True
+
     def test_booking_and_replay_create_one_private_meeting_and_no_invitation(self):
         before = self.env['mail.mail'].search_count([])
         with patch('odoo.addons.connect_telnyx_calendar.models.booking.secrets.randbelow', return_value=31):
@@ -1005,10 +1017,11 @@ class TestTelnyxBooking(TransactionCase):
         for status in ('delivery_unconfirmed', 'delivered'):
             target['status'] = status
             for source in (payload, target):
-                source['errors'] = [{'code': '40001'}]
-                self.assertTrue(webhook._delivery_event(event))
-                self.assertEqual(row.sms_state, 'submitted')
-                del source['errors']
+                for field in ('error', 'errors'):
+                    source[field] = [{'code': '40001'}]
+                    self.assertTrue(webhook._delivery_event(event))
+                    self.assertEqual(row.sms_state, 'submitted')
+                    del source[field]
         target['status'] = 'delivery_unconfirmed'
         webhook._delivery_event(event)
         self.assertEqual(row.sms_state, 'unconfirmed')

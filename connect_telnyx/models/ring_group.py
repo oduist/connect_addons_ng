@@ -124,7 +124,8 @@ class RingGroup(models.Model):
                     api_url, caller, uris,
                     f'telnyx/webhook/{self._name}/call_action/{self.id}?step={index}',
                     timeout=timeout, record_calls=self.record_calls, capture_policy=step.get('capture_policy'),
-                    parent=call._telnyx_prepare_offer(request.get('CallSid'), uris)))
+                    parent=call._telnyx_prepare_offer(
+                        request.get('CallSid'), uris, sequential=not step['parallel'] and len(ordered) > 1)))
                 return response
             if replay or step['parallel']:
                 break

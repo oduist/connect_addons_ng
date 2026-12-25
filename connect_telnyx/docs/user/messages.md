@@ -260,3 +260,7 @@ If Telnyx returns an ID already in use, check the carrier log before retrying.
 Create a new message to change the recipient of a queued Telnyx SMS. You cannot
 duplicate queue entries, including excluded recipients. Retry a failed chat from
 its WhatsApp or RCS composer. Switching providers cannot turn it into an SMS.
+
+A STOP on a dedicated assistant profile covers both its messaging numbers.
+A receipt that reports success alongside an error cannot confirm delivery.
+Check the provider log before retrying an unconfirmed pool message.

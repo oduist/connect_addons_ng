@@ -502,6 +502,24 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'failed')
         self.assertEqual(len(self.requests), 1)
 
+    def test_contradictory_rcs_success_cannot_prevent_failure(self):
+        target = {'phone_number': self.phone, 'status': 'delivered'}
+        payload = {'id': 'rcs-order-1', 'type': 'RCS', 'messaging_profile_id': self.agent.profile_id,
+                   'to': [target]}
+        event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+        for early in (True, False):
+            for source in (payload, target):
+                source['error'] = 'refused'
+                self.signed._telnyx_receive(event)
+                del source['error']
+            if early:
+                _, receipt = self.send()
+                self.env['connect.telnyx.delivery']._reconcile()
+            self.assertNotEqual(receipt.status, 'delivered')
+        target['status'] = 'delivery_failed'
+        self.signed._telnyx_receive(event)
+        self.assertEqual(receipt.status, 'failed')
+
     def test_early_read_is_not_downgraded_on_offer_delivery(self):
         payload = {'id': 'rcs-order-1', 'type': 'RCS', 'messaging_profile_id': self.agent.profile_id,
                    'to': [{'phone_number': self.phone, 'status': 'read'}]}
