@@ -57,6 +57,26 @@ class TestTelnyxOrderStatus(OrderCase):
         root.status = 'completed'
         self.assertEqual(self.approve(), 'approved')
 
+    def test_lost_hangup_requires_confirmed_end_before_new_pairing(self):
+        self.settings.set_param('telnyx_account_sid', 'shop')
+        old = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
+            'started_at': fields.Datetime.now() - timedelta(days=1), 'telnyx_call_sid': 'old-shop',
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id})
+        self.env['connect.channel'].create({
+            'sid': 'old-shop', 'call': old.id, 'status': 'in-progress',
+            'technical_direction': 'inbound', 'caller': old.caller, 'called': old.called})
+        old._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
+        ended = {'sid': 'old-shop', 'account_sid': 'shop', 'status': 'completed'}
+        with patch.object(type(self.settings), '_telnyx_api_request') as api:
+            for change in ({'account_sid': 'wrong'}, {'sid': 'other'}, {'status': 'in-progress'}, {'error': 'bad'}):
+                api.return_value = dict(ended, **change)
+                self.assertEqual(self.check(), DENIED)
+            api.return_value = ended
+            self.assertIn('pairing_code', self.check())
+            api.assert_called_with('GET', 'texml/Accounts/shop/Calls/old-shop', timeout=3)
+
     def test_unanswered_dial_does_not_authorize_an_old_sid(self):
         self._missed_dial(self.call, self.leg)
         self.assertEqual(self.approve(), 'approved')

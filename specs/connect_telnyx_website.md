@@ -99,3 +99,8 @@ Wait for guest credentials to be cleaned up before deleting a website or its inc
 ## Keeping Sales Desk access
 
 Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.
+
+For guest credential cleanup, a missing hangup can be
+reconciled after the duration limit and a one-minute grace period.
+Require a terminal TeXML call status with matching account and call SID.
+An uncertain response keeps the existing block.

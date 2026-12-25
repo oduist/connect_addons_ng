@@ -225,6 +225,22 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertIn(remaining, replay.findtext('Dial/Sip'))
         self.assertEqual(self.call.telnyx_attempt_ids, attempt)
 
+    def test_sequence_replay_after_removing_web(self):
+        owner = self.owner.with_context(no_telnyx_create=True)
+        owner.write({'telnyx_sip_enabled': True, 'telnyx_sip_username': 'desk',
+                     'telnyx_client_priority': '1', 'telnyx_sip_priority': '2',
+                     'telnyx_ring_strategy': 'sequence'})
+        self.assertIn(owner.telnyx_client_username, owner.telnyx_render(self._request()))
+        first = self.call.telnyx_attempt_ids.ensure_one()
+        owner.telnyx_client_enabled = False
+        replay = owner.telnyx_render(self._request())
+        targets = ElementTree.fromstring(replay).findall('Dial/Sip')
+        self.assertEqual(len(targets), 1)
+        self.assertIn('sip:desk@', targets[0].text)
+        self.assertEqual(first.outcome, 'offline')
+        self.assertEqual(owner.telnyx_render(self._request()), replay)
+        self.assertEqual(len(self.call.telnyx_attempt_ids), 2)
+
     def test_parallel_replay_after_removing_web(self):
         self._check_parallel_replay_with_removed_device('client')
 

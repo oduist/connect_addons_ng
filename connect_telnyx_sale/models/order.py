@@ -91,7 +91,15 @@ class OrderChannel(models.Model):
             '|', ('status', '=', 'in-progress'),
                  '&', ('status', 'in', CALL_END_STATUSES), ('channels.status', '=', 'in-progress'),
         ])
-        return not any(other._telnyx_ai_line_active() for other in others)
+        settings = self.env['connect.settings'].sudo()
+        for other in others:
+            if not other._telnyx_ai_line_active():
+                continue
+            roots = other.channels.filtered(lambda leg: not leg.parent_channel and not leg.parent_sid)
+            if (len(roots) != 1 or roots.sid != other.telnyx_call_sid
+                    or not settings._telnyx_confirm_ended(roots.sid, other.started_at)):
+                return False
+        return True
 
     def _order_current(self, assistant, now):
         data = self.telnyx_order_check

@@ -249,7 +249,10 @@ class ConsultChannel(models.Model):
         else:
             return hangup.to_xml()
         # Preserve the selected extension in the history, not the routing code.
-        self.env['connect.call']._on_telnyx_call_status(dict(request, Called=number, To=number))
+        # The consultation has a different root SID, but Dial and Conference
+        # use the original caller's recording policy.
+        self.env['connect.call']._on_telnyx_call_status(
+            dict(request, Called=number, To=number), capture_parent=source.parent_channel)
         parent = self.sudo().search([('sid', '=', request['CallSid'])], limit=1)
         if (not parent or not parent.call or parent.caller_pbx_user != actor
                 or parent.status in CALL_END_STATUSES or parent.parent_channel
@@ -393,8 +396,7 @@ class ConsultChannel(models.Model):
                         f'{quote(sid, safe="")}/Participants')
                 result = settings._telnyx_api_request('GET', path, timeout=4)
                 members = complete_participants(result)
-                if members and all(not has_errors(item) and isinstance(item.get('call_sid'), str)
-                                   and item.get('conference_sid') == sid for item in members):
+                if members and all(self._conference_member(item) for item in members):
                     parties = members
             except UserError:
                 _logger.warning('Unable to verify conference for channel %s', self.id)

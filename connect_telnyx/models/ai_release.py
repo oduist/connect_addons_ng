@@ -309,7 +309,7 @@ class AITest(models.Model):
         if details is None:
             details = []
         if (not isinstance(details, list) or len(details) > 1
-                or any(not isinstance(d, dict) or d.get('name') != 'Expected outcome'
+                or any(has_errors(d) or d.get('name') != 'Expected outcome'
                        or d.get('status') not in RUN_STATES
                        or (data['status'] == 'passed' and d['status'] != 'passed') for d in details)):
             raise ValidationError('The provider returned an unexpected or conflicting test criterion.')

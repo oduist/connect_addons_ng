@@ -198,16 +198,23 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             'name': 'Ring users', 'ring_users': [(6, 0, [self.agents[i].id for i in (1, 2)])]})
 
     def test_personal_and_salesperson_parallel_devices_wait_for_the_winner(self):
+        self._check_personal_devices('parallel')
+
+    def test_personal_sequential_devices_wait_for_the_winner(self):
+        self._check_personal_devices('sequence')
+
+    def _check_personal_devices(self, strategy):
         owner = self.agents[1]
         owner.with_context(no_telnyx_create=True).write({
             'telnyx_sip_enabled': True, 'telnyx_sip_username': 'second-device',
-            'telnyx_ring_strategy': 'parallel', 'missed_calls_notify': True})
+            'telnyx_ring_strategy': strategy, 'missed_calls_notify': True})
         caller = self.env['res.partner'].create({
             'name': 'Known caller', 'phone': '+12025550117', 'company_id': self.env.company.id,
             'user_id': owner.user.id})
         flow = self.env['connect.telnyx.callflow'].create({'name': 'Owner', 'route_to_salesperson': True})
         send = self.calls._on_telnyx_call_status
-        for index, render in enumerate((owner.telnyx_render, flow.render)):
+        routes = (owner.telnyx_render, flow.render) if strategy == 'parallel' else (owner.telnyx_render,)
+        for index, render in enumerate(routes):
             for winner_first in (True, False):
                 sid = f'v3:personal-{index}-{int(winner_first)}'
                 root = {'CallSid': sid, 'Direction': 'inbound', 'From': caller.phone,
@@ -215,7 +222,12 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
                 call = self.calls.browse(send(root))
                 call.partner = caller
                 with patch.object(type(owner), '_telnyx_registration_status', return_value={'registered': True}):
-                    self.assertEqual(str(render(root)).count('<Sip '), 2)
+                    if strategy == 'parallel':
+                        self.assertEqual(str(render(root)).count('<Sip '), 2)
+                    else:
+                        self.assertIn(owner.telnyx_client_username, render(root))
+                        action = dict(root, DialCallSid=sid + '-web', DialCallStatus='no-answer')
+                        self.assertIn('sip:second-device@', owner.telnyx_on_call_action(owner.id, action))
                 loser = dict(root, CallSid=sid + '-web', ParentCallSid=sid,
                              To=self.address(owner), CallStatus='no-answer')
                 winner = dict(root, CallSid=sid + '-sip', ParentCallSid=sid,

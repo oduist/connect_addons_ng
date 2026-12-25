@@ -134,6 +134,10 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self._list([self._block()], page=2, total=2),
             self._list([], page=2, total=2), self._list(None, page=2, total=2), {}, None,
         ]
+        for key in ('error', 'errors'):
+            page = self._list([self._block(to='+12025550138')], page=2, total=2)
+            bad.append(dict(page, **{key: ['unavailable']}))
+            bad.append(self._list([self._block(to='+12025550138', **{key: ['unavailable']})], page=2, total=2))
         for changes in ({'messaging_profile_id': 'other'}, {'to': '+1202*****'},
                         {'to': None}, {'from': ''}, {'created_at': '2026-03-04'},
                         {'created_at': '2126-03-04T10:01:02.455001Z'}):

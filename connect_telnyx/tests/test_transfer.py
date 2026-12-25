@@ -599,6 +599,36 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         with self.assertRaises(UserError):
             service.telnyx_complete_consultation(payload)
 
+    def _check_consultation_recording(self, initial, changed):
+        _, webhook, payload, data = self._prepare_pair()
+        self.settings.set_param('telnyx_recording_policy', 'mandatory')
+        self.settings.set_param('telnyx_recording_redaction', initial)
+        self.parent._telnyx_capture_leg({})
+        self.settings.set_param('telnyx_recording_redaction', changed)
+        self.settings.set_param('telnyx_recording_policy', 'off')
+        if initial == 'off':
+            webhook.env['connect.call']._on_telnyx_call_status(dict(data, CallStatus='initiated'))
+        xml = webhook._dial_consultation(payload['code'], self.domain.subdomain, data)
+        dial = ElementTree.fromstring(xml).find('Dial')
+        self.assertTrue(dial.get('record'))
+        scope = initial if initial != 'off' else False
+        self.assertEqual(dial.get('recordingRedaction') or False, scope)
+        leg = self.child.telnyx_consult_parent
+        self.assertEqual(leg.telnyx_capture_policy, 'mandatory')
+        webhook.env['connect.recording']._on_telnyx_recording_status({
+            'CallSid': leg.sid, 'RecordingSid': 'consult-segment', 'RecordingStatus': 'completed'})
+        recording = leg.call.recording_ids.ensure_one()
+        self.assertEqual(recording.telnyx_redaction_scope, scope)
+        if scope:
+            self.assertEqual(recording._telnyx_analysis_mode(), 'off')
+            self.assertFalse(recording._archive_eligible())
+
+    def test_consultation_keeps_original_redaction(self):
+        self._check_consultation_recording('pci', 'off')
+
+    def test_consultation_does_not_mark_unfiltered_audio(self):
+        self._check_consultation_recording('off', 'pci')
+
     def test_transfer_and_conference_preserve_initial_recording_policy(self):
         cid = self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550144', 'friendly_name': 'Outbound'})
@@ -700,7 +730,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
 
     def test_missing_join_verified_connect_does_not_hang_up(self):
         service, webhook, payload, peer, event = self._waiting_for_caller()
-        parties = [{'conference_sid': 'conf-19', 'call_sid': ch.sid, 'status': 'connected'}
+        parties = [{'account_sid': 'test-account', 'conference_sid': 'conf-19',
+                    'call_sid': ch.sid, 'status': 'connected'}
                    for ch in [peer, self.parent]]
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'participants': parties}) as send:
@@ -712,7 +743,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
 
     def test_partial_roster_cannot_disconnect_consultation_peer(self):
         service, webhook, payload, peer, event = self._waiting_for_caller()
-        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        member = {'account_sid': 'test-account', 'conference_sid': 'conf-19',
+                  'call_sid': peer.sid, 'status': 'connected'}
         for result in ({'participants': [member], 'next_page_uri': '/page2'},
                        {'participants': [member], 'previous_page_uri': '/page1'},
                        {'participants': [member], 'errors': ['partial']}):
@@ -726,7 +758,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
 
     def test_roster_with_singular_error_never_disconnects_the_peer(self):
         service, _, payload, peer, _ = self._waiting_for_caller()
-        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        member = {'account_sid': 'test-account', 'conference_sid': 'conf-19',
+                  'call_sid': peer.sid, 'status': 'connected'}
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'participants': [member], 'error': 'incomplete'}) as send:
             self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
@@ -735,7 +768,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
 
     def test_malformed_conference_participants_retry_without_disconnect(self):
         service, _, payload, peer, _ = self._waiting_for_caller()
-        member = {'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}
+        member = {'account_sid': 'test-account', 'conference_sid': 'conf-19',
+                  'call_sid': peer.sid, 'status': 'connected'}
         for members in ([None], [dict(member, call_sid=['invalid'])]):
             self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
             with patch.object(type(self.settings), '_telnyx_api_request', return_value={'participants': members}) as send:
@@ -743,9 +777,20 @@ class TestTelnyxTransfer(TelnyxTestCommon):
                 self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'])
         self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
 
+    def test_different_account_cannot_disconnect_the_peer(self):
+        service, _, payload, peer, _ = self._waiting_for_caller()
+        member = {'account_sid': 'another', 'conference_sid': 'conf-19', 'call_sid': peer.sid,
+                  'status': 'connected'}
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'participants': [member]}) as send:
+            self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
+            self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'])
+        self.assertGreater(self.child.telnyx_consult_deadline, fields.Datetime.now())
+
     def test_incomplete_room_releases_only_confirmed_lone_participant(self):
         service, webhook, payload, peer, event = self._waiting_for_caller()
-        parties = [{'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}]
+        parties = [{'account_sid': 'test-account', 'conference_sid': 'conf-19',
+                    'call_sid': peer.sid, 'status': 'connected'}]
         with patch.object(type(self.settings), '_telnyx_api_request',
                           return_value={'participants': parties}) as send:
             self.assertEqual(service.telnyx_consultation_status(payload), 'failed')

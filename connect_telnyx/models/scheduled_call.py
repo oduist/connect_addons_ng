@@ -518,12 +518,11 @@ class ScheduledCall(models.Model):
 
     @api.model
     def _revoke_sms(self, event, *, late=False):
-        # Older scheduled messages from the second line could be stamped
-        # with the ordinary profile. Keep the saved route for historical
-        # opt-outs, but also honour STOP for the active dedicated sender.
+        # The sender may have moved from the ordinary profile since submission.
+        # Disconnecting AI replies does not release either phone number.
         dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
-            ('state', '=', 'active'), ('profile_sid', '=', event.profile_sid)])
-        senders = set(dedicated.mapped('whatsapp_id.number'))
+            ('profile_sid', '=', event.profile_sid)])
+        senders = set(dedicated.mapped('whatsapp_id.number') + dedicated.mapped('mms_number_id.phone_number'))
         rows = self.sudo().search([
             ('channel', '=', 'sms_chat'), ('to_number', '=', event.recipient),
             ('state', 'in', ('pending', 'review', 'draft')), ('sms_revoked', '=', False),

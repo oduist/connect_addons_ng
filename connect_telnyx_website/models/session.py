@@ -74,9 +74,11 @@ class GuestSession(models.Model):
             if monotonic() > deadline:
                 break
             guest.cleanup_checked_at = fields.Datetime.now()
-            if (not GUEST_ID.fullmatch(guest.credential_id)
-                    or any(leg.sid == guest.sid and leg.status not in CALL_END_STATUSES
-                           for leg in guest.call_id.channels)):
+            if not GUEST_ID.fullmatch(guest.credential_id):
+                continue
+            if (any(leg.sid == guest.sid and leg.status not in CALL_END_STATUSES
+                    for leg in guest.call_id.channels)
+                    and not settings._telnyx_confirm_ended(guest.sid, guest.call_id.started_at)):
                 continue
             path = 'telephony_credentials/' + guest.credential_id
             try:

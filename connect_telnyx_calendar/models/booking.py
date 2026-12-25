@@ -298,6 +298,10 @@ class Booking(models.Model):
     def write(self, vals):
         if set(vals) - {'note', 'proposed_at'}:
             raise AccessError('Use the booking actions to move or cancel a reservation.')
+        if vals.get('proposed_at'):
+            for booking in self.sorted('id'):
+                if booking._lock_booking().start_at <= fields.Datetime.now():
+                    raise ValidationError('Choose a new time before the appointment begins.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -323,6 +327,9 @@ class Booking(models.Model):
 
     def _change_time(self, at=None):
         row = self._lock_booking()
+        if not at and 'telnyx_proposed_at' in self.env.context:
+            if fields.Datetime.to_string(row.proposed_at) != self.env.context['telnyx_proposed_at']:
+                raise ValidationError('The proposed time changed. Reload and confirm the new time.')
         start = at or row.proposed_at
         if not start or row.start_at <= fields.Datetime.now():
             raise ValidationError('Choose a new time before the appointment begins.')

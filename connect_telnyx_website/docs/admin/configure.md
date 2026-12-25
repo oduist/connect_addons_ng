@@ -120,3 +120,8 @@ Wait for guest credentials to be cleaned up before deleting a website or its inc
 ## Keeping Sales Desk access
 
 Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.
+
+When the end event is missing, cleanup checks the overdue call with
+Telnyx. A live or uncertain line keeps its guest phone. Once the call
+is confirmed over, cleanup clears the link for a missing phone or
+checks ownership and expiry before deletion.

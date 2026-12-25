@@ -294,3 +294,9 @@ Change one employee at a time when disabling or replacing synchronized
 phones. Disabling a device preserves earlier attempts on live calls.
 Repeated routing events can recover the same fallback while the parent is
 active. A missed queue call leaves one note on the contact.
+
+Ring groups skip the employee who dialed the group. When publishing
+a flow, check group fallbacks and closed-hours routes too. An exit
+from a queue cannot lead into another queue through a group.
+If Web is disabled during sequential dialing, the next available
+device can still answer.

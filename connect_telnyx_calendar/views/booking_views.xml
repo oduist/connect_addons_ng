@@ -85,6 +85,7 @@
                 <header>
                     <button name="action_move" type="object" string="Move Appointment" class="btn-primary"
                             invisible="not id or not proposed_at or state != 'booked' or start_at &lt;= now"
+                            context="{'telnyx_proposed_at': proposed_at}"
                             confirm="Move this appointment to the selected time after checking availability?"/>
                     <button name="action_finish" type="object" string="Mark Completed"
                             invisible="not id or state != 'booked' or stop_at &gt; now"/>
@@ -115,7 +116,7 @@
                             <field name="schedule_id" groups="connect.group_admin" invisible="not id"/>
                             <field name="event_id" invisible="state == 'canceled' or not id"/>
                             <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
-                            <field name="service_proposal" invisible="not service_proposal or state != 'booked'"/>
+                            <field name="service_proposal" invisible="not service_proposal or state != 'booked' or start_at &lt;= now"/>
                             <field name="service_occurrence" invisible="1"/>
                             <button name="action_propose_before" type="object"
                                     string="Propose time before clock change" class="btn-link" colspan="2"

@@ -4,7 +4,8 @@ import hashlib
 import json
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
+from datetime import timedelta
 
 import phonenumbers
 import requests
@@ -15,6 +16,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
 from .utils import callback_url, has_errors
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
@@ -480,6 +482,25 @@ class Settings(models.Model):
         return attrs
 
     @api.model
+    def _telnyx_confirm_ended(self, sid, started):
+        # Time only determines when to reconcile. Never infer hangup from
+        # elapsed time, an expired credential or a missing call record.
+        limit = int(self.get_param('call_duration_limit') or 7200)
+        if not sid or not started or started + timedelta(seconds=limit + 60) > fields.Datetime.now():
+            return False
+        account = self.get_param('telnyx_account_sid')
+        if not account or self._telnyx_binding_state() != 'ready':
+            return False
+        try:
+            result = self._telnyx_api_request(
+                'GET', 'texml/Accounts/%s/Calls/%s' % (quote(account, safe=''), quote(sid, safe='')), timeout=3)
+        except UserError:
+            return False
+        data = result.get('data', result) if not has_errors(result) else None
+        return (isinstance(data, dict) and data.get('account_sid') == account
+                and data.get('sid') == sid and data.get('status') in CALL_END_STATUSES)
+
+    @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
                             timeout=20, form=False, idempotency_key=None, allow_missing=False,
                             *, api_key=None):
@@ -939,11 +960,12 @@ class Settings(models.Model):
         return texml
 
     @api.model
-    def telnyx_originate_selected(self, number, res_model=None, res_id=None, *, telnyx_method):
+    def telnyx_originate_selected(self, number, res_model=None, res_id=None, *, telnyx_method, telnyx_phone_field=None):
         # A provider-specific selection must never fall through to another adapter.
         if self._get_originate_provider() != 'telnyx':
             raise ValidationError('Your calling provider changed. Choose the phone again.')
-        return self._originate_telnyx(number, res_model, res_id, self.env.user, {'telnyx_method': telnyx_method})
+        return self._originate_telnyx(number, res_model, res_id, self.env.user, {
+            'telnyx_method': telnyx_method, 'telnyx_phone_field': telnyx_phone_field})
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):
@@ -1003,7 +1025,7 @@ class Settings(models.Model):
                 and len(digits) > MAX_EXTEN_LEN):
             if not obj:
                 raise ValidationError('Save the source record before dialing a local phone number.')
-            country = connect_user._telnyx_document_country(obj, digits)
+            country = connect_user._telnyx_document_country(obj, digits, kwargs.get('telnyx_phone_field'))
             number = obj._phone_format(number=digits, country=country)
             if not number:
                 raise ValidationError('Check the phone number and country before calling.')

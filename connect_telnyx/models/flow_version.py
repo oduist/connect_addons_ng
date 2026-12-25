@@ -101,6 +101,24 @@ class FlowVersion(models.Model):
         cid = self.env['connect.telnyx.outgoing_callerid'].search([('is_default', '=', True)], limit=1)
         return cid.number if cid and cid.number != number else False
 
+    def _routes_to_queue(self, destination):
+        # Follow group exits too, including groups reached via extensions.
+        pending, visited = [destination], set()
+        while pending:
+            target = pending.pop()
+            if not target:
+                continue
+            if target._name == RESOURCES['queue']:
+                return True
+            if target._name != RESOURCES['group'] or target.id in visited:
+                continue
+            visited.add(target.id)
+            exits = target.fallback_exten
+            if target.schedule_id:
+                exits |= target.closed_exten
+            pending.extend(ext._stored_dst() for ext in exits)
+        return False
+
     def _validate_document(self, flow, graph, layout):
         check_shape(graph, layout)
         issues, queue_extensions = [], set()
@@ -111,7 +129,8 @@ class FlowVersion(models.Model):
                 if not resource:
                     issues.append({'node': node['id'], 'message': 'Choose an available resource in this company.'})
                     continue
-                if kind == 'extension' and resource.model == 'connect.telnyx.queue':
+                if kind in ('group', 'extension') and self._routes_to_queue(
+                        resource._stored_dst() if kind == 'extension' else resource):
                     queue_extensions.add(node['id'])
             if kind in ('contact', 'number'):
                 number = resource.phone_sanitized if kind == 'contact' else node.get('number')

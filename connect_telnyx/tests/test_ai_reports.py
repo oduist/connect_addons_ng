@@ -215,15 +215,23 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
 
     def test_quality_error_envelope_never_publishes_metrics(self):
         self.call.telnyx_logged = True
-        response = {'data': self.quality, 'errors': ['unavailable']}
         meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])
+        for nested in (False, True):
+            for key in ('error', 'errors'):
+                self.call.sudo().telnyx_quality_attempt = False
+                response = {'data': dict(self.quality)}
+                (response['data'] if nested else response)[key] = ['unavailable']
+                with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                        dict(self.conversation, metadata=meta), response, response]) as request:
+                    with self.assertRaises(UserError):
+                        self.call.action_telnyx_load_quality()
+                    self.assertFalse(self.call._telnyx_read_quality())
+                    self.assertEqual(request.call_count, 3)
+                self.assertFalse(self.call.telnyx_quality_at)
         with patch.object(Settings, '_telnyx_api_request', side_effect=[
-                dict(self.conversation, metadata=meta), response, response]) as request:
-            with self.assertRaises(UserError):
-                self.call.action_telnyx_load_quality()
-            self.assertFalse(self.call._telnyx_read_quality())
-            self.assertEqual(request.call_count, 3)
-        self.assertFalse(self.call.telnyx_quality_at)
+                dict(self.conversation, metadata=meta), {'data': self.quality}]):
+            self.call.action_telnyx_load_quality()
+        self.assertTrue(self.call.telnyx_quality_at)
 
     def test_live_call_and_version_only_result_do_not_finalize_quality(self):
         partial = {k: self.quality[k] for k in ('conversation_id', 'assistant_id', 'assistant_version_id')}

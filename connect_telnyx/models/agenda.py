@@ -54,7 +54,8 @@ class Call(models.Model):
     def _assign_originate_origin(self):
         # A number can be dialled from multiple documents before the first
         # callback arrives. Only other transports need the per-user fallback.
-        pinned = self.sudo().filtered(lambda call: call.channels.filtered('telnyx_api_sid'))
+        pinned = self.sudo().filtered(lambda call: call.channels.filtered(
+            lambda leg: leg._telnyx_api_origin()))
         super(Call, self - pinned)._assign_originate_origin()
         for call in pinned:
             if call.origin_model or call.direction != 'outgoing':

@@ -887,6 +887,20 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'review')
         self.assertFalse(row.sms_sid)
 
+    def test_confirm_only_the_displayed_time(self):
+        row = self._sms_booking()
+        start, due = row.start_at, row.sms_due
+        row.proposed_at = start + timedelta(hours=1)
+        form = etree.fromstring(self.env.ref('connect_telnyx_calendar.view_telnyx_booking_form').arch)
+        self.assertIn('telnyx_proposed_at', form.xpath("//button[@name='action_move']/@context")[0])
+        first = row.with_context(telnyx_proposed_at=fields.Datetime.to_string(row.proposed_at))
+        row.proposed_at = start + timedelta(hours=2)
+        with self.assertRaisesRegex(ValidationError, 'Reload'):
+            first.action_move()
+        self.assertEqual((row.start_at, row.event_id.start, row.sms_due), (start, start, due))
+        row.with_context(telnyx_proposed_at=fields.Datetime.to_string(row.proposed_at)).action_move()
+        self.assertEqual(row.event_id.start, start + timedelta(hours=2))
+
     def test_late_reminder_and_started_appointment_controls(self):
         row = self._sms_booking()
         self.Booking.sudo()._claim_sms(row.sms_due + timedelta(minutes=11))
@@ -896,11 +910,17 @@ class TestTelnyxBooking(TransactionCase):
         self.assertTrue(row.filtered_domain(domain))
         self.assertNotIn('delivered', domain[0][2])
         form = etree.fromstring(self.env.ref('connect_telnyx_calendar.view_telnyx_booking_form').arch)
-        for element in ("button[@name='action_move']", "field[@name='proposed_at']"):
+        for element in ("button[@name='action_move']", "field[@name='proposed_at']", "field[@name='service_proposal']"):
             self.assertIn('start_at <= now', form.xpath('//' + element + '/@invisible')[0])
         row.proposed_at = row.start_at + timedelta(minutes=30)
         with patch.object(fields.Datetime, 'now', return_value=row.start_at), self.assertRaises(ValidationError):
             row.action_move()
+
+        with patch.object(fields.Datetime, 'now', return_value=row.start_at):
+            with self.assertRaises(ValidationError):
+                row.proposed_at = row.start_at + timedelta(hours=1)
+            row.note = 'Arrived'
+            self.assertEqual(row.note, 'Arrived')
 
     def test_submission_with_top_level_errors_stays_in_review(self):
         api = self._mock_sms()

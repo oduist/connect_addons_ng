@@ -155,3 +155,8 @@ If your three-minute code expires, confirm the recipient again and request a fre
 
 A confirmed quotation email keeps its recipient and order fingerprint for the
 issued code's full lifetime. It remains single-use and requires a live employee session.
+
+For order verification on a subsequent call, a missing hangup can be
+reconciled after the duration limit and a one-minute grace period.
+Require a terminal TeXML call status with matching account and call SID.
+An uncertain response keeps the existing block.

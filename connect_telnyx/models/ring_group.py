@@ -83,7 +83,11 @@ class RingGroup(models.Model):
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         current = (call.telnyx_group_steps or {}).get(str(self.id))
         if current:
-            if current.get('finished') or call._telnyx_dial_ended(request.get('CallSid')):
+            if call._telnyx_dial_ended(request.get('CallSid')):
+                return hangup()
+            if current.get('finished'):
+                if current.get('queue_fallback') == self._fallback_event(request):
+                    return self._fallback(request)
                 return hangup()
             return self._ring(request, call, current, replay=True)
         parent = call.sudo().channels.filtered(lambda line: line.sid == request.get('CallSid'))[:1]
@@ -98,6 +102,7 @@ class RingGroup(models.Model):
     def _ring(self, request, call, step, replay=False):
         step = dict(step)
         caller = self.env['connect.user']._telnyx_caller(request)
+        origin = self.env['connect.user'].get_user_by_telnyx_uri(caller)
         if '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1).number
@@ -109,12 +114,11 @@ class RingGroup(models.Model):
         while caller and remaining >= 5 and index < len(ordered):
             batch = ordered if step['parallel'] else [ordered[index]]
             selected = [members[key] for key in batch if key in members]
-            eligible = [line for line in selected if line.employee.active and line.employee.user.active
-                        and line.employee._telnyx_eligible_for_call(call)]
-            users = self.env['connect.user'].browse([line.employee.id for line in eligible])
+            users = self.env['connect.user'].browse([line.employee.id for line in selected])
+            users = (users - origin)._queue_recipients(call)
             uris = adapter._get_ring_uris(users, caller, company=call._telnyx_route_company())
             if uris:
-                timeout = remaining if step['parallel'] else min(remaining, eligible[0].timeout)
+                timeout = remaining if step['parallel'] else min(remaining, selected[0].timeout)
                 if not replay:
                     step['index'] = index
                     self._save_step(call, step)
@@ -135,6 +139,10 @@ class RingGroup(models.Model):
         finished = {'finished': True}
         if self.fallback_exten and 'previous' in step:
             finished['fallback_event'] = self._fallback_event(request)
+        elif self.fallback_exten and step.get('after_queue'):
+            # No Dial was emitted. A retry arrives through the queue exit,
+            # not the group's Dial action. Keep the original destination.
+            finished['queue_fallback'] = self._fallback_event(request)
         self._save_step(call, finished)
         return self._fallback(request)
 

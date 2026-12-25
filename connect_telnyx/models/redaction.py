@@ -40,8 +40,12 @@ class Settings(models.Model):
         value = self.sudo().get_param('telnyx_recording_redaction')
         return value if value in dict(CATEGORIES) else False
 
-    def _record_attributes(self):
-        scope = self._redaction()
+    def _record_attributes(self, sid):
+        # Inline voicemail has no SID yet. Once a leg exists, an empty
+        # scope on its recording policy is an explicit choice of no filtering.
+        legs = self.env['connect.channel'].sudo()
+        leg = legs.search([('sid', '=', sid)], limit=1) if sid else legs
+        scope = leg.telnyx_redaction_scope if leg.telnyx_capture_policy else self._redaction()
         return {'redaction': scope} if scope else {}
 
 

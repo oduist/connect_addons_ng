@@ -488,8 +488,9 @@ class Call(models.Model):
         return False
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon_company=None):
-        call_id = super()._on_telnyx_call_status(params, byon_company=byon_company)
+    def _on_telnyx_call_status(self, params, *, byon_company=None, capture_parent=None):
+        call_id = super()._on_telnyx_call_status(
+            params, byon_company=byon_company, capture_parent=capture_parent)
         status = params.get('CallStatus')
         if (call_id and status in (*CALL_END_STATUSES, 'conversation_ended') and self._telnyx_signed_event()):
             call = self.sudo().browse(call_id)

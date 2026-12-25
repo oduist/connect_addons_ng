@@ -13,6 +13,7 @@ if release.version_info[0] >= 19:
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .utils import has_errors
 
 
 MODEL = 'connect.telnyx.sms.consent'
@@ -45,7 +46,7 @@ def _read_blocks(settings, sid):
             'filter[messaging_profile_id]': sid, 'page[number]': page,
             'page[size]': PAGE_SIZE, 'redaction_enabled': 'false',
         }, timeout=8)
-        if not isinstance(response, dict) or response.get('errors'):
+        if has_errors(response):
             raise UserError(INCOMPLETE)
         rows, meta = response.get('data'), response.get('meta')
         # Telnyx returns explicit null for an empty list in some accounts.
@@ -64,7 +65,7 @@ def _read_blocks(settings, sid):
             raise UserError(INCOMPLETE)
         total = count, pages, size
         for item in rows:
-            if not isinstance(item, dict) or item.get('messaging_profile_id') != sid:
+            if has_errors(item) or item.get('messaging_profile_id') != sid:
                 raise UserError(INCOMPLETE)
             sender, recipient = item.get('from'), item.get('to')
             at = event_time(item.get('created_at'))
@@ -124,9 +125,10 @@ class SmsConsent(models.Model):
 
     @api.model
     def _profile_for(self, sender):
+        # Disconnect only disables assistant replies. Both numbers stay
+        # assigned to the dedicated messaging profile until released.
         dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
-            ('state', '=', 'active'), '|',
-            ('mms_number_id.phone_number', '=', sender), ('whatsapp_id.number', '=', sender)], limit=2)
+            '|', ('mms_number_id.phone_number', '=', sender), ('whatsapp_id.number', '=', sender)], limit=2)
         if len(dedicated) > 1:
             raise ValidationError('The SMS sender belongs to more than one profile.')
         return (dedicated.profile_sid if dedicated else

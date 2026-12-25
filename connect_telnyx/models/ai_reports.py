@@ -5,7 +5,7 @@ import logging
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .utils import callback_url
+from .utils import callback_url, has_errors
 from .ai_results import IDENTIFIER, INTAKE, INTAKE_SCHEMA, QUALITY_FIELDS, quality_values
 from .analysis import INTERNAL
 
@@ -212,7 +212,7 @@ class AIReport(models.Model):
             except UserError:
                 raise UserError('Telnyx did not return this report. Check availability and permissions.') from None
             data = body.get('data', body) if isinstance(body, dict) else None
-            if not isinstance(data, dict) or body.get('errors') or data.get('errors'):
+            if not isinstance(data, dict) or has_errors(body):
                 raise UserError(problem)
             return data
 
@@ -269,7 +269,7 @@ class AIReport(models.Model):
             _logger.info('No Telnyx quality record yet for call %s', call.id)
             return False
         data = response.get('data', response) if isinstance(response, dict) else None
-        if not isinstance(data, dict) or response.get('errors') or data.get('errors'):
+        if not isinstance(data, dict) or has_errors(response):
             return False
         values = quality_values(data, conversation, target.sid if target else assistant.sid)
         metadata = (remote or {}).get('metadata') or {}

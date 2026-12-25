@@ -16,6 +16,31 @@ class SendSMS(models.TransientModel):
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
 
+    telnyx_choose_sender = fields.Boolean(copy=False)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        sender = values.get('outgoing_callerid')
+        if sender and 'telnyx_choose_sender' in fields_list:
+            try:
+                provider = self.env['connect.settings']._get_message_provider()
+            except UserError:
+                return values
+            if provider == 'telnyx' and sender not in dict(self._list_all_numbers()):
+                values.update(outgoing_callerid=False, telnyx_choose_sender=True)
+        return values
+
+    def _get_records(self):
+        records = super()._get_records()
+        # Both native recipient computations and composer_recipient use this
+        # recordset. Keep the operator's company for the actual sender.
+        if (records and records._name == 'crm.lead' and len(records) == 1
+                and self.comment_single_recipient and self.telnyx_can_attach
+                and records.company_id and records.company_id in self.env.companies):
+            return records.with_company(records.company_id)
+        return records
+
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
@@ -207,6 +232,8 @@ class SendSMS(models.TransientModel):
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
+        if self.telnyx_choose_sender and not self.outgoing_callerid and not self.telnyx_pool:
+            raise UserError('The original SMS number is unavailable. Choose a sender.')
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')

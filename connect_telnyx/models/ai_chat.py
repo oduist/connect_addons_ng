@@ -20,7 +20,7 @@ STALE = 'The chat has changed or expired. Refresh the conversation before contin
 
 
 def rows(response):
-    if not isinstance(response, dict) or response.get('errors') or not isinstance(response.get('data'), list):
+    if has_errors(response) or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
 
@@ -96,7 +96,7 @@ class Chat(models.Model):
         reply = settings._telnyx_api_request('GET', 'ai/conversations', params=params, timeout=8)
         items = rows(reply)
         if customer and (len(items) >= params['limit'] or not complete_page(reply, items)
-                         or any(not isinstance(item, dict) or item.get('errors') for item in items)):
+                         or any(has_errors(item) for item in items)):
             raise UserError('Cannot verify a unique conversation from a partial chat list.')
         return [chat for item in items[:50] if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]

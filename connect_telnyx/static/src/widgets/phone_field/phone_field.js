@@ -20,7 +20,10 @@ patch(formPhoneField.component.prototype, {
     },
 
     get telnyxShortcuts() {
-        return session.connect_telnyx_shortcuts || {}
+        const shortcuts = session.connect_telnyx_shortcuts || {}
+        // A second composer would link its delivery history to a transient record.
+        return this.props?.record?.resModel === "connect.telnyx.rcs_composer"
+            ? {...shortcuts, whatsapp: false} : shortcuts
     },
 
     get telnyxCallLink() {
@@ -65,7 +68,7 @@ patch(formPhoneField.component.prototype, {
         const current = () => sameField() && record.data[name] === args[0]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
-        const kwargs = {}
+        const kwargs = resModel === "hr.employee" ? {telnyx_phone_field: name} : {}
         if (mobileDialer()) {
             const methods = await this.env.model.orm.call("connect.user", "telnyx_call_methods", [true])
             if (!current()) return

@@ -1311,3 +1311,32 @@ test('an unverified long number cannot reach the local or remote dialer', async 
         assert.deepEqual(actions, ['warning', owner ? 'local' : 'remote'])
     }
 })
+
+test('employee phone edits identify the clicked field on mobile and desktop', async () => {
+    for (const mobile of [true, false]) {
+        const widget = formWidget(false, mobile)
+        widget.props.name = 'private_phone'
+        Object.assign(widget.props.record, {resModel: 'hr.employee', data: {private_phone: '0456998877'}})
+        let clicked
+        widget.env.model.orm.call = async (_, method, args, kwargs) => {
+            if (method === 'telnyx_call_methods') return [{id: 'client'}]
+            clicked = kwargs.telnyx_phone_field
+        }
+        await widget._onClickCallButton({preventDefault() {}})
+        assert.equal(clicked, 'private_phone')
+    }
+})
+
+test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session, formPhoneField: {component: class {}}, patch(target, props) {
+            Object.defineProperties(target, Object.getOwnPropertyDescriptors(props))
+        },
+    })
+    const widget = Object.create(field)
+    widget.props = {record: {resModel: 'connect.telnyx.rcs_composer'}}
+    assert.equal(widget.telnyxShortcuts.whatsapp, false)
+    assert.equal(widget.telnyxShortcuts.call, true)
+    widget.props.record.save = () => assert.fail('transient origin')
+    await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+})

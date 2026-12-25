@@ -211,3 +211,10 @@ Select Telnyx for the campaign owner. The scheduled SMS composer uses that
 employee's provider and permissions before choosing the adapter. After a number
 moves between providers, a plain SMS receipt without evidence of its source
 cannot route a reply to its old document. The receiving line's rules apply.
+
+Disconnecting an assistant leaves consent tied to the dedicated
+profile on both sender numbers. STOP also covers messages scheduled
+before either number joined that profile. If any page or entry in
+opt-out recovery reports an error, resolve it and recover again.
+Queued campaigns require the sender to retain access to the campaign
+until dispatch.

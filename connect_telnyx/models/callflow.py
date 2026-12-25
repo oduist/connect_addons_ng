@@ -409,7 +409,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    **self.env['connect.settings']._record_attributes(),
+                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
                     recordingStatusCallback=callback_url(api_url, 'telnyx/webhook/vm_recordingstatus'))
             else:
                 response.say('This callflow has no actions! Goodbye!')
@@ -481,7 +481,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    **self.env['connect.settings']._record_attributes(),
+                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
                     recordingStatusCallback=record_status_url)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')

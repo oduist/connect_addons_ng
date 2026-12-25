@@ -151,7 +151,8 @@ class Number(models.Model):
         if remote.get('call_forwarding_enabled'):
             blocked.append('carrier forwarding')
         if remote.get('connection_id') and not env['connect.telnyx.texml'].search_count([
-                ('sid', '=', str(remote['connection_id'])), ('model', '=', DID), ('method', '=', 'route_call')],
+                ('sid', '=', str(remote['connection_id'])), ('code_type', '=', 'model_method'),
+                ('model', '=', DID), ('method', '=', 'route_call')],
                 limit=1):
             blocked.append('another voice application')
         if blocked:
