@@ -28,12 +28,10 @@ added to an existing database.
 
 - `connect_freeswitch` exposes one idempotent deployment bootstrap helper that
   ensures both service tokens and the firewall agent singleton exist.
-- The module post-install hook invokes this helper before any external license
-  refresh, so transient license-service failures cannot prevent credential
-  creation.
-- The current per-series post-migration invokes the same helper. This repairs
-  databases where either value was cleared or where a previous installation
-  did not complete its bootstrap.
+- The post-install hook and the versioned migration introducing the bootstrap
+  call `ensure_deployment_tokens(env)`. Later upgrades can skip that migration.
+  If credentials are missing on an up-to-date database, run the same helper
+  in an authorized maintenance transaction before updating the services.
 - Bootstrap is missing-only. Existing token values are never rotated or
   overwritten.
 - Tokens remain admin-only protected settings. Oduflow reads them with `sudo()`
@@ -45,10 +43,8 @@ added to an existing database.
 
 ## Consequences
 
-- Installing or upgrading `connect_freeswitch` leaves the database ready for
-  automated service deployment without an administrator inventing secrets.
-- Re-running installation, migration, or deployment is safe because existing
-  credentials are stable.
+- Verify both credentials before deployment. The bootstrap helper can run
+  repeatedly without rotating existing credentials.
 - Rotating either service token remains an explicit operational action and
   requires updating the corresponding service environment in the same
   maintenance window.
@@ -59,7 +55,7 @@ added to an existing database.
 ## References
 
 - ADR-015: firewall shared-bearer controllers
-- ADR-025: FreeSWITCH webhook token authentication
+- [ADR-025](025-freeswitch-webhook-token-auth.md): FreeSWITCH webhook token authentication
 - ADR-042: split production and all-in-one FreeSWITCH Compose stacks
-- ADR-043: immutable FreeSWITCH bootstrap configuration
+- [ADR-157](157-freeswitch-immutable-bootstrap-config.md): immutable FreeSWITCH bootstrap configuration
 - ADR-044: managed FreeSWITCH XML-RPC edge

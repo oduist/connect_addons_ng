@@ -76,7 +76,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | Field | Type | Notes |
 |-------|------|-------|
 | `account_sid` | Char | Twilio Account SID |
-| `auth_token` | Char | Groups: `base.group_erp_manager` — never grant `connect.group_webhook` (the public-webhook identity); signature validation reads it via `sudo()` (ADR-025) |
+| `auth_token` | Char | Groups: `base.group_erp_manager` — never grant `connect.group_webhook` (the public-webhook identity); signature validation reads it via `sudo()` ([ADR-025](decisions/025-freeswitch-webhook-token-auth.md)) |
 | `display_auth_token` | Char | Masked display |
 | `twilio_api_key` | Char | |
 | `twilio_api_secret` | Char | Groups: `base.group_erp_manager` |
@@ -95,8 +95,8 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | `get_client()` | Account token or key pair with account SID, 15-second timeout |
 | `action_twilio_preview()` | Admin-only bounded reads of numbers, SIP domains, apps, caller IDs, services, senders and templates |
 | `sync()` | Open and preview all four local import categories |
-| `get_media_auth(media_url)` | `(account_sid, auth_token)` for `*.twilio.com` media, `None` for anything else — an External Storage bucket must not receive the Twilio token (ADR-060) |
-| `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
+| `get_media_auth(media_url)` | `(account_sid, auth_token)` for `*.twilio.com` media, `None` for anything else — an External Storage bucket must not receive the Twilio token ([ADR-169](decisions/169-recording-media-proxy-auth.md)) |
+| `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` ([ADR-058](decisions/058-caller-id-fallback.md)). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
 | `get_external_call_route()` | Return TwiML route for external calls |
 | `compute_sip_uri(user)` | Return `sip:<uri>` for the current user's `connect.user` (core dispatcher hook) |
 | `get_twilio_balance()` | Connect administrator only. Verify the account, amount and ISO currency before displaying the balance. Clear it on account or region change. Only a 20404 response on HTTP 404 indicates an unavailable balance. |
@@ -568,13 +568,13 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `delete_sip_account()` | Only managed credentials, explicit administrator action |
 | `generate_twilio_password()` | Generate strong random password |
 | `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
-| `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` (ADR-058) |
+| `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` ([ADR-058](decisions/058-caller-id-fallback.md)) |
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
 | `render_voicemail()` | Generate TwiML `<Record>` for voicemail |
-| `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, ADR-037) |
+| `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, [ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
 | `get_client_identity()` | Return SIP identity string |
-| `twilio_caller_id()` | Caller ID for calls this user places: the extension, else `twilio_outgoing_callerid`, else the default outgoing caller ID, else the client identity `client:<username>@<domain>` — an empty caller ID makes Twilio substitute an arbitrary number (ADR-058) |
+| `twilio_caller_id()` | Caller ID for calls this user places: the extension, else `twilio_outgoing_callerid`, else the default outgoing caller ID, else the client identity `client:<username>@<domain>` — an empty caller ID makes Twilio substitute an arbitrary number ([ADR-058](decisions/058-caller-id-fallback.md)) |
 | `_get_sip_uri()` | Compute SIP URI |
 | `_manage_sip_callflow()` | Auto-manage SIP callflow entries |
 | `_manage_client_callflow()` | Auto-manage client callflow entries |
@@ -688,14 +688,14 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | `_get_gather_action_url()` | Compute gather action webhook URL |
 | `on_call_action()` | Handle call action from gather input |
 | `create_extension()` | Create associated `connect.twilio.exten` |
-| `_get_language_selection()` | BCP-47 language list — **duplicated** with `connect.freeswitch.callflow`, `connect.telnyx.callflow` and core `connect.user`; changes must be applied to all four (ADR-031/ADR-037) |
+| `_get_language_selection()` | BCP-47 language list — **duplicated** across provider callflows and core `connect.user`. Update every implementation (ADR-031/[ADR-037](decisions/037-user-prompt-language-voice.md)) |
 
 `prompt_message` is independent of `gather_input`: `render()` emits it inside
 `<Gather>` when input is enabled and as a standalone `<Say>` otherwise. The
 call-flow form therefore keeps Prompt Message visible in both modes; Gather
 Settings, Invalid Input Message and Choices remain conditional. Gather Settings
 and Invalid Input Message share a row, while Prompt Message uses a separate
-full-width section (ADR-051).
+full-width section ([ADR-160](decisions/160-callflow-prompt-without-gather.md)).
 
 `connect.twilio.callflow_choice`: `callflow` (required), `choice_digits`
 (required), `exten` (`connect.twilio.exten`, required), `speech`.
@@ -887,7 +887,7 @@ the same user or callflow a PSTN call to that number reaches, with no separate
 extension. An extension still wins when one exists; the "Whatsapp Extension not
 found" prompt remains for a number that matches neither. The SIP path keeps its
 old behaviour: falling back there would turn dialling our own number into a
-loop back inbound instead of an outbound call. See ADR-057.
+loop back inbound instead of an outbound call. See [ADR-166](decisions/166-whatsapp-routing-falls-back-to-number.md).
 
 ---
 

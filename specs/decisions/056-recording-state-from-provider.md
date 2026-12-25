@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR-055 gave the Twilio softphone two explicit recording states: an idle
+[ADR-055](055-softphone-recording-button-states.md) gave the Twilio softphone two explicit recording states: an idle
 `REC` badge meaning *start*, and a purple `fa-stop-circle` meaning *stop*.
 The state feeding those icons was inferred from configuration — when the
 channel carried no control state of its own,
