@@ -88,3 +88,13 @@ def group_rows(records, domain, groupby, aggregates=(), limit=None):
             values.append(value)
         result.append(tuple(values + [row[key] for key in keys]))
     return result
+
+
+def sanitized_phone(record, number, country=False):
+    """Use the SMS sanitizer from 16.0 even for documents without _phone_format."""
+    from odoo.addons.phone_validation.tools import phone_validation
+
+    if record and record._name == 'crm.lead' and not country:
+        country = record.country_id or record.partner_id.country_id or record.company_id.country_id
+    return phone_validation.phone_sanitize_numbers_w_record(
+        [number], record, country=country)[number]['sanitized']

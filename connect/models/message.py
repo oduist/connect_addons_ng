@@ -1,6 +1,5 @@
-from odoo.addons.connect.compat import check_access, has_access
+from odoo.addons.connect.compat import sanitized_phone, check_access, has_access
 import logging
-import re
 
 import phonenumbers
 from markupsafe import escape
@@ -23,14 +22,12 @@ def composer_recipient(wizard):
         value = value or wizard.recipient_single_number
     if not value:
         return False
-    if release.version_info[0] < 17:
-        return re.sub(r"[^\d+]+", "", value)
     if wizard.comment_single_recipient:
         record = wizard._get_records()
         if record and len(record) == 1:
             check_access(record, 'read')
-            return record._phone_format(number=value)
-    return wizard._phone_format(number=value)
+            return sanitized_phone(record, value)
+    return sanitized_phone(wizard.env.user, value)
 
 
 def composer_numbers(wizard, parent, provider, number_model):

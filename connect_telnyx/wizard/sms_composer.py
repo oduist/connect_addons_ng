@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo.addons.connect.compat import check_access, has_access
+from odoo.addons.connect.compat import sanitized_phone, check_access, has_access
 import re
 
 from odoo import SUPERUSER_ID, api, models, fields
@@ -63,7 +63,7 @@ class SendSMS(models.TransientModel):
         for wizard in keypad:
             value = (wizard.numbers or '').strip()
             wizard.sanitized_numbers = (
-                self.env.user._phone_format(number=value)
+                sanitized_phone(self.env.user, value)
                 if re.fullmatch(r'\+?[0-9(). -]+', value) else False)
 
     @api.depends('composition_mode', 'telnyx_can_attach', 'sanitized_numbers',

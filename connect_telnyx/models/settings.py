@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo.addons.connect.compat import check_access, has_access
+from odoo.addons.connect.compat import sanitized_phone, check_access, has_access
 import base64
 import hashlib
 import json
@@ -1035,7 +1035,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('Save the source record before dialing a local phone number.')
             country = connect_user._telnyx_document_country(obj, digits, kwargs.get('telnyx_phone_field'))
-            number = obj._phone_format(number=digits, country=country)
+            number = sanitized_phone(obj, digits, country)
             if not number:
                 raise ValidationError('Check the phone number and country before calling.')
         if voice:

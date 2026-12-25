@@ -1,6 +1,6 @@
 """Company-scoped directory and customer context for the Telnyx web phone."""
 from odoo import _ as translate
-from odoo.addons.connect.compat import has_access
+from odoo.addons.connect.compat import sanitized_phone, has_access
 import re
 import unicodedata
 
@@ -146,7 +146,7 @@ class Directory(models.Model):
         if not isinstance(country, str) or country not in phonenumbers.SUPPORTED_REGIONS:
             raise ValidationError('Choose a supported country.')
         region = self.env['res.country'].search([('code', '=', country)], limit=1)
-        normalized = self._phone_format(number=number, country=region) if region else False
+        normalized = sanitized_phone(self, number, region) if region else False
         if not normalized:
             raise ValidationError('Check the number and the selected country.')
         return normalized

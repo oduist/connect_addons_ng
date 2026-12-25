@@ -1,5 +1,5 @@
 """A read-time projection keeps private and inaccessible facts outside CRM."""
-from odoo.addons.connect.compat import check_access, has_access
+from odoo.addons.connect.compat import sanitized_phone, check_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
@@ -44,7 +44,7 @@ class Lead(models.Model):
                 # Never reinterpret an invalid local number in the company's country.
                 for name in ('phone', 'mobile'):
                     if lead[name] and not lead[name].startswith('+'):
-                        lead[name + '_normalized'] = lead._phone_format(fname=name, country=country)
+                        lead[name + '_normalized'] = sanitized_phone(lead, lead[name], country)
 
     def _inverse_phone(self):
         # A caller can match the mobile of a contact with a different main phone.
