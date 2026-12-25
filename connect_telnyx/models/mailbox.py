@@ -217,7 +217,7 @@ class Voicemail(models.Model):
                 continue
             base = self.env['ir.config_parameter'].sudo().get_param('web.base.url')
             action = self.env.ref('connect_telnyx.action_voicemails')
-            url = urljoin(base, f'/odoo/action-{action.id}/{self.id}')
+            url = urljoin(base, f'/web#action={action.id}&id={self.id}&model={self._name}&view_type=form')
             body = Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (
                 _('A new voicemail is available in %s.', box.name),
                 url, _('Open in Odoo'))

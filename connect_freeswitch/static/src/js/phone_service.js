@@ -12,7 +12,7 @@ export const phoneService = {
 
     async start(env, { orm, bus_service }) {
         const pathname = document.location.pathname;
-        if (!pathname.includes("/odoo")) {
+        if (!pathname.includes("/web")) {
             return { enabled: false };
         }
 

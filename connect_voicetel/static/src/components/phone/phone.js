@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {session} from "@web/session"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
@@ -8,9 +9,8 @@ import {Contacts} from "@connect_voicetel/components/contacts/contacts"
 import {browser, dialTone, setFocus, maskNumber} from "@connect_voicetel/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, markup} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
 
-const uid = user.userId
+const uid = session.uid
 
 export class Phone extends Component {
     static template = 'connect_voicetel.phone'

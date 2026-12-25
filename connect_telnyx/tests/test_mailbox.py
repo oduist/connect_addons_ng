@@ -207,7 +207,7 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertEqual(len(emails), 2)
         for mail in emails:
             self.assertEqual(len(mail.recipient_ids), 1)
-            self.assertIn('/odoo/action-', mail.body_html)
+            self.assertIn('/web#action=', mail.body_html)
             self.assertNotIn(self.call.caller, mail.body_html)
             self.assertNotIn(msg.recording_id, mail.body_html)
             self.assertNotIn(self.payload['RecordingUrl'], mail.body_html)

@@ -8,13 +8,12 @@ import {Favorites} from "@connect_twilio/components/phone/favorites/favorites"
 import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
-import {user} from "@web/core/user"
 import {session} from "@web/session"
 import {voiceDiagnostic} from "./diagnostics"
 import {listenForVoiceNotes} from "./voice_notes"
 import {prepareWhatsappDial} from "./whatsapp_dial"
 
-const uid = user.userId
+const uid = session.uid
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 

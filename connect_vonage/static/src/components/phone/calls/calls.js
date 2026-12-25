@@ -1,10 +1,10 @@
 /** @odoo-module **/
 
+import {session} from "@web/session"
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart} from "@odoo/owl"
-import {user} from "@web/core/user"
 
-const uid = user.userId
+const uid = session.uid
 
 class CallDetail extends Component {
     static template = 'connect_vonage.call_detail'
