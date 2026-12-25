@@ -42,7 +42,10 @@ Press **SYNC VOICETEL ACCOUNT** after saving. The sync:
 4. imports owned numbers and verified caller IDs as outgoing caller IDs.
 
 Records that exist only on the VoiceML account (domains, applications) are
-never imported; numbers removed from the account are removed in Odoo.
+never imported. Repeating the sync keeps the routing of existing numbers.
+When numbers or verified caller IDs disappear from VoiceML, sync removes
+their local entries only. Caller IDs awaiting verification without a
+VoiceML SID stay in Odoo.
 
 !!! warning "Set the API URL first"
     The sync writes webhook URLs built from the Connect **API URL**. A sync

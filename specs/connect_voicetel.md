@@ -155,8 +155,9 @@ Fields: `phone_number`, `friendly_name`, `destination` (`user` | `callflow`
 computed `voice_url` (`/voicetel/webhook/number`), `voice_fallback_url`,
 `voice_status_url`, `message_url` / `message_fallback_url`
 (`/voicetel/webhook/message`, always set). Methods: `update_voicetel_number()`
-(IncomingPhoneNumbers update), `sync()` (import; removes numbers gone from
-the account), `render()`, `route_call()` (by `Called`/`To`).
+(IncomingPhoneNumbers update), `sync()` (materializes the paginated SDK
+iterator before updating webhooks and reconciling by SID, preserving existing
+routes), `render()`, `route_call()` (by `Called`/`To`).
 
 ### exten.py — `connect.voicetel.exten`
 
@@ -177,7 +178,9 @@ Copy of the Twilio caller ID: `callerid_type` `outgoing_callerid` (verified
 external number) | `number` (owned DID), `is_default`, E.164 constraint,
 `validate()` (`validation_requests.create` with the status callback),
 `update_status(params)` (`VerificationStatus`, `OutgoingCallerIdSid`),
-`sync()`.
+`sync()` reconciles owned and verified IDs separately from complete SDK
+snapshots. Cleanup removes stale local SIDs without triggering a remote
+delete, even with Auto Sync enabled. Entries without a SID are retained.
 
 ### user_callflow.py — `connect.voicetel.user_callflow`, `connect.voicetel.user_callflow_call`
 

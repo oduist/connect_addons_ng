@@ -105,7 +105,8 @@ class Number(models.Model):
     @api.model
     def sync(self):
         client = self.env['connect.settings'].get_voicetel_client()
-        numbers = client.incoming_phone_numbers.iter()
+        # Finish pagination before updating webhooks or reconciling local SIDs.
+        numbers = list(client.incoming_phone_numbers.iter())
         for number in numbers:
             rec = self.search([('sid', '=', number.sid)])
             if not rec:
