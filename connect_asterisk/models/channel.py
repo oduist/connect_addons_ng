@@ -53,7 +53,7 @@ class Channel(models.Model):
     asterisk_monitor_ok = fields.Boolean(readonly=True, groups='connect.group_admin')
     asterisk_review_at = fields.Datetime(readonly=True, groups='connect.group_admin')
     asterisk_rating = fields.Integer(string='Caller rating', readonly=True, groups='connect.group_admin',
-                                     aggregator='avg')
+                                     group_operator='avg')
     asterisk_operator = fields.Many2one(related='call.answered_user', store=True, string='Operator',
                                         groups='connect.group_admin')
     asterisk_queue_at = fields.Datetime(readonly=True, string='Entered Queue')

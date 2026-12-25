@@ -216,16 +216,6 @@ class Partner(models.Model):
                     [('partner', '=', rec.id)]
                 )
 
-    def _phone_format(self, number=None, country=None, company=None, force_format='E164', **kwargs):
-        version_info = release.version_info
-        if version_info[0] < 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company)
-        elif version_info[0] == 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company, force_format=force_format)
-        else:
-            fname = kwargs.get('fname', False)
-            return super(Partner, self)._phone_format(fname=fname, number=number, country=country, force_format=force_format)
-
     @api.model
     def api_get_partner(self, number):
         partner = self.get_partner_by_number(number)

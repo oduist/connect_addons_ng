@@ -53,7 +53,7 @@ class Call(models.Model):
     status = fields.Char(readonly=True)
     duration = fields.Integer(string='Seconds', readonly=True)
     average_seconds = fields.Float(
-        string='Average seconds', compute='_compute_average_seconds', store=True, aggregator='avg')
+        string='Average seconds', compute='_compute_average_seconds', store=True, group_operator='avg')
     contact_country = fields.Many2one(
         related='partner.country_id', string='Contact country', store=True)
     recording_ids = fields.One2many('connect.recording', 'call', readonly=True)

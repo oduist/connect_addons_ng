@@ -264,7 +264,7 @@ class Queue(models.Model):
     day_to = fields.Integer(default=31, required=True)
     closed_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     closed_message = fields.Text(groups=ADMIN)
-    revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, aggregator=False)
+    revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, group_operator=False)
     last_offered = fields.Many2one('connect.user', copy=False, readonly=True, groups=ADMIN)
 
     @api.constrains('ring_group', 'extra_groups', 'direct_agents')

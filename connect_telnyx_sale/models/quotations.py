@@ -59,6 +59,7 @@ class QuotationAssistant(models.Model):
         return result
 
     def _employee_action(self, name, payload, env, employee, call, data):
+        context = env.context  # Translate using the employee language.
         if name not in (LIST, DETAIL, CALL, SEND):
             return super()._employee_action(name, payload, env, employee, call, data)
         if not self.employee_quotes or not env.user.has_group('sales_team.group_sale_salesman'):

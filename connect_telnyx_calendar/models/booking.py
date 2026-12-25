@@ -52,6 +52,7 @@ def clock_occurrence(instant, tz):
 
 
 def service_time(env, dt, tz):
+    context = env.context  # Odoo 17 translation lookup uses the caller context.
     if not dt or not tz:
         return False
     instant = local(dt, tz)

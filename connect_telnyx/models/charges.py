@@ -267,7 +267,7 @@ def _room_table(source, legs):
     host, caller = source.telnyx_consult_peer, source.parent_channel
     if not host or not caller or host not in legs or caller not in legs:
         return Markup('')
-    env = source.env
+    context = source.env.context  # Odoo 17 translation lookup uses the caller context.
     labels = [_('Host'), _('Caller')] + [
         _('Guest %(number)s', number=i + 1) for i in range(len(source.sudo().telnyx_guests or []))
     ]

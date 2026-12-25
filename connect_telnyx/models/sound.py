@@ -53,7 +53,7 @@ class Sound(models.Model):
         'telnyx_system_voice', TELNYX_SYSTEM_VOICE_DEFAULT))
     audio = fields.Binary(attachment=True)
     filename = fields.Char()
-    wav_seconds = fields.Float(compute='_compute_file', store=True, aggregator=False)
+    wav_seconds = fields.Float(compute='_compute_file', store=True, group_operator=False)
     checksum = fields.Char(compute='_compute_file', store=True)
     extension = fields.Char(compute='_compute_file', store=True)
     preview = fields.Html(compute='_compute_preview', sanitize=False)
