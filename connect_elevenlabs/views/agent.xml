@@ -64,6 +64,7 @@
                                     <field name="has_transfer_tool" invisible="1"/>
                                     <field name="transfer_to_agent" attrs="{'invisible': [('has_transfer_tool', '=', False)]}">
                                         <tree>
+                                            <field name="agent" invisible="1"/>
                                             <field name="transfer_to_agent" string="Agent"/>
                                             <field name="condition"/>
                                         </tree>
