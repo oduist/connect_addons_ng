@@ -26,6 +26,7 @@
         <field name="model">connect.elevenlabs_conversation</field>
         <field name="arch" type="xml">
             <form create="0" duplicate="0">
+                <field name="purged" invisible="1"/>
                 <header groups="connect.group_admin" attrs="{'invisible': [('purged', '!=', False)]}">
                     <button type="object" name="action_refresh" string="Recover details" class="btn-primary"/>
                     <button type="object" name="action_fetch_files" string="Download private files" attrs="{'invisible': [('file_metadata', '=', False)]}"/>

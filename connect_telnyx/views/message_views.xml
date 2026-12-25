@@ -49,28 +49,28 @@
                 <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_masked', '!=', False), ('telnyx_pooled', '!=', False), ('telnyx_mms_state', '!=', False), ('status', '!=', 'failed')]}</attribute>
             </xpath>
             <xpath expr="//field[@name='body']" position="after">
-                <field name="telnyx_mms_state" invisible="not telnyx_mms_state"/>
-                <field name="telnyx_mms_links" nolabel="1" colspan="2" widget="html" readonly="1" invisible="telnyx_mms_state != 'saved' or telnyx_masked"/>
+                <field name="telnyx_mms_state" attrs="{'invisible': [('telnyx_mms_state', '=', False)]}"/>
+                <field name="telnyx_mms_links" nolabel="1" colspan="2" widget="html" readonly="1" attrs="{'invisible': ['|', ('telnyx_mms_state', '!=', 'saved'), ('telnyx_masked', '!=', False)]}"/>
             </xpath>
             <xpath expr="//sheet/group[1]" position="before">
-                <div role="alert" class="alert alert-warning" invisible="not ((telnyx_mms_state and status == 'unconfirmed') or (message_type in ('sms', 'mms') and status == 'delivery_unconfirmed'))">
+                <div role="alert" class="alert alert-warning" attrs="{'invisible': ['!', '|', '&amp;', ('telnyx_mms_state', '!=', False), ('status', '=', 'unconfirmed'), '&amp;', ('message_type', 'in', ['sms', 'mms']), ('status', '=', 'delivery_unconfirmed')]}">
                     Delivery unconfirmed. Check the Telnyx message log before trying again.
                 </div>
             </xpath>
             <xpath expr="//field[@name='message_sid']" position="after">
-                <field name="telnyx_pooled" invisible="not telnyx_pooled"/>
-                <field name="telnyx_masked" invisible="not telnyx_masked"/>
-                <div class="text-muted" invisible="not telnyx_masked">
+                <field name="telnyx_pooled" attrs="{'invisible': [('telnyx_pooled', '=', False)]}"/>
+                <field name="telnyx_masked" attrs="{'invisible': [('telnyx_masked', '=', False)]}"/>
+                <div class="text-muted" attrs="{'invisible': [('telnyx_masked', '=', False)]}">
                     The message content and part of the external number are hidden. Start a new message to contact this recipient.
                 </div>
-                <field name="telnyx_operator_conversation" groups="connect.group_admin" invisible="not telnyx_operator_conversation"/>
-                <field name="telnyx_operator_history" groups="connect.group_admin" invisible="not telnyx_operator_conversation"/>
-                <div class="text-warning" groups="connect.group_admin" invisible="not telnyx_operator_conversation or telnyx_operator_history">
+                <field name="telnyx_operator_conversation" groups="connect.group_admin" attrs="{'invisible': [('telnyx_operator_conversation', '=', False)]}"/>
+                <field name="telnyx_operator_history" groups="connect.group_admin" attrs="{'invisible': [('telnyx_operator_conversation', '=', False)]}"/>
+                <div class="text-warning" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_operator_conversation', '=', False), ('telnyx_operator_history', '!=', False)]}">
                     Check delivery and conversation history in Telnyx before sending again.
                 </div>
-                <field name="telnyx_whatsapp_assistant" groups="connect.group_admin" invisible="not telnyx_whatsapp_assistant"/>
-                <field name="telnyx_whatsapp_conversation" groups="connect.group_admin" invisible="not telnyx_whatsapp_conversation"/>
-                <div class="text-warning" groups="connect.group_admin" invisible="not telnyx_whatsapp_assistant or status != 'unconfirmed'">
+                <field name="telnyx_whatsapp_assistant" groups="connect.group_admin" attrs="{'invisible': [('telnyx_whatsapp_assistant', '=', False)]}"/>
+                <field name="telnyx_whatsapp_conversation" groups="connect.group_admin" attrs="{'invisible': [('telnyx_whatsapp_conversation', '=', False)]}"/>
+                <div class="text-warning" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_whatsapp_assistant', '=', False), ('status', '!=', 'unconfirmed')]}">
                     Delivery unconfirmed. Check Telnyx before starting another chat.
                 </div>
             </xpath>

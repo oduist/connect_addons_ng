@@ -25,6 +25,7 @@
         <field name="model">connect.telnyx.scheduled_call</field>
         <field name="arch" type="xml">
             <form>
+                <field name="sms_revoked" invisible="1"/>
                 <header>
                     <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary" groups="!connect.group_admin" confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False)]}"/>
                     <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary" groups="connect.group_admin" confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', '|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False), ('budget_blocked', '!=', False)]}"/>

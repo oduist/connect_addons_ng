@@ -4,6 +4,8 @@ import logging
 import uuid
 from datetime import timedelta
 
+from voiceml.models import UpdateCallRequest
+
 from odoo import fields, models, api
 
 from .voiceml_response import VoiceResponse, Dial

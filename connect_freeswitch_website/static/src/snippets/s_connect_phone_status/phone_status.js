@@ -1,8 +1,18 @@
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+/** @odoo-module **/
+import publicWidget from "web.public.widget";
 
-export class ConnectPhoneStatus extends Interaction {
-    static selector = ".s_connect_phone_status";
+publicWidget.registry.ConnectPhoneStatus = publicWidget.Widget.extend({
+    selector: ".s_connect_phone_status",
+    waitFor(promise) {
+        return this.alive(promise);
+    },
+    registerCleanup(callback) {
+        this.cleanup = callback;
+    },
+    destroy() {
+        this.cleanup?.();
+        this._super(...arguments);
+    },
 
     start() {
         const numberId = parseInt(this.el.dataset.numberId || "0", 10);
@@ -24,14 +34,14 @@ export class ConnectPhoneStatus extends Interaction {
             } catch {
                 // Preserve the last successful status during temporary outages.
             }
-            timer = setTimeout(refresh, 60000);
+            if (!this.isDestroyed()) timer = setTimeout(refresh, 60000);
         };
         this.registerCleanup(() => {
             clearTimeout(timer);
             this.el.replaceChildren(...original);
         });
         refresh();
-    }
+    },
 
     renderStatus(data) {
         const dataset = this.el.dataset;
@@ -67,8 +77,4 @@ export class ConnectPhoneStatus extends Interaction {
 
         this.el.replaceChildren(...parts);
     }
-}
-
-registry
-    .category("public.interactions")
-    .add("connect_freeswitch_website.phone_status", ConnectPhoneStatus);
+});

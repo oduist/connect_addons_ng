@@ -126,7 +126,7 @@
                 <attribute name="attrs">{'invisible': [('twilio_capture_profile_id', '!=', False)]}</attribute>
             </field>
             <field name="twilio_recording_mono" position="attributes">
-                <attribute name="invisible">twilio_capture_profile_id or twilio_recording_track != 'both'</attribute>
+                <attribute name="attrs">{'invisible': ['|', ('twilio_capture_profile_id', '!=', False), ('twilio_recording_track', '!=', 'both')]}</attribute>
             </field>
             <group name="audio_policy" position="after">
                 <group string="Voice configurations">
@@ -136,8 +136,8 @@
                 </group>
                 <group string="Transcription">
                     <field name="twilio_batch_mode"/>
-                    <field name="twilio_batch_s3" invisible="twilio_batch_mode != 'manual'"/>
-                    <div colspan="2" class="text-warning" invisible="twilio_batch_mode != 'expect'">
+                    <field name="twilio_batch_s3" attrs="{'invisible': [('twilio_batch_mode', '!=', 'manual')]}"/>
+                    <div colspan="2" class="text-warning" attrs="{'invisible': [('twilio_batch_mode', '!=', 'expect')]}">
                         Automatic Twilio processing suppresses Connect speech recognition on new Twilio recordings.
                         Enable only after reviewing compatibility, consent, destinations and costs.
                     </div>
@@ -151,33 +151,33 @@
         <field name="inherit_id" ref="twilio_recording_form"/>
         <field name="arch" type="xml">
             <field name="twilio_audio_state" position="after">
-                <field name="twilio_batch_state" invisible="not twilio_batch_state"/>
-                <field name="twilio_batch_error" invisible="not twilio_batch_error"/>
+                <field name="twilio_batch_state" attrs="{'invisible': [('twilio_batch_state', '=', False)]}"/>
+                <field name="twilio_batch_error" attrs="{'invisible': [('twilio_batch_error', '=', False)]}"/>
             </field>
             <button name="get_transcript" position="attributes">
-                <attribute name="invisible" add="twilio_batch_state and twilio_batch_state != 'text'" separator=" or "/>
+                <attribute name="attrs">{'invisible': ['&amp;', ('twilio_batch_state', '!=', False), ('twilio_batch_state', '!=', 'text')]}</attribute>
             </button>
             <page name="twilio_results" position="before">
-                <page name="twilio_batch" string="Batch transcription" groups="connect.group_admin" invisible="twilio_audio_state not in ('available','redacted') or twilio_audio_deleted">
+                <page name="twilio_batch" string="Batch transcription" groups="connect.group_admin" attrs="{'invisible': ['|', ('twilio_audio_state', 'not in', ['available', 'redacted']), ('twilio_audio_deleted', '!=', False)]}">
                     <field name="twilio_batch_manual" invisible="1"/>
                     <field name="twilio_account_sid" invisible="1"/>
                     <group>
-                        <group string="New job" invisible="not twilio_batch_manual or twilio_batch_state or transcript">
+                        <group string="New job" attrs="{'invisible': ['|', '|', ('twilio_batch_manual', '=', False), ('twilio_batch_state', '!=', False), ('transcript', '!=', False)]}">
                             <field name="twilio_batch_profile" options="{'no_create':True}" domain="[('kind','=','Transcription'),('state','=','ready'),('account_sid','=',twilio_account_sid)]"/>
                             <field name="twilio_batch_note" placeholder="Review reference"/>
                             <div colspan="2" class="text-muted">
                                 Requires dual-channel audio, valid consent and a review of Twilio fees and storage.
                             </div>
-                            <button name="action_twilio_start_batch" type="object" string="Start transcription" invisible="not twilio_batch_profile or not twilio_batch_note" class="btn-primary" confirm="Submit this recording for billable Twilio recognition? External storage uses a one-hour read link. Check that sharing, processing and storage are authorized."/>
+                            <button name="action_twilio_start_batch" type="object" string="Start transcription" class="btn-primary" confirm="Submit this recording for billable Twilio recognition? External storage uses a one-hour read link. Check that sharing, processing and storage are authorized." attrs="{'invisible': ['|', ('twilio_batch_profile', '=', False), ('twilio_batch_note', '=', False)]}"/>
                         </group>
                         <group string="Reconcile with Twilio">
-                            <field name="twilio_batch_note" invisible="not twilio_batch_state or not twilio_batch_note" readonly="1"/>
-                            <field name="twilio_batch_job" invisible="not twilio_batch_job"/>
-                            <field name="twilio_batch_lookup" invisible="twilio_batch_job" placeholder="voice_transcription_…"/>
-                            <field name="twilio_batch_config" invisible="not twilio_batch_config"/>
-                            <field name="twilio_batch_conversation" invisible="not twilio_batch_conversation"/>
+                            <field name="twilio_batch_note" readonly="1" attrs="{'invisible': ['|', ('twilio_batch_state', '=', False), ('twilio_batch_note', '=', False)]}"/>
+                            <field name="twilio_batch_job" attrs="{'invisible': [('twilio_batch_job', '=', False)]}"/>
+                            <field name="twilio_batch_lookup" placeholder="voice_transcription_…" attrs="{'invisible': [('twilio_batch_job', '!=', False)]}"/>
+                            <field name="twilio_batch_config" attrs="{'invisible': [('twilio_batch_config', '=', False)]}"/>
+                            <field name="twilio_batch_conversation" attrs="{'invisible': [('twilio_batch_conversation', '=', False)]}"/>
                             <button name="action_twilio_refresh_batch" type="object" string="Check transcription"/>
-                            <button name="action_twilio_recover_text" type="object" string="Import stored text" invisible="twilio_batch_state != 'completed' or not twilio_batch_conversation" confirm="Import this stored transcript into the recording and call?"/>
+                            <button name="action_twilio_recover_text" type="object" string="Import stored text" confirm="Import this stored transcript into the recording and call?" attrs="{'invisible': ['|', ('twilio_batch_state', '!=', 'completed'), ('twilio_batch_conversation', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

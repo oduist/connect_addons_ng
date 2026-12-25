@@ -9,41 +9,41 @@
                 <attribute name="attrs">{'invisible': [('telnyx_analysis_state', '!=', False)]}</attribute>
             </button>
             <button name="get_transcript" position="after">
-                <button name="action_telnyx_request_analysis" type="object" string="Queue transcription" groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'transcribe'" confirm="Send the audio to OpenAI for transcription and, if long enough, a summary? Usage charges may apply."/>
-                <button name="action_telnyx_request_analysis" type="object" string="Queue summary" groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'summarize'" confirm="Send the existing transcript to OpenAI for a summary? Usage charges may apply."/>
-                <button name="action_telnyx_request_analysis" type="object" string="Retry analysis" groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'retry'" confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply."/>
+                <button name="action_telnyx_request_analysis" type="object" string="Queue transcription" groups="connect.group_admin" class="btn-primary" confirm="Send the audio to OpenAI for transcription and, if long enough, a summary? Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'transcribe')]}"/>
+                <button name="action_telnyx_request_analysis" type="object" string="Queue summary" groups="connect.group_admin" class="btn-primary" confirm="Send the existing transcript to OpenAI for a summary? Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'summarize')]}"/>
+                <button name="action_telnyx_request_analysis" type="object" string="Retry analysis" groups="connect.group_admin" class="btn-primary" confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'retry')]}"/>
             </button>
             <xpath expr="//group[@name='summary']" position="before">
-                <group invisible="not telnyx_redaction_scope" string="Protected recording">
+                <group string="Protected recording" attrs="{'invisible': [('telnyx_redaction_scope', '=', False)]}">
                     <field name="telnyx_redaction_scope"/>
                     <div colspan="2">This policy requests filtering from Telnyx. Audio can still contain
                         sensitive speech. There is no transcription, summary or archive copy in Odoo.</div>
                 </group>
-                <group string="AI intake" invisible="not telnyx_topic">
+                <group string="AI intake" attrs="{'invisible': [('telnyx_topic', '=', False)]}">
                     <field name="telnyx_topic"/>
-                    <field name="telnyx_product" invisible="not telnyx_product"/>
-                    <field name="telnyx_quantity" invisible="not telnyx_quantity"/>
-                    <field name="telnyx_requested_date" invisible="not telnyx_requested_date"/>
-                    <field name="telnyx_outcome" invisible="not telnyx_outcome"/>
-                    <field name="telnyx_next_step" invisible="not telnyx_next_step"/>
+                    <field name="telnyx_product" attrs="{'invisible': [('telnyx_product', '=', False)]}"/>
+                    <field name="telnyx_quantity" attrs="{'invisible': [('telnyx_quantity', '=', False)]}"/>
+                    <field name="telnyx_requested_date" attrs="{'invisible': [('telnyx_requested_date', '=', False)]}"/>
+                    <field name="telnyx_outcome" attrs="{'invisible': [('telnyx_outcome', '=', False)]}"/>
+                    <field name="telnyx_next_step" attrs="{'invisible': [('telnyx_next_step', '=', False)]}"/>
                 </group>
                 <field name="telnyx_analysis_restricted" invisible="1"/>
                 <field name="telnyx_media_purged" invisible="1"/>
-                <div class="alert alert-info" role="status" invisible="not telnyx_analysis_restricted or telnyx_redaction_scope">
+                <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('telnyx_analysis_restricted', '=', False), ('telnyx_redaction_scope', '!=', False)]}">
                     Private results. The transcript and summary stay on this recording.
-                    <span invisible="not telnyx_media_purged">The audio was removed from Odoo after processing.</span>
+                    <span attrs="{'invisible': [('telnyx_media_purged', '=', False)]}">The audio was removed from Odoo after processing.</span>
                 </div>
             </xpath>
             <field name="transcription_error" position="before">
-                <field name="telnyx_analysis_state" groups="connect.group_admin" invisible="not telnyx_analysis_state"/>
+                <field name="telnyx_analysis_state" groups="connect.group_admin" attrs="{'invisible': [('telnyx_analysis_state', '=', False)]}"/>
             </field>
             <xpath expr="//group[@name='call_status']" position="after">
-                <group groups="connect.group_admin" invisible="not telnyx_archive_state" string="Private archive">
+                <group groups="connect.group_admin" string="Private archive" attrs="{'invisible': [('telnyx_archive_state', '=', False)]}">
                     <field name="telnyx_archive_state"/>
-                    <field name="telnyx_archive_error" invisible="not telnyx_archive_error"/>
-                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry copy" invisible="telnyx_archive_state != 'failed'"/>
-                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry removal" invisible="telnyx_archive_state != 'blocked'" confirm="Retry removal of this exact Google Cloud Storage copy?"/>
-                    <button name="action_telnyx_remove_archive" type="object" class="btn-outline-danger" string="Remove cloud copy" invisible="telnyx_archive_state != 'stored'" confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained."/>
+                    <field name="telnyx_archive_error" attrs="{'invisible': [('telnyx_archive_error', '=', False)]}"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry copy" attrs="{'invisible': [('telnyx_archive_state', '!=', 'failed')]}"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry removal" confirm="Retry removal of this exact Google Cloud Storage copy?" attrs="{'invisible': [('telnyx_archive_state', '!=', 'blocked')]}"/>
+                    <button name="action_telnyx_remove_archive" type="object" class="btn-outline-danger" string="Remove cloud copy" confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained." attrs="{'invisible': [('telnyx_archive_state', '!=', 'stored')]}"/>
                 </group>
             </xpath>
         </field>

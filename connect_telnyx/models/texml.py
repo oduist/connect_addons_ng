@@ -225,7 +225,11 @@ class TeXMLApp(models.Model):
         elif self.code_type == 'texpy':
             res = self._render_python(request=request, params=params)
         elif self.code_type == 'model_method':
-            res = str(getattr(self.env[self.model], self.method)(request=request, params=params))
+            # Existing TeXML applications store the public 19.0 method name.
+            method = self.method
+            if self.model in ('connect.telnyx.domain', 'connect.telnyx.number') and method == 'route_call':
+                method = '_route_call'
+            res = str(getattr(self.env[self.model], method)(request=request, params=params))
         res = self.env[
             'connect.settings'].sudo()._telnyx_apply_system_voice(res)
         debug(self, 'TeXML render result: %s' % pretty_xml(res))

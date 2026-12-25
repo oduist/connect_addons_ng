@@ -43,11 +43,13 @@ class BirdMessageTemplate(models.Model):
              '[{"key", "type", "required", "constraint"}].')
     body_preview = fields.Text(readonly=True)
 
-    @api.depends('name', 'locale')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = ('{} ({})'.format(rec.name, rec.locale)
+            label = ('{} ({})'.format(rec.name, rec.locale)
                                 if rec.locale else rec.name)
+            names.append((rec.id, label))
+        return names
 
     def get_variable_keys(self):
         self.ensure_one()

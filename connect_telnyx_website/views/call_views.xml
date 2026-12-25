@@ -10,8 +10,8 @@
             </field>
             <field name="caller" position="after">
                 <field name="telnyx_website_visitor" invisible="1"/>
-                <field name="caller" id="website_caller" invisible="not telnyx_website_visitor"/>
-                <field name="telnyx_website_id" invisible="not telnyx_website_id" options="{'no_open': True}"/>
+                <field name="caller" id="website_caller" attrs="{'invisible': [('telnyx_website_visitor', '=', False)]}"/>
+                <field name="telnyx_website_id" options="{'no_open': True}" attrs="{'invisible': [('telnyx_website_id', '=', False)]}"/>
             </field>
         </field>
     </record>

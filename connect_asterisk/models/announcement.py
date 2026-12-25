@@ -82,10 +82,12 @@ class Contact(models.Model):
     else:
         _sql_constraints = [('one_number', 'UNIQUE(number)', 'Check the existing consent record for this number.')]
 
-    @api.depends('name', 'number')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = f'{rec.name} · {rec.number}'
+            label = f'{rec.name} · {rec.number}'
+            names.append((rec.id, label))
+        return names
 
     @api.model_create_multi
     def create(self, vals_list):

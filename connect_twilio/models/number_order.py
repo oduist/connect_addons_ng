@@ -98,11 +98,13 @@ class NumberOrder(models.Model):
     else:
         _sql_constraints = [('reservation_unique', UNIQUE, DUPLICATE)]
 
-    @api.depends('operation', 'phone', 'address_sid')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = (rec.address_sid or ADDRESS_ACTIONS[rec.operation]
+            label = (rec.address_sid or ADDRESS_ACTIONS[rec.operation]
                                 if rec.operation in ADDRESS_ACTIONS else rec.phone or PORTS.get(rec.operation) or ACTIONS.get(rec.operation, 'Number order'))
+            names.append((rec.id, label))
+        return names
 
     @api.depends('operation', 'account_sid')
     def _compute_enabled(self):

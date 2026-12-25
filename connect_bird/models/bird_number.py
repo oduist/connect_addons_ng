@@ -28,13 +28,15 @@ class BirdNumber(models.Model):
         'Default',
         help='Default sender for outgoing messages and calls.')
 
-    @api.depends('name', 'number')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
             if rec.name and rec.name != rec.number:
-                rec.display_name = '{} ({})'.format(rec.name, rec.number)
+                label = '{} ({})'.format(rec.name, rec.number)
             else:
-                rec.display_name = rec.number
+                label = rec.number
+            names.append((rec.id, label))
+        return names
 
     def has_capability(self, capability):
         self.ensure_one()

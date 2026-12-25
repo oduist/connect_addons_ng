@@ -22,9 +22,6 @@
         'web.assets_frontend': [
             'connect_freeswitch_website/static/src/snippets/**/*.js',
         ],
-        'website.website_builder_assets': [
-            'connect_freeswitch_website/static/src/website_builder/**/*',
-        ],
     },
     'images': ['static/description/banner.png'],
     'installable': True,

@@ -148,10 +148,12 @@ class Extension(models.Model):
     else:
         _sql_constraints = [('unique_number', 'UNIQUE(number)', 'Extension already in use.')]
 
-    @api.depends('name', 'number')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = f'{rec.number} · {rec.name}'
+            label = f'{rec.number} · {rec.name}'
+            names.append((rec.id, label))
+        return names
 
     def _mobile_policy(self, routes):
         self.ensure_one()
@@ -486,10 +488,12 @@ class Revision(models.Model):
     calendar_ids = compat.Json(groups=ADMIN, copy=False)
     feature_codes = compat.Json(groups=ADMIN, copy=False, readonly=True)
 
-    @api.depends('name')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = f'#{rec.id} · {rec.name}' if rec.id else rec.name
+            label = f'#{rec.id} · {rec.name}' if rec.id else rec.name
+            names.append((rec.id, label))
+        return names
 
     @api.model
     def _publish(self, spec, calendars, name):

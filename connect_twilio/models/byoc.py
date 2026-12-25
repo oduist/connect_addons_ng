@@ -33,10 +33,12 @@ class PolicyTarget(models.Model):
     weight = fields.Integer(readonly=True)
     enabled = fields.Boolean(readonly=True)
 
-    @api.depends('name', 'uri')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = '%s · %s' % (rec.name, rec.uri)
+            label = '%s · %s' % (rec.name, rec.uri)
+            names.append((rec.id, label))
+        return names
 
     @api.model_create_multi
     def create(self, vals_list):

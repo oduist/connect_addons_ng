@@ -20,37 +20,37 @@
                 <field name="telnyx_can_attach" invisible="1"/>
                 <field name="telnyx_pool_available" invisible="1"/>
                 <field name="telnyx_text_blocked" invisible="1"/>
-                <div class="text-muted mb-2" invisible="not telnyx_can_attach or not comment_single_recipient">
+                <div class="text-muted mb-2" attrs="{'invisible': ['|', ('telnyx_can_attach', '=', False), ('comment_single_recipient', '=', False)]}">
                     Editing the recipient changes only this message. The contact will stay unchanged.
                 </div>
-                <div class="alert alert-danger" role="alert" invisible="not telnyx_text_blocked">
+                <div class="alert alert-danger" role="alert" attrs="{'invisible': [('telnyx_text_blocked', '=', False)]}">
                     <field name="telnyx_text_warning" nolabel="1" readonly="1"/>
                 </div>
-                <div class="alert alert-warning" role="alert" invisible="telnyx_text_blocked or not telnyx_text_warning">
+                <div class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('telnyx_text_blocked', '!=', False), ('telnyx_text_warning', '=', False)]}">
                     <field name="telnyx_text_warning" nolabel="1" readonly="1"/>
                 </div>
-                <group invisible="not telnyx_can_attach">
-                    <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
+                <group attrs="{'invisible': [('telnyx_can_attach', '=', False)]}">
+                    <field name="telnyx_pool" attrs="{'invisible': [('telnyx_pool_available', '=', False)]}"/>
                     <field name="telnyx_choose_sender" invisible="1" readonly="1" force_save="1"/>
-                    <div class="alert alert-warning" role="alert" colspan="2" invisible="not telnyx_choose_sender or outgoing_callerid or telnyx_pool">
+                    <div class="alert alert-warning" role="alert" colspan="2" attrs="{'invisible': ['|', '|', ('telnyx_choose_sender', '=', False), ('outgoing_callerid', '!=', False), ('telnyx_pool', '!=', False)]}">
                         The original SMS number is unavailable. Choose a sender.
                     </div>
-                    <field name="outgoing_callerid" string="From" invisible="telnyx_pool" required="telnyx_choose_sender and not telnyx_pool"/>
-                    <field name="telnyx_uploads" widget="many2many_binary" string="MMS files" options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}" invisible="not comment_single_recipient"/>
+                    <field name="outgoing_callerid" string="From" attrs="{'invisible': [('telnyx_pool', '!=', False)], 'required': ['&amp;', ('telnyx_choose_sender', '!=', False), ('telnyx_pool', '=', False)]}"/>
+                    <field name="telnyx_uploads" widget="many2many_binary" string="MMS files" options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}" attrs="{'invisible': [('comment_single_recipient', '=', False)]}"/>
                 </group>
-                <div class="alert alert-warning" role="alert" invisible="not telnyx_mms_issue">
+                <div class="alert alert-warning" role="alert" attrs="{'invisible': [('telnyx_mms_issue', '=', False)]}">
                     <field name="telnyx_mms_issue" nolabel="1" readonly="1"/>
                 </div>
-                <div class="text-muted mb-2" invisible="not telnyx_uploads">
+                <div class="text-muted mb-2" attrs="{'invisible': [('telnyx_uploads', '=', False)]}">
                     One MMS with up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined.
                     Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
                 </div>
             </xpath>
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[3]" position="after">
-                <field name="body" widget="text" invisible="not telnyx_uploads" placeholder="Write an MMS..."/>
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
+                <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', False)]}"/>
             </xpath>
             <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
-                <attribute name="invisible" add="telnyx_mms_issue or telnyx_text_blocked" separator=" or "/>
+                <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False), ('composition_mode', 'not in', ['comment', 'numbers']), ('recipient_single_valid', '=', False)]}</attribute>
             </xpath>
         </field>
     </record>

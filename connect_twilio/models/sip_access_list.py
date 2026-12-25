@@ -76,10 +76,12 @@ class Address(models.Model):
     network = fields.Char('IPv4 range', readonly=True, required=True)
     sid = fields.Char('Address SID', readonly=True, required=True)
 
-    @api.depends('name', 'network')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = '%s · %s' % (rec.network, rec.name or rec.sid)
+            label = '%s · %s' % (rec.network, rec.name or rec.sid)
+            names.append((rec.id, label))
+        return names
 
     @api.model_create_multi
     def create(self, vals_list):

@@ -6,6 +6,7 @@ import re
 from lxml import etree
 from markupsafe import Markup
 
+from odoo import _ as translate
 from odoo.exceptions import ValidationError
 
 

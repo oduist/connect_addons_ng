@@ -93,6 +93,7 @@
         <field name="model">connect.twilio.event.stream</field>
         <field name="arch" type="xml">
             <form string="Event Streams" duplicate="0">
+                <field name="uncertain" invisible="1"/>
                 <header>
                     <button name="action_read" type="object" string="Read Twilio"/>
                     <button name="action_review" type="object" string="Review change" class="btn-primary" attrs="{'invisible': [('uncertain', '!=', False)]}"/>

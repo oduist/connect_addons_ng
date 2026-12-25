@@ -378,10 +378,12 @@ class ScheduleSpecialDay(models.Model):
         'connect_schedule_special_day_rel', 'special_day_id', 'schedule_id',
         string='Working Schedules')
 
-    @api.depends('name', 'date')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = '{} ({})'.format(rec.name, rec.date or '')
+            label = '{} ({})'.format(rec.name, rec.date or '')
+            names.append((rec.id, label))
+        return names
 
     @api.constrains('work_from', 'work_to')
     def _check_times(self):

@@ -117,7 +117,7 @@
         <field name="name">connect.schedule.slot.calendar</field>
         <field name="model">connect.schedule.slot</field>
         <field name="arch" type="xml">
-            <calendar date_start="start" date_stop="stop" all_day="allday" color="schedule_id" mode="week" quick_create="0" create="0" edit="0" delete="0" event_open_popup="1">
+            <calendar date_start="start" date_stop="stop" all_day="allday" color="schedule_id" mode="week" quick_add="0" create="0" delete="0" event_open_popup="1">
                 <field name="schedule_id" filters="1"/>
                 <field name="slot_type"/>
             </calendar>
