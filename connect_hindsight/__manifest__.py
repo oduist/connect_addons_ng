@@ -1,5 +1,6 @@
 {
     'name': 'Oduist Connect Hindsight',
+    'pre_init_hook': 'pre_init_hook',
     'version': '15.0.1.0.5',
     'author': 'Oduist',
     'maintainer': 'Oduist',
@@ -18,13 +19,13 @@ Connect Hindsight — base module
 Customer memory for Odoo through the Hindsight gateway.
 
 Odoo **does not call** the memory engine directly. It emits neutral domain
-events into the ``connect.hindsight.outbox`` table (JSONB); a separate external
+events into the ``connect.memory.outbox`` table (JSONB); a separate external
 service pulls them on the engine side, loads them into the brain, and writes
-answers back into ``connect.hindsight.inbox``.
+answers back into ``connect.memory.inbox``.
 
 This base module provides:
 
-* **the contract** — ``connect.hindsight.outbox`` / ``connect.hindsight.inbox``
+* **the contract** — ``connect.memory.outbox`` / ``connect.memory.inbox``
   tables, the capture mixin, the pull/ack/inbox HTTP endpoints, the
   ``sensitivity`` policy, config;
 * **the partner layer** — customer correspondence capture (``mail.message`` on

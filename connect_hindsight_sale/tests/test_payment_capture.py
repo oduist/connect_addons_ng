@@ -16,7 +16,7 @@ class TestPaymentCapture(TestSaleCommon):
 
     def _payment_events(self, partner):
         out = []
-        for row in self.env["connect.hindsight.outbox"].sudo().search([
+        for row in self.env["connect.memory.outbox"].sudo().search([
             ("commercial_partner_id", "=", partner.commercial_partner_id.id),
             ("domain", "=", "account"),
         ]):

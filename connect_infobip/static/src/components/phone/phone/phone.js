@@ -1,15 +1,20 @@
 /** @odoo-module **/
 "use strict"
 import {ConnectBrand} from "@connect/components/brand/brand"
-import {loadJS} from "@web/core/assets"
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
 import {Favorites} from "@connect_infobip/components/phone/favorites/favorites"
 import {Contacts} from "@connect_infobip/components/phone/contacts/contacts"
 import {dialTone, setFocus} from "@connect_infobip/js/utils"
-import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
-import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onWillStart } = owl.hooks;
+const { onMounted } = owl.hooks;
+import {debounce as useDebounced} from "@web/core/utils/timing"
+import {user} from "@connect/utils/client"
 
 const uid = user.userId
 

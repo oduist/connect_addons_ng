@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_book.Search">
+    <t t-name="connect_book.Search" owl="1">
         <div class="px-2 pb-2">
             <input type="search" class="form-control form-control-sm" maxlength="160"
                    aria-label="Search all modules" placeholder="Search all modules…"
@@ -34,7 +34,7 @@
             </details>
         </div>
     </t>
-    <t t-name="connect_book.BookApp">
+    <t t-name="connect_book.BookApp" owl="1">
         <t t-if="!activePage">
             <Alchemy modules="catalog" saved="saved" openGuide.bind="openGuide"
                      searching="!!state.search.trim()">

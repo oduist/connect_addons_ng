@@ -1,9 +1,14 @@
 /** @odoo-module **/
 "use strict"
 import {ConnectBrand} from "@connect/components/brand/brand"
-import {Component, useState, useRef, onMounted, onWillUnmount} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
 import {useService} from "@web/core/utils/hooks"
-import {loadJS} from "@web/core/assets"
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 
 const LIB_URL = '/connect_livekit/static/lib/livekit-client.umd.min.js'
 
@@ -18,7 +23,7 @@ export class LivekitPhone extends Component {
     setup() {
         this.orm = useService("orm")
         this.action = useService("action")
-        this.busService = useService("bus_service")
+        this.busService = useService("connect.bus")
         this.notification = useService("notification")
         this.audioRef = useRef("lkAudio")
         this.state = useState({

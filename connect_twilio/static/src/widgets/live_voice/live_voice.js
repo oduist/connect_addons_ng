@@ -1,10 +1,12 @@
 /** @odoo-module **/
 
-import {Component, useEffect, useState} from "@odoo/owl"
+const { Component } = owl;
+import { useEffect } from "@web/core/utils/hooks";
+const { useState } = owl.hooks;
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
 import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
-import {standardFieldProps} from "@web/views/fields/standard_field_props"
+import {standardFieldProps, registerField} from "@connect/utils/fields"
 import {_t} from "@web/core/l10n/translation"
 
 export class TwilioLiveVoice extends Component {
@@ -89,7 +91,7 @@ export class TwilioLiveVoice extends Component {
     }
 }
 
-registry.category("fields").add("connect_twilio_live", {
+registerField("connect_twilio_live", {
     component: TwilioLiveVoice,
     supportedTypes: ["boolean"],
 })

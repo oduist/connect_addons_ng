@@ -1,14 +1,21 @@
 /** @odoo-module **/
 "use strict"
 import {ConnectBrand} from "@connect/components/brand/brand"
-import {loadJS} from "@web/core/assets"
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 import {useService} from "@web/core/utils/hooks"
 import {Recents} from "@connect_twilio/components/phone/recents/recents"
 import {Favorites} from "@connect_twilio/components/phone/favorites/favorites"
 import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
-import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
-import {user} from "@web/core/user"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onWillStart } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onPatched } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
+import {user} from "@connect/utils/client"
 import {session} from "@web/session"
 import {voiceDiagnostic} from "./diagnostics"
 import {listenForVoiceNotes} from "./voice_notes"

@@ -1,11 +1,17 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillDestroy, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onMounted } = owl.hooks;
+import { onDestroyed as onWillDestroy } from "@web/core/utils/hooks";
+import { useEffect } from "@web/core/utils/hooks";
+const { useExternalListener } = owl.hooks;
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
-import { Layout } from "@web/search/layout"
-import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
+import { Layout } from "@web/views/layout"
+import { SelectCreateDialog } from "@connect/utils/dialogs"
 import { chatRequest, forgetConversation, mayReply, sameRoute, selectConversation } from "./session"
 
 const CHANGED = "connect_telnyx.chat_assignment"
@@ -40,7 +46,7 @@ export class AssistantChats extends Component {
             if (thread.el) thread.el.scrollTop = thread.el.scrollHeight
         }, () => [this.state.chat?.messages])
         if (!this.profile) {
-            const bus = useService("bus_service")
+            const bus = useService("connect.bus")
             const changed = ({id, removed}) => {
                 if (removed) {
                     this.generation++

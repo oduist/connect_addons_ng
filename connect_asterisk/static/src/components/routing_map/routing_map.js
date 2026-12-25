@@ -1,6 +1,11 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onWillStart } = owl.hooks;
+import { useEffect } from "@web/core/utils/hooks";
+const { useExternalListener } = owl.hooks;
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"

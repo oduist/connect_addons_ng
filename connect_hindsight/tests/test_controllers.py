@@ -50,7 +50,7 @@ class TestHindsightEndpoints(HttpCase):
     # outbox pull + ack round-trip
     # ------------------------------------------------------------------
     def test_outbox_fetch_and_ack_roundtrip(self):
-        row = self.env["connect.hindsight.outbox"].sudo()._enqueue({
+        row = self.env["connect.memory.outbox"].sudo()._enqueue({
             "event_id": "evt-http-1", "dedup_key": "http-1",
             "content_hash": "sha256:h", "domain": "partner", "kind": "message",
             "scope": {"commercial_partner_id": self.customer.id}, "text": "hi",
@@ -74,7 +74,7 @@ class TestHindsightEndpoints(HttpCase):
             {"error": "missing id"})
 
     def test_inbox_claim_and_answer_roundtrip(self):
-        request = self.env["connect.hindsight.inbox"].sudo()._submit(query="ship status?")
+        request = self.env["connect.memory.inbox"].sudo()._submit(query="ship status?")
         claimed = self._call("/connect_hindsight/inbox/fetch",
                              {"token": self.TOKEN, "limit": 50})
         self.assertIn(request.id, [r["id"] for r in claimed["requests"]])
@@ -91,10 +91,10 @@ class TestHindsightEndpoints(HttpCase):
     def test_gateway_cycle(self):
         """Use the production gateway against Odoo, replacing only the engine."""
         scope = {"commercial_partner_id": self.customer.id}
-        row = self.env["connect.hindsight.outbox"].sudo()._enqueue({
+        row = self.env["connect.memory.outbox"].sudo()._enqueue({
             "domain": "partner", "kind": "message", "scope": scope, "text": "hi",
         })
-        question = self.env["connect.hindsight.inbox"].sudo()._submit(
+        question = self.env["connect.memory.inbox"].sudo()._submit(
             query="ship status?", scope=scope)
         cfg = SimpleNamespace(odoo_base=self.base_url(), odoo_token=self.TOKEN,
                               bank_prefix="partner-", batch=100)

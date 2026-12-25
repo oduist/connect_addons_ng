@@ -38,7 +38,6 @@
     'assets': {
         'web.assets_qweb': [
             'connect_asterisk/static/src/components/*/*.xml',
-            'connect_asterisk/static/src/widgets/phone_field/*.xml',
         ],
         'web.assets_backend': [
             'connect_asterisk/static/src/icomoon/style.css',
@@ -48,8 +47,6 @@
             'connect_asterisk/static/src/components/*/*.js',
             ('remove', 'connect_asterisk/static/src/components/phone/phone.dark.scss'),
             'connect_asterisk/static/src/js/core.js',
-            'connect_asterisk/static/src/widgets/phone_field/*.scss',
-            'connect_asterisk/static/src/widgets/phone_field/*.js',
         ],
         'web.assets_web_dark': [
             'connect_asterisk/static/src/components/phone/phone.dark.scss',

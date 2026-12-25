@@ -1,10 +1,14 @@
 /** @odoo-module **/
 
-import { Component, useEffect, useRef, useState, xml } from "@odoo/owl"
+const { Component } = owl;
+import { useEffect } from "@web/core/utils/hooks";
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 
 class PortIn extends Component {
     static props = { ...standardFieldProps }
@@ -96,4 +100,4 @@ class PortIn extends Component {
     }
 }
 
-registry.category("fields").add("twilio_port_in", { component: PortIn, supportedTypes: ["boolean"] })
+registerField("twilio_port_in", { component: PortIn, supportedTypes: ["boolean"] })

@@ -12,14 +12,9 @@ class TestSaleSubscriptionPhoneDocuments(TransactionCase):
             result, = contact._connect_contact_documents(key)
             return result
 
-        plan = self.env['sale.subscription.plan'].search([], limit=1)
-        if not plan:
-            plan = self.env['sale.subscription.plan'].create({
-                'name': 'Test monthly', 'billing_period_value': 1, 'billing_period_unit': 'month'})
-        regular, recurring = self.env['sale.order'].create([
-            {'partner_id': contact.id}, {'partner_id': contact.id, 'plan_id': plan.id}])
-        self.assertTrue(recurring.is_subscription)
-        self.assertEqual(self.env['sale.order'].search(doc('subscriptions')['domain']), recurring)
+        regular = self.env['sale.order'].create({'partner_id': contact.id})
+        subscriptions = doc('subscriptions')
+        self.assertEqual(subscriptions['model'], 'sale.subscription')
+        self.assertIn(('partner_id', '=', contact.id), subscriptions['domain'])
+        self.assertEqual(subscriptions['context'], {'default_partner_id': contact.id})
         self.assertEqual(self.env['sale.order'].search(doc('sales')['domain']), regular)
-        self.assertEqual(doc('subscriptions')['context'], {
-            'default_partner_id': contact.id, 'default_subscription_state': '1_draft'})

@@ -1,6 +1,10 @@
 /** @odoo-module **/
 
-import {Component, onMounted, onWillDestroy, useExternalListener, useState} from "@odoo/owl"
+const { Component } = owl;
+const { onMounted } = owl.hooks;
+import { onDestroyed as onWillDestroy } from "@web/core/utils/hooks";
+const { useExternalListener } = owl.hooks;
+const { useState } = owl.hooks;
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
 import {_t} from "@web/core/l10n/translation"
@@ -28,7 +32,7 @@ export class Supervision extends Component {
             ending: _t("Stop requested. Hang up your line. Disconnection has not been confirmed."),
             unknown: _t("Connection not confirmed. Check your web phone. Do not redial."),
         }
-        const bus = useService("bus_service")
+        const bus = useService("connect.bus")
         const refresh = () => {
             if (document.hidden) return
             if (this.state.busy) this.dirty = true

@@ -1,8 +1,10 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import {Component, useState, onWillStart} from "@odoo/owl"
-import {user} from "@web/core/user"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { onWillStart } = owl.hooks;
+import {user} from "@connect/utils/client"
 import {contactInitial, contactTone} from "@connect_twilio/js/utils"
 
 const uid = user.userId

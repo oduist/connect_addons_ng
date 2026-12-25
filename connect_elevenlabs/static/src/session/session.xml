@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_elevenlabs.AgentSession">
+    <t t-name="connect_elevenlabs.AgentSession" owl="1">
         <main class="o_el_session h-100 overflow-auto">
             <section class="o_el_panel mx-auto d-flex flex-column">
                 <header class="d-flex align-items-center gap-3 p-4 border-bottom">

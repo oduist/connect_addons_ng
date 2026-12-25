@@ -21,8 +21,10 @@
         'views/widget.xml',
     ],
     'assets': {
+        'web.assets_qweb': ['connect_telnyx_website/static/src/widget/*.xml'],
         'web.assets_frontend': [
-            'connect_telnyx_website/static/src/widget/*',
+            'connect_telnyx_website/static/src/widget/*.js',
+            'connect_telnyx_website/static/src/widget/*.scss',
         ],
     },
     'images': ['static/description/banner.png'],

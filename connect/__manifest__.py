@@ -46,7 +46,7 @@
             '/connect/static/src/services/active_calls/*.xml',
         ],
         'web.assets_backend': [
-            '/connect/static/src/utils/event_bus.js',
+            '/connect/static/src/utils/*.js',
             '/connect/static/src/components/brand/*.scss',
             '/connect/static/src/components/brand/*.js',
             '/connect/static/src/components/calls/*.scss',

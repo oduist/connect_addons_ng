@@ -1,5 +1,5 @@
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.ManualCall">
+    <t t-name="connect_telnyx.ManualCall" owl="1">
         <Dialog title="title" size="'md'" footer="false">
             <form t-on-submit.prevent="submit" class="o_tnx_manual">
                 <p class="text-muted">Record a conversation that took place outside Connect. This does not dial the number.</p>
@@ -36,7 +36,7 @@
             </form>
         </Dialog>
     </t>
-    <t t-name="connect_telnyx.CallAgenda">
+    <t t-name="connect_telnyx.CallAgenda" owl="1">
         <main class="o_action o_tnx_agenda overflow-auto">
             <div class="mx-auto p-3 p-md-4">
                 <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">

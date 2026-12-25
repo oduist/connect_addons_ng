@@ -2,7 +2,11 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_twilio/js/utils"
-import {Component, useState, useRef, useEffect, onWillStart} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+import { useEffect } from "@web/core/utils/hooks";
+const { onWillStart } = owl.hooks;
 
 const searching = {
     all: 'all',

@@ -1,8 +1,9 @@
 /** @odoo-module **/
 
-import { Component, xml } from "@odoo/owl"
+const { Component } = owl;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 import { historyRows, selectHistoryRow } from "./history_rows"
 
 class HistoryPreview extends Component {
@@ -67,4 +68,4 @@ class HistoryPreview extends Component {
     }
 }
 
-registry.category("fields").add("twilio_history_preview", { component: HistoryPreview, supportedTypes: ["text"] })
+registerField("twilio_history_preview", { component: HistoryPreview, supportedTypes: ["text"] })

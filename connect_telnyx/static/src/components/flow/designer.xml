@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.FlowDesigner">
+    <t t-name="connect_telnyx.FlowDesigner" owl="1">
         <main class="o_action tnx_designer" t-on-keydown="keydown">
             <header class="tnx_top d-flex align-items-center gap-2 flex-wrap">
                 <button class="btn btn-link px-2" title="Back to Call Flow" aria-label="Back to Call Flow" t-on-click="() => this.action.restore()">
@@ -139,7 +139,7 @@
         </main>
     </t>
 
-    <t t-name="connect_telnyx.FlowAIGather">
+    <t t-name="connect_telnyx.FlowAIGather" owl="1">
         <label class="form-label mt-3" for="tnxAiGreeting">Greeting</label>
         <textarea id="tnxAiGreeting" class="form-control" rows="3" maxlength="1000" t-att-value="n.prompt"
                   placeholder="What can we help you with?" t-on-input="e => this.edit('prompt', e.target.value)"/>
@@ -177,7 +177,7 @@
         <small class="text-muted">Telnyx AI charges may apply. Never collect passwords or payment details.</small>
     </t>
 
-    <t t-name="connect_telnyx.FlowPreview">
+    <t t-name="connect_telnyx.FlowPreview" owl="1">
         <div class="d-flex align-items-baseline gap-2" t-ref="examples">
             <h2 class="h4">Preview</h2>
             <button type="button" class="btn btn-link btn-sm ms-auto p-0" t-on-click="resetPreview" t-att-disabled="state.pending">Clear samples</button>
@@ -243,7 +243,7 @@
         </div>
     </t>
 
-    <t t-name="connect_telnyx.FlowInspector">
+    <t t-name="connect_telnyx.FlowInspector" owl="1">
         <t t-set="n" t-value="current"/>
         <div class="d-flex align-items-center gap-2">
             <i t-attf-class="tnx_icon tnx_{{types[n.type][2]}} fa fa-{{types[n.type][1]}}"/>

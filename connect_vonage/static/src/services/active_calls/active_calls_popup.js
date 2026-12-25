@@ -1,7 +1,8 @@
 /** @odoo-module **/
 import {useService} from "@web/core/utils/hooks"
 
-import {Component, useState} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
 
 export class ConnectActiveCallsPopup extends Component {
     static template = 'connect_vonage.active_calls_popup'

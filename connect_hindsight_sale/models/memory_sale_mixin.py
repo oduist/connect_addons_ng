@@ -5,7 +5,7 @@ from odoo import api, fields, models
 
 
 class MemorySaleMixin(models.AbstractModel):
-    _name = "connect.hindsight.sale.mixin"
+    _name = "connect.memory.sale.mixin"
     _description = "Shared envelope builders for memory_sale events"
 
     @api.model
@@ -21,7 +21,7 @@ class MemorySaleMixin(models.AbstractModel):
         invoice, payment and digest paths consistent."""
         if not partner:
             return False
-        if not self.env["connect.hindsight.mixin"]._memory_enabled():
+        if not self.env["connect.memory.mixin"]._memory_enabled():
             return False
         return self.env["mail.thread"]._memory_is_external(partner)
 

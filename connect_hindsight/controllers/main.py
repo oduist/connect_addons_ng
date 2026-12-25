@@ -30,23 +30,23 @@ class HindsightController(http.Controller):
     # ------------------------------------------------------------------
     # outbox: service pulls events, then acks them
     # ------------------------------------------------------------------
-    @http.route("/connect_hindsight/outbox/fetch", type=route_type, auth="public",
+    @http.route(["/connect_hindsight/outbox/fetch", "/connect_memory/outbox/fetch"], type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def outbox_fetch(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        events = request.env["connect.hindsight.outbox"].sudo()._fetch_batch(
+        events = request.env["connect.memory.outbox"].sudo()._fetch_batch(
             limit=int(kw.get("limit", 100)),
             domain=kw.get("domain"),
             engine=kw.get("engine"))
         return {"events": events}
 
-    @http.route("/connect_hindsight/outbox/ack", type=route_type, auth="public",
+    @http.route(["/connect_hindsight/outbox/ack", "/connect_memory/outbox/ack"], type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def outbox_ack(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        acked = request.env["connect.hindsight.outbox"].sudo()._ack(
+        acked = request.env["connect.memory.outbox"].sudo()._ack(
             kw.get("ids") or [],
             ok=kw.get("ok", True),
             error=kw.get("error"))
@@ -55,24 +55,24 @@ class HindsightController(http.Controller):
     # ------------------------------------------------------------------
     # inbox: service claims requests, then writes answers back
     # ------------------------------------------------------------------
-    @http.route("/connect_hindsight/inbox/fetch", type=route_type, auth="public",
+    @http.route(["/connect_hindsight/inbox/fetch", "/connect_memory/inbox/fetch"], type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def inbox_fetch(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        requests = request.env["connect.hindsight.inbox"].sudo()._claim_batch(
+        requests = request.env["connect.memory.inbox"].sudo()._claim_batch(
             limit=int(kw.get("limit", 20)),
             engine=kw.get("engine"))
         return {"requests": requests}
 
-    @http.route("/connect_hindsight/inbox/answer", type=route_type, auth="public",
+    @http.route(["/connect_hindsight/inbox/answer", "/connect_memory/inbox/answer"], type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def inbox_answer(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
         if not kw.get("id"):
             return {"error": "missing id"}
-        stored = request.env["connect.hindsight.inbox"].sudo()._store_answer(
+        stored = request.env["connect.memory.inbox"].sudo()._store_answer(
             kw.get("id"),
             kw.get("answer"),
             ok=kw.get("ok", True))

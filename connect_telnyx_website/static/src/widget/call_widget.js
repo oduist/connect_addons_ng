@@ -1,11 +1,16 @@
 /** @odoo-module **/
 
-import {
-    Component, onPatched, onWillPatch, onWillUnmount, useExternalListener, useRef, useState,
-} from "@odoo/owl";
-import { loadJS } from "@web/core/assets";
+const { Component } = owl;
+const { onPatched } = owl.hooks;
+const { onWillPatch } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
+const { useExternalListener } = owl.hooks;
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 import { _t } from "@web/core/l10n/translation";
-import { registry } from "@web/core/registry";
+import publicWidget from "web.public.widget";
 import { GuestPhone } from "./guest_phone";
 
 function inkColor(hex) {
@@ -174,5 +179,20 @@ class CallPreview extends CallWidget {
     static preview = true;
 }
 
-registry.category("public_components").add("connect_telnyx_website.CallWidget", CallWidget);
-registry.category("public_components.edit").add("connect_telnyx_website.CallWidget", CallPreview);
+// The 15.0 website starts publicWidget instances on pages and snippet drops.
+publicWidget.registry.ConnectCallWidget = publicWidget.Widget.extend({
+    selector: 'owl-component[name="connect_telnyx_website.CallWidget"]',
+    disabledInEditableMode: false,
+    xmlDependencies: ["/connect_telnyx_website/static/src/widget/call_widget.xml"],
+    async start() {
+        await this._super(...arguments);
+        const ComponentClass = this.editableMode ? CallPreview : CallWidget;
+        const props = JSON.parse(this.el.getAttribute("props") || "{}");
+        this.component = new ComponentClass(null, props);
+        await this.component.mount(this.el);
+    },
+    destroy() {
+        this.component?.destroy();
+        this._super(...arguments);
+    },
+});

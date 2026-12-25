@@ -23,7 +23,7 @@ class SaleOrder(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         orders = super().create(vals_list)
-        if self.env["connect.hindsight.mixin"]._memory_enabled():
+        if self.env["connect.memory.mixin"]._memory_enabled():
             try:  # capture must never break the business operation (ADR-009)
                 orders._memory_sale_capture_created()
             except Exception:
@@ -31,7 +31,7 @@ class SaleOrder(models.Model):
         return orders
 
     def _memory_sale_capture_created(self):
-        mixin = self.env["connect.hindsight.sale.mixin"]
+        mixin = self.env["connect.memory.sale.mixin"]
         for order in self:
             partner = order.partner_id
             if not mixin._memory_sale_should_capture(partner):
@@ -51,7 +51,7 @@ class SaleOrder(models.Model):
                 data={"amount_total": order.amount_total,
                       "currency": order.currency_id.name,
                       "lines": lines})
-            self.env["connect.hindsight.mixin"]._memory_emit(envelope)
+            self.env["connect.memory.mixin"]._memory_emit(envelope)
 
     @api.model
     def _memory_sale_line_summary(self, order):
@@ -73,7 +73,7 @@ class SaleOrder(models.Model):
     def write(self, vals):
         # snapshot tracked scalars + line values BEFORE super().write()
         # overwrites them (capture must never break the write — ADR-009)
-        capture = self.env["connect.hindsight.mixin"]._memory_enabled()
+        capture = self.env["connect.memory.mixin"]._memory_enabled()
         before_scalars, before_lines = {}, {}
         if capture:
             try:
@@ -120,7 +120,7 @@ class SaleOrder(models.Model):
         return snapshot
 
     def _memory_sale_lifecycle(self, label, outcome_tag):
-        mixin = self.env["connect.hindsight.sale.mixin"]
+        mixin = self.env["connect.memory.sale.mixin"]
         for order in self:
             partner = order.partner_id
             if not mixin._memory_sale_should_capture(partner):
@@ -142,10 +142,10 @@ class SaleOrder(models.Model):
                 dedup_key="sale.order-%s@%s" % (order.id, label),
                 data={"amount_total": order.amount_total,
                       "currency": order.currency_id.name})
-            self.env["connect.hindsight.mixin"]._memory_emit(envelope)
+            self.env["connect.memory.mixin"]._memory_emit(envelope)
 
     def _memory_sale_state_change(self, vals, before_scalars, before_lines):
-        mixin = self.env["connect.hindsight.sale.mixin"]
+        mixin = self.env["connect.memory.sale.mixin"]
         for order in self:
             if order.state != "sale":
                 continue
@@ -199,7 +199,7 @@ class SaleOrder(models.Model):
         return out
 
     def _memory_sale_emit_state_change(self, order, diff):
-        mixin = self.env["connect.hindsight.sale.mixin"]
+        mixin = self.env["connect.memory.sale.mixin"]
         partner = order.partner_id
         text_parts = []
         for fname, val in diff.items():
@@ -228,4 +228,4 @@ class SaleOrder(models.Model):
             dedup_key="sale.order-%s@edit-%s" % (
                 order.id, uuid.uuid4().hex),
             data={"changes": diff})
-        self.env["connect.hindsight.mixin"]._memory_emit(envelope)
+        self.env["connect.memory.mixin"]._memory_emit(envelope)

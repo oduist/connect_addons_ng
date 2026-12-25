@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_asterisk.RoutingMap">
+    <t t-name="connect_asterisk.RoutingMap" owl="1">
         <main class="o_action overflow-auto o_connect_dashboard o_pbx_map">
             <div class="cd_body" t-if="state.forbidden">
                 <p class="alert alert-warning" role="alert">Only Connect administrators can view call routing.</p>
@@ -113,7 +113,7 @@
         </main>
     </t>
 
-    <t t-name="connect_asterisk.MapBranch">
+    <t t-name="connect_asterisk.MapBranch" owl="1">
         <li t-att-class="{'pm_inactive': branch.inactive, 'pm_path': state.focus.key === branch.key || state.focus.key.startsWith(branch.key + '.')}">
             <span t-if="branch.via" class="pm_via" t-att-title="branch.via" t-out="branch.via"/>
             <button type="button" class="pm_node" t-att-data-path="branch.key"

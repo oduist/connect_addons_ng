@@ -1,10 +1,12 @@
 /** @odoo-module **/
 
-import { Component, onWillDestroy, useState } from "@odoo/owl"
+const { Component } = owl;
+import { onDestroyed as onWillDestroy } from "@web/core/utils/hooks";
+const { useState } = owl.hooks;
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
 import { ManualCall } from "@connect_telnyx/components/agenda/agenda"
 import { Dialog } from "@web/core/dialog/dialog"
-import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
+import { SelectCreateDialog } from "@connect/utils/dialogs"
 import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"

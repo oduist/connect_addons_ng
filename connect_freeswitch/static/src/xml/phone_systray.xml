@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_freeswitch.PhoneSystray">
+    <t t-name="connect_freeswitch.PhoneSystray" owl="1">
         <li class="o_nav_entry o_phone_systray">
             <a href="#" class="dropdown-toggle" aria-label="Phone" title="Phone"
                t-on-click.prevent="toggleDialpad" t-att-class="getIconClass()">
@@ -9,7 +9,7 @@
         </li>
     </t>
 
-    <t t-name="connect_freeswitch.PhonePanel">
+    <t t-name="connect_freeswitch.PhonePanel" owl="1">
         <div t-att-class="modeClass" t-if="state.showDialpad">
             <div class="o_phone_dialpad_overlay" t-on-click="closeDialpad"/>
             <div class="o_fs_phone o_phone_panel_container">
@@ -48,7 +48,7 @@
         </div>
     </t>
 
-    <t t-name="connect_freeswitch.PhoneDialpad">
+    <t t-name="connect_freeswitch.PhoneDialpad" owl="1">
         <div class="o_phone_dialpad">
             <div class="o_phone_number" t-if="props.callState === 'idle'">
                 <input type="tel" t-ref="numberInput" t-model="state.number" t-on-keydown="onInputKeydown"

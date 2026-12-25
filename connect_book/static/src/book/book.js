@@ -2,12 +2,17 @@
 
 import { ConnectBrand } from "@connect/components/brand/brand";
 import { registry } from "@web/core/registry";
-import { rpc } from "@web/core/network/rpc";
-import { user } from "@web/core/user";
+import { rpc } from "@connect/utils/client";
+import { user } from "@connect/utils/client";
 import { session } from "@web/session";
 import { browser } from "@web/core/browser/browser";
-import { router } from "@web/core/browser/router";
-import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
+import { router } from "@connect/utils/client";
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onWillStart } = owl.hooks;
+import { useEffect } from "@web/core/utils/hooks";
+const { markup } = owl;
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
 import { currentPage, installedElements } from "./catalog";
 import { Alchemy } from "./alchemy";

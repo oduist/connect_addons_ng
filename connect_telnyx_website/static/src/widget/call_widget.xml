@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx_website.CallWidget">
+    <t t-name="connect_telnyx_website.CallWidget" owl="1">
         <div t-if="config || preview" class="o_tnx_call" t-att-style="style"
              t-att-class="{'is-inline': props.inline, 'is-left': config?.position === 'left', 'is-open': state.open}">
             <audio t-ref="audio" autoplay="autoplay" playsinline="playsinline"/>

@@ -5,7 +5,7 @@ class MemoryMixin(models.AbstractModel):
     """Reusable helpers for building and emitting memory events. Domain modules
     (memory_crm, memory_sale, ...) use these to keep capture logic DRY."""
 
-    _name = "connect.hindsight.mixin"
+    _name = "connect.memory.mixin"
     _description = "Memory event helpers"
 
     @api.model
@@ -44,5 +44,5 @@ class MemoryMixin(models.AbstractModel):
     def _memory_emit(self, envelope):
         """Enqueue an event when capture is enabled."""
         if not self._memory_enabled():
-            return self.env["connect.hindsight.outbox"]
-        return self.env["connect.hindsight.outbox"]._enqueue(envelope)
+            return self.env["connect.memory.outbox"]
+        return self.env["connect.memory.outbox"]._enqueue(envelope)

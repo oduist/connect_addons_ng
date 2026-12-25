@@ -1,9 +1,12 @@
 /** @odoo-module **/
 
-import { Component, useRef, useState, xml } from "@odoo/owl"
+const { Component } = owl;
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 
 class SenderVerification extends Component {
     static props = { ...standardFieldProps }
@@ -46,6 +49,6 @@ class SenderVerification extends Component {
     }
 }
 
-registry.category("fields").add("twilio_sender_verification", {
+registerField("twilio_sender_verification", {
     component: SenderVerification, supportedTypes: ["boolean"],
 })

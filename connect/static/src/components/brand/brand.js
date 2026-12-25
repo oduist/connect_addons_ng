@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
-import { Component, useRef } from "@odoo/owl";
+const { Component } = owl;
+const { useRef } = owl.hooks;
 import { useService } from "@web/core/utils/hooks";
 
 export class ConnectBrand extends Component {

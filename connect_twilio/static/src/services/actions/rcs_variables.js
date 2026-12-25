@@ -1,9 +1,11 @@
 /** @odoo-module **/
 
-import { Component, useRef, xml } from "@odoo/owl"
+const { Component } = owl;
+const { useRef } = owl.hooks;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
 import { useBus } from "@web/core/utils/hooks"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 
 class RcsVariables extends Component {
     static props = { ...standardFieldProps }
@@ -47,4 +49,4 @@ class RcsVariables extends Component {
     }
 }
 
-registry.category("fields").add("twilio_rcs_variables", { component: RcsVariables, supportedTypes: ["text"] })
+registerField("twilio_rcs_variables", { component: RcsVariables, supportedTypes: ["text"] })

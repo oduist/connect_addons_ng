@@ -1,5 +1,6 @@
 {
     'name': 'Oduist Connect Hindsight — Sale & Payment Behavior',
+    'pre_init_hook': 'pre_init_hook',
     'version': '15.0.1.0.1',
     'author': 'Oduist',
     'maintainer': 'Oduist',

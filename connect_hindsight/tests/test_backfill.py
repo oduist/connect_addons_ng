@@ -25,7 +25,7 @@ class TestBackfill(MemoryCommon):
         settings.set_param("memory_enabled", True)
 
     def _count(self):
-        return self.env["connect.hindsight.outbox"].sudo().search_count(
+        return self.env["connect.memory.outbox"].sudo().search_count(
             [("commercial_partner_id", "=", self.customer.id)])
 
     def test_partner_backfill_enqueues_history_then_idempotent(self):
@@ -46,20 +46,20 @@ class TestBackfill(MemoryCommon):
 
     def test_backfill_wizard_creates_and_runs_job(self):
         self._historical_message()
-        wizard = self.env["connect.hindsight.backfill.wizard"].create({
+        wizard = self.env["connect.memory.backfill.wizard"].create({
             "date_from": date.today() - timedelta(days=3650),
         })
         wizard.action_preview()
         self.assertGreaterEqual(wizard.estimate, 1)
         action = wizard.action_start()
-        self.assertEqual(action["res_model"], "connect.hindsight.backfill")
-        job = self.env["connect.hindsight.backfill"].browse(action["res_id"])
+        self.assertEqual(action["res_model"], "connect.memory.backfill")
+        job = self.env["connect.memory.backfill"].browse(action["res_id"])
         self.assertTrue(job.exists())
         self.assertGreaterEqual(job.processed, 1)
         self.assertIn(job.state, ("running", "done"))
 
     def test_backfill_job_lifecycle(self):
-        job = self.env["connect.hindsight.backfill"].create({
+        job = self.env["connect.memory.backfill"].create({
             "date_from": date.today() - timedelta(days=30),
         })
         job.action_cancel()
@@ -72,7 +72,7 @@ class TestBackfill(MemoryCommon):
     def test_disabled_capture_pauses_history(self):
         self._historical_message()
         self.env['connect.settings'].sudo().set_param('memory_enabled', False)
-        job = self.env['connect.hindsight.backfill'].create({'date_from': date.today() - timedelta(days=1)})
+        job = self.env['connect.memory.backfill'].create({'date_from': date.today() - timedelta(days=1)})
         self.assertEqual(job._process_batch(), 0)
         self.assertFalse(job.last_message_id)
         self.assertFalse(self._count())

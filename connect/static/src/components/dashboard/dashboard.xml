@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect.CallDashboard">
+    <t t-name="connect.CallDashboard" owl="1">
         <main class="o_action overflow-auto o_connect_dashboard" t-att-aria-busy="state.loading">
             <div class="cd_body">
                 <header class="cd_header">

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.AccountChange">
+    <t t-name="connect_telnyx.AccountChange" owl="1">
         <Dialog title.translate="Change Telnyx Account" size="'md'">
             <t t-set="p" t-value="state.preview"/>
             <t t-if="state.result">

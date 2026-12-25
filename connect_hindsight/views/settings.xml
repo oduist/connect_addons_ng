@@ -11,8 +11,8 @@
 
   <menuitem id="memory_settings_menu" parent="menu_memory_config" groups="connect.group_admin" action="memory_settings_action" name="Settings" sequence="10"/>
 
-  <record id="connect_hindsight_settings_form" model="ir.ui.view">
-    <field name="name">connect_hindsight_settings_form</field>
+  <record id="connect_memory_settings_form" model="ir.ui.view">
+    <field name="name">connect_memory_settings_form</field>
     <field name="model">connect.settings</field>
     <field name="type">form</field>
     <field name="arch" type="xml">

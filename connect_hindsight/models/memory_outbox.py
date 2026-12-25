@@ -16,7 +16,7 @@ class MemoryOutbox(models.Model):
     service pulls pending rows over HTTP, loads them into its memory engine and
     acks them. Odoo never calls the engine itself."""
 
-    _name = "connect.hindsight.outbox"
+    _name = "connect.memory.outbox"
     _description = "Memory Outbox Event"
     _order = "id asc"
 

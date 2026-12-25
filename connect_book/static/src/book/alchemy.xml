@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_book.Alchemy">
+    <t t-name="connect_book.Alchemy" owl="1">
         <div class="o_connect_book o_alchemy h-100 overflow-auto" t-att-class="{light: state.light}">
             <div class="al_wrap">
                 <header class="al_top">
@@ -64,7 +64,7 @@
             </div>
         </div>
     </t>
-    <t t-name="connect_book.Specimen">
+    <t t-name="connect_book.Specimen" owl="1">
         <t t-set="item" t-value="selected"/>
         <aside class="al_card" t-att-data-family="item.family">
             <div class="al_sky">

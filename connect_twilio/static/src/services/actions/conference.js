@@ -1,9 +1,11 @@
 /** @odoo-module **/
 
-import { Component, useState, xml } from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 
 class Consult extends Component {
     static props = { ...standardFieldProps }
@@ -42,4 +44,4 @@ class Consult extends Component {
     }
 }
 
-registry.category("fields").add("twilio_consult", { component: Consult, supportedTypes: ["boolean"] })
+registerField("twilio_consult", { component: Consult, supportedTypes: ["boolean"] })

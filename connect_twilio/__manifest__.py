@@ -58,11 +58,7 @@
     'assets': {
         'web.assets_qweb': [
             'connect_twilio/static/src/components/phone/*/*.xml',
-            'connect_twilio/static/src/widgets/phone_field/*.xml',
             'connect_twilio/static/src/widgets/live_voice/*.xml',
-            'connect_twilio/static/src/services/actions/*.xml',
-            'connect_twilio/static/src/services/errors/*.xml',
-            'connect_twilio/static/src/services/mail/*.xml',
         ],
         'web.assets_backend': [
             'connect_twilio/static/src/icomoon/style.css',
@@ -70,13 +66,8 @@
             'connect_twilio/static/src/components/phone/*/*.js',
             'connect_twilio/static/src/js/main.js',
             'connect_twilio/static/src/js/utils.js',
-            'connect_twilio/static/src/widgets/phone_field/*.scss',
-            'connect_twilio/static/src/widgets/phone_field/*.js',
-            'connect_twilio/static/src/widgets/live_voice/*.scss',
             'connect_twilio/static/src/widgets/live_voice/*.js',
-            'connect_twilio/static/src/services/actions/*.scss',
             'connect_twilio/static/src/services/actions/*.js',
-            'connect_twilio/static/src/services/errors/*.scss',
             'connect_twilio/static/src/services/errors/*.js',
             # The globs above would otherwise sweep the dark overrides into
             # the light bundle and darken the panel for everyone.

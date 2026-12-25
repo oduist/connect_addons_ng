@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_elevenlabs.ApiCatalog">
+    <t t-name="connect_elevenlabs.ApiCatalog" owl="1">
         <main class="o_el_catalog" t-if="state.op">
             <aside class="o_el_nav d-flex flex-column">
                 <div class="p-3 border-bottom">

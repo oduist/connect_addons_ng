@@ -1,9 +1,12 @@
 /** @odoo-module **/
 
-import { Component, useEffect, useState, xml } from "@odoo/owl"
+const { Component } = owl;
+import { useEffect } from "@web/core/utils/hooks";
+const { useState } = owl.hooks;
+const { xml } = owl.tags;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
-import { standardFieldProps } from "@web/views/fields/standard_field_props"
+import { standardFieldProps, registerField } from "@connect/utils/fields"
 
 class DeviceQR extends Component {
     static props = { ...standardFieldProps }
@@ -65,4 +68,4 @@ class DeviceQR extends Component {
         }, () => [this.props.record.resId, this.props.record.data.state, this.props.record.data.expires_at?.ts])
     }
 }
-registry.category("fields").add("telnyx_device_qr", {component: DeviceQR, supportedTypes: ["char"]})
+registerField("telnyx_device_qr", {component: DeviceQR, supportedTypes: ["char"]})

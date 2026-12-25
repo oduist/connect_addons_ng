@@ -1,6 +1,8 @@
 /** @odoo-module **/
 "use strict"
-import {Component, useState, onMounted} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { onMounted } = owl.hooks;
 
 export class LivekitPhoneSysTray extends Component {
     static template = 'connect_livekit.menu'

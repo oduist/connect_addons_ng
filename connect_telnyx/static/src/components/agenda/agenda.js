@@ -1,11 +1,14 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onWillStart } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
+const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { Dialog } from "@web/core/dialog/dialog"
-import { FormViewDialog } from "@web/views/view_dialogs/form_view_dialog"
+import { FormViewDialog } from "@connect/utils/dialogs"
 import { useService } from "@web/core/utils/hooks"
-import { useDebounced } from "@web/core/utils/timing"
+import { debounce as useDebounced } from "@web/core/utils/timing"
 import { deserializeDate, formatDate } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
 

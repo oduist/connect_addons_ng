@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.SyncReview">
+    <t t-name="connect_telnyx.SyncReview" owl="1">
         <main class="o_action overflow-auto tnx_review">
             <div class="mx-auto p-3 p-lg-4" style="max-width:1180px">
                 <t t-set="plan" t-value="state.plan"/>

@@ -1,4 +1,4 @@
-import { onWillStart } from "@odoo/owl";
+const { onWillStart } = owl.hooks;
 import { useService } from "@web/core/utils/hooks";
 import { BaseOptionComponent } from "@html_builder/core/utils";
 import { Plugin } from "@html_editor/plugin";

@@ -2,7 +2,11 @@
 "use strict"
 import {useService} from "@web/core/utils/hooks"
 import {browser} from "@connect_vonage/js/utils"
-import {Component, useState, onMounted, onWillStart, markup} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onWillStart } = owl.hooks;
+const { markup } = owl;
 
 export class PhoneSysTray extends Component {
     static template = 'connect_vonage.menu'

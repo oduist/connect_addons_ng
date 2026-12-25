@@ -1,6 +1,11 @@
 /** @odoo-module **/
 
-import { Component, useState, useRef, onMounted, onWillUnmount, onWillUpdateProps } from "@odoo/owl";
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
+const { onWillUpdateProps } = owl.hooks;
 import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
 

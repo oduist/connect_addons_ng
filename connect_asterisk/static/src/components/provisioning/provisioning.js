@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
-import { Component, useState } from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
 import { Dialog } from "@web/core/dialog/dialog"
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.QueueDashboard">
+    <t t-name="connect_telnyx.QueueDashboard" owl="1">
         <t t-set="q" t-value="props.report.extra.queues"/>
         <section t-if="q" class="cd_panel cd_queues">
             <div class="cd_heading">

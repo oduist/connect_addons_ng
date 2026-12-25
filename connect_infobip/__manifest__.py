@@ -35,9 +35,6 @@
     'assets': {
         'web.assets_qweb': [
             'connect_infobip/static/src/components/phone/*/*.xml',
-            'connect_infobip/static/src/widgets/phone_field/*.xml',
-            'connect_infobip/static/src/services/actions/*.xml',
-            'connect_infobip/static/src/services/mail/*.xml',
         ],
         'web.assets_backend': [
             'connect_infobip/static/src/icomoon/style.css',
@@ -45,10 +42,6 @@
             'connect_infobip/static/src/components/phone/*/*.js',
             'connect_infobip/static/src/js/main.js',
             'connect_infobip/static/src/js/utils.js',
-            'connect_infobip/static/src/widgets/phone_field/*.scss',
-            'connect_infobip/static/src/widgets/phone_field/*.js',
-            'connect_infobip/static/src/services/actions/*.scss',
-            'connect_infobip/static/src/services/actions/*.js',
         ],
     },
     'images': ['static/description/banner.png'],

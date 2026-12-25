@@ -1,10 +1,12 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onWillStart } = owl.hooks;
+const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
-import { Many2XAutocomplete } from "@web/views/fields/relational_utils"
+import { Many2XAutocomplete } from "@connect/utils/fields"
 import { change, duration, trend } from "./metrics"
 
 const panels = registry.category("connect.call_dashboard")

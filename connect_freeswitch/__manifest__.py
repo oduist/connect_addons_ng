@@ -37,7 +37,6 @@
         'web.assets_qweb': [
             'connect_freeswitch/static/src/xml/phone_systray.xml',
             'connect_freeswitch/static/src/xml/parking_panel.xml',
-            'connect_freeswitch/static/src/widgets/phone_field/*.xml',
             'connect_freeswitch/static/src/widgets/endpoint_password/*.xml',
         ],
         'web.assets_backend': [
@@ -47,8 +46,6 @@
             'connect_freeswitch/static/src/js/phone_panel.js',
             'connect_freeswitch/static/src/js/phone_service.js',
             'connect_freeswitch/static/src/js/parking_panel.js',
-            'connect_freeswitch/static/src/widgets/phone_field/*.scss',
-            'connect_freeswitch/static/src/widgets/phone_field/*.js',
             'connect_freeswitch/static/src/widgets/endpoint_password/*.scss',
             'connect_freeswitch/static/src/widgets/endpoint_password/*.js',
         ],

@@ -2,7 +2,10 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_voicetel/js/utils"
-import {Component, useState, useRef, onWillStart} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onWillStart } = owl.hooks;
 
 const searching = {
     all: 'all',

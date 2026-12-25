@@ -19,13 +19,13 @@ class ResPartner(models.Model):
     def _memory_sale_payment_digest(self):
         """Cron-driven: compute payment-behavior observation for a batch of
         commercial partners whose digest is stale (> 7 days old or never run).
-        Emits a memory event kind=observation per partner into connect.hindsight.outbox."""
-        if not self.env["connect.hindsight.mixin"]._memory_enabled():  # master switch
+        Emits a memory event kind=observation per partner into connect.memory.outbox."""
+        if not self.env["connect.memory.mixin"]._memory_enabled():  # master switch
             return
         ICP = self.env["ir.config_parameter"].sudo()
-        months = int(ICP.get_param("connect_hindsight_sale.digest_period_months", "6") or 6)
-        min_inv = int(ICP.get_param("connect_hindsight_sale.digest_min_invoices", "3") or 3)
-        batch = int(ICP.get_param("connect_hindsight_sale.digest_batch_size", "50") or 50)
+        months = int(ICP.get_param("connect_memory_sale.digest_period_months", "6") or 6)
+        min_inv = int(ICP.get_param("connect_memory_sale.digest_min_invoices", "3") or 3)
+        batch = int(ICP.get_param("connect_memory_sale.digest_batch_size", "50") or 50)
         week_ago = fields.Datetime.now() - timedelta(days=7)
         date_from = fields.Date.context_today(self) - relativedelta(months=months)
         # find commercial partners that HAVE paid invoices in the period,
@@ -58,7 +58,7 @@ class ResPartner(models.Model):
 
     def _memory_emit_company_digest(self, invoices, company, months):
         partner = self
-        mixin = self.env["connect.hindsight.sale.mixin"]
+        mixin = self.env["connect.memory.sale.mixin"]
         company_currency = company.currency_id
         total = sum(invoices.mapped("amount_total_signed"))
         days_late = []          # per-payment lateness, feeds avg/max
@@ -89,7 +89,7 @@ class ResPartner(models.Model):
             scope={"commercial_partner_id": partner.id,
                    "commercial_partner_name": partner.display_name},
             source={"system": "odoo", "db": self.env.cr.dbname,
-                    "model": "connect.hindsight.sale.payment.digest", "company_id": company.id},
+                    "model": "connect.memory.sale.payment.digest", "company_id": company.id},
             text=text, tags=tags, sensitivity="financial",
             dedup_key="payment-digest-%s-%s-%sW%s" % (
                 company.id, partner.id, *fields.Date.context_today(self).isocalendar()[:2]),
@@ -101,4 +101,4 @@ class ResPartner(models.Model):
                   "max_days_late": max_late,
                   "late_count": late_invoices,
                   "late_ratio": ratio})
-        self.env["connect.hindsight.mixin"]._memory_emit(envelope)
+        self.env["connect.memory.mixin"]._memory_emit(envelope)

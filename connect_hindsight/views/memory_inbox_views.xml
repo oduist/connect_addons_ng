@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <record id="view_memory_inbox_tree" model="ir.ui.view">
-        <field name="name">connect.hindsight.inbox.tree</field>
-        <field name="model">connect.hindsight.inbox</field>
+        <field name="name">connect.memory.inbox.tree</field>
+        <field name="model">connect.memory.inbox</field>
         <field name="arch" type="xml">
             <tree default_order="id desc" create="false">
                 <field name="id"/>
@@ -17,8 +17,8 @@
     </record>
 
     <record id="view_memory_inbox_form" model="ir.ui.view">
-        <field name="name">connect.hindsight.inbox.form</field>
-        <field name="model">connect.hindsight.inbox</field>
+        <field name="name">connect.memory.inbox.form</field>
+        <field name="model">connect.memory.inbox</field>
         <field name="arch" type="xml">
             <form string="Memory Request" create="false">
                 <sheet>
@@ -46,8 +46,8 @@
     </record>
 
     <record id="view_memory_inbox_search" model="ir.ui.view">
-        <field name="name">connect.hindsight.inbox.search</field>
-        <field name="model">connect.hindsight.inbox</field>
+        <field name="name">connect.memory.inbox.search</field>
+        <field name="model">connect.memory.inbox</field>
         <field name="arch" type="xml">
             <search>
                 <field name="query"/>
@@ -64,7 +64,7 @@
 
     <record id="action_memory_inbox" model="ir.actions.act_window">
         <field name="name">Inbox</field>
-        <field name="res_model">connect.hindsight.inbox</field>
+        <field name="res_model">connect.memory.inbox</field>
         <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_memory_inbox_search"/>
     </record>

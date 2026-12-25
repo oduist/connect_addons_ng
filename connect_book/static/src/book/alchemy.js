@@ -1,7 +1,10 @@
 /** @odoo-module **/
 
 import { ConnectBrand } from "@connect/components/brand/brand";
-import { Component, useEffect, useRef, useState } from "@odoo/owl";
+const { Component } = owl;
+import { useEffect } from "@web/core/utils/hooks";
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 

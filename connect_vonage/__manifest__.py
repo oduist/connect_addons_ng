@@ -30,9 +30,6 @@
     'assets': {
         'web.assets_qweb': [
             'connect_vonage/static/src/components/phone/*/*.xml',
-            'connect_vonage/static/src/widgets/phone_field/*.xml',
-            'connect_vonage/static/src/services/actions/*.xml',
-            'connect_vonage/static/src/services/mail/*.xml',
         ],
         'web.assets_backend': [
             'connect_vonage/static/src/icomoon/style.css',
@@ -40,10 +37,6 @@
             'connect_vonage/static/src/components/phone/*/*.js',
             'connect_vonage/static/src/js/main.js',
             'connect_vonage/static/src/js/utils.js',
-            'connect_vonage/static/src/widgets/phone_field/*.scss',
-            'connect_vonage/static/src/widgets/phone_field/*.js',
-            'connect_vonage/static/src/services/actions/*.scss',
-            'connect_vonage/static/src/services/actions/*.js',
         ],
     },
     'images': ['static/description/banner.png'],

@@ -1,6 +1,8 @@
 /** @odoo-module **/
 
-import { Component, onWillUnmount, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onWillUnmount } = owl.hooks;
+const { useState } = owl.hooks;
 import { Dialog } from "@web/core/dialog/dialog"
 import { _t } from "@web/core/l10n/translation"
 import { microphoneConstraints } from "./lines"

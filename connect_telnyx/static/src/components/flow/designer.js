@@ -1,13 +1,19 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
+const { Component } = owl;
+const { onMounted } = owl.hooks;
+const { onWillStart } = owl.hooks;
+import { useEffect } from "@web/core/utils/hooks";
+const { useExternalListener } = owl.hooks;
+const { useRef } = owl.hooks;
+const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
-import { FormViewDialog } from "@web/views/view_dialogs/form_view_dialog"
-import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
-import { useSetupAction } from "@web/search/action_hook"
+import { FormViewDialog } from "@connect/utils/dialogs"
+import { SelectCreateDialog } from "@connect/utils/dialogs"
+import { useSetupAction } from "@web/webclient/actions/action_hook"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { arrange, connector, HEAD, newNode, ports, removeNode, ROW, WIDTH } from "./layout"
 import { previewInputs, sampleKey } from "./preview"

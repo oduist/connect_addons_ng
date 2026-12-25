@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-<t t-name="connect_freeswitch_website.PhoneStatusOption">
+<t t-name="connect_freeswitch_website.PhoneStatusOption" owl="1">
     <BuilderRow label.translate="Phone Number">
         <BuilderSelect dataAttributeAction="'numberId'">
             <BuilderSelectItem t-foreach="numbers" t-as="number" t-key="number.id"
@@ -21,7 +21,7 @@
     </BuilderRow>
 </t>
 
-<t t-name="connect_freeswitch_website.PhoneOpeningHoursOption">
+<t t-name="connect_freeswitch_website.PhoneOpeningHoursOption" owl="1">
     <BuilderRow label.translate="Phone Number">
         <BuilderSelect dataAttributeAction="'numberId'">
             <BuilderSelectItem t-foreach="numbers" t-as="number" t-key="number.id"

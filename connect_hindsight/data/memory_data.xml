@@ -6,7 +6,7 @@
     <record id="cron_memory_outbox_vacuum" model="ir.cron">
             <field name="numbercall">-1</field>
         <field name="name">Memory: vacuum sent outbox</field>
-        <field name="model_id" ref="model_connect_hindsight_outbox"/>
+        <field name="model_id" ref="model_connect_memory_outbox"/>
         <field name="user_id" ref="base.user_root"/>
         <field name="interval_number">1</field>
         <field name="interval_type">days</field>
@@ -18,7 +18,7 @@
     <record id="cron_memory_backfill" model="ir.cron">
             <field name="numbercall">-1</field>
         <field name="name">Memory: process backfill jobs</field>
-        <field name="model_id" ref="model_connect_hindsight_backfill"/>
+        <field name="model_id" ref="model_connect_memory_backfill"/>
         <field name="user_id" ref="base.user_root"/>
         <field name="interval_number">1</field>
         <field name="interval_type">minutes</field>

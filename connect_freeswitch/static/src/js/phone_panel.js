@@ -1,6 +1,9 @@
 /** @odoo-module **/
 
-import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
 import { _t } from "@web/core/l10n/translation";
 import { ConnectBrand } from "@connect/components/brand/brand";
 import { PhoneDialpad } from "./phone_systray";

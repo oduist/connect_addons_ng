@@ -7,7 +7,7 @@ class ConnectSettings(models.Model):
     memory_enabled = fields.Boolean(
         string="Enable memory capture",
         help="When on, customer correspondence is captured into "
-             "connect.hindsight.outbox.")
+             "connect.memory.outbox.")
     memory_service_url = fields.Char(string="Memory service URL")
     memory_service_token = fields.Char(string="Memory service token", groups="connect.group_admin")
     memory_default_engine = fields.Char(
@@ -30,7 +30,7 @@ class ConnectSettings(models.Model):
             "name": "Hindsight",
             "view_mode": "form",
             "view_id": self.env.ref(
-                "connect_hindsight.connect_hindsight_settings_form").id,
+                "connect_hindsight.connect_memory_settings_form").id,
             "target": "current",
         }
 
@@ -38,7 +38,7 @@ class ConnectSettings(models.Model):
         return {
             "type": "ir.actions.act_window",
             "name": "Backfill all partners",
-            "res_model": "connect.hindsight.backfill.wizard",
+            "res_model": "connect.memory.backfill.wizard",
             "view_mode": "form",
             "target": "new",
         }

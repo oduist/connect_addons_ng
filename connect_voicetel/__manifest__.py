@@ -37,7 +37,6 @@
     'assets': {
         'web.assets_qweb': [
             'connect_voicetel/static/src/components/*/*.xml',
-            'connect_voicetel/static/src/widgets/phone_field/*.xml',
         ],
         'web.assets_backend': [
             'connect_voicetel/static/src/icomoon/style.css',
@@ -46,8 +45,6 @@
             'connect_voicetel/static/src/components/*/*.scss',
             'connect_voicetel/static/src/components/*/*.js',
             'connect_voicetel/static/src/js/core.js',
-            'connect_voicetel/static/src/widgets/phone_field/*.scss',
-            'connect_voicetel/static/src/widgets/phone_field/*.js',
         ],
     },
     'images': ['static/description/banner.png'],

@@ -17,15 +17,6 @@
         'views/user_views.xml',
         'views/settings.xml',
     ],
-    'assets': {
-        'web.assets_qweb': [
-            'connect_3cx/static/src/widgets/phone_field/*.xml',
-        ],
-        'web.assets_backend': [
-            'connect_3cx/static/src/widgets/phone_field/*.scss',
-            'connect_3cx/static/src/widgets/phone_field/*.js',
-        ],
-    },
     'post_init_hook': 'post_init_hook',
     'images': ['static/description/banner.png'],
     'installable': True,

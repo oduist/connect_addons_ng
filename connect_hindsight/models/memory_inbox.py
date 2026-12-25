@@ -12,7 +12,7 @@ class MemoryInbox(models.Model):
     `pending` request; the external service claims it, asks the engine and
     writes the answer back. Odoo UI then reads the answer from this table."""
 
-    _name = "connect.hindsight.inbox"
+    _name = "connect.memory.inbox"
     _description = "Memory Inbox Request/Answer"
     _order = "id desc"
 
