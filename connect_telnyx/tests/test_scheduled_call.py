@@ -479,10 +479,17 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             'name': 'Service', 'profile_sid': 'service-profile', 'whatsapp_id': wa.id,
             'assistant_id': self.assistant.id, 'mms_number_id': mms.id, 'vision_confirmed': True,
             'company_id': self.env.company.id})
+        # Earlier versions recorded the default profile on the WhatsApp line.
+        vals = dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder')
+        legacy = self.Events.create(vals)
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat',
+                                          scheduled_event_id='old-default')
+        self.submit(legacy)
+        self.assertEqual(legacy.sms_profile_sid, 'sms-default')
+        self.provider.reset_mock()
         profile._remember({'connected': True, 'name': 'Service', 'version': 'test', 'rcs': False,
                            'numbers': [mms_phone, self.caller.number], 'default': profile.profile_sid,
                            'template': False})
-        vals = dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder')
         row = self.Events.create(vals)
         self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
         self.submit(row)
@@ -494,6 +501,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
         self.env['connect.telnyx.sms.consent']._import_profile_blocks(settings, {'id': profile.profile_sid})
         self.assertTrue(row.sms_revoked)
+        self.assertTrue(legacy.sms_revoked)
         self.assertFalse(row.permission_confirmed)
         with self.assertRaisesRegex(ValidationError, 'opted out'):
             self.Events.create(vals).action_submit()

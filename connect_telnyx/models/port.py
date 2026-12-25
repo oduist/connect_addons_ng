@@ -180,7 +180,11 @@ class Port(models.Model):
                 raise UserError('A verified carrier order is already linked.')
             if vals['lookup_sid']:
                 _identifier(vals['lookup_sid'])
-        return super().write(vals)
+        result = super().write(vals)
+        if vals.get('state') == 'cancelled':
+            # Free this key before a replacement can be flushed in the same transaction.
+            self.flush_recordset(['reserved_phone'])
+        return result
 
     @api.ondelete(at_uninstall=False)
     def _protect_history(self):

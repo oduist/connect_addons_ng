@@ -3096,3 +3096,7 @@ errors both prevent confirmation of messaging responses.
   reassignment and keep cancelled port history outside the active uniqueness key.
 - Replacing the inbound root ends employee authentication. Prevent partial remote
   deletion by requiring individual removal of synchronised assistants.
+
+Release the stored port reservation on cancellation before a replacement is flushed.
+When a dedicated sender receives a STOP, include older scheduled SMS captured under
+the ordinary profile without changing the historical route.
