@@ -9,6 +9,8 @@ Run from the root of the 19.0 development repository with Python 3.10+, Git, a G
 
 ## Preview
 
+The publisher runs the shared `writing-odoo-module-description/scripts/check.py` validator on every selected listing. It rejects raw non-ASCII HTML, unsupported styles and Bootstrap classes, missing mobile column widths and text with insufficient contrast on white. Follow the listing skill for encoding, the light template and browser checks. A failure in any series stops the full release.
+
 Every public module must declare `'price': 0` and `'currency': 'EUR'` and match the common author, maintainer, website, support, live demo URL, category and license in `connect/__manifest__.py`. The shared listing check stops the entire release if any of these fields is missing or incorrect. When changing the shared demo, update the manifests and the listing check in all series together.
 
 ```sh

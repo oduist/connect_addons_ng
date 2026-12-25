@@ -18,6 +18,45 @@ PUBLIC_METADATA = {
     "license": "Other proprietary",
 }
 
+# Conservative subset observed in the HTML returned by apps.odoo.com.
+# The store can strip backgrounds while preserving the original text color.
+STORE_STYLES = frozenset("""
+    border border-radius border-top color display font-size font-weight height
+    letter-spacing line-height margin margin-bottom margin-top max-width min-width
+    padding padding-left padding-top text-transform width word-wrap
+""".split())
+STORE_CLASSES = frozenset("""
+    row align-items-center col-12 col-md-4 col-md-5 col-md-6 col-md-7 col-md-8
+    mx-0 px-0 pe-md-4 ps-md-4 mb-3 mb-4 mb-md-0 mt-4 mt-md-0
+""".split())
+
+
+def check_store_styles(attrs):
+    classes = set(attrs.get("class", "").split())
+    unknown = classes - STORE_CLASSES
+    if unknown:
+        raise ValueError(f"unsupported store classes: {sorted(unknown)}")
+    if any(c.startswith("col-md-") for c in classes) and "col-12" not in classes:
+        raise ValueError("use col-12 for stacked mobile columns")
+    for rule in attrs.get("style", "").split(";"):
+        if not rule.strip():
+            continue
+        key, _, value = rule.partition(":")
+        key, value = key.strip().lower(), value.strip().lower()
+        if key not in STORE_STYLES or not value:
+            raise ValueError(f"unsupported store style: {rule}")
+        if key == "display" and value != "block":
+            raise ValueError("use Bootstrap rows and columns instead of inline display layouts")
+        if key == "color":
+            if not re.fullmatch(r"#[0-9a-f]{6}", value):
+                raise ValueError(f"use a six-digit hex text color: {value}")
+            # WCAG relative luminance and contrast against the store's white page.
+            channels = [component / 255 for component in bytes.fromhex(value[1:])]
+            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            luminance = sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+            if 1.05 / (luminance + 0.05) < 4.5:
+                raise ValueError(f"insufficient text contrast on white: {value}")
+
 
 class Listing(HTMLParser):
     def __init__(self):
@@ -28,11 +67,12 @@ class Listing(HTMLParser):
         self.features = 0
 
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
+        attrs = {key: value or "" for key, value in attrs}
         if tag in {"style", "link", "script", "iframe", "object", "embed"}:
             raise ValueError(f"unsupported element {tag}")
         if any(key.startswith("on") for key in attrs) or "url(" in attrs.get("style", "").lower():
             raise ValueError("use only inline styles and local images")
+        check_store_styles(attrs)
         if tag == "img":
             src = attrs.get("src", "")
             if not re.fullmatch(r"[a-z0-9_-]+\.png", src) or not attrs.get("alt", "").strip():
@@ -70,6 +110,8 @@ def check(module, manifest):
     if (folder / "icon.png").read_bytes() != (SKILL / "icon.png").read_bytes():
         raise ValueError("restore the shared icon")
     markup = (folder / "index.html").read_text(encoding="utf-8")
+    if not markup.isascii():
+        raise ValueError("encode non-ASCII text and alt attributes with HTML entities for Odoo Apps")
     page = Listing()
     page.feed(markup)
     page.close()

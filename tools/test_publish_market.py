@@ -89,6 +89,26 @@ class MarketRelease(unittest.TestCase):
             self.release()
         self.assertEqual(self.original, self.heads())
 
+    def test_incompatible_store_markup_stops_every_update(self):
+        listing = self.source / "connect/static/description/index.html"
+        original = listing.read_text()
+        for fragment, error in [
+            ('<p style="background:#080f20">Title</p>', "background"),
+            ('<p style="font:14px monospace">Title</p>', "font:"),
+            ('<div style="display:flex"></div>', "display"),
+            ('<div style="gap:26px"></div>', "gap"),
+            ('<p style="color:#c1cee4">Text</p>', "contrast"),
+            ('<div class="col-md-4"></div>', "col-12"),
+            ('<p class="text-white">Title</p>', "classes"),
+            ("<p>Shop’s phone</p>", "HTML entities"),
+        ]:
+            with self.subTest(fragment=fragment):
+                listing.write_text(original + fragment)
+                self.commit()
+                with self.assertRaisesRegex(ValueError, f"20.0 connect listing .*{error}"):
+                    self.release()
+                self.assertEqual(self.original, self.heads())
+
     def test_manifest_metadata_required_before_any_push(self):
         manifest = self.source / "connect/__manifest__.py"
         original = ast.literal_eval(manifest.read_text())
