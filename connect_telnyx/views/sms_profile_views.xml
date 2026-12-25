@@ -11,6 +11,8 @@
                             confirm="Change this account's messaging profile at Telnyx? Disabling sticky sender clears existing assignments. Masked incoming webhooks prevent contact matching and local STOP detection." attrs="{'invisible': ['|', ('pending', '=', False), ('uncertain', '!=', False)]}"/>
                 </header>
                 <sheet>
+                    <field name="pending" invisible="1"/>
+                    <field name="uncertain" invisible="1"/>
                     <div class="oe_title">
                         <label for="name" string="SMS and MMS profile"/>
                         <h1><field name="name"/></h1>
