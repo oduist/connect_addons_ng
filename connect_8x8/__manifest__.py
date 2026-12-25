@@ -2,9 +2,14 @@
     'name': 'Oduist Connect 8x8',
     'version': '19.0.1.0.4',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Route 8x8 calls through voice menus and handle SMS replies in Odoo',
     'depends': ['connect'],
     'data': [
@@ -25,5 +30,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

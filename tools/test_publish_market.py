@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from publish_market import ROOT, entries, git, publish
+from publish_market import LISTINGS, ROOT, entries, git, publish
 
 
 class MarketRelease(unittest.TestCase):
@@ -42,6 +42,7 @@ class MarketRelease(unittest.TestCase):
                 git(self.source, "checkout", "-q", "-b", "20.0")
             (module / "__manifest__.py").write_text(repr({
                 "version": version + ".0.1.0.0", "depends": ["base"],
+                **LISTINGS["PUBLIC_METADATA"],
                 "price": 0, "currency": "EUR",
                 "images": ["static/description/banner.png"],
             }))
@@ -88,10 +89,11 @@ class MarketRelease(unittest.TestCase):
             self.release()
         self.assertEqual(self.original, self.heads())
 
-    def test_price_and_currency_required_before_any_push(self):
+    def test_manifest_metadata_required_before_any_push(self):
         manifest = self.source / "connect/__manifest__.py"
         original = ast.literal_eval(manifest.read_text())
         cases = {"price": [None, False, "0", -1, 0.01], "currency": [None, "USD", "eur"]}
+        cases.update({key: [None, "incorrect"] for key in LISTINGS["PUBLIC_METADATA"]})
         for key, values in cases.items():
             for value in values:
                 with self.subTest(key=key, value=value):

@@ -1,11 +1,16 @@
 {
     'name': 'Oduist Connect CRM',
     'version': '19.0.1.0.7',
-    'category': 'Phone',
-    'summary': 'Match calls to opportunities, capture new leads and track campaign numbers',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
+    'summary': 'Match calls to opportunities, capture new leads and track campaign numbers',
     'depends': ['connect', 'crm', 'utm'],
     'data': [
         'security/webhook.xml',
@@ -17,5 +22,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

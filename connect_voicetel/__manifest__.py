@@ -2,9 +2,14 @@
     'name': 'Oduist Connect VoiceTel',
     'version': '19.0.1.0.1',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Route VoiceML calls, register SIP phones and send SMS from Odoo',
     'depends': ['connect'],
     'external_dependencies': {
@@ -42,5 +47,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

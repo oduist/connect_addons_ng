@@ -2,9 +2,14 @@
     'name': 'Oduist Connect FreeSWITCH',
     'version': '19.0.2.2.5',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Manage a self-hosted PBX, call queues, SIP routes and browser phones',
     'depends': ['connect', 'web'],
     'data': [
@@ -49,5 +54,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

@@ -1,7 +1,15 @@
 {
     'name': 'Oduist Connect Hindsight',
     'version': '19.0.1.0.5',
+    'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
     'category': 'Phone',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
     'summary': 'Build customer summaries from earlier correspondence and backfill history',
     'description': """
 Connect Hindsight — base module
@@ -25,11 +33,6 @@ This base module provides:
 Domain modules (``connect_hindsight_sale``, …) depend on it and add capture of
 their own data.
     """,
-    'author': 'Oduist',
-    'price': 0,
-    'currency': 'EUR',
-    'website': 'https://oduist.com',
-    'license': 'Other proprietary',
     'images': ['static/description/banner.png'],
     'depends': [
         'connect',

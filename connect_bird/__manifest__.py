@@ -2,9 +2,14 @@
     'name': 'Oduist Connect Bird',
     'version': '19.0.1.0.3',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Send SMS and WhatsApp templates, track replies and call through Bird',
     'depends': ['connect'],
     'data': [
@@ -25,5 +30,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

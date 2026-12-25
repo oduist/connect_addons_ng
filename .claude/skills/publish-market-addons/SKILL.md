@@ -9,7 +9,7 @@ Run from the root of the 19.0 development repository with Python 3.10+, Git, a G
 
 ## Preview
 
-Every public module must explicitly declare `'price': 0` and `'currency': 'EUR'`. The shared listing check stops the entire release if either value is missing or incorrect.
+Every public module must declare `'price': 0` and `'currency': 'EUR'` and match the common author, maintainer, website, support, live demo URL, category and license in `connect/__manifest__.py`. The shared listing check stops the entire release if any of these fields is missing or incorrect. When changing the shared demo, update the manifests and the listing check in all series together.
 
 ```sh
 python3 tools/publish_market.py
