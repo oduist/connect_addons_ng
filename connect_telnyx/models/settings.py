@@ -224,6 +224,9 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_language_selection(self):
+        # Odoo 16 validates the default before the voice catalog column exists.
+        if not self.env.registry.ready:
+            return [("en-US", self._get_telnyx_language_label("en-US"))]
         languages = {
             voice["language"] for voice in self._get_cached_telnyx_voices()
             if voice["language"]
@@ -240,6 +243,9 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_provider_selection(self):
+        # Odoo 16 validates the default before the voice catalog column exists.
+        if not self.env.registry.ready:
+            return [("aws", self._get_telnyx_provider_label("aws"))]
         providers = {
             voice["provider"] for voice in self._get_cached_telnyx_voices()
             if voice["provider"]
