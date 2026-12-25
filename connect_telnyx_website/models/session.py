@@ -12,6 +12,7 @@ from psycopg2.extensions import TransactionRollbackError
 from odoo import api, fields, models, release, tools
 from odoo.exceptions import UserError
 
+from odoo.addons.connect.compat import oldest_unchecked_first
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect_telnyx.models.utils import callback_url, has_errors
 
@@ -68,7 +69,7 @@ class GuestSession(models.Model):
                '&', ('installation', '=', False), ('connection', '=', connection or False),
                ('connection', '!=', False), ('credential_id', '!=', False),
                ('create_date', '<', fields.Datetime.now() - timedelta(minutes=11))]
-        batch = sessions.search(due, limit=30, order='cleanup_checked_at ASC NULLS FIRST, create_date, id')
+        batch = oldest_unchecked_first(sessions, due, 'cleanup_checked_at', 'create_date, id', 30)
         deadline = monotonic() + 18
         removed = 0
         for guest in batch:

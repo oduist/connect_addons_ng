@@ -98,3 +98,16 @@ def sanitized_phone(record, number, country=False):
         country = record.country_id or record.partner_id.country_id or record.company_id.country_id
     return phone_validation.phone_sanitize_numbers_w_record(
         [number], record, country=country)[number]['sanitized']
+
+
+def oldest_unchecked_first(records, domain, field, tie_breaker, limit):
+    """Odoo 16 rejects NULLS FIRST in ORM ordering. Fill one bounded batch."""
+    unchecked = records.search(domain + [(field, '=', False)], limit=limit, order=tie_breaker)
+    if limit and len(unchecked) >= limit:
+        return unchecked
+    checked = records.search(
+        domain + [(field, '!=', False)],
+        limit=limit - len(unchecked) if limit else None,
+        order=f'{field} asc, {tie_breaker}',
+    )
+    return unchecked | checked
