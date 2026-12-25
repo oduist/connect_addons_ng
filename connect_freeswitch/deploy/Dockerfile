@@ -54,8 +54,11 @@ RUN git -C /usr/src/freeswitch apply --check /tmp/mod_xml_rpc-loopback.patch \
     && git -C /usr/src/freeswitch apply /tmp/mod_xml_rpc-loopback.patch
 
 # ── Add mod_piper_tts to the source tree ────────────────────────────────────
+COPY patches/mod_piper_tts-language-cache.patch /tmp/mod_piper_tts-language-cache.patch
 RUN git clone --depth 1 --branch ${MOD_PIPER_TTS_VERSION} \
     https://github.com/aks-devs/mod_piper_tts.git /tmp/mod_piper_tts \
+    && git -C /tmp/mod_piper_tts apply --check /tmp/mod_piper_tts-language-cache.patch \
+    && git -C /tmp/mod_piper_tts apply /tmp/mod_piper_tts-language-cache.patch \
     && cp -r /tmp/mod_piper_tts/sources \
        /usr/src/freeswitch/src/mod/asr_tts/mod_piper_tts
 
