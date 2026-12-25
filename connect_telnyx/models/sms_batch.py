@@ -116,12 +116,12 @@ class SmsDispatch(models.Model):
     @api.autovacuum
     def _gc_dispatch(self):
         # No foreign key because an immediate send may still be uncommitted.
-        active = self.env['sms.sms']._search([('uuid', '!=', False)]).select('uuid')
+        active = self.env['sms.sms']._search([('uuid', '!=', False)]).subselect('uuid')
         # Retry is tied to the original ledger entry, not a queue UUID.
         originals = self.env['connect.message'].with_context(active_test=False)._search([])
         domain = [('create_date', '<', fields.Datetime.now() - timedelta(days=1)),
                   ('sms_uuid', 'not in', active),
-                  ('sms_uuid', 'not in', originals.select("'retry:' || id"))]
+                  ('sms_uuid', 'not in', originals.subselect("'retry:' || id"))]
         if 'mailing.mailing' in self.env:
             mailings = self.env['mailing.mailing'].with_context(active_test=False)._search([])
             domain += ['|', ('mailing_ref', '=', False), ('mailing_ref', 'not in', mailings)]
