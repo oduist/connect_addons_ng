@@ -26,7 +26,7 @@ def _account_savepoint(env):
     except Exception:
         # Reinstalling the standard TeXML apps caches their new XML ID
         # mappings outside the ORM record cache restored by the savepoint.
-        env.registry.clear_cache()
+        env.registry.clear_caches()
         raise
 
 

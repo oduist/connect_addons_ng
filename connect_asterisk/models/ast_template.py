@@ -54,11 +54,11 @@ class AsteriskTemplate(models.Model):
                     return True
         result = super().write(vals)
         if 'content' in vals:
-            self.env.registry.clear_cache()
+            self.env.registry.clear_caches()
         return result
 
     def unlink(self):
-        self.env.registry.clear_cache()
+        self.env.registry.clear_caches()
         return super().unlink()
 
     def reset_to_default(self):
