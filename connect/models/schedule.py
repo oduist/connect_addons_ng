@@ -436,7 +436,7 @@ class ScheduleSlot(models.Model):
     schedule_id = fields.Many2one(
         'connect.schedule', required=True, ondelete='cascade', index=True)
     name = fields.Char(required=True)
-    start = fields.Datetime(required=True)
+    start = fields.Datetime(required=True, readonly=True)
     stop = fields.Datetime(required=True)
     slot_type = fields.Selection([
         ('available', 'Available'),

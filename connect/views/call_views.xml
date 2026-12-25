@@ -171,7 +171,7 @@
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
             <calendar string="Calls" date_start="started_at" color="direction" mode="month"
-                      create="false" edit="false" delete="false" quick_create="false">
+                      create="false" delete="false" quick_create="false">
                 <field name="partner"/>
                 <field name="direction"/>
                 <field name="status"/>

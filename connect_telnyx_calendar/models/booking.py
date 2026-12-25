@@ -175,7 +175,7 @@ class Booking(models.Model):
                                      groups=ADMIN, ondelete='set null')
     event_id = fields.Many2one('calendar.event', string='Calendar meeting', readonly=True,
                                copy=False, ondelete='restrict', index=True)
-    start_at = fields.Datetime(required=True, index=True)
+    start_at = fields.Datetime(required=True, index=True, readonly=True)
     stop_at = fields.Datetime(required=True, readonly=True)
     minutes = fields.Integer(required=True, readonly=True)
     proposed_at = fields.Datetime('New time', copy=False)
