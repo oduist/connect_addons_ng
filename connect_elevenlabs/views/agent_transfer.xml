@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <form>
                 <group>
+                    <field name="agent" invisible="1"/>
                     <field name="transfer_to_agent"/>
                     <field name="condition"/>
                 </group>
@@ -19,6 +20,7 @@
         <field name="model">connect.elevenlabs_agent_transfer</field>
         <field name="arch" type="xml">
             <tree>
+                <field name="agent" column_invisible="1"/>
                 <field name="transfer_to_agent"/>
                 <field name="condition"/>
             </tree>
