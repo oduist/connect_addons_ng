@@ -37,6 +37,11 @@ class TestWebhookAccess(ConnectCrmTestCommon):
         teams = self.env['crm.team'].with_user(self.webhook_user).search([], limit=1)
         self.assertIsNotNone(teams.ids)
 
-    def test_webhook_user_can_read_mail_alias_domain(self):
-        domains = self.env['mail.alias.domain'].with_user(self.webhook_user).search([], limit=1)
-        self.assertIsNotNone(domains.ids)
+    def test_webhook_alias_domain_does_not_grant_alias_access(self):
+        acl = self.env.ref('connect_crm.access_mail_alias_domain_webhook')
+        self.assertFalse(acl.active)
+        self.assertFalse(acl.perm_read)
+        team = self.env['crm.team'].with_user(self.webhook_user).search([], limit=1)
+        if team:
+            self.assertEqual(team.alias_domain,
+                             self.env['ir.config_parameter'].sudo().get_param('mail.catchall.domain'))
