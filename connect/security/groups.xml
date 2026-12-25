@@ -5,6 +5,15 @@
         <field name="sequence">10</field>
     </record>
 
+    <!-- 16.0 groups privileges directly by category. Keep the former XML ID as an alias. -->
+    <record id="category_privilege_alias" model="ir.model.data">
+        <field name="module">connect</field>
+        <field name="name">module_connect_privilege</field>
+        <field name="model">ir.module.category</field>
+        <field name="res_id" ref="module_category_connect"/>
+        <field name="noupdate" eval="True"/>
+    </record>
+
     <record id="group_user" model="res.groups">
         <field name="name">User</field>
         <field name="category_id" ref="module_category_connect"/>
