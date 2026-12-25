@@ -44,7 +44,7 @@ class Lead(models.Model):
                 # Never reinterpret an invalid local number in the company's country.
                 for name in ('phone', 'mobile'):
                     if lead[name] and not lead[name].startswith('+'):
-                        lead[name + '_normalized'] = lead._phone_format(fname=name, country=country)
+                        lead[name + '_normalized'] = compat.phone_number(lead, lead[name], country)
 
     def _inverse_phone(self):
         # A caller can match the mobile of a contact with a different main phone.

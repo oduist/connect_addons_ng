@@ -54,7 +54,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
                     phone = rec.phone_sanitized
             if phone:
                 country = self.env['connect.user']._telnyx_document_country(rec, phone)
-                phone = rec._phone_format(number=phone, country=country)
+                phone = compat.phone_number(rec, phone, country)
         except (AccessError, ValidationError):
             raise
         except (AttributeError, ValueError):

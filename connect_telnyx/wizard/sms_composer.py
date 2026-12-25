@@ -64,7 +64,7 @@ class SendSMS(models.TransientModel):
         for wizard in keypad:
             value = (wizard.numbers or '').strip()
             wizard.sanitized_numbers = (
-                self.env.user._phone_format(number=value)
+                compat.phone_number(self.env.user, value)
                 if re.fullmatch(r'\+?[0-9(). -]+', value) else False)
 
     @api.depends('composition_mode', 'telnyx_can_attach', 'sanitized_numbers',

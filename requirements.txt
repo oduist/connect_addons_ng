@@ -8,7 +8,8 @@ pynacl
 # Keep pyOpenSSL compatible when pip installs a newer cryptography than Odoo's image.
 pyOpenSSL>=26.5.1
 # Debian bullseye urllib3 imports private cryptography APIs removed by newer releases.
-urllib3>=2.6,<3
+urllib3==1.26.20; python_version < "3.10"
+urllib3>=2.6,<3; python_version >= "3.10"
 requests>=2.32.4,<3
 requests-toolbelt>=1.0
 phonenumbers

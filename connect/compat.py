@@ -135,3 +135,9 @@ def read_group(records, domain, groupby, aggregates=(), limit=None):
             values.append(value)
         result.append(tuple(values + [row[key] for key in keys]))
     return result
+
+
+def phone_number(record, number, country=None):
+    """Use the 15.0 SMS validator for documents without partner._phone_format."""
+    from odoo.addons.phone_validation.tools.phone_validation import phone_sanitize_numbers_w_record
+    return phone_sanitize_numbers_w_record([number], record, country=country)[number]['sanitized']

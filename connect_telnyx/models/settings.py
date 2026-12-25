@@ -1026,7 +1026,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('Save the source record before dialing a local phone number.')
             country = connect_user._telnyx_document_country(obj, digits, kwargs.get('telnyx_phone_field'))
-            number = obj._phone_format(number=digits, country=country)
+            number = compat.phone_number(obj, digits, country)
             if not number:
                 raise ValidationError('Check the phone number and country before calling.')
         if voice:
