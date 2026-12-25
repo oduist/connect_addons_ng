@@ -16,7 +16,16 @@ Work from the repository root. Read `template.html` here and open the shipped `c
 
 ## Write the listing
 
-Use plain customer-facing English. Fill every placeholder in `template.html` and escape text and attributes. Keep a single fragment, local PNG basenames, system fonts and inline styles. Avoid scripts, stylesheets, links to external assets, embedded frames and external fonts. Use fluid image widths, wrapping layouts and headings that fit a phone. Match the family palette in `scripts/artwork.mjs`.
+Use plain customer-facing English. Fill every placeholder in `template.html` and escape text and attributes. Keep a single fragment, local PNG basenames and fluid image widths. Avoid scripts, stylesheets, links to external assets, embedded frames and external fonts.
+
+### Store compatibility
+
+The public store filters HTML differently from the Apps view in Odoo. It has removed dark backgrounds while retaining white text, discarded flex wrapping and misdecoded UTF-8 punctuation. Design for a white page and a readable single column even when classes disappear.
+
+- Use `#112044` for titles and `#34486d` for body text. Set `{{INK}}` to the family's dark accent from a sibling listing. Keep the dark palette in the PNG artwork. Every text color must be a six-digit hex value with at least 4.5:1 contrast on white.
+- Follow `STORE_STYLES` and `STORE_CLASSES` in `scripts/check.py`. Inherit the store fonts. Use separate font-size, font-weight and line-height declarations. Avoid font and background shorthands, inline flex or grid, gap and layout rules that depend on them.
+- Use Bootstrap `row` with `col-12 col-md-4 mb-3` for three steps or `col-12 col-md-6 mb-3` for two. Wrap each feature group in `col-12 col-md-6 mb-4`. Keep descriptions, lists and images in reading order. Use the template's hero for an image alongside text.
+- Save the HTML fragment as ASCII, including alt attributes. Encode punctuation and accented letters with HTML entities, for example `&#8217;` and `O&#220;`. Python's `text.encode("ascii", "xmlcharrefreplace").decode("ascii")` preserves existing entities. Keep original spellings in rendered copy.
 
 - **Hero** — Show the Odoo major series from the manifest, an identifiable title, one useful outcome and a brief explanation. Use the actual provider name. Keep the manifest summary short and descriptive. Preserve dependencies, license field, install flags and version for a listing-only edit.
 - **Example** — Start with a realistic customer question. Use two or three short, consecutive steps to show the answer, including what happens if a call goes unanswered or a match is unclear. The Northwind Bikes demo company can tie related pages together. Label fictional examples.
@@ -54,4 +63,6 @@ python3 "$skill/scripts/check.py" --all
 
 ## Verify the result
 
-Run `git diff --check`. Review new files as well as tracked diffs. Refresh the Apps list for summary changes, then inspect `ir.module.module.description_html` on a real matching Odoo instance. Verify rewritten image paths, the feature count, the setup section and the license. Check the Apps detail view in a browser at desktop and mobile widths. Look for overflow, broken images, illegible screenshots and missing inline styling. Report the series and verification scope. Treat marketplace publication as a separate task.
+Run `git diff --check`. Review new files as well as tracked diffs. Refresh the Apps list for summary changes, then inspect `ir.module.module.description_html` on a real matching Odoo instance. Verify rewritten image paths, the feature count, the setup section and the license.
+
+Test a local preview using the store's current CSS and the `.oe_styling_v8` wrapper at desktop, tablet and phone widths. Test again with layout classes removed. Check title contrast, accents, quotes, image loading, column stacking and horizontal overflow. After a store rescan, compare the actual public page with the preview. Report which checks ran and distinguish local previews from the public result.
