@@ -124,7 +124,7 @@ class Agenda(models.Model):
     @api.model
     def _agenda_domain(self):
         return [('user_id', '=', self.env.uid), ('activity_type_id.category', '=', 'phonecall'),
-                ('active', '=', True), ('res_model', 'in', list(SOURCE_FIELDS))]
+                ('res_model', 'in', list(SOURCE_FIELDS))]
 
     @api.model
     def _agenda_current(self, key, revision):
@@ -140,7 +140,7 @@ class Agenda(models.Model):
             raise AccessError(UNAVAILABLE)
         row.invalidate_recordset()
         document = self._agenda_sources(row).get((row.res_model, row.res_id))
-        if not document or row.user_id != self.env.user or not row.active:
+        if not document or row.user_id != self.env.user or not row.exists():
             raise AccessError(UNAVAILABLE)
         partner, number = self._agenda_party(document)
         if revision != self._agenda_revision(row, document, partner, number):

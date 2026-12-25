@@ -74,7 +74,7 @@ patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.p
             const methods = await this.env.services.orm.call("connect.user", "telnyx_call_methods", [true])
             if (!current()) return
             if (methods.length) {
-                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods, this.env.model.orm)
+                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods, this.env.services.orm)
                 if (!method || !current()) return
                 kwargs.telnyx_method = method.id
             }

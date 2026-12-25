@@ -97,6 +97,9 @@ class NumberOrder(models.Model):
     else:
         _sql_constraints = [('reservation_unique', UNIQUE, DUPLICATE)]
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('operation', 'phone', 'address_sid')
     def _compute_display_name(self):
         for rec in self:

@@ -188,6 +188,9 @@ class AIVersion(models.Model):
     else:
         _sql_constraints = [('single_version', 'UNIQUE(assistant_id, assistant_sid, sid)', 'This version already exists.')]
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'assistant_id.name', 'sid')
     def _compute_display_name(self):
         for rec in self:

@@ -378,6 +378,9 @@ class ScheduleSpecialDay(models.Model):
         'connect_schedule_special_day_rel', 'special_day_id', 'schedule_id',
         string='Working Schedules')
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'date')
     def _compute_display_name(self):
         for rec in self:

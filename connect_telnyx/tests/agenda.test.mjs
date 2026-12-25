@@ -68,7 +68,7 @@ test('only one adapter subscribes to common bus notifications', () => {
     for (const twilio of [false, true]) {
         const service = runInNewContext(source('services/actions/actions.js') + '\npbxActionService', {
             registry: {category: () => ({add() {}, contains: key => twilio && key === 'connectActionService'})},
-            user: {userId: 1}, owl: {},
+            connectSession: {uid: 1}, owl: {}, subscribe: (bus, key) => bus.subscribe(key),
         })
         const subscriptions = []
         service.start({}, {bus_service: {addChannel() {}, subscribe: key => subscriptions.push(key)}})

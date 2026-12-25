@@ -1,4 +1,3 @@
-from odoo.addons.connect.compat import check_access
 from odoo import models, release
 from odoo.exceptions import AccessError
 
@@ -18,13 +17,8 @@ def _readable(records, relation, domain=None):
     """Apply the related model's read access before Odoo evaluates in sudo."""
     records = records.with_context(active_test=False)
     try:
-        if release.version_info[0] >= 19:
-            return (relation, 'in', records._search(domain or []))
-        # 18's filtered_domain compares a Query to an ID instead of checking
-        # membership. A nested domain works in both filtered_domain and SQL.
-        check_access(records, 'read')
-        rules = records.env['ir.rule']._compute_domain(records._name, 'read')
-        return (relation, 'any', _intersect(rules, domain or []))
+        # 16.0 has no "any" domain. Resolve the permitted IDs as the reader.
+        return (relation, 'in', records.search(domain or []).ids)
     except AccessError:
         return (relation, 'in', [])
 

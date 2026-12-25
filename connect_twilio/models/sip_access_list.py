@@ -76,6 +76,9 @@ class Address(models.Model):
     network = fields.Char('IPv4 range', readonly=True, required=True)
     sid = fields.Char('Address SID', readonly=True, required=True)
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'network')
     def _compute_display_name(self):
         for rec in self:

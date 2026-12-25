@@ -82,6 +82,9 @@ class Contact(models.Model):
     else:
         _sql_constraints = [('one_number', 'UNIQUE(number)', 'Check the existing consent record for this number.')]
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'number')
     def _compute_display_name(self):
         for rec in self:
