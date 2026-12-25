@@ -570,12 +570,12 @@ class ConnectMessage(models.Model):
         lifecycle updates are pulled until push events become available.
         """
         self._merge_bird_receipts(limit)
-        messages = self.sudo().search([
+        messages = compat.oldest_unchecked(self.sudo(), [
             ('bird_message_id', '!=', False),
             ('status', 'in', ('sent', 'queued', 'scheduled')),
             ('direction', '=', 'outgoing'),
             ('create_date', '>', fields.Datetime.now() - timedelta(days=1)),
-        ], limit=limit, order='bird_last_poll asc nulls first, id')
+        ], 'bird_last_poll', 'id', limit)
         settings = self.env['connect.settings']
         if not settings.sudo().get_param('bird_access_key'):
             return True

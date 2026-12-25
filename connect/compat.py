@@ -141,3 +141,13 @@ def phone_number(record, number, country=None):
     """Use the 15.0 SMS validator for documents without partner._phone_format."""
     from odoo.addons.phone_validation.tools.phone_validation import phone_sanitize_numbers_w_record
     return phone_sanitize_numbers_w_record([number], record, country=country)[number]['sanitized']
+
+
+def oldest_unchecked(records, domain, timestamp, order, limit):
+    """Odoo 15 rejects NULLS FIRST. Process untouched rows before the oldest checks."""
+    pending = records.search(domain + [(timestamp, '=', False)], order=order, limit=limit)
+    if limit and len(pending) >= limit:
+        return pending
+    return pending | records.search(
+        domain + [(timestamp, '!=', False)], order=timestamp + ', ' + order,
+        limit=limit - len(pending) if limit else None)

@@ -69,7 +69,7 @@ class GuestSession(models.Model):
                '&', ('installation', '=', False), ('connection', '=', connection or False),
                ('connection', '!=', False), ('credential_id', '!=', False),
                ('create_date', '<', fields.Datetime.now() - timedelta(minutes=11))]
-        batch = sessions.search(due, limit=30, order='cleanup_checked_at ASC NULLS FIRST, create_date, id')
+        batch = compat.oldest_unchecked(sessions, due, 'cleanup_checked_at', 'create_date, id', 30)
         deadline = monotonic() + 18
         removed = 0
         for guest in batch:
