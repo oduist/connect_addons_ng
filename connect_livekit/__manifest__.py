@@ -2,9 +2,14 @@
     'name': 'Oduist Connect LiveKit',
     'version': '18.0.1.0.3',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Host video rooms, connect SIP trunks and run LiveKit voice agents',
     'depends': ['connect'],
     'external_dependencies': {
@@ -38,5 +43,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

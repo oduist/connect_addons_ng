@@ -1,11 +1,16 @@
 {
     'name': 'Oduist Connect Sale',
     'version': '18.0.1.0.4',
-    'category': 'Phone',
-    'summary': 'Find sales orders and start quotations from customer calls',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
+    'summary': 'Find sales orders and start quotations from customer calls',
     'depends': ['connect', 'sale'],
     'data': [
         'security/webhook.xml',
@@ -15,5 +20,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

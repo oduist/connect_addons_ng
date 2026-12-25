@@ -1,11 +1,16 @@
 {
     'name': 'Oduist Connect Account',
     'version': '18.0.1.0.3',
-    'category': 'Phone',
-    'summary': 'Link calls to open customer invoices in Odoo',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
+    'summary': 'Link calls to open customer invoices in Odoo',
     'depends': ['connect', 'account'],
     'data': [
         'security/webhook.xml',
@@ -15,5 +20,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

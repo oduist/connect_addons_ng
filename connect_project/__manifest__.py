@@ -1,11 +1,16 @@
 {
     'name': 'Oduist Connect Project',
     'version': '18.0.1.0.4',
-    'category': 'Phone',
-    'summary': 'Match customer calls to open tasks and projects',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
+    'summary': 'Match customer calls to open tasks and projects',
     'depends': ['connect', 'project'],
     'data': [
         'security/webhook.xml',
@@ -16,5 +21,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }
