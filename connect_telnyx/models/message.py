@@ -440,7 +440,7 @@ class ConnectMessage(models.Model):
     def _track_chat_notification(self, chatter):
         self.ensure_one()
         notification = self.env['mail.notification'].with_context({}).sudo().create({
-            'author_id': chatter.author_id.id, 'mail_message_id': chatter.id,
+            'mail_message_id': chatter.id,
             'res_partner_id': self.partner.id, 'sms_number': self.to_number,
             'notification_type': self.message_type, 'is_read': True,
             'notification_status': 'sent' if self.status in ('delivered', 'read') else 'ready',
@@ -819,7 +819,6 @@ class ConnectMessage(models.Model):
                 ).message_post(**kwargs)
                 mail_notification_values = [
                     {
-                        'author_id': chatter.author_id.id,
                         'mail_message_id': chatter.id,
                         'res_partner_id': partner.id,
                         'sms_number': recipient,

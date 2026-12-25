@@ -240,7 +240,7 @@ class ConnectMessage(models.Model):
                 chatter.connect_message = self
                 if not incoming and not note:
                     self.env['mail.notification'].create({
-                        'author_id': author.id, 'mail_message_id': chatter.id,
+                        'mail_message_id': chatter.id,
                         'res_partner_id': author.id, 'sms_number': self.from_number,
                         'notification_type': kind, 'is_read': True, 'notification_status': 'ready',
                     })

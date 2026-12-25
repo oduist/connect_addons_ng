@@ -261,7 +261,6 @@ class ConnectMessage(models.Model):
                 chatter = obj.with_context(
                     mail_create_nosubscribe=True).message_post(**kwargs)
                 mail_notification_values = [{
-                    'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,
                     'sms_number': sender,

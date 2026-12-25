@@ -269,7 +269,6 @@ class InfobipWhatsappSender(models.Model):
                     author_id=author,
                 )
                 self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,
                     'sms_number': self.number,

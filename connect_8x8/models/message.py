@@ -213,7 +213,6 @@ class ConnectMessage(models.Model):
                         message_type=message.message_type,
                         author_id=sender_user.partner_id.id)
                 self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,
                     'sms_number': sender,
