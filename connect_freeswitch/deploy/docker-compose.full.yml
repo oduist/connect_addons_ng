@@ -31,7 +31,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
-  # TLS edge for XML-RPC (/RPC2) and the firewall dashboard/API
+  # TLS edge for Verto (/verto), XML-RPC (/RPC2) and the firewall dashboard/API
   # (/firewall). Traefik runs on the host network so it can reach the
   # loopback-only FreeSWITCH and firewall HTTP listeners directly.
   traefik:
@@ -69,7 +69,7 @@ services:
     # The curated bootstrap configuration is part of this image. Do not bind
     # mount a host configuration directory over it; Odoo supplies dynamic
     # directory/dialplan/configuration sections through mod_xml_curl.
-    image: oduist/freeswitch:2.1.2
+    image: oduist/freeswitch:2.2.6
     container_name: freeswitch
     hostname: freeswitch
     network_mode: host

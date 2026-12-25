@@ -9,12 +9,12 @@ sidecar. Pipecat does not run inside Odoo.
 Build the FreeSWITCH image from `connect_freeswitch/deploy` (requires
 `connect_freeswitch` 19.0.2.1.0 or later). Use the image tag pinned in
 `connect_freeswitch/deploy/docker-compose.yml` and
-`docker-compose.full.yml` — `oduist/freeswitch:2.1.2` at the time of
+`docker-compose.full.yml` — `oduist/freeswitch:2.2.6` at the time of
 writing:
 
 ```bash
 docker build --platform linux/amd64 --provenance=false --sbom=false \
-  -t oduist/freeswitch:2.1.2 connect_freeswitch/deploy
+  -t oduist/freeswitch:2.2.6 connect_freeswitch/deploy
 ```
 
 Build the sidecar:

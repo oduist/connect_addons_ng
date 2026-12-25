@@ -9,11 +9,9 @@ FreeSWITCH runs as a standalone server and queries Odoo dynamically for all rout
 - **Verto WebRTC** provides the browser-based phone widget
 
 ```
-Browser (Verto WSS) ──► FreeSWITCH ──► Odoo (XML cURL)
-                             │
-SIP Phone ─────────────────►│
-                             │
-PSTN (via SIP Gateway) ────►│
+Browser ── WSS /verto ──► Traefik ──► FreeSWITCH ──► Odoo (XML cURL)
+Browser ── DTLS-SRTP ───────────────► FreeSWITCH
+SIP phones and trunks ──────────────► FreeSWITCH
 ```
 
 ## Docker Deployment
@@ -28,7 +26,7 @@ local stack that also starts Odoo 19 and PostgreSQL.
 ```yaml
 services:
   freeswitch:
-    image: oduist/freeswitch:2.1.2
+    image: oduist/freeswitch:2.2.6
     network_mode: host
     environment:
       - ODOO_URL=http://localhost:8069
@@ -116,15 +114,16 @@ FreeSWITCH requires the following ports:
 
 | Port | Protocol | Purpose |
 |------|----------|---------|
-| 48082 | TCP | Verto WebSocket Secure (WSS) — browser phone signaling |
+| 48081 | TCP | Internal Verto WS on loopback for Traefik |
+| 48082 | TCP | Direct WSS for existing clients during migration only |
 | 16000-17000 | UDP | RTP media — voice audio packets |
 | 5080 | UDP+TCP | SIP signaling (sofia `external` profile) — trunks and SIP phones |
-| 443 | TCP | XML-RPC over HTTPS (Odoo → Traefik → FreeSWITCH commands) |
+| 443 | TCP | Traefik serves Verto WSS, XML-RPC and the firewall dashboard |
 | 8080 | TCP | mod_xml_rpc plain HTTP — **internal only**, never expose; Traefik proxies to it |
 | 8081 | TCP | firewall service plain HTTP — **internal only**, bound to loopback; Traefik proxies `/firewall` to it |
 
 ```bash
-sudo ufw allow 48082/tcp
+sudo ufw allow 443/tcp
 sudo ufw allow 16000:17000/udp
 sudo ufw allow 5080/udp
 sudo ufw allow 5080/tcp
@@ -141,9 +140,28 @@ Navigate to **Connect > FreeSWITCH > Configuration > Settings**.
 
 | Field | Description |
 |-------|-------------|
-| **WebSocket URL** | Verto WSS URL for the browser phone (e.g., `wss://fs.example.com:48082`). |
+| **WebSocket URL** | Verto signaling through Traefik, e.g. `wss://fs.example.com/verto`. |
 | **Domain** | SIP domain for FreeSWITCH registrations and routing. |
 | **ICE Servers** | STUN/TURN server URIs for WebRTC (one per line). Pre-populated with public STUN servers. Customize if you use private TURN servers or need to change STUN endpoints. |
+
+#### Moving existing phones to Traefik
+
+1. Update both `deploy/traefik/dynamic.yml` and the FreeSWITCH image to
+   `2.2.6` or later. Schedule the container restart outside active calls.
+   The plain WS listener now binds to `127.0.0.1:48081`. Point any custom
+   proxy at that address from the same host network namespace.
+2. Start the updated services and confirm that Traefik loaded the new route.
+   An ordinary HTTPS GET to `/verto` should return 404 without a
+   `WS SETUP FAILED` entry in FreeSWITCH. A browser WebSocket upgrade
+   should return 101.
+3. Change **WebSocket URL** to `wss://<FS_DOMAIN>/verto`. Refresh the
+   phones, check registration and make a two-way call. Keep the RTP ports open.
+4. Once clients have migrated, block external TCP access to both `48081`
+   and `48082` in the host and cloud firewalls. Probes can still reach
+   the direct WSS listener if `48082` is public.
+
+FreeSWITCH sees the proxy as `127.0.0.1`. Enable Traefik access logs
+if you need the original client addresses.
 
 #### XML-RPC
 
@@ -362,16 +380,21 @@ TTS settings are in `autoload_configs/piper_tts.conf.xml`:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `cache-path` | `/tmp/piper-tts-cache` | Directory for cached synthesized audio |
-| `cache-enable` | `true` | Cache synthesized audio (MD5-based dedup) |
+| `cache-enable` | `true` | Reuse audio for the same language and prompt text |
 | `piper-bin` | `/opt/piper/piper` | Path to the Piper binary |
 | `piper-opts` | (empty) | Extra CLI options for Piper |
 | `voice-name-as-language` | `true` | Use voice name field as language code |
+
+The stock `2.1.2` image caches by text alone. To switch voices without editing
+the prompt, deploy `oduist/freeswitch:2.2.5` or later.
+It ignores old text-only files, so you can leave the cache in place.
 
 ## TLS/SSL Certificates
 
 FreeSWITCH is always deployed behind **Traefik**, which is the single TLS edge for the stack (`deploy/docker-compose.yml` → `traefik` service, config in `deploy/traefik/`):
 
-- **Verto WSS / DTLS-SRTP** — FreeSWITCH terminates these itself. The `oduist/freeswitch` entrypoint extracts the freshest certificate from Traefik's ACME store (`acme.json`, shared via the `traefik-acme` volume) into `tls/wss.pem` and `tls/dtls-srtp.pem`. With no ACME cert available (local development) it falls back to a self-signed certificate.
+- **Verto WSS** — Traefik terminates TLS on `/verto` and forwards WebSocket upgrades to `127.0.0.1:48081`.
+- **Direct WSS and DTLS-SRTP** — FreeSWITCH terminates these itself. The `oduist/freeswitch` entrypoint extracts the freshest certificate from Traefik's ACME store (`acme.json`, shared via the `traefik-acme` volume) into `tls/wss.pem` and `tls/dtls-srtp.pem`. With no ACME cert available (local development) it falls back to a self-signed certificate.
 - **XML-RPC** — `mod_xml_rpc` has no native TLS, so Traefik terminates HTTPS in front of it (`deploy/traefik/dynamic.yml`) and proxies to the internal `127.0.0.1:8080` port. The same certificate Traefik manages secures this control-plane channel; Odoo connects over `https://`.
 - **Firewall dashboard/API** — Traefik routes `/firewall` to the firewall service on `127.0.0.1:8081`; the service itself remains loopback-only.
 
@@ -617,8 +640,8 @@ not normalized and require the stored number to match the delivered digits.
 
 ### Verto WebRTC not connecting
 
-- Verify WSS port 48082 is accessible
-- Check that `wss.pem` certificate is valid
+- Check that the browser connects to `/verto` on port 443 and Traefik can reach `127.0.0.1:48081`.
+- Verify the certificate served by Traefik. For direct WSS on 48082, check `wss.pem`.
 - Verify the WebSocket URL in the FreeSWITCH settings matches the server
 - Enable Odoo developer mode for a browser console trace of Verto RPC methods and message types. The trace omits credentials and frame contents.
 

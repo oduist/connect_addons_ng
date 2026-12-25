@@ -1,0 +1,12 @@
+diff --git a/sources/mod_piper_tts.c b/sources/mod_piper_tts.c
+index 59e1aa9..24b8893 100644
+--- a/sources/mod_piper_tts.c
++++ b/sources/mod_piper_tts.c
+@@ -99,4 +99,5 @@ static switch_status_t speech_feed_tts(switch_speech_handle_t *sh, char *text, s
+     if(tts_ctx->fl_cache_enabled) {
+-        switch_md5_string(digest, (void *)text, strlen(text));
+-        tts_ctx->dst_fname = switch_core_sprintf(sh->memory_pool, "%s%s%s.%s", globals.cache_path, SWITCH_PATH_SEPARATOR, digest, PIPER_FILE_ENCODING);
++        char *cache_key = switch_core_sprintf(sh->memory_pool, "%s|%s", tts_ctx->language, text);
++        switch_md5_string(digest, (void *)cache_key, strlen(cache_key));
++        tts_ctx->dst_fname = switch_core_sprintf(sh->memory_pool, "%s%sv2-%s.%s", globals.cache_path, SWITCH_PATH_SEPARATOR, digest, PIPER_FILE_ENCODING);
+     } else {
