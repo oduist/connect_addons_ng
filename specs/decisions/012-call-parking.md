@@ -52,7 +52,7 @@ Operators need standard office-grade call parking that works consistently across
 | Park the remote leg, not the user's leg | Parking the far side preserves the operator's own channel for continued UI interaction (transfer announcement, hold music, etc.) |
 | `action_fs_park_by_uuid(uuid)` on `connect.call` | The Verto widget only knows the Verto `callId` (FS UUID). The server maps UUID → channel → call → slot, so the frontend stays free of Odoo record IDs |
 | Webhook GET with query params | Easier to emit from dialplan `curl`/`api_hangup_hook` than crafting a POST body. Idempotent on replay |
-| Served dialplan (not static) | The valet extension is rendered from a Jinja2 template (ADR-007) with the slot's `exten` and webhook URL. Changing slots doesn't require a FreeSWITCH restart — `mod_xml_curl` re-fetches on next dial |
+| Served dialplan (not static) | The valet extension is rendered from a Jinja2 template ([ADR-007](007-freeswitch-jinja2-templates.md)) with the slot's `exten` and webhook URL. Changing slots doesn't require a FreeSWITCH restart — `mod_xml_curl` re-fetches on next dial |
 | Bus channel `connect_actions` reuse | Already consumed by `connect_twilio` for `connect_notify` / `reload_view`; adding another event type is the least-surprising path |
 
 ## Implementation Details

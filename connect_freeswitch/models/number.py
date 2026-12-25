@@ -23,7 +23,7 @@ class Number(models.Model):
     user = fields.Many2one('connect.user', ondelete='set null')
     fs_fifo_id = fields.Many2one(
         'connect.fs_fifo', string='FS Queue', ondelete='set null')
-    # Working schedule (issue #57, ADR-037): when enabled, the fields
+    # Working schedule (issue #57, ADR-153): when enabled, the fields
     # above act as the "available" destination and the closed_* fields
     # take over outside of working hours.
     schedule_enabled = fields.Boolean('Use Working Schedule')

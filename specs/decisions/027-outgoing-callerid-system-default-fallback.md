@@ -6,7 +6,7 @@ Accepted
 ## Context
 
 ADR-021 wired `connect.user.outgoing_callerid` into both FreeSWITCH
-origination paths, and ADR-026 then restricted the outbound leg to push
+origination paths, and [ADR-139](139-freeswitch-blank-outbound-callerid-name.md) then restricted the outbound leg to push
 only the **number** (the display name is blanked so the internal caller's
 name never reaches the PSTN):
 
@@ -51,7 +51,7 @@ both FreeSWITCH origination paths:
    untouched.
 
 Only the number is affected. The display name continues to be blanked on the
-outbound leg per ADR-026 — this ADR does not reintroduce a name.
+outbound leg per [ADR-139](139-freeswitch-blank-outbound-callerid-name.md) — this ADR does not reintroduce a name.
 
 The lookup is inlined at both sites (a one-line `search`) rather than
 extracted into a core helper, matching the style already established by
@@ -85,6 +85,6 @@ as a separate PR.
 - With neither a per-user nor a default CallerID configured, behaviour is
   unchanged: the extension number is used.
 - Internal extension-to-extension calls are unaffected — the override lives
-  only on the outbound leg, and the name is still blanked there (ADR-026).
+  only on the outbound leg, and the name is still blanked there ([ADR-139](139-freeswitch-blank-outbound-callerid-name.md)).
 - Issue #96 is fully resolved: per-user DID, system default fallback, and
   Twilio-consistent behaviour are all in place.

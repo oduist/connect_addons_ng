@@ -16,7 +16,7 @@ anywhere"* and asks to build a new `connect.freeswitch.queue` model on
 That diagnosis is **wrong**. Investigation (reproduced on a clean Odoo 19
 environment, `19.0-fs-queue`) establishes:
 
-- The FS Queue feature **already exists** (ADR-013): model `connect.fs_fifo`,
+- The FS Queue feature **already exists** ([ADR-013](013-freeswitch-fifo-queues.md)): model `connect.fs_fifo`,
   dialplan template `dialplan_fs_fifo`, static consumers served via
   `fifo.conf.xml`, and the `connect.callflow.fs_fifo_id` ("FS Queue") field.
   `mod_fifo` landed 2026-04-22 (PR #30); #117 was filed **2026-06-11**, i.e.
@@ -52,14 +52,14 @@ queue has no extension generates an extension with **no `bridge` and no
 symptom in #117.
 
 So #117 is a **bug in the existing mod_fifo feature**, not a missing feature.
-Rebuilding on `mod_callcenter` would duplicate working code and reverse ADR-013's
+Rebuilding on `mod_callcenter` would duplicate working code and reverse [ADR-013](013-freeswitch-fifo-queues.md)'s
 deliberate choice.
 
 ## Options
 
 1. **Build `connect.freeswitch.queue` on `mod_callcenter`** (the issue's literal
    "Expected Fix"). Rejected: duplicates the mod_fifo feature, large effort,
-   reverses ADR-013; no product need for ACD agent-state/tiers right now.
+   reverses [ADR-013](013-freeswitch-fifo-queues.md); no product need for ACD agent-state/tiers right now.
 2. **Emit the transfer unconditionally with an `or str(id)` fallback** in the
    ring-group/IVR templates, mirroring the standalone path. Rejected on its own:
    routing is by `exten.number` only, so `str(id)` transfers to a dead target.
@@ -95,7 +95,7 @@ Adopt **(5): route the queue by the internal handle `fs_fifo_<id>`.**
   path (which never routed, because the controller only matched by `connect.exten.number`).
 
 No silent omission, no auto-numbering, no manual-extension requirement, **no migration**.
-`mod_fifo` and ADR-013 stand; no FreeSWITCH image rebuild (nothing under `deploy/` changes).
+`mod_fifo` and [ADR-013](013-freeswitch-fifo-queues.md) stand; no FreeSWITCH image rebuild (nothing under `deploy/` changes).
 
 ## Consequences
 

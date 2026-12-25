@@ -2,7 +2,7 @@
 
 The [Fumadocs portal](https://connect.docs.oduist.com/) in `portal/` is the
 only public site for Connect NG. It shares the module guides and navigation
-with Connect Book (ADR-059).
+with Connect Book ([ADR-059](decisions/059-connect-book-reads-the-mkdocs-tree.md)).
 
 - `import.mjs` reads the navigation in each `connect*/mkdocs.yml` and resolves
   site-name-relative links, local images, role defaults, tabs and callouts. A generated Fumadocs

@@ -41,7 +41,7 @@ currently carries these deliberate changes:
 3. `conf/autoload_configs/event_socket.conf.xml` binds ESL to
    `127.0.0.1:8021`. The entrypoint substitutes the runtime
    `FS_ESL_PASSWORD`, and the Docker healthcheck authenticates with the same
-   value (ADR-043).
+   value (ADR-157).
 4. FreeSWITCH-to-Odoo HTTP calls authenticate with the Odoo-generated
    `freeswitch_webhook_token`, supplied to the container as
    `FS_WEBHOOK_TOKEN` (ADR-025 and ADR-045).

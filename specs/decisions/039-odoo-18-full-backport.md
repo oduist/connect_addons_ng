@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Historical release decision. The [current branch policy](../../AGENTS.md#versions-and-ports)
+supersedes the original source synchronization rules. Preserve functionality
+across supported series and adapt each implementation to its Odoo APIs.
 
 ## Context
 
@@ -12,10 +14,6 @@ co-located tests, working schedules, website snippets, and security fixes.
 Replaying every Odoo 19 commit would repeat already ported work, create noisy
 conflicts, and produce intermediate manifest versions that do not represent a
 release boundary.
-
-Python source must remain byte-identical between Odoo 18 and Odoo 19. Odoo
-version differences therefore belong in shared `release.version_info` branches.
-Only version-specific assets and migration entry points may differ.
 
 ## Decision
 
@@ -27,8 +25,6 @@ backport pull request.
 
 The Odoo 18 port will:
 
-- preserve Python files byte-for-byte, apart from manifest series prefixes and
-  per-series migration entry points;
 - keep product-version tails aligned and bump each manifest at most once;
 - retain Odoo 18 migration history and add only entry points required from the
   currently released Odoo 18 versions to the synchronized versions;
@@ -40,6 +36,4 @@ The Odoo 18 port will:
 ## Consequences
 
 The Odoo 18 pull request is intentionally large but represents one auditable
-product-state transition. Review can compare Python directly with the recorded
-Odoo 19 snapshot, while the remaining review focuses on manifests, migrations,
-and Odoo 18-specific frontend assets.
+product-state transition. Review compares the behavior and upgrade results against the recorded baseline.

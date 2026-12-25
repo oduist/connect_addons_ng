@@ -1,7 +1,7 @@
 
 # ADR-117 · Twilio recording lifecycle and release of protected audio
 
-Accepted, 2026-12-23. Extends ADR-060 and ADR-108.
+Accepted, 2026-12-23. Extends [ADR-060](060-s3-recording-storage.md) and ADR-108.
 
 ## Problem
 

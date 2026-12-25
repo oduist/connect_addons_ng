@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ACL tests for the connect.ncco model (ADR-036)."""
+"""ACL tests for the connect.ncco model (ADR-149)."""
 import json
 
 from odoo.exceptions import AccessError
