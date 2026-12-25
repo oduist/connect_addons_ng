@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 19.0.2.1.4
+- **Version:** 19.0.2.2.6
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -481,15 +481,18 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
 ## Deploy
 
 `deploy/docker-compose.yml` is the default production FreeSWITCH host
-stack. It starts only Traefik, `oduist/freeswitch:2.2.5` and
+stack. It starts only Traefik, `oduist/freeswitch:2.2.6` and
 `oduist/freeswitch-firewall:2.1.7`; Odoo and Postgres are deliberately
 not part of that file. `deploy/docker-compose.full.yml` is the
 standalone local all-in-one variant that also starts Odoo 19 and
 Postgres.
 
 Traefik runs with `network_mode: host` and is the public TLS edge for
-both XML-RPC (`/RPC2` → `127.0.0.1:8080`) and the firewall
-dashboard/API (`/firewall` → `127.0.0.1:8081`). The firewall service
+Verto WebSocket upgrades (`/verto` → `127.0.0.1:48081`), XML-RPC
+(`/RPC2` → `127.0.0.1:8080`) and the firewall dashboard/API
+(`/firewall` → `127.0.0.1:8081`). Verto requires GET and both WebSocket
+upgrade headers. Direct WSS on 48082 supports migration of existing
+WebSocket URLs (ADR-044). The firewall service
 also runs on the host network but binds HTTP to loopback; SIP/RTP and
 kernel firewall handling stay on the host network.
 

@@ -85,3 +85,17 @@ pinned `mod_xml_rpc` build has less scope and is easier to audit.
   requires a FreeSWITCH restart.
 - Traefik, FreeSWITCH, and the firewall agent share the host network namespace.
 - The loopback patch must be checked when the pinned FreeSWITCH version changes.
+
+## Verto signaling on the same edge (#45)
+
+Ordinary HTTPS probes on the direct Verto listener reach the WebSocket parser
+and trigger setup warnings. Traefik accepts WebSocket upgrades at `/verto` on
+the existing TLS host and forwards them to `127.0.0.1:48081`. Keeping the
+upgrade check at the edge preserves real handshake errors in FreeSWITCH logs.
+FreeSWITCH sees the proxy address, so client attribution requires edge logs.
+RTP and DTLS continue directly between the endpoints and FreeSWITCH.
+
+The image keeps direct WSS on 48082 during migration because deployed Odoo
+databases store explicit WebSocket URLs. Operators switch those URLs and
+restrict external access to both high ports after clients reconnect. Plain
+WS is local to the host, including for custom reverse proxies.
