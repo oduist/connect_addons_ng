@@ -62,7 +62,7 @@ class VoiceSession(models.Model):
     state = fields.Selection(STATES, required=True, default='queued', readonly=True, index=True)
     last_event = fields.Datetime(readonly=True)
     ended_at = fields.Datetime(readonly=True)
-    lines = compat.Json(readonly=True, copy=False, exportable=False, prefetch=False)
+    lines = compat.Json(readonly=True, copy=False, prefetch=False)
     floor = fields.Integer(default=-1, readonly=True)
     last_sequence = fields.Integer(default=-1, readonly=True)
     caption_at = fields.Datetime(readonly=True, index=True)
@@ -72,6 +72,12 @@ class VoiceSession(models.Model):
         _sid_key = models.Constraint(UNIQUE_SID, DUPLICATE)
     else:
         _sql_constraints = [('active_leg', UNIQUE, DUPLICATE), ('sid_key', UNIQUE_SID, DUPLICATE)]
+
+    def _export_rows(self, fields, *, _is_toplevel_call=True):
+        # Odoo 15 lacks the exportable flag. Guard direct and nested exports.
+        if any(path and path[0] == 'lines' for path in fields):
+            raise AccessError('Live captions cannot be exported.')
+        return super()._export_rows(fields, _is_toplevel_call=_is_toplevel_call)
 
     @api.model_create_multi
     def create(self, vals_list):
