@@ -1,4 +1,5 @@
 """Bounded, opt-in carrier and caller name checks on saved contact numbers."""
+from odoo.addons.connect.compat import check_access, has_access
 import json
 import re
 from urllib.parse import quote
@@ -182,6 +183,13 @@ class Partner(models.Model):
     telnyx_mobile_name_note = fields.Char(compute='_compute_contact_checks', groups=USER,
                                           string='Mobile caller name request')
 
+    telnyx_same_mobile = fields.Boolean(compute='_compute_telnyx_same_mobile', groups=USER)
+
+    @api.depends('mobile', 'phone')
+    def _compute_telnyx_same_mobile(self):
+        for row in self:
+            row.telnyx_same_mobile = row.mobile == row.phone
+
     def _can_lookup(self, settings):
         access = settings.telnyx_lookup_access
         if not access or access == 'off' or not self.env.user.active or self.env.user.share:
@@ -205,7 +213,7 @@ class Partner(models.Model):
         consent = self.env['connect.telnyx.sms.consent']
         for row in self:
             saved = row._origin
-            current = bool(bound and saved and saved.has_access('read') and saved.active and row.active
+            current = bool(bound and saved and has_access(saved, 'read') and saved.active and row.active
                            and saved.company_id == row.company_id
                            and (not row.company_id or row.company_id == self.env.company))
             show = allowed and current
@@ -253,7 +261,7 @@ class Partner(models.Model):
         return self._check_contact_line('mobile', CNAM)
 
     def _check_contact_number(self, column, kind, settings):
-        self.check_access('read')
+        check_access(self, 'read')
         if (not self or not self.active or not settings or not self._can_lookup(settings)
                 or self.company_id and self.company_id != self.env.company):
             raise AccessError('Carrier checks are unavailable for this contact.')
@@ -266,7 +274,7 @@ class Partner(models.Model):
 
     def _check_contact_line(self, column, kind='carrier'):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if not self.env.user.has_group(USER):
             raise AccessError('Carrier checks are restricted to Connect users.')
         ctx = {'allowed_company_ids': [self.env.company.id]}

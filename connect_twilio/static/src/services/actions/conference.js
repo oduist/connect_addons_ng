@@ -42,4 +42,5 @@ class Consult extends Component {
     }
 }
 
-registry.category("fields").add("twilio_consult", { component: Consult, supportedTypes: ["boolean"] })
+Consult.supportedTypes = ["boolean"]
+registry.category("fields").add("twilio_consult", Consult)

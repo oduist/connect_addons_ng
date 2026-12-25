@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import base64
 import binascii
 import json
@@ -78,7 +79,7 @@ class Conversation(models.Model):
         return super().create(vals_list)
 
     def unlink(self):
-        self.check_access('unlink')
+        check_access(self, 'unlink')
         self.sudo()._purge()
         return super().unlink()
 
@@ -215,7 +216,7 @@ class Conversation(models.Model):
     def _require_active(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.purged or not self.agent or self.agent._history_disabled():
             raise ValidationError('Conversation history is unavailable for this agent.')
         return self.env['connect.settings']._elevenlabs_api()
@@ -272,7 +273,7 @@ class Conversation(models.Model):
 
     def action_purge(self):
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.sudo()._purge()
         return notice('Local conversation content cleared.')
 

@@ -28,8 +28,7 @@
                             <field name="sale_order"/>
                         </group>
                         <group>
-                            <button name="unlink_sale_order" type="object" string="Unlink"
-                                    invisible="not sale_order"/>
+                            <button name="unlink_sale_order" type="object" string="Unlink" attrs="{'invisible': [('sale_order', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='channels']" position="after">
-                <page name="eightx8" string="8x8" invisible="not eightx8_session_id">
+                <page name="eightx8" string="8x8" attrs="{'invisible': [('eightx8_session_id', '=', False)]}">
                     <group>
                         <field name="eightx8_session_id"/>
                         <field name="eightx8_session_status"/>

@@ -5,9 +5,8 @@
         <field name="inherit_id" ref="connect_elevenlabs.connect_elevenlabs_settings_form"/>
         <field name="arch" type="xml">
             <field name="elevenlabs_voice" position="after">
-                <button name="elevenlabs_regenerate_prompts" type="object" string="Regenerate Twilio prompts"
-                        invisible="not elevenlabs_enabled" groups="connect.group_admin"
-                        confirm="Queue changed call flow and user voicemail prompts using ElevenLabs credits?"/>
+                <button name="elevenlabs_regenerate_prompts" type="object" string="Regenerate Twilio prompts" groups="connect.group_admin"
+                        confirm="Queue changed call flow and user voicemail prompts using ElevenLabs credits?" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
             </field>
         </field>
     </record>

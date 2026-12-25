@@ -2,9 +2,9 @@
 import {registry} from "@web/core/registry"
 import {PhoneSysTray} from "@connect_infobip/components/phone/tray/tray"
 import {Phone} from "@connect_infobip/components/phone/phone/phone"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 const serviceRegistry = registry.category("services")
 const sysTrayRegistry = registry.category("systray")
 const mainComponents = registry.category("main_components")
@@ -14,7 +14,7 @@ export const phoneService = {
     dependencies: ["orm"],
     async start(env, {orm}) {
         const pathname = document.location.pathname
-        if (pathname.includes("/odoo")) {
+        if (pathname.includes("/web")) {
             const token_data = await orm.call('connect.user', 'get_infobip_client_token')
             if (token_data.token) {
                 let bus = new EventBus()

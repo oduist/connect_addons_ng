@@ -1,4 +1,5 @@
 """Telnyx TeXML controls for one answered WebRTC channel (ADR-077)."""
+from odoo.addons.connect.compat import has_access
 import logging
 import re
 from datetime import timedelta
@@ -95,14 +96,14 @@ class RecordingChannel(models.Model):
         # UUID is a private lookup key. Always check record rules before
         # reading or returning any information about a candidate.
         channel = self.sudo().search(domain, limit=2)
-        if len(channel) != 1 or not self.browse(channel.id).has_access('read'):
+        if len(channel) != 1 or not has_access(self.browse(channel.id), 'read'):
             return self.browse()
         if lock:
             channel._consult_lock()
         call = channel.call
         just_ended = (report and channel.status == 'completed' and channel.telnyx_media_closed_at
                       and channel.telnyx_media_closed_at >= fields.Datetime.now() - timedelta(minutes=2))
-        if (not call or not call.telnyx_logged or not call.with_user(user).has_access('read')
+        if (not call or not call.telnyx_logged or not has_access(call.with_user(user), 'read')
                 or (not just_ended and call.status in CALL_END_STATUSES)
                 or (channel.status != 'in-progress' and not just_ended)
                 or not channel.telnyx_capture_verified or channel.telnyx_forward_status

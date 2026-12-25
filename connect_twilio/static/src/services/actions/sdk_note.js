@@ -47,6 +47,5 @@ class VoiceNote extends Component {
     }
 }
 
-registry.category("fields").add("twilio_voice_note", {
-    component: VoiceNote, supportedTypes: ["boolean"],
-})
+VoiceNote.supportedTypes = ["boolean"]
+registry.category("fields").add("twilio_voice_note", VoiceNote)

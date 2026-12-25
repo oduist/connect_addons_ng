@@ -2,6 +2,7 @@
 <odoo>
     <data noupdate="1">
         <record id="fetch_call_prices" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Fetch Call Prices from Twilio</field>
             <field name="interval_number">5</field>
             <field name="interval_type">minutes</field>
@@ -11,6 +12,7 @@
             <field name="active">True</field>
         </record>
         <record id="twilio_message_reconcile" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Twilio message receipt reconciliation</field>
             <field name="interval_number">1</field>
             <field name="interval_type">minutes</field>
@@ -19,6 +21,7 @@
             <field name="state">code</field>
         </record>
         <record id="twilio_message_download" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Download Twilio message attachments</field>
             <field name="interval_number">1</field>
             <field name="interval_type">minutes</field>
@@ -27,6 +30,7 @@
             <field name="state">code</field>
         </record>
         <record id="twilio_voice_reconcile" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Reconcile unfinished Twilio calls</field>
             <field name="interval_number">5</field>
             <field name="interval_type">minutes</field>
@@ -35,6 +39,7 @@
             <field name="state">code</field>
         </record>
         <record id="twilio_expire_insights" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Expire Twilio Voice Insights exports</field>
             <field name="interval_number">1</field>
             <field name="interval_type">hours</field>
@@ -43,6 +48,7 @@
             <field name="state">code</field>
         </record>
         <record id="twilio_compare_stream_events" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Compare and expire Twilio stream events</field>
             <field name="interval_number">5</field>
             <field name="interval_type">minutes</field>
@@ -51,6 +57,7 @@
             <field name="state">code</field>
         </record>
         <record id="ir_cron_twilio_live_sessions" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Connect Twilio live caption cleanup</field>
             <field name="interval_number">1</field>
             <field name="interval_type">minutes</field>

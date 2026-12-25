@@ -38,7 +38,7 @@
                                 </group>
                             </group>
                             <group>
-                                <group string="AMI" invisible="asterisk_managed">
+                                <group string="AMI" attrs="{'invisible': [('asterisk_managed', '!=', False)]}">
                                     <field name="asterisk_ami_host"
                                            placeholder="127.0.0.1"/>
                                     <field name="asterisk_ami_port"/>
@@ -54,8 +54,7 @@
                                     <field name="asterisk_originate_timeout"/>
                                     <field name="asterisk_recordings_enabled"
                                            widget="boolean_toggle"/>
-                                    <field name="asterisk_record_by_default" groups="connect.group_admin"
-                                           invisible="not asterisk_managed or not asterisk_recordings_enabled"/>
+                                    <field name="asterisk_record_by_default" groups="connect.group_admin" attrs="{'invisible': ['|', ('asterisk_managed', '=', False), ('asterisk_recordings_enabled', '=', False)]}"/>
                                 </group>
                             </group>
                             <group>
@@ -73,14 +72,14 @@
                                     <field name="asterisk_phone_trace_sip"/>
                                 </group>
                                 <group string="Web Phone Features">
-                                    <field name="asterisk_attended_transfer_sequence" invisible="asterisk_managed"/>
-                                    <field name="asterisk_disconnect_call_sequence" invisible="asterisk_managed"/>
+                                    <field name="asterisk_attended_transfer_sequence" attrs="{'invisible': [('asterisk_managed', '!=', False)]}"/>
+                                    <field name="asterisk_disconnect_call_sequence" attrs="{'invisible': [('asterisk_managed', '!=', False)]}"/>
                                     <field name="asterisk_transfer_contact_search"/>
                                 </group>
                             </group>
                         </page>
-                        <page string="Oduist PBX" invisible="not asterisk_managed">
-                            <div class="alert alert-warning" role="alert" invisible="not asterisk_pbx_warning">
+                        <page string="Oduist PBX" attrs="{'invisible': [('asterisk_managed', '=', False)]}">
+                            <div class="alert alert-warning" role="alert" attrs="{'invisible': [('asterisk_pbx_warning', '=', False)]}">
                                 <field name="asterisk_pbx_warning" nolabel="1"/>
                             </div>
                             <group>

@@ -4,14 +4,14 @@
         <field name="name">connect.telnyx.whatsapp_sender.tree</field>
         <field name="model">connect.telnyx.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="number"/>
                 <field name="display_name"/>
                 <field name="status"/>
                 <field name="quality_rating"/>
                 <field name="is_default"/>
                 <field name="no_sync"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -35,8 +35,8 @@
                             <field name="status"/>
                             <field name="quality_rating"/>
                             <field name="calling_enabled"/>
-                            <field name="voice_checked" invisible="not voice_checked"/>
-                            <field name="voice_pilot" invisible="not voice_pilot and (not calling_enabled or not number_id)"/>
+                            <field name="voice_checked" attrs="{'invisible': [('voice_checked', '=', False)]}"/>
+                            <field name="voice_pilot" attrs="{'invisible': ['&amp;', ('voice_pilot', '=', False), '|', ('calling_enabled', '=', False), ('number_id', '=', False)]}"/>
                             <field name="number_id"/>
                             <field name="is_default"/>
                             <field name="no_sync"/>
@@ -46,21 +46,20 @@
                             <field name="waba_id"/>
                         </group>
                     </group>
-                    <group string="External number · WhatsApp inbound" groups="connect.group_admin"
-                           invisible="number_id and not byon_flow_id">
+                    <group string="External number · WhatsApp inbound" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('number_id', '!=', False), ('byon_flow_id', '=', False)]}">
                         <group>
                             <field name="byon_flow_id" options="{'no_create':True}"
                                    domain="[('published_version_id','!=',False)]"/>
                             <field name="byon_status" widget="badge" decoration-success="byon_status == 'active'"
                                    decoration-warning="byon_status == 'review'"/>
-                            <field name="byon_connection" invisible="not byon_connection"/>
-                            <field name="byon_checked" invisible="not byon_checked"/>
-                            <div colspan="2" class="d-flex gap-2 flex-wrap" invisible="not byon_flow_id">
+                            <field name="byon_connection" attrs="{'invisible': [('byon_connection', '=', False)]}"/>
+                            <field name="byon_checked" attrs="{'invisible': [('byon_checked', '=', False)]}"/>
+                            <div colspan="2" class="d-flex gap-2 flex-wrap" attrs="{'invisible': [('byon_flow_id', '=', False)]}">
                                 <button name="action_check_byon" string="Check and enable inbound" type="object"
-                                        class="btn-primary" invisible="not calling_enabled"
-                                        confirm="Review the existing Telnyx route and enable it here if all checks pass? An unsuccessful check pauses new calls. No carrier settings will change."/>
+                                        class="btn-primary"
+                                        confirm="Review the existing Telnyx route and enable it here if all checks pass? An unsuccessful check pauses new calls. No carrier settings will change." attrs="{'invisible': [('calling_enabled', '=', False)]}"/>
                                 <button name="action_pause_byon" string="Pause inbound" type="object"
-                                        class="btn-secondary" invisible="not byon_connection"/>
+                                        class="btn-secondary" attrs="{'invisible': [('byon_connection', '=', False)]}"/>
                             </div>
                         </group>
                         <group>
@@ -92,7 +91,7 @@
     <record id="action_telnyx_whatsapp_sender" model="ir.actions.act_window">
         <field name="name">WhatsApp Senders</field>
         <field name="res_model">connect.telnyx.whatsapp_sender</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_whatsapp_senders"

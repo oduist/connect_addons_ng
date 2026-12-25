@@ -39,33 +39,22 @@
                     <group>
                         <group string="SIP Account">
                             <field name="voicetel_sip_enabled" string="Enabled"/>
-                            <field name="voicetel_domain" string="SIP Domain"
-                                   required="voicetel_sip_enabled"/>
-                            <field name="voicetel_username" string="Username"
-                                   required="voicetel_sip_enabled"/>
+                            <field name="voicetel_domain" string="SIP Domain" attrs="{'required': [('voicetel_sip_enabled', '!=', False)]}"/>
+                            <field name="voicetel_username" string="Username" attrs="{'required': [('voicetel_sip_enabled', '!=', False)]}"/>
                             <field name="voicetel_password" password="1"
                                    string="Password"
-                                   invisible="not voicetel_sip_enabled"
-                                   help="SIP digest password. Generated when left empty; hardphones and the browser phone register with it."/>
-                            <field name="voicetel_ring_timeout" string="Ring Timeout"
-                                   invisible="not voicetel_sip_enabled"
-                                   required="voicetel_sip_enabled"/>
-                            <field name="voicetel_uri" string="SIP URI"
-                                   invisible="not voicetel_sip_enabled"/>
-                            <field name="voicetel_application" string="VoiceML App"
-                                   invisible="not voicetel_sip_enabled"/>
+                                   help="SIP digest password. Generated when left empty; hardphones and the browser phone register with it." attrs="{'invisible': [('voicetel_sip_enabled', '=', False)]}"/>
+                            <field name="voicetel_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('voicetel_sip_enabled', '=', False)], 'required': [('voicetel_sip_enabled', '!=', False)]}"/>
+                            <field name="voicetel_uri" string="SIP URI" attrs="{'invisible': [('voicetel_sip_enabled', '=', False)]}"/>
+                            <field name="voicetel_application" string="VoiceML App" attrs="{'invisible': [('voicetel_sip_enabled', '=', False)]}"/>
                         </group>
                         <group string="Browser Phone">
                             <field name="voicetel_phone_enabled" string="Enabled"
                                    help="Load the VoiceTel web phone in this user's browser. Requires the SIP account."/>
-                            <field name="voicetel_ring_volume"
-                                   invisible="not voicetel_phone_enabled"/>
-                            <field name="voicetel_mask_call_number" widget="boolean_toggle"
-                                   invisible="not voicetel_phone_enabled"/>
-                            <field name="voicetel_call_popup_is_enabled" widget="boolean_toggle"
-                                   invisible="not voicetel_phone_enabled"/>
-                            <field name="voicetel_call_popup_is_sticky" widget="boolean_toggle"
-                                   invisible="not voicetel_phone_enabled or not voicetel_call_popup_is_enabled"/>
+                            <field name="voicetel_ring_volume" attrs="{'invisible': [('voicetel_phone_enabled', '=', False)]}"/>
+                            <field name="voicetel_mask_call_number" widget="boolean_toggle" attrs="{'invisible': [('voicetel_phone_enabled', '=', False)]}"/>
+                            <field name="voicetel_call_popup_is_enabled" widget="boolean_toggle" attrs="{'invisible': [('voicetel_phone_enabled', '=', False)]}"/>
+                            <field name="voicetel_call_popup_is_sticky" widget="boolean_toggle" attrs="{'invisible': ['|', ('voicetel_phone_enabled', '=', False), ('voicetel_call_popup_is_enabled', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

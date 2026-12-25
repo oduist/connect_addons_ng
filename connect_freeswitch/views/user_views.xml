@@ -25,23 +25,21 @@
                     <group>
                         <group>
                             <field name="webrtc_enabled" widget="boolean_toggle"/>
-                            <field name="originate_ring" widget="boolean_toggle"
-                                   invisible="not webrtc_enabled"/>
-                            <field name="phone_display_mode" widget="radio"
-                                   invisible="not webrtc_enabled"/>
+                            <field name="originate_ring" widget="boolean_toggle" attrs="{'invisible': [('webrtc_enabled', '=', False)]}"/>
+                            <field name="phone_display_mode" widget="radio" attrs="{'invisible': [('webrtc_enabled', '=', False)]}"/>
                         </group>
                     </group>
                 </page>
                 <page name="endpoints" string="Endpoints">
                     <field name="freeswitch_endpoint_ids">
-                        <list editable="bottom">
+                        <tree editable="bottom">
                             <field name="name"/>
                             <field name="auth_user"/>
                             <field name="auth_password" password="True"/>
                             <field name="originate_ring"/>
                             <field name="auto_answer_header" optional="hide"/>
-                            <field name="active" column_invisible="1"/>
-                        </list>
+                            <field name="active" invisible="1"/>
+                        </tree>
                     </field>
                 </page>
             </notebook>

@@ -1,5 +1,6 @@
 """Bind Voice Insights participants to the local conference and channel."""
 
+from odoo.addons.connect.compat import check_access
 from odoo import fields, models
 from odoo.exceptions import UserError
 
@@ -44,7 +45,7 @@ class Conference(models.Model):
     def _insights_check(self):
         self.ensure_one()
         require_admin(self)
-        self.call_id.check_access('read')
+        check_access(self.call_id, 'read')
         if (not self._account_matches() or not valid_sid(self.sid, 'CF') or not self.ended_at
                 or self.root_id.call != self.call_id or self.root_id.twilio_account_sid != self.account_sid):
             raise UserError('Select an ended conference on the configured Twilio account.')

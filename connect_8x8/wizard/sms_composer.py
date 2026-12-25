@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import has_access
 from odoo import api, models, fields
 from odoo.exceptions import UserError
 
@@ -29,7 +30,7 @@ class SendSMS(models.TransientModel):
             provider = settings._get_message_provider()
         except UserError:
             return []
-        if provider != '8x8' or not self.env['connect.8x8.number'].has_access('read'):
+        if provider != '8x8' or not has_access(self.env['connect.8x8.number'], 'read'):
             return options
         sender = settings.sudo().get_param('eightx8_sms_sender')
         if sender and sender not in dict(options):

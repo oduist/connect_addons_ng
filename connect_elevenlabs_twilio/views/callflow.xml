@@ -7,16 +7,13 @@
         <field name="arch" type="xml">
             <field name="prompt_message" position="after">
                 <field name="elevenlabs_enabled" invisible="1"/>
-                <field name="prompt_message_widget" nolabel="1" colspan="2"
-                       invisible="not elevenlabs_enabled"/>
+                <field name="prompt_message_widget" nolabel="1" colspan="2" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
             </field>
             <field name="invalid_input_message" position="after">
-                <field name="invalid_input_message_widget" nolabel="1" colspan="2"
-                       invisible="not elevenlabs_enabled or not gather_input"/>
+                <field name="invalid_input_message_widget" nolabel="1" colspan="2" attrs="{'invisible': ['|', ('elevenlabs_enabled', '=', False), ('gather_input', '=', False)]}"/>
             </field>
             <field name="voicemail_prompt" position="after">
-                <field name="voicemail_prompt_widget" nolabel="1" colspan="2"
-                       invisible="not elevenlabs_enabled or not voicemail_enabled"/>
+                <field name="voicemail_prompt_widget" nolabel="1" colspan="2" attrs="{'invisible': ['|', ('elevenlabs_enabled', '=', False), ('voicemail_enabled', '=', False)]}"/>
             </field>
         </field>
     </record>

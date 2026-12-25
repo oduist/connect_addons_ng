@@ -1,5 +1,6 @@
 """Consent is account and route specific. A send never relies on contact export."""
 
+from odoo.addons.connect.compat import has_access
 import json
 from datetime import timedelta
 from unittest.mock import patch
@@ -195,7 +196,7 @@ class TestMessagingConsent(ServiceCommon):
         for user in (self.operator, self.env.ref('connect.user_connect_webhook')):
             records = pair.with_user(user)
             for operation in ('read', 'create', 'write', 'unlink'):
-                self.assertFalse(records.has_access(operation))
+                self.assertFalse(has_access(records, operation))
             for action in (records.action_opt_in, records.action_opt_out, records.action_export_consent,
                            records.action_export_contact):
                 with self.assertRaises(AccessError):

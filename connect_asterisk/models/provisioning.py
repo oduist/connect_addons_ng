@@ -1,4 +1,5 @@
 """Authenticated, administrator-approved enrollment of a single desk phone."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 import hashlib
 import json
@@ -140,7 +141,7 @@ class Provisioning(models.Model):
     def _check(self, allowed):
         self.ensure_one()
         require_admin(self.env)
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state not in allowed or (self.expires_at and self.expires_at <= fields.Datetime.now()):
             raise ValidationError('Refresh the enrollment or start a new one.')
 

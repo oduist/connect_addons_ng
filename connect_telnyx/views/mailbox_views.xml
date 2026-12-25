@@ -3,7 +3,7 @@
         <field name="name">connect.telnyx.voicemail.list</field>
         <field name="model">connect.telnyx.voicemail</field>
         <field name="arch" type="xml">
-            <list create="0" duplicate="0" decoration-bf="folder == 'inbox'">
+            <tree create="0" duplicate="0" decoration-bf="folder == 'inbox'">
                 <field name="create_date" string="Received"/>
                 <field name="caller"/>
                 <field name="mailbox_id"/>
@@ -11,10 +11,10 @@
                 <field name="folder" widget="badge" decoration-info="folder == 'inbox'"
                        decoration-success="folder == 'saved'" decoration-muted="folder == 'archive'"/>
                 <field name="player" widget="html" string="Listen"/>
-                <button name="action_save" type="object" icon="fa-bookmark" title="Save" invisible="folder == 'saved'"/>
-                <button name="action_archive_message" type="object" icon="fa-archive" title="Archive" invisible="folder == 'archive'"/>
-                <button name="action_inbox" type="object" icon="fa-inbox" title="Move to inbox" invisible="folder == 'inbox'"/>
-            </list>
+                <button name="action_save" type="object" icon="fa-bookmark" title="Save" attrs="{'invisible': [('folder', '=', 'saved')]}"/>
+                <button name="action_archive_message" type="object" icon="fa-archive" title="Archive" attrs="{'invisible': [('folder', '=', 'archive')]}"/>
+                <button name="action_inbox" type="object" icon="fa-inbox" title="Move to inbox" attrs="{'invisible': [('folder', '=', 'inbox')]}"/>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_voicemail_form" model="ir.ui.view">
@@ -23,9 +23,9 @@
         <field name="arch" type="xml">
             <form create="0" duplicate="0">
                 <header>
-                    <button name="action_save" type="object" string="Save message" class="btn-primary" invisible="folder == 'saved'"/>
-                    <button name="action_archive_message" type="object" string="Archive" invisible="folder == 'archive'"/>
-                    <button name="action_inbox" type="object" string="Move to inbox" invisible="folder == 'inbox'"/>
+                    <button name="action_save" type="object" string="Save message" class="btn-primary" attrs="{'invisible': [('folder', '=', 'saved')]}"/>
+                    <button name="action_archive_message" type="object" string="Archive" attrs="{'invisible': [('folder', '=', 'archive')]}"/>
+                    <button name="action_inbox" type="object" string="Move to inbox" attrs="{'invisible': [('folder', '=', 'inbox')]}"/>
                     <field name="folder" widget="statusbar" readonly="1"/>
                 </header>
                 <sheet>
@@ -71,7 +71,7 @@
     <record id="action_voicemails" model="ir.actions.act_window">
         <field name="name">Voicemail</field>
         <field name="res_model">connect.telnyx.voicemail</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No voicemail here</p>
             <p>Messages from your personal and shared mailboxes will appear here.</p>
@@ -81,14 +81,14 @@
         <field name="name">connect.telnyx.mailbox.list</field>
         <field name="model">connect.telnyx.mailbox</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="kind"/>
                 <field name="exten"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="inbox_count" string="Inbox"/>
                 <button name="open_messages" type="object" string="Messages" icon="fa-inbox"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_mailbox_form" model="ir.ui.view">
@@ -112,23 +112,23 @@
                         <group string="Mailbox">
                             <field name="kind" widget="radio" options="{'horizontal': True}"/>
                             <field name="company_id" groups="base.group_multi_company"/>
-                            <field name="owner_id" invisible="kind != 'personal'" required="kind == 'personal'" options="{'no_create': True}"/>
-                            <field name="member_ids" widget="many2many_tags" invisible="kind != 'shared'" required="kind == 'shared'"
-                                   options="{'no_create': True}"/>
+                            <field name="owner_id" options="{'no_create': True}" attrs="{'invisible': [('kind', '!=', 'personal')], 'required': [('kind', '=', 'personal')]}"/>
+                            <field name="member_ids" widget="many2many_tags"
+                                   options="{'no_create': True}" attrs="{'invisible': [('kind', '!=', 'shared')], 'required': [('kind', '=', 'shared')]}"/>
                             <field name="exten"/>
                             <field name="notify_email"/>
                         </group>
                         <group string="Recording">
                             <field name="sound_id" placeholder="Use spoken greeting"/>
-                            <field name="greeting" invisible="sound_id" required="not sound_id"/>
+                            <field name="greeting" attrs="{'invisible': [('sound_id', '!=', False)], 'required': [('sound_id', '=', False)]}"/>
                             <field name="max_seconds"/>
                         </group>
                         <group string="Telephone access">
                             <field name="phone_enabled"/>
                             <field name="phone_pin" password="True" placeholder="Six digits"/>
                             <button name="action_disable_phone" type="object" string="Disable telephone access"
-                                    groups="connect.group_admin" invisible="not phone_enabled"/>
-                            <div colspan="2" class="text-muted" invisible="not phone_enabled">
+                                    groups="connect.group_admin" attrs="{'invisible': [('phone_enabled', '=', False)]}"/>
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('phone_enabled', '=', False)]}">
                                 Dial *98* followed by the mailbox extension from an assigned employee's phone.
                             </div>
                         </group>
@@ -140,7 +140,7 @@
     <record id="action_mailboxes" model="ir.actions.act_window">
         <field name="name">Mailboxes</field>
         <field name="res_model">connect.telnyx.mailbox</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_voicemails" name="Voicemail" parent="menu_connect_telnyx"
               action="action_voicemails" sequence="13" groups="connect.group_user,connect.group_admin"/>

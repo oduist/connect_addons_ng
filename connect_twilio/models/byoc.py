@@ -33,6 +33,9 @@ class PolicyTarget(models.Model):
     weight = fields.Integer(readonly=True)
     enabled = fields.Boolean(readonly=True)
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'uri')
     def _compute_display_name(self):
         for rec in self:

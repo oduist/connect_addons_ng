@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access, has_access
 import ast
 import logging
 import re
-import uuid
 from types import SimpleNamespace
 
 from markupsafe import Markup
@@ -31,7 +31,7 @@ FOREIGN_RECEIPTS = ('account_sid', 'voicetel_account_sid', 'bird_message_id', 'i
 
 
 PROFILE_FIELDS = {'telnyx_sent', 'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id',
-                  'telnyx_tracker_id', 'telnyx_exclusions', 'telnyx_received_at', 'telnyx_mailing_ref'}
+                  'telnyx_tracker_id', 'telnyx_queue_ref', 'telnyx_exclusions', 'telnyx_received_at', 'telnyx_mailing_ref'}
 RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
                  'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
@@ -168,7 +168,8 @@ class ConnectMessage(models.Model):
     telnyx_exclusions = fields.Selection(
         [('check', 'Use exclusion list'), ('skip', 'Exclusion list disabled')],
         readonly=True, copy=False, groups='base.group_no_one')
-    telnyx_tracker_id = fields.Many2one('sms.tracker', readonly=True, copy=False, ondelete='set null',
+    telnyx_queue_ref = fields.Integer(readonly=True, copy=False, groups='base.group_no_one')
+    telnyx_tracker_id = fields.Many2one('mail.notification', readonly=True, copy=False, ondelete='set null',
                                         groups='base.group_no_one')
     telnyx_received_at = fields.Datetime(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_received_id = fields.Char('Inbound Telnyx ID', readonly=True, copy=False, groups='base.group_no_one')
@@ -179,7 +180,7 @@ class ConnectMessage(models.Model):
         _sql_constraints = [('telnyx_inbound_unique', 'UNIQUE(telnyx_received_id)', REPEAT)]
 
     def copy_data(self, default=None):
-        self.check_access('read')
+        check_access(self, 'read')
         if any(row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
             raise UserError('Queue receipts cannot be duplicated. Open the original message or campaign.')
         if any(row.telnyx_service_call_id or row.telnyx_operator_request or row.telnyx_whatsapp_request
@@ -201,7 +202,7 @@ class ConnectMessage(models.Model):
                                 or any(row.telnyx_masked or row.telnyx_pooled for row in self)):
             raise AccessError('Telnyx profile receipts are read-only.')
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
-            self.check_access('write')
+            check_access(self, 'write')
             webhook = self.env.ref('connect.user_connect_webhook')
             if any(row.telnyx_sent or row.telnyx_received_id or row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
@@ -218,10 +219,10 @@ class ConnectMessage(models.Model):
                 or type(record_id) is not int or record_id <= 0):
             raise AccessError('Select an accessible document for this message.')
         document = self.env[model].browse(record_id).exists()
-        if not document or not document.has_access('read'):
+        if not document or not has_access(document, 'read'):
             raise AccessError('Select an accessible document for this message.')
         if require_write or (post and hasattr(document, 'message_post')):
-            document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
+            check_access(document, 'write' if require_write else getattr(document, '_mail_post_access', 'write'))
         return document
 
     @api.depends('status', 'message_type')
@@ -440,11 +441,10 @@ class ConnectMessage(models.Model):
         notification = self.env['mail.notification'].with_context({}).sudo().create({
             'author_id': chatter.author_id.id, 'mail_message_id': chatter.id,
             'res_partner_id': self.partner.id, 'sms_number': self.to_number,
-            'sms_tracker_ids': [fields.Command.create({'sms_uuid': uuid.uuid4().hex})],
             'notification_type': self.message_type, 'is_read': True,
-            'notification_status': 'sent' if self.status in ('delivered', 'read') else 'pending',
+            'notification_status': 'sent' if self.status in ('delivered', 'read') else 'ready',
         })
-        self.telnyx_tracker_id = notification.sms_tracker_ids
+        self.telnyx_tracker_id = notification
 
     @api.model
     def _pending_delivery_target(self, sid):
@@ -455,23 +455,21 @@ class ConnectMessage(models.Model):
     def _mark_campaign_failed(self):
         # Native Retry selects error rows by mailing_id and drops their traces.
         # If vacuum already ran, restore only an unsendable failure marker.
-        tracker = self.telnyx_tracker_id
-        if 'mailing_trace_id' not in tracker._fields or not tracker.mailing_trace_id:
+        if not self.telnyx_queue_ref or not self.telnyx_mailing_ref or 'mailing.trace' not in self.env:
             return
-        trace = tracker.mailing_trace_id
-        mailing = trace.mass_mailing_id
-        if not mailing or mailing.id != self._telnyx_mailing():
+        trace = self.env['mailing.trace'].sudo().search([
+            ('sms_sms_id_int', '=', self.telnyx_queue_ref),
+            ('mass_mailing_id', '=', self.telnyx_mailing_ref)], limit=1)
+        if not trace:
             return
-        queue = self.env['sms.sms'].sudo()
-        row = queue.search([('uuid', '=', tracker.sms_uuid), ('mailing_id', '=', mailing.id)], limit=1)
-        failure = {'state': 'error', 'failure_type': 'sms_server', 'to_delete': False,
-                   'telnyx_route': {'excluded': True}}
-        if row:
-            row.write(failure)
+        trace.set_failed(failure_type='sms_server')
+        failure = {'state': 'error', 'failure_type': 'sms_server', 'telnyx_route': {'excluded': True}}
+        if trace.sms_sms_id:
+            trace.sms_sms_id.write(failure)
         else:
-            row = queue.with_context({}).create(dict(failure, uuid=tracker.sms_uuid,
-                                                     mailing_id=mailing.id, number=trace.sms_number))
-            trace.sms_id_int = row.id
+            row = self.env['sms.sms'].sudo().with_context({}).create(dict(
+                failure, mailing_id=self.telnyx_mailing_ref, number=trace.sms_number))
+            trace.write({'sms_sms_id': row.id, 'sms_sms_id_int': row.id})
 
     @api.model
     def _telnyx_receive(self, event):
@@ -657,7 +655,7 @@ class ConnectMessage(models.Model):
                 if len(message) != 1 or message.telnyx_received_id:
                     return ''
                 if message.message_type in ('sms', 'mms'):
-                    if ((message.telnyx_pooled or message.telnyx_mms_state or message.telnyx_tracker_id)
+                    if ((message.telnyx_pooled or message.telnyx_mms_state or message.telnyx_tracker_id or message.telnyx_queue_ref)
                             and not self.env['connect.call']._telnyx_signed_event()):
                         return ''
                     updates = message._text_delivery(event_type, payload, status)
@@ -680,18 +678,19 @@ class ConnectMessage(models.Model):
                     )
                 previous = message.status
                 message.write(updates)
-                # Odoo retains the tracker after garbage-collecting the SMS queue row.
-                if message.telnyx_tracker_id and previous != message.status:
-                    if message.status in ('delivered', 'read'):
-                        message.telnyx_tracker_id._action_update_from_sms_state('sent')
-                    elif message.status == 'failed':
-                        # Only an authenticated delivery failure releases the campaign
-                        # retry. A timeout with unknown acceptance must stay reserved.
+                if previous != message.status and message.status in ('delivered', 'read', 'failed'):
+                    failed = message.status == 'failed'
+                    if failed and message.telnyx_queue_ref:
                         self.env['connect.telnyx.sms.dispatch'].sudo().search([
-                            ('sms_uuid', '=', message.telnyx_tracker_id.sms_uuid),
+                            ('sms_uuid', '=', 'sms:%s' % message.telnyx_queue_ref),
                             ('mailing_ref', '!=', False)]).write({'intent_key': False})
                         message._mark_campaign_failed()
-                        message.telnyx_tracker_id._action_update_from_sms_state('error', failure_type='sms_server')
+                    if message.telnyx_tracker_id:
+                        message.telnyx_tracker_id.write({
+                            'notification_status': 'exception' if failed else 'sent',
+                            'failure_type': 'sms_server' if failed else False,
+                        })
+                        message.telnyx_tracker_id.mail_message_id._notify_message_notification_update()
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.
@@ -741,7 +740,7 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.check_access('create')
+        check_access(self, 'create')
         sender_user = self.env.user
         profile = self.env['connect.telnyx.sms.profile']._current()
         pooled = kwargs.get('telnyx_pool') is True
@@ -786,7 +785,7 @@ class ConnectMessage(models.Model):
             route = self.env.context['telnyx_exclusions']
             message_data['telnyx_exclusions'] = 'check' if route.get('use_exclusion_list', True) else 'skip'
             message_data['telnyx_mailing_ref'] = self.env.context.get('telnyx_mailing')
-            message_data['telnyx_tracker_id'] = self.env.context.get('telnyx_tracker_id')
+            message_data['telnyx_queue_ref'] = self.env.context.get('telnyx_queue_ref')
         elif isinstance(self.env.context.get('telnyx_retry'), models.BaseModel):
             message_data['telnyx_exclusions'] = self.env.context['telnyx_retry']._retry_exclusions()
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
@@ -818,14 +817,13 @@ class ConnectMessage(models.Model):
                         'mail_message_id': chatter.id,
                         'res_partner_id': partner.id,
                         'sms_number': recipient,
-                        'sms_tracker_ids': [fields.Command.create({'sms_uuid': uuid.uuid4().hex})],
                         'notification_type': message.message_type,
                         'is_read': True,
-                        'notification_status': 'sent' if message.status == 'delivered' else 'pending',
+                        'notification_status': 'sent' if message.status == 'delivered' else 'ready',
                     }
                 ]
                 notification = self.env['mail.notification'].with_context({}).sudo().create(mail_notification_values)
-                message.telnyx_tracker_id = notification.sms_tracker_ids
+                message.telnyx_tracker_id = notification
                 self.env['connect.settings'].connect_reload_view(
                     res_model
                 )
@@ -845,7 +843,7 @@ class ConnectMessage(models.Model):
 
     @api.private
     def telnyx_client_send(self, recipient, sender, body):
-        self.check_access('create')
+        check_access(self, 'create')
         profile = self._check_sms_route(recipient, sender)
         private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
@@ -882,12 +880,7 @@ class ConnectMessage(models.Model):
     def _telnyx_mailing(self):
         self.ensure_one()
         receipt = self.sudo()
-        if receipt.telnyx_mailing_ref:
-            return receipt.telnyx_mailing_ref
-        tracker = receipt.telnyx_tracker_id
-        if tracker and 'mailing_trace_id' in tracker._fields:
-            return tracker.mailing_trace_id.mass_mailing_id.id
-        return False
+        return receipt.telnyx_mailing_ref or False
 
     def _retry_exclusions(self):
         self.ensure_one()
@@ -918,7 +911,7 @@ class ConnectMessage(models.Model):
                     raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
-        self.check_access('read')
+        check_access(self, 'read')
         campaigns = {rec._telnyx_mailing() for rec in self}
         if any(campaigns):
             if len(campaigns) != 1 or 'mailing.mailing' not in self.env:
@@ -926,7 +919,7 @@ class ConnectMessage(models.Model):
             mailing = self.env['mailing.mailing'].browse(campaigns.pop()).exists()
             if not mailing:
                 raise ValidationError('The original SMS campaign is no longer available.')
-            mailing.check_access('read')
+            check_access(mailing, 'read')
             return mailing.get_formview_action()
         if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):
             self._check_retry_provider(False)

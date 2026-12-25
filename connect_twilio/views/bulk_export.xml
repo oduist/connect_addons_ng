@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.bulk.export.list</field>
         <field name="model">connect.twilio.bulk.export</field>
         <field name="arch" type="xml">
-            <list string="Log exports" duplicate="0">
+            <tree string="Log exports" duplicate="0">
                 <field name="name"/>
                 <field name="resource"/>
                 <field name="start"/>
@@ -14,7 +14,7 @@
                 <field name="summary"/>
                 <field name="daily" optional="hide"/>
                 <field name="files_checked"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="bulk_export_form" model="ir.ui.view">
@@ -25,45 +25,43 @@
                 <header>
                     <button name="action_status" type="object" string="Read status"/>
                     <button name="action_files" type="object" string="Refresh available days"/>
-                    <button name="action_review" type="object" string="Review change" class="btn-primary"
-                            invisible="uncertain or (operation == 'submit' and state != 'draft') or (operation == 'cancel' and state != 'active')"/>
+                    <button name="action_review" type="object" string="Review change" class="btn-primary" attrs="{'invisible': ['|', '|', ('uncertain', '!=', False), '&amp;', ('operation', '=', 'submit'), ('state', '!=', 'draft'), '&amp;', ('operation', '=', 'cancel'), ('state', '!=', 'active')]}"/>
                     <button name="action_apply" type="object" string="Apply to Twilio" class="btn-primary"
-                            invisible="not changes or not review_revision or uncertain"
                             context="{'twilio_review_revision':review_revision}"
-                            confirm="Apply this reviewed account-wide change? Twilio may notify owners and administrators."/>
+                            confirm="Apply this reviewed account-wide change? Twilio may notify owners and administrators." attrs="{'invisible': ['|', '|', ('changes', '=', False), ('review_revision', '=', False), ('uncertain', '!=', False)]}"/>
                 </header>
                 <sheet>
                     <field name="review_revision" invisible="1"/>
                     <field name="changes" invisible="1"/>
                     <field name="downloads" invisible="1"/>
-                    <div class="alert alert-warning" role="alert" invisible="not uncertain">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('uncertain', '=', False)]}">
                         The result is unknown. Read status to check the original request before any other change.
                     </div>
-                    <div class="alert alert-info" role="alert" invisible="changes or uncertain">
+                    <div class="alert alert-info" role="alert" attrs="{'invisible': ['|', ('changes', '!=', False), ('uncertain', '!=', False)]}">
                         Changes are disabled. You can check availability and review a request without starting an export.
                     </div>
                     <group>
                         <group string="Account scope">
                             <field name="name"/>
-                            <field name="resource" readonly="state != 'draft' or uncertain"/>
-                            <field name="operation" readonly="uncertain"/>
-                            <field name="start" readonly="state != 'draft'" invisible="operation in ('enable','disable')"/>
-                            <field name="end" readonly="state != 'draft'" invisible="operation in ('enable','disable')"/>
+                            <field name="resource" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('uncertain', '!=', False)]}"/>
+                            <field name="operation" attrs="{'readonly': [('uncertain', '!=', False)]}"/>
+                            <field name="start" attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('operation', 'in', ['enable', 'disable'])]}"/>
+                            <field name="end" attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('operation', 'in', ['enable', 'disable'])]}"/>
                             <field name="account_sid"/>
                         </group>
                         <group string="Provider status">
-                            <field name="state" widget="badge" invisible="operation in ('enable','disable')"/>
-                            <field name="summary" invisible="not summary"/>
-                            <field name="position" invisible="not position"/>
-                            <field name="estimate" invisible="not estimate"/>
-                            <field name="checked" invisible="not checked"/>
-                            <field name="daily" invisible="not daily"/>
-                            <field name="external" invisible="not external"/>
-                            <field name="uncertain" invisible="not uncertain"/>
-                            <field name="result" invisible="not result"/>
+                            <field name="state" widget="badge" attrs="{'invisible': [('operation', 'in', ['enable', 'disable'])]}"/>
+                            <field name="summary" attrs="{'invisible': [('summary', '=', False)]}"/>
+                            <field name="position" attrs="{'invisible': [('position', '=', False)]}"/>
+                            <field name="estimate" attrs="{'invisible': [('estimate', '=', False)]}"/>
+                            <field name="checked" attrs="{'invisible': [('checked', '=', False)]}"/>
+                            <field name="daily" attrs="{'invisible': [('daily', '=', False)]}"/>
+                            <field name="external" attrs="{'invisible': [('external', '=', False)]}"/>
+                            <field name="uncertain" attrs="{'invisible': [('uncertain', '=', False)]}"/>
+                            <field name="result" attrs="{'invisible': [('result', '=', False)]}"/>
                         </group>
                     </group>
-                    <group string="Proposed change" invisible="not review_revision">
+                    <group string="Proposed change" attrs="{'invisible': [('review_revision', '=', False)]}">
                         <field name="review_preview" nolabel="1" colspan="2"/>
                         <field name="review_checked" string="Checked"/>
                     </group>
@@ -73,25 +71,25 @@
                                 Each file covers the full account for one UTC day and may contain private messages or phone numbers.
                                 Twilio removes generated files after seven days.
                             </p>
-                            <div class="alert alert-info" role="alert" invisible="downloads">
+                            <div class="alert alert-info" role="alert" attrs="{'invisible': [('downloads', '!=', False)]}">
                                 Account-wide file access is disabled in Twilio settings.
                             </div>
                             <group>
                                 <group>
-                                    <field name="files_checked" invisible="not files_checked"/>
-                                    <field name="available" invisible="not files_checked"/>
+                                    <field name="files_checked" attrs="{'invisible': [('files_checked', '=', False)]}"/>
+                                    <field name="available" attrs="{'invisible': [('files_checked', '=', False)]}"/>
                                 </group>
                                 <group>
                                     <field name="file_day"/>
-                                    <div colspan="2" class="d-flex gap-2 flex-wrap" invisible="not downloads or not file_day">
+                                    <div colspan="2" class="d-flex gap-2 flex-wrap" attrs="{'invisible': ['|', ('downloads', '=', False), ('file_day', '=', False)]}">
                                         <button name="action_compare" type="object" string="Compare with ledger"
-                                                class="btn-secondary" invisible="resource not in ('Calls','Messages')"/>
+                                                class="btn-secondary" attrs="{'invisible': [('resource', 'not in', ['Calls', 'Messages'])]}"/>
                                         <button name="action_download" type="object" string="Download JSON.gz"
                                                 class="btn-primary" confirm="Download all records for this account, resource and date? Store the file securely."/>
                                     </div>
                                 </group>
                             </group>
-                            <group string="Status comparison" invisible="not comparison">
+                            <group string="Status comparison" attrs="{'invisible': [('comparison', '=', False)]}">
                                 <field name="comparison" nolabel="1" colspan="2"/>
                                 <field name="compared"/>
                             </group>
@@ -112,7 +110,7 @@
     <record id="bulk_export_action" model="ir.actions.act_window">
         <field name="name">Log exports</field>
         <field name="res_model">connect.twilio.bulk.export</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_bulk_export" name="Log exports" parent="menu_connect_twilio"
               action="bulk_export_action" sequence="67" groups="connect.group_admin"/>

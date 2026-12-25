@@ -185,7 +185,7 @@ class EventStream(models.Model):
         require_admin(self, 'read')
         self.ensure_one()
         return {'type': 'ir.actions.act_window', 'name': 'Stream events', 'res_model': EVENT,
-                'view_mode': 'list,form', 'domain': [('stream_id', '=', self.id)]}
+                'view_mode': 'tree,form', 'domain': [('stream_id', '=', self.id)]}
 
     def _receive(self, body):
         if (not self or not self.enabled or not self.sink_sid or region(self.env) != 'us1'

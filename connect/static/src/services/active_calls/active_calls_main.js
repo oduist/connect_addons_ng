@@ -3,11 +3,12 @@ import {registry} from "@web/core/registry"
 import {ConnectActiveCallsTray} from "./active_calls_tray"
 import {ConnectActiveCallsPopup} from "./active_calls_popup"
 import {EventBus} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
 
 export const ConnectActiveCallsService = {
-    async start(env, {}) {
+    dependencies: ["user"],
+    async start(env, {user}) {
         // Shared active-calls systray widget. It lives in the core connect
         // module (which owns the connect.call ledger it reads) so that a single
         // icon is shown regardless of how many telephony providers are

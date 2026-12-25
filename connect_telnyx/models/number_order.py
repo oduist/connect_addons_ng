@@ -1,4 +1,5 @@
 """Administrator-only DID quotes, submission and reconciliation."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 from decimal import Decimal
 import logging
@@ -260,7 +261,7 @@ class NumberOrder(models.Model):
     def _lock(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_number_order WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset()

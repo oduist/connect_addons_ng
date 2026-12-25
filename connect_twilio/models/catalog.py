@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import SQL
+from psycopg2 import sql
 
 from .content_types import initial_values
 from .message_content_template import approval_values, utc
@@ -28,7 +28,8 @@ def check_review(settings, prefix):
     settings.ensure_one()
     # Serialize confirmation before contacting Twilio. A second request
     # either retries on a new snapshot or sees the already-consumed review.
-    settings.env.cr.execute(SQL('SELECT id FROM %s WHERE id = %s FOR UPDATE', SQL.identifier(settings._table), settings.id))
+    settings.env.cr.execute(
+            sql.SQL('SELECT id FROM {} WHERE id = %s FOR UPDATE').format(sql.Identifier(settings._table)), (settings.id,))
     if not settings.env.cr.fetchone():
         raise UserError('Reopen the record to review the change.')
     checked = settings[prefix + '_checked']

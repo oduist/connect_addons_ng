@@ -69,16 +69,19 @@ test("staff without a Connect account see no reply commands on linked messages",
     }
 })
 
-test("SMS inheritance preserves the three native body positions when another provider changes visibility", () => {
+test("SMS inheritance preserves the two native body positions when another provider changes visibility", () => {
     const arch = readFileSync(new URL("../wizard/sms_composer_views.xml", import.meta.url), "utf8")
-    // Twilio addresses the first three bodies by position and extends their
+    // Twilio addresses the two native widgets by position and extends their
     // invisible expressions. Both installation orders must remain possible.
     const patches = Array.from(arch.matchAll(/<xpath expr="([^"]+)" position="([^"]+)">([\s\S]*?)<\/xpath>/g))
-    const target = "(//field[@name='body'][@widget='sms_widget'])[3]"
-    const hide = patches.find(([, path, position]) => path === target && position === "attributes")
-    assert.match(hide?.[3] || "", /name="invisible" add="telnyx_uploads" separator=" or "/)
+    const target = "(//field[@name='body'][@widget='sms_widget'])[2]"
+    const hide = patches.find(([, path, position]) => path === target && position === "replace")
+    assert.match(hide?.[3] || "", /attrs=.*'telnyx_uploads', '!=', False.*>\$0</)
     const editors = patches.filter(([, , , content]) => content.includes('<field name="body"'))
-    assert.deepEqual(editors.map(([, path, position]) => [path, position]), [[target, "after"]])
+    // The editor must be outside the wrappers that hide the native SMS widgets.
+    assert.deepEqual(editors.map(([, path, position]) => [path, position]), [
+        ["//field[@name='mass_keep_log']", "before"],
+    ])
 })
 
 test("internal comments and unlinked SMS have no Telnyx reply commands", () => {
@@ -90,7 +93,7 @@ test("internal comments and unlinked SMS have no Telnyx reply commands", () => {
     }
 })
 
-test("Odoo 19 message actions open replies on the source thread even in the inbox", async () => {
+test("Odoo 16 message actions open replies on the source thread even in the inbox", async () => {
     for (const channel of ["sms", "whatsapp", "rcs"]) {
         let opened
         const services = {

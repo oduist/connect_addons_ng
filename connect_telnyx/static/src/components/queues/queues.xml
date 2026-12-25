@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.MyQueues">
+    <t owl="1" t-name="connect_telnyx.MyQueues">
         <main class="o_action o_telnyx_queues overflow-auto">
             <div class="mx-auto p-3 p-md-4">
                 <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">

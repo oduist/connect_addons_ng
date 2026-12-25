@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {subscribe, unsubscribe} from "@connect/services/active_calls/bus"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines} from "./lines"
@@ -24,11 +25,11 @@ import {Contacts} from "@connect_telnyx/components/phone/contacts/contacts"
 import {setFocus} from "@connect_telnyx/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount, useExternalListener} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 import {session as odooSession} from "@web/session"
 import {_t} from "@web/core/l10n/translation"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 // TelnyxRTC error codes, see the error catalog in lib/telnyx-webrtc.js.
 // After these the SDK reconnects by itself (autoReconnect is on by
@@ -212,11 +213,11 @@ export class Phone extends Component {
         const refreshAssistance = () => {
             for (const line of this.lines.lines.values()) checkSupervision(this, line)
         }
-        onMounted(() => notices.subscribe("connect_telnyx.supervision", refreshAssistance))
+        onMounted(() => subscribe(notices, "connect_telnyx.supervision", refreshAssistance))
         useExternalListener(document, "visibilitychange", () => {
             if (!document.hidden) refreshAssistance()
         })
-        onWillUnmount(() => notices.unsubscribe("connect_telnyx.supervision", refreshAssistance))
+        onWillUnmount(() => unsubscribe(notices, "connect_telnyx.supervision", refreshAssistance))
 
         this.notify = (message, {title = 'Connect', sticky = null, type = 'info'}) => {
             if (sticky === null) {

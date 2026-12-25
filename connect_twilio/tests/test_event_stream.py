@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 import json
 from unittest.mock import patch
@@ -181,7 +182,7 @@ class TestEventStreams(TwilioTestCommon):
             for model in (STREAM, EVENT):
                 for right in ('read', 'write', 'create', 'unlink'):
                     with self.assertRaises(AccessError):
-                        self.env[model].with_user(user).check_access(right)
+                        check_access(self.env[model].with_user(user), right)
             for name in ('action_read', 'action_events', 'action_schemas', 'action_review', 'action_apply'):
                 with self.assertRaises(AccessError):
                     getattr(self.rec.with_user(user), name)()

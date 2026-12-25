@@ -2,11 +2,10 @@
 
 import { ConnectBrand } from "@connect/components/brand/brand";
 import { registry } from "@web/core/registry";
-import { rpc } from "@web/core/network/rpc";
-import { user } from "@web/core/user";
+import { useService } from "@web/core/utils/hooks";
+import {session as connectSession} from "@web/session"
 import { session } from "@web/session";
 import { browser } from "@web/core/browser/browser";
-import { router } from "@web/core/browser/router";
 import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
 import { currentPage, installedElements } from "./catalog";
@@ -19,11 +18,14 @@ export class BookApp extends Component {
     static props = { "*": true };
 
     setup() {
+        const rpc = useService("rpc");
+        const user = useService("user");
+        this.router = useService("router");
         this.state = useState({
             activeId: null, search: "", browsing: false, section: "",
         });
         this.contentRef = useRef("content");
-        this.storageKey = `connect.book.${session.db}.${user.userId}`;
+        this.storageKey = `connect.book.${session.db}.${connectSession.uid}`;
         onWillStart(async () => {
             const [book, admin] = await Promise.all([
                 rpc("/connect_book/book"),
@@ -40,10 +42,10 @@ export class BookApp extends Component {
             }
             this.catalog = installedElements(this.modules);
             this.saved = this.pages.get(currentPage(browser.localStorage.getItem(this.storageKey)));
-            const initialPage = currentPage(router.current.book_page);
+            const initialPage = currentPage(this.router.current.hash.book_page);
             if (this.pages.has(initialPage)) {
                 this.state.activeId = initialPage;
-                this.heading = router.current.book_section;
+                this.heading = this.router.current.hash.book_section;
             }
         });
         useEffect(() => this.moveToTarget(), () => [this.state.activeId]);
@@ -84,7 +86,7 @@ export class BookApp extends Component {
         this.state.activeId = null;
         this.state.search = "";
         this.state.browsing = false;
-        router.replaceState({book_page: undefined, book_section: undefined});
+        this.router.replaceState({book_page: undefined, book_section: undefined});
     }
 
     openGuide(id) {
@@ -111,7 +113,7 @@ export class BookApp extends Component {
         this.state.browsing = false;
         this.state.activeId = id;
         browser.localStorage.setItem(this.storageKey, id);
-        router.replaceState({book_page: id, book_section: heading || undefined});
+        this.router.replaceState({book_page: id, book_section: heading || undefined});
         if (same) {
             this.moveToTarget();
         }

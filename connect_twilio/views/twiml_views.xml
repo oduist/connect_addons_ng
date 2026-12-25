@@ -4,7 +4,7 @@
     <record id="twiml_action" model="ir.actions.act_window">
         <field name="name">TwiML</field>
         <field name="res_model">connect.twilio.twiml</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_twiml"
@@ -17,14 +17,14 @@
         <field name="name">connect.twiml.tree</field>
         <field name="model">connect.twilio.twiml</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten"/>
                 <field name="description"/>
                 <field name="code_type"/>
                 <field name="twilio_linked" optional="show"/>
                 <field name="sid" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -34,13 +34,11 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"
-                            invisible="twilio_linked" groups="connect.group_admin"/>
-                    <button name="action_twilio_compare" type="object" string="Compare with Twilio"
-                            invisible="not sid" groups="connect.group_admin"/>
+                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary" groups="connect.group_admin" attrs="{'invisible': [('twilio_linked', '!=', False)]}"/>
+                    <button name="action_twilio_compare" type="object" string="Compare with Twilio" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
                     <button name="action_twilio_publish" type="object" string="Publish to Twilio"
-                            groups="connect.group_admin" invisible="not id or (sid and not twilio_app_preview)"
-                            confirm="Apply these routes to Twilio? Existing applications will become managed here."/>
+                            groups="connect.group_admin"
+                            confirm="Apply these routes to Twilio? Existing applications will become managed here." attrs="{'invisible': ['|', ('id', '=', False), '&amp;', ('sid', '!=', False), ('twilio_app_preview', '=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -56,34 +54,26 @@
                         </group>
                         <group>
                             <field name="exten_number"/>
-                            <field name="sid" invisible="not sid"/>
-                            <field name="twilio_linked" invisible="not twilio_linked"/>
-                            <field name="twilio_app_region" invisible="not sid"/>
+                            <field name="sid" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="twilio_linked" attrs="{'invisible': [('twilio_linked', '=', False)]}"/>
+                            <field name="twilio_app_region" attrs="{'invisible': [('sid', '=', False)]}"/>
                         </group>
                     </group>
                     <group>
-                        <field name="twipy" widget="ace" options="{'mode': 'python'}"
-                               invisible="code_type != 'twipy'"
-                               required="code_type == 'twipy'"/>
-                        <field name="model"
-                               invisible="code_type != 'model_method'"
-                               required="code_type == 'model_method'"/>
-                        <field name="method"
-                               invisible="code_type != 'model_method'"
-                               required="code_type == 'model_method'"/>
-                        <field name="twiml" widget="ace"
-                               invisible="code_type != 'twiml'" readonly="code_type in ['twipy','python']"
-                               required="code_type == 'twiml'"/>
+                        <field name="twipy" widget="ace" options="{'mode': 'python'}" attrs="{'invisible': [('code_type', '!=', 'twipy')], 'required': [('code_type', '=', 'twipy')]}"/>
+                        <field name="model" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="method" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="twiml" widget="ace" attrs="{'invisible': [('code_type', '!=', 'twiml')], 'readonly': [('code_type', 'in', ['twipy', 'python'])], 'required': [('code_type', '=', 'twiml')]}"/>
                     </group>
                     <separator string="Publication" groups="connect.group_admin"/>
-                    <div class="alert alert-info" role="status" groups="connect.group_admin" invisible="not twilio_linked">
+                    <div class="alert alert-info" role="status" groups="connect.group_admin" attrs="{'invisible': [('twilio_linked', '=', False)]}">
                         Automatic sync skips this app. Prepare your local route and compare before publishing.
                     </div>
                     <group groups="connect.group_admin">
-                        <group string="Connect callbacks" invisible="not id">
+                        <group string="Connect callbacks" attrs="{'invisible': [('id', '=', False)]}">
                             <field name="voice_url" widget="url" readonly="1"/>
                             <field name="voice_status_url" widget="url" readonly="1"/>
-                            <field name="voice_fallback_url" widget="url" readonly="1" invisible="not voice_fallback_url"/>
+                            <field name="voice_fallback_url" widget="url" readonly="1" attrs="{'invisible': [('voice_fallback_url', '=', False)]}"/>
                         </group>
                         <group string="Optional changes">
                             <field name="twilio_manage_sms"/>
@@ -91,16 +81,16 @@
                             <field name="twilio_public_connect"/>
                         </group>
                     </group>
-                    <group groups="connect.group_admin" invisible="not twilio_app_preview">
+                    <group groups="connect.group_admin" attrs="{'invisible': [('twilio_app_preview', '=', False)]}">
                         <field name="twilio_app_checked"/>
                         <field name="twilio_app_preview"/>
                     </group>
-                    <div class="d-flex gap-2" groups="connect.group_admin" invisible="not sid">
+                    <div class="d-flex gap-2" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}">
                         <button name="action_twilio_detach" type="object" string="Detach SID"
                                 class="btn-secondary" confirm="Clear the local binding and keep the Twilio application?"/>
                         <button name="action_twilio_delete_application" type="object" string="Delete from Twilio"
-                                class="btn-outline-danger" invisible="twilio_linked or not twilio_app_preview"
-                                confirm="Permanently delete this application on Twilio? Check external clients first."/>
+                                class="btn-outline-danger"
+                                confirm="Permanently delete this application on Twilio? Check external clients first." attrs="{'invisible': ['|', ('twilio_linked', '!=', False), ('twilio_app_preview', '=', False)]}"/>
                     </div>
                 </sheet>
             </form>

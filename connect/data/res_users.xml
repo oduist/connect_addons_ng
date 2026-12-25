@@ -12,6 +12,6 @@
     </record>
     <!-- Assign webhook user to webhook group (groups_id removed in Odoo 19) -->
     <record id="group_webhook" model="res.groups">
-        <field name="user_ids" eval="[(4, ref('user_connect_webhook'))]"/>
+        <field name="users" eval="[(4, ref('user_connect_webhook'))]"/>
     </record>
 </odoo>

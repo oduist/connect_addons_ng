@@ -18,8 +18,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <page name="channels" position="after">
-                <page name="elevenlabs" string="Agent"
-                      invisible="not elevenlabs_transcript and not elevenlabs_summary and not elevenlabs_conversations">
+                <page name="elevenlabs" string="Agent" attrs="{'invisible': ['&amp;', '&amp;', ('elevenlabs_transcript', '=', False), ('elevenlabs_summary', '=', False), ('elevenlabs_conversations', '=', False)]}">
                     <group>
                         <group>
                             <field name="elevenlabs_recording_widget" nolabel="1"/>
@@ -29,19 +28,19 @@
                         </group>
                     </group>
                     <field name="elevenlabs_conversations" readonly="1" nolabel="1">
-                        <list create="0" delete="0">
+                        <tree create="0" delete="0">
                             <field name="started_at"/>
                             <field name="uid"/>
                             <field name="status"/>
                             <field name="result"/>
                             <field name="cost"/>
                             <field name="has_audio"/>
-                        </list>
+                        </tree>
                     </field>
-                    <group string="Agent Summary" invisible="not elevenlabs_summary">
+                    <group string="Agent Summary" attrs="{'invisible': [('elevenlabs_summary', '=', False)]}">
                         <field name="elevenlabs_summary" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Transcript" invisible="not elevenlabs_transcript">
+                    <group string="Transcript" attrs="{'invisible': [('elevenlabs_transcript', '=', False)]}">
                         <field name="elevenlabs_transcript" nolabel="1" colspan="2"/>
                     </group>
                 </page>

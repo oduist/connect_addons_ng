@@ -27,15 +27,14 @@
                 <field name="s3_recordings_enabled"/>
 
                 <separator string="1. Choose a bucket prefix (the IAM policy below is scoped to it)"
-                           colspan="2" invisible="not s3_recordings_enabled"/>
-                <field name="aws_s3_bucket_prefix" invisible="not s3_recordings_enabled"/>
+                           colspan="2" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_s3_bucket_prefix" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
 
                 <separator string="2. Create an AWS IAM user with this least-privilege policy"
-                           colspan="2" invisible="not s3_recordings_enabled"/>
+                           colspan="2" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
                 <field name="aws_iam_policy" nolabel="1" colspan="2" widget="ace"
-                       options="{'mode': 'javascript'}" readonly="1"
-                       invisible="not s3_recordings_enabled"/>
-                <div colspan="2" class="text-muted" invisible="not s3_recordings_enabled">
+                       options="{'mode': 'javascript'}" readonly="1" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <div colspan="2" class="text-muted" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}">
                   <small>
                     <ol>
                       <li>AWS Console → <strong>IAM → Users → Create user</strong> (e.g. <code>connect-s3</code>).</li>
@@ -49,40 +48,35 @@
                 </div>
 
                 <separator string="3. Paste the IAM user's access key"
-                           colspan="2" invisible="not s3_recordings_enabled"/>
-                <field name="aws_access_key_id" invisible="not s3_recordings_enabled"/>
+                           colspan="2" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_access_key_id" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
                 <field name="display_aws_secret_access_key" string="AWS Secret Access Key"
-                       password="1" invisible="not s3_recordings_enabled"/>
-                <field name="aws_region" invisible="not s3_recordings_enabled"/>
-                <field name="aws_s3_bucket" placeholder="recordings-acme"
-                       invisible="not s3_recordings_enabled"/>
-                <field name="aws_s3_bucket_name" readonly="1" invisible="not s3_recordings_enabled"/>
-                <field name="aws_s3_prefix" invisible="not s3_recordings_enabled"/>
-                <field name="s3_retention_days" invisible="not s3_recordings_enabled"/>
+                       password="1" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_region" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_s3_bucket" placeholder="recordings-acme" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_s3_bucket_name" readonly="1" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="aws_s3_prefix" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="s3_retention_days" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
 
-                <separator string="4. Provision" colspan="2" invisible="not s3_recordings_enabled"/>
+                <separator string="4. Provision" colspan="2" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
                 <button colspan="2" name="action_provision_s3_bucket" type="object"
-                        string="CREATE / CONFIGURE S3 BUCKET" class="btn btn-primary"
-                        invisible="not s3_recordings_enabled"/>
+                        string="CREATE / CONFIGURE S3 BUCKET" class="btn btn-primary" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
               </group>
 
-              <group string="5. Set up the Twilio credential" name="s3_instructions"
-                     invisible="not s3_recordings_enabled">
-                <field name="twilio_manage_aws_credentials" invisible="not s3_recordings_enabled"/>
-                <div colspan="2" invisible="not s3_recordings_enabled or not twilio_manage_aws_credentials">
-                  <button name="action_create_twilio_aws_credential" type="object"
-                          invisible="twilio_aws_pending_sid" class="btn btn-secondary me-2"
-                          string="Create or verify credential"/>
+              <group string="5. Set up the Twilio credential" name="s3_instructions" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}">
+                <field name="twilio_manage_aws_credentials" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <div colspan="2" attrs="{'invisible': ['|', ('s3_recordings_enabled', '=', False), ('twilio_manage_aws_credentials', '=', False)]}">
+                  <button name="action_create_twilio_aws_credential" type="object" class="btn btn-secondary me-2"
+                          string="Create or verify credential" attrs="{'invisible': [('twilio_aws_pending_sid', '!=', False)]}"/>
                   <button name="action_recreate_twilio_aws_credential" type="object"
-                          invisible="not twilio_aws_credential_sid or twilio_aws_pending_sid"
                           class="btn btn-secondary" string="Prepare replacement"
-                          confirm="Create or locate a replacement with a separate SID? The current credential will stay in place."/>
+                          confirm="Create or locate a replacement with a separate SID? The current credential will stay in place." attrs="{'invisible': ['|', ('twilio_aws_credential_sid', '=', False), ('twilio_aws_pending_sid', '!=', False)]}"/>
                 </div>
 
-                <field name="twilio_aws_credential_account" invisible="not s3_recordings_enabled or not twilio_aws_credential_account"/>
-                <field name="twilio_aws_credential_sid" invisible="not s3_recordings_enabled"/>
-                <field name="twilio_aws_pending_sid" invisible="not s3_recordings_enabled or not twilio_aws_pending_sid"/>
-                <field name="aws_s3_url" readonly="1" invisible="not s3_recordings_enabled"/>
+                <field name="twilio_aws_credential_account" attrs="{'invisible': ['|', ('s3_recordings_enabled', '=', False), ('twilio_aws_credential_account', '=', False)]}"/>
+                <field name="twilio_aws_credential_sid" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
+                <field name="twilio_aws_pending_sid" attrs="{'invisible': ['|', ('s3_recordings_enabled', '=', False), ('twilio_aws_pending_sid', '=', False)]}"/>
+                <field name="aws_s3_url" readonly="1" attrs="{'invisible': [('s3_recordings_enabled', '=', False)]}"/>
                 <div colspan="2" class="text-muted">
                   <small>
                     Check the account and choose the exact SID shown above.
@@ -97,22 +91,19 @@
                     Recordings made before this switch stay on Twilio and keep playing normally.
                   </small>
                 </div>
-                <separator string="Credential rotation" colspan="2"
-                           invisible="not twilio_manage_aws_credentials or not twilio_aws_credential_sid"/>
-                <div colspan="2" class="alert alert-warning" role="alert"
-                     invisible="not twilio_manage_aws_credentials or not twilio_aws_pending_sid">
+                <separator string="Credential rotation" colspan="2" attrs="{'invisible': ['|', ('twilio_manage_aws_credentials', '=', False), ('twilio_aws_credential_sid', '=', False)]}"/>
+                <div colspan="2" class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('twilio_manage_aws_credentials', '=', False), ('twilio_aws_pending_sid', '=', False)]}">
                   Keep both AWS keys active. In Twilio Console, select the <strong>Replacement SID</strong> and save.
                   Verify a new recording in S3 and play it in Odoo. Check that nothing else uses the old SID.
                   Odoo cannot check this selection. If a previous attempt was interrupted, check both SIDs before continuing.
                 </div>
-                <field name="twilio_aws_confirm_removal" placeholder="CR…"
-                       invisible="not twilio_manage_aws_credentials or not twilio_aws_pending_sid"/>
-                <div colspan="2" invisible="not twilio_manage_aws_credentials or not twilio_aws_credential_sid">
+                <field name="twilio_aws_mismatch" invisible="1"/>
+                <field name="twilio_aws_confirm_removal" placeholder="CR…" attrs="{'invisible': ['|', ('twilio_manage_aws_credentials', '=', False), ('twilio_aws_pending_sid', '=', False)]}"/>
+                <div colspan="2" attrs="{'invisible': ['|', ('twilio_manage_aws_credentials', '=', False), ('twilio_aws_credential_sid', '=', False)]}">
                   <button name="action_twilio_finish_aws_rotation" type="object"
                           string="Retire old credential" class="btn btn-danger me-2"
                           context="{'aws_current': twilio_aws_credential_sid, 'aws_pending': twilio_aws_pending_sid}"
-                          invisible="not twilio_aws_pending_sid or twilio_aws_confirm_removal != twilio_aws_credential_sid"
-                          confirm="Have you switched to the replacement, verified a new recording and checked other uses? This permanently removes the old Twilio AWS credential."/>
+                          confirm="Have you switched to the replacement, verified a new recording and checked other uses? This permanently removes the old Twilio AWS credential." attrs="{'invisible': ['|', ('twilio_aws_pending_sid', '=', False), ('twilio_aws_mismatch', '=', True)]}"/>
                   <button name="action_twilio_forget_aws_credential" type="object"
                           string="Forget local links" class="btn btn-secondary"
                           context="{'aws_current': twilio_aws_credential_sid, 'aws_pending': twilio_aws_pending_sid}"

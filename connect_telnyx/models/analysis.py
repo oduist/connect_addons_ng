@@ -1,4 +1,5 @@
 """Company-specific analysis and retention for Telnyx conversations."""
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -133,7 +134,7 @@ class RecordingAnalysis(models.Model):
 
     def action_telnyx_request_analysis(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not (self.env.su or self.env.user.has_group(ADMIN)):
             raise AccessError('Only a Connect administrator can request analysis.')
         if (not self._telnyx_analysis() or self._telnyx_analysis_mode() == 'off'
@@ -159,7 +160,7 @@ class RecordingAnalysis(models.Model):
 
     def get_transcript(self, fail_silently=False):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self._telnyx_analysis():
             return super().get_transcript(fail_silently=fail_silently)
         if fail_silently and not self._telnyx_analysis_allowed():

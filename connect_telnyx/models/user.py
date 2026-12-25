@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from odoo import _ as translate
+from odoo.addons.connect.compat import has_access
 import jinja2
 import logging
 import re
@@ -178,7 +180,7 @@ class User(models.Model):
             if any(not 5 <= seconds <= 120 for seconds in (
                     user.telnyx_parallel_timeout, user.telnyx_backup_timeout,
                     user.telnyx_client_ring_timeout, user.telnyx_sip_ring_timeout)):
-                raise ValidationError(self.env._('Telnyx ring timeouts must be 5 to 120 seconds.'))
+                raise ValidationError(translate('Telnyx ring timeouts must be 5 to 120 seconds.'))
 
     def _telnyx_valid_backup(self):
         self.ensure_one()
@@ -200,15 +202,15 @@ class User(models.Model):
                     exten = user[f'telnyx_{reason}_exten']
                     target = exten and exten._stored_dst()
                     if not target or target == user:
-                        raise ValidationError(self.env._(
+                        raise ValidationError(translate(
                             'Choose a configured extension that does not point back to this user.'
                         ))
             if 'backup' in actions and not user._telnyx_valid_backup():
-                raise ValidationError(self.env._(
+                raise ValidationError(translate(
                     'Choose an external backup number in E.164 format outside your Telnyx numbers.'
                 ))
             if 'ai_assistant' in actions and not user._telnyx_get_fallback_assistant():
-                raise ValidationError(self.env._(
+                raise ValidationError(translate(
                     'Choose a published Personal Receptionist with Record Calls enabled. '
                     'Set this user as Manager or allow all users to choose the assistant.'
                 ))
@@ -601,7 +603,7 @@ class User(models.Model):
         partner = channel.call.partner or channel.caller_user.partner_id
         if partner:
             partner = partner.with_user(self.user).with_context(allowed_company_ids=[self.user.company_id.id])
-            if not partner.has_access('read'):
+            if not has_access(partner, 'read'):
                 return self._telnyx_credential_uri(self.telnyx_client_username)
         return self._telnyx_credential_uri(
             self.telnyx_client_username,
@@ -928,7 +930,7 @@ class User(models.Model):
             raise
         except Exception as error:
             logger.warning('Telnyx web phone registration failed (%s)', type(error).__name__)
-            return {'token': False, 'error': self.env._(
+            return {'token': False, 'error': translate(
                 'The phone could not register. Retry or ask your administrator to check Telnyx.')}
 
     def _telnyx_credential_uri(self, username, headers=None):

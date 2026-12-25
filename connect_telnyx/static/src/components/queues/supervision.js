@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import {subscribe, unsubscribe} from "@connect/services/active_calls/bus"
 import {Component, onMounted, onWillDestroy, useExternalListener, useState} from "@odoo/owl"
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
@@ -34,7 +35,7 @@ export class Supervision extends Component {
             if (this.state.busy) this.dirty = true
             else this.run()
         }
-        bus.subscribe(SIGNAL, refresh)
+        subscribe(bus, SIGNAL, refresh)
         useExternalListener(document, "visibilitychange", refresh)
         onMounted(() => {
             this.run()
@@ -43,7 +44,7 @@ export class Supervision extends Component {
         onWillDestroy(() => {
             this.closed = true
             clearInterval(this.clock)
-            bus.unsubscribe(SIGNAL, refresh)
+            unsubscribe(bus, SIGNAL, refresh)
         })
     }
 

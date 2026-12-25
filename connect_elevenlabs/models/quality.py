@@ -1,4 +1,5 @@
 """Version-aware release review and non-live tool tests."""
+from odoo.addons.connect.compat import check_access
 from collections import Counter
 from uuid import uuid4
 
@@ -147,10 +148,17 @@ class AgentQuality(models.Model):
     expected_tool = fields.Many2one('connect.elevenlabs_agent_tool', groups=ADMIN, copy=False)
     test_options = fields.Text(groups=ADMIN, copy=False, string='Additional test options (JSON)')
 
+    review_action_changed = fields.Boolean(compute='_compute_review_action_changed', groups=ADMIN)
+
+    @api.depends('review_kind', 'release_action')
+    def _compute_review_action_changed(self):
+        for row in self:
+            row.review_action_changed = row.review_kind != row.release_action
+
     def _release_client(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.company_id not in self.env.companies:
             raise AccessError('Select the company that owns this agent.')
         if not self.agent_uid:

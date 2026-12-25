@@ -1,4 +1,5 @@
 """Review the ordinary Telnyx messaging profile without retaining provider secrets."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 import math
 
@@ -85,7 +86,7 @@ class SmsProfile(models.Model):
     def write(self, vals):
         if set(vals) - EDITABLE:
             raise AccessError('Refresh the SMS profile to update verified fields.')
-        self.check_access('write')
+        check_access(self, 'write')
         for row in self:
             if row.uncertain and (vals.get('mask_local') is False or vals.get('offer_pool')):
                 raise UserError(REFRESH)
@@ -176,7 +177,7 @@ class SmsProfile(models.Model):
 
     def _lock_profile(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         settings = self._settings()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_sms_profile WHERE id=%s FOR UPDATE', [self.id])

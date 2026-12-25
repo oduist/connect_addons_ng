@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect.Wordmark">
+    <t owl="1" t-name="connect.Wordmark">
         <span class="o_connect_wordmark" t-translation="off"><b>Oduist</b> Connect</span>
     </t>
-    <t t-name="connect.Credit">
+    <t owl="1" t-name="connect.Credit">
         Developed by <strong t-translation="off">Oduist</strong> · <a href="https://oduist.com" target="_blank" rel="noopener noreferrer">oduist.com</a>
     </t>
-    <t t-name="connect.Brand">
+    <t owl="1" t-name="connect.Brand">
         <button type="button" t-attf-class="o_connect_brand o_connect_brand_{{ props.variant }}"
                 aria-label="About Oduist Connect" title="About Oduist Connect" aria-haspopup="dialog"
                 t-on-click="() => this.dialog.el.showModal()">

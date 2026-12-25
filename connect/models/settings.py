@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 import functools
 import inspect
 import json
@@ -238,7 +239,7 @@ class Settings(models.Model):
             if not (number and res_model and res_id) or res_model not in self.env:
                 return
             record = self.env[res_model].browse(int(res_id)).exists()
-            if not record or not hasattr(record, 'message_post') or not record.has_access('read'):
+            if not record or not hasattr(record, 'message_post') or not has_access(record, 'read'):
                 return
             if isinstance(user, int):
                 user = self.env['res.users'].browse(user)
@@ -418,7 +419,7 @@ class Settings(models.Model):
 
     def action_open_system_parameters(self):
         if release.version_info[0] >= 18:
-            view_mode = "list,form"
+            view_mode = "tree,form"
         else:
             view_mode = "tree,form"
         return {

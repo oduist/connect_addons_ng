@@ -14,7 +14,7 @@ const localStorage = {getItem(key) { return this[key] }, setItem(key, value) { t
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
     document: {hidden: true, getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
     Notification: class { close() { this.closed = true } },
-    Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
+    Component: class {}, connectSession: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
     contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
@@ -311,6 +311,9 @@ function component(path, name, globals = {}) {
     const source = readFileSync(new URL('../static/src/components/' + path + '.js', import.meta.url), 'utf8')
     return runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\n' + name, {
         Component: class {}, _t: text => text, isDialNumber, ...globals,
+        connectSession: session,
+        registry: globals.registry || {category: () => ({get: () => globals.formPhoneField.component})},
+        patch: (target, key, props) => globals.patch(target, props),
     })
 }
 
@@ -1051,7 +1054,7 @@ function formWidget(twilioLast = false, mobile = true) {
         requests.push([method, ...args, kwargs.telnyx_method])
     }}
     return Object.assign(new formPhoneField.component(), {
-        requests, props: {record, name: 'phone'}, lifecycle: 'mounted', env: {model: {orm}},
+        requests, props: {record, name: 'phone'}, lifecycle: 'mounted', env: {services: {orm}},
         telnyxDialog: {pick: () => ({id: 'client'})},
     })
 }
@@ -1073,7 +1076,7 @@ test('a rejected mobile SIP selection never falls back to the shared provider di
         telnyx = false
         return device
     }
-    widget.env.model.orm.call = async (model, method, args, kwargs) => {
+    widget.env.services.orm.call = async (model, method, args, kwargs) => {
         if (method === 'telnyx_call_methods') return telnyx ? [device] : []
         widget.requests.push([model, method, ...args, kwargs.telnyx_method])
         if (method === 'telnyx_originate_selected' && !telnyx) throw changed
@@ -1190,7 +1193,7 @@ test('Call ignores a duplicate click until the originate request settles', async
     const widget = formWidget(false, false)
     let count = 0, finish
     const response = new Promise(resolve => { finish = resolve })
-    widget.env.model.orm.call = () => { count++; return response }
+    widget.env.services.orm.call = () => { count++; return response }
     const click = () => widget._onClickCallButton({preventDefault() {}})
     const first = click()
     await Promise.resolve()
@@ -1318,7 +1321,7 @@ test('employee phone edits identify the clicked field on mobile and desktop', as
         widget.props.name = 'private_phone'
         Object.assign(widget.props.record, {resModel: 'hr.employee', data: {private_phone: '0456998877'}})
         let clicked
-        widget.env.model.orm.call = async (_, method, args, kwargs) => {
+        widget.env.services.orm.call = async (_, method, args, kwargs) => {
             if (method === 'telnyx_call_methods') return [{id: 'client'}]
             clicked = kwargs.telnyx_phone_field
         }

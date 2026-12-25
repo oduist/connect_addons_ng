@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import hmac
 import time
 from zipfile import BadZipFile
@@ -43,7 +44,7 @@ class MmsController(Controller):
     def employee_file(self, message_id, index, **kw):
         message = request.env['connect.message'].browse(message_id)
         try:
-            message.check_access('read')
+            check_access(message, 'read')
         except AccessError:
             return request.not_found()
         if not message.exists() or message.telnyx_masked or message.telnyx_mms_state != 'saved':

@@ -1,4 +1,6 @@
 """One assigned phone activity for a caller's confirmed request."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timedelta, timezone
 import re
 
@@ -62,7 +64,7 @@ class Callback(models.Model):
         _sql_constraints = [('one_per_call', 'UNIQUE(source_call_id)', 'A callback already exists for this call.')]
 
     def _phone_activities(self):
-        return self.activity_ids.filtered(lambda act: act.active and act.activity_type_id.category == 'phonecall')
+        return self.activity_ids.filtered(lambda act: act.activity_type_id.category == 'phonecall')
 
     @api.depends('queue_due_at', 'state')
     def _compute_queue_overdue(self):
@@ -83,7 +85,7 @@ class Callback(models.Model):
             '&', ('state', '=', 'open'), '&', ('queue_due_at', '!=', False),
             ('queue_due_at', '<', fields.Datetime.now())]
 
-    @api.depends('activity_ids.active', 'activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
+    @api.depends('activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
     def _compute_deadline(self):
         for rec in self:
             rec.deadline = min(rec._phone_activities().mapped('date_deadline'), default=False)
@@ -100,8 +102,10 @@ class Callback(models.Model):
             return [('id', '=', 0)]
         if values.issuperset({'open', 'closed'}):
             return []
-        return [('activity_ids', 'any' if 'open' in values else 'not any',
-                 [('active', '=', True), ('activity_type_id.category', '=', 'phonecall')])]
+        # Completed activities are unlinked in Odoo 16.
+        activities = self.env['mail.activity'].search([
+            ('res_model', '=', self._name), ('activity_type_id.category', '=', 'phonecall')])
+        return [('id', 'in' if 'open' in values else 'not in', activities.mapped('res_id'))]
 
     def _set_deadline(self):
         for rec in self:
@@ -130,7 +134,7 @@ class Callback(models.Model):
 
     def action_finish(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         activities = self._phone_activities()
         if len(activities) != 1 or not (self.resolution or '').strip():
             raise ValidationError('Enter the result of the call before closing one active request.')
@@ -148,8 +152,8 @@ class Callback(models.Model):
 
     @api.model
     def _from_queue(self, queue, call):
-        title = self.env._('Callback from %s', queue.name)
-        details = self.env._('The caller left the queue and requested a return call within %s minutes.',
+        title = translate('Callback from %s', queue.name)
+        details = translate('The caller left the queue and requested a return call within %s minutes.',
                               queue.callback_minutes)
         return self._assign_callback(call, queue.callback_employee, title, details, False, queue=queue)
 
@@ -186,9 +190,9 @@ class Callback(models.Model):
 class CallbackActivity(models.Model):
     _inherit = 'mail.activity'
 
-    @api.constrains('user_id', 'res_id', 'res_model_id', 'active', 'activity_type_id')
+    @api.constrains('user_id', 'res_id', 'res_model_id', 'activity_type_id')
     def _check_callback_operator(self):
-        for activity in self.filtered(lambda act: act.res_model == CALLBACK and act.active):
+        for activity in self.filtered(lambda act: act.res_model == CALLBACK):
             request = self.env[CALLBACK].browse(activity.res_id)
             if activity.user_id != request.user_id:
                 raise ValidationError('Reassign the callback request before assigning its activities.')

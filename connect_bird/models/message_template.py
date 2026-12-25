@@ -43,6 +43,9 @@ class BirdMessageTemplate(models.Model):
              '[{"key", "type", "required", "constraint"}].')
     body_preview = fields.Text(readonly=True)
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'locale')
     def _compute_display_name(self):
         for rec in self:

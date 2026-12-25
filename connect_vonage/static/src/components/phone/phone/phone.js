@@ -8,9 +8,9 @@ import {Favorites} from "@connect_vonage/components/phone/favorites/favorites"
 import {Contacts} from "@connect_vonage/components/phone/contacts/contacts"
 import {dialTone, setFocus} from "@connect_vonage/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 // Thin adapter exposing a Twilio-Device-like session API on top of a
 // Vonage Client SDK call, so the phone logic ported from connect_twilio

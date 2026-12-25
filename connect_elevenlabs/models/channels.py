@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from urllib.parse import parse_qs, urlsplit
 
 from odoo import fields, models
@@ -21,7 +22,7 @@ class AgentChannels(models.Model):
 
     def _channel_client(self):
         client = self._release_client()
-        self.check_access('read')
+        check_access(self, 'read')
         if self.company_id not in self.env.companies:
             raise AccessError('Select the company that owns this agent.')
         return client

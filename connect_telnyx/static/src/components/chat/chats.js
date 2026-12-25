@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import {subscribe, unsubscribe} from "@connect/services/active_calls/bus"
 import { Component, onMounted, onWillDestroy, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
@@ -49,8 +50,8 @@ export class AssistantChats extends Component {
                 if (this.state.pending) this.refreshPending = true
                 else this.refresh()
             }
-            bus.subscribe(CHANGED, changed)
-            onWillDestroy(() => bus.unsubscribe(CHANGED, changed))
+            subscribe(bus, CHANGED, changed)
+            onWillDestroy(() => unsubscribe(bus, CHANGED, changed))
             useExternalListener(document, "visibilitychange", () => {
                 if (!document.hidden) this.checkAccess()
             })

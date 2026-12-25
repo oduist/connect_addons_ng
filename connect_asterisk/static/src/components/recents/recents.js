@@ -1,12 +1,12 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import {deserializeDateTime, today} from "@web/core/l10n/dates"
+import {deserializeDateTime} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart, onWillDestroy} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 const OUTCOMES = {
     'no-answer': {incoming: 'Missed', outgoing: 'No answer'},
@@ -151,7 +151,7 @@ export class Recents extends Component {
     }
 
     _dayLabel(date) {
-        const current = today()
+        const current = luxon.DateTime.local().startOf("day")
         if (date.hasSame(current, 'day')) return 'Today'
         if (date.hasSame(current.minus({days: 1}), 'day')) return 'Yesterday'
         return date.toLocaleString({day: 'numeric', month: 'long'})

@@ -1,7 +1,7 @@
 """Post-migration: adopt PBX data after provider model separation (ADR-031).
 
 Runs AFTER the connect_freeswitch registry is loaded during
-`odoo -u connect_freeswitch` (the connect 19.0.4.0.0 pre-migration has
+`odoo -u connect_freeswitch` (the connect 16.0.4.0.0 pre-migration has
 already renamed the old core tables to `_*_legacy`).
 
 Copies the legacy shared PBX data into the new FreeSWITCH-owned models,
@@ -118,7 +118,7 @@ def migrate(cr, version):
         return  # fresh install; nothing to migrate
 
     _logger.info(
-        "connect_freeswitch post-migration: from %s to 19.0.2.0.0", version)
+        "connect_freeswitch post-migration: from %s to 16.0.2.0.0", version)
 
     # 1. Extensions (skip Twilio-only destinations, remap model strings).
     skip = ', '.join("'%s'" % m for m in EXTEN_SKIP_MODELS)

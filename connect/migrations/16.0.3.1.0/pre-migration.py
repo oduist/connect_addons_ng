@@ -1,4 +1,4 @@
-"""Pre-migration: monolithic connect (2.x) -> split connect + connect_twilio (19.0.3.1.0).
+"""Pre-migration: monolithic connect (2.x) -> split connect + connect_twilio (16.0.3.1.0).
 
 Runs BEFORE the ORM registry is rebuilt during `odoo -u connect -i connect_twilio`.
 
@@ -141,7 +141,7 @@ def migrate(cr, version):
     if not version:
         return  # fresh install; nothing to migrate
 
-    _logger.info("connect pre-migration: from %s to 19.0.3.1.0", version)
+    _logger.info("connect pre-migration: from %s to 16.0.3.1.0", version)
 
     # 1. Archive dropped-model tables so Odoo's registry cleanup leaves data alone.
     for source, archive in ARCHIVE_TABLES:

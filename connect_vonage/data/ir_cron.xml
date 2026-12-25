@@ -2,6 +2,7 @@
 <odoo>
     <data noupdate="1">
         <record id="download_vonage_recordings" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Download Vonage Recordings</field>
             <field name="interval_number">2</field>
             <field name="interval_type">minutes</field>

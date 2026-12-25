@@ -46,6 +46,5 @@ class SenderVerification extends Component {
     }
 }
 
-registry.category("fields").add("twilio_sender_verification", {
-    component: SenderVerification, supportedTypes: ["boolean"],
-})
+SenderVerification.supportedTypes = ["boolean"]
+registry.category("fields").add("twilio_sender_verification", SenderVerification)

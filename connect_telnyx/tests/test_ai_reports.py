@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 import json
 from unittest.mock import patch
 
@@ -138,7 +139,7 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertNotIn('telnyx_first_speech_ms', self.call.telnyx_quality_present)
         self.assertEqual(self.call.telnyx_ai_failures, 'STT')
         self.assertEqual(self.call.with_user(self.owner).telnyx_ai_loop, 'no')
-        self.assertFalse(self.call.with_user(self.peer).has_access('read'))
+        self.assertFalse(has_access(self.call.with_user(self.peer), 'read'))
         with self.assertRaises(AccessError):
             self.call.with_user(self.owner).telnyx_ai_task = 'success'
 
@@ -162,7 +163,7 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertEqual(self.call.with_user(self.owner).telnyx_quality_assistant, 'Unlinked')
         self.assertEqual(self.call.with_user(self.owner).telnyx_quality_ending, 'Timeout')
         self.assertEqual(self.call.telnyx_ai_end_reason, 'timeout')
-        self.assertFalse(self.call.with_user(self.peer).has_access('read'))
+        self.assertFalse(has_access(self.call.with_user(self.peer), 'read'))
 
     def test_background_report_waits_for_matching_conversation_version(self):
         remote = dict(self.conversation, metadata=dict(self.conversation['metadata'], assistant_version_id='v1'))
