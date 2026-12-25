@@ -1,2 +1,8 @@
 httpx
 openai
+pyjwt
+twilio>=9.14.1,<10
+telnyx
+pynacl
+pyOpenSSL>=26.5.1
+voiceml
