@@ -83,7 +83,7 @@ for (const removed of [1, 2]) {
         const bus = {subscribe: (_, callback) => { revoke = callback }}
         const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
             '\nAssistantChats', {
-            Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
+            owl: {Component: class {}, hooks: {useState: state => state, useRef() {}, onMounted() {}, useExternalListener() {}}, tags: {xml: () => ""}}, Layout: {}, registry: {category: () => ({add() {}})},
             useService: () => bus, useState: state => state, useRef() {}, useEffect() {}, document: {},
             onMounted() {}, onWillDestroy() {}, useExternalListener() {}, _t: text => text,
             chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,

@@ -8,7 +8,7 @@ const source = name => readFileSync(new URL('../static/src/' + name, import.meta
 
 test('refresh follows a changed deadline without dropping notes or resubmitting the old date', async () => {
     const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
-        Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})},
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: class {}, registry: {category: () => ({add() {}})},
     })
     const agenda = Object.create(Agenda.prototype)
     const row = {id: 7, date: '2026-01-10'}
@@ -24,7 +24,7 @@ test('refresh follows a changed deadline without dropping notes or resubmitting 
 
 test('refresh discards the previous recipient’s draft when the partner or phone changes', async () => {
     const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
-        Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})},
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: class {}, registry: {category: () => ({add() {}})},
     })
     let row = {id: 7, partner_id: 1, number: '501', date: '2026-01-10'}
     const agenda = Object.assign(Object.create(Agenda.prototype), {
@@ -44,7 +44,7 @@ test('refresh discards the previous recipient’s draft when the partner or phon
 
 test('an agenda without a calling provider still allows rescheduling', async () => {
     const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
-        Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})}, _t: text => text,
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: class {}, registry: {category: () => ({add() {}})}, _t: text => text,
     })
     const requests = []
     const row = {id: 5, revision: 'original', date: '2026-01-10'}
@@ -65,13 +65,17 @@ test('an agenda without a calling provider still allows rescheduling', async () 
 })
 
 test('only one adapter subscribes to common bus notifications', () => {
-    for (const twilio of [false, true]) {
-        const service = runInNewContext(source('services/actions/actions.js') + '\npbxActionService', {
-            registry: {category: () => ({add() {}, contains: key => twilio && key === 'connectActionService'})},
-            user: {userId: 1}, owl: {},
-        })
-        const subscriptions = []
-        service.start({}, {bus_service: {addChannel() {}, subscribe: key => subscriptions.push(key)}})
-        assert.deepEqual(subscriptions, twilio ? [] : ['connect_notify', 'reload_view'])
-    }
+    const subscriptions = []
+    const adapter = runInNewContext(source('../../../connect/static/src/utils/notifications.js') + '\nPbxActionService', {
+        registry: {category: () => ({add() {}})}, session: {uid: 1},
+        AbstractService: {extend: service => service}, core: {serviceRegistry: {add() {}}},
+    })
+    adapter.start.call({_super() {}, call: (_, method, arg) => subscriptions.push([method, arg])})
+    assert.deepEqual(subscriptions.map(s => s[0]), ['addChannel', 'addChannel', 'onNotification'])
+    const events = []
+    adapter._onNotification.call({
+        connect_handle_notify: () => events.push('notify'),
+        connect_handle_reload_view: () => events.push('reload'),
+    }, [{message: {type: 'connect_notify'}}, {message: {type: 'reload_view'}}])
+    assert.deepEqual(events, ['notify', 'reload'])
 })

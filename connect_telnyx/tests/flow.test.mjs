@@ -114,7 +114,7 @@ test("preview sends only current fields and the selected mode", () => {
 function designer() {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
-        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode})
+        "\nFlowDesigner", {owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
         undoStack: [], notify: {add() {}},

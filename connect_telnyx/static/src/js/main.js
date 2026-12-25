@@ -2,11 +2,13 @@
 import {registry} from "@web/core/registry"
 import {PhoneSysTray} from "@connect_telnyx/components/phone/tray/tray"
 import {Phone} from "@connect_telnyx/components/phone/phone/phone"
-import {ConnectEventBus} from "@connect/utils/event_bus"
+import {user} from "@connect/utils/client"
 
+const uid = user.userId
 const serviceRegistry = registry.category("services")
 const sysTrayRegistry = registry.category("systray")
 const mainComponents = registry.category("main_components")
+import { ConnectEventBus as EventBus } from "@connect/utils/event_bus";
 
 export function isTelnyxStaleRequestError(error) {
     return Boolean(error && error.name === "StaleRequestError" &&
@@ -31,16 +33,12 @@ export const phoneService = {
     dependencies: ["orm"],
     async start(env, {orm}) {
         const pathname = document.location.pathname
-        // Odoo 15 serves the backend under /web (the /odoo scheme is 17.2+).
         if (pathname.startsWith("/web")) {
-            const token_data = await orm.call('connect.user', 'get_telnyx_client_token')
-            if (token_data.token) {
-                let bus = new ConnectEventBus()
+            const token_data = await orm.call('connect.user', 'telnyx_phone_context')
+            if (token_data.scope) {
+                let bus = new EventBus()
                 sysTrayRegistry.add('connectTelnyxPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 mainComponents.add('connectTelnyxPhone', {Component: Phone, props: {bus, token_data}})
-            }
-            else if (token_data.error) {
-                console.warn(token_data.error)
             }
             else {
                 console.log('Telnyx Web Phone is not enabled for user.')

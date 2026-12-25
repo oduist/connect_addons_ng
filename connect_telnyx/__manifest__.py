@@ -103,6 +103,7 @@
             'connect_telnyx/static/src/js/utils.js',
             'connect_telnyx/static/src/widgets/voice_field/*.js',
             'connect_telnyx/static/src/widgets/device/*.js',
+            'connect_telnyx/static/src/widgets/phone_field/*.js',
             'connect_telnyx/static/src/account_change/*.js',
         ],
     },

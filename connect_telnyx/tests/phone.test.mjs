@@ -14,7 +14,7 @@ const localStorage = {getItem(key) { return this[key] }, setItem(key, value) { t
 const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class Phone', 'class Phone') + '\nPhone', {
     document: {hidden: true, getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
     Notification: class { close() { this.closed = true } },
-    Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
+    owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
     contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
@@ -309,8 +309,8 @@ test('device errors are reported and release the chooser without redialing', asy
 
 function component(path, name, globals = {}) {
     const source = readFileSync(new URL('../static/src/components/' + path + '.js', import.meta.url), 'utf8')
-    return runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\n' + name, {
-        Component: class {}, _t: text => text, isDialNumber, ...globals,
+    return runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export default .*$/gm, '').replace(/^export /gm, '') + '\n' + name, {
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, _t: text => text, isDialNumber, ...globals,
     })
 }
 
@@ -644,7 +644,7 @@ test('Forward Enter never substitutes a partial directory match for an extension
 test('mobile device picker keeps exact and pattern extensions off the cellular network', async () => {
     const script = readFileSync(new URL('../static/src/widgets/device/call_method.js', import.meta.url), 'utf8')
     const choose = runInNewContext(script.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\nchooseCallingDevice', {
-        Component: class {}, Dialog: {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
     })
     const seen = []
     const dialog = {add(_, props, {onClose}) { seen.push(props.native); onClose() }}
@@ -1204,24 +1204,26 @@ test('Call ignores a duplicate click until the originate request settles', async
 
 test('voice preview ignores superseded samples and refuses invalid speeds before a request', async () => {
     const Voice = component('../widgets/voice_field/voice_field', 'TelnyxVoiceField', {
-        AutoComplete: class {}, standardFieldProps: {}, registry: {category: () => ({add() {}})},
+        AbstractField: {prototype: {events: {}}, extend: methods => ({prototype: methods})},
+        core: {_t: text => text}, fieldRegistry: {add() {}},
         Audio: class { constructor() { assert.fail('stale sample played') } },
     })
     const data = {voice: 'A', speed: 1, greeting: 'Welcome'}
     let warnings = 0, requests = 0
     const field = Object.assign(Object.create(Voice.prototype), {
-        props: {record: {data}, name: 'voice', speedField: 'speed', textField: 'greeting'},
-        state: {}, notification: {add() { warnings++ }},
-        orm: {async call() { requests++; return {audio: 'ignored'} }},
+        recordData: data, value: data.voice, speedField: 'speed', textField: 'greeting',
+        displayNotification() { warnings++ },
+        async _rpc() { requests++; return {audio: 'ignored'} },
     })
     for (const change of [{voice: 'B'}, {speed: 1.2}, {greeting: 'Good morning'}]) {
-        const pending = field.playSample()
+        const pending = field._onClickPlay({preventDefault() {}})
         Object.assign(data, change)
+        field.value = data.voice
         await pending
-        assert.equal(field.state.playing, false)
+        assert.equal(field.playing, false)
     }
     data.speed = 0
-    await field.playSample()
+    await field._onClickPlay({preventDefault() {}})
     assert.equal(requests, 3)
     assert.equal(warnings, 1)
 })

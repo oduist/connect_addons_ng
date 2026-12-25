@@ -69,14 +69,13 @@ test("staff without a Connect account see no reply commands on linked messages",
     }
 })
 
-test("SMS inheritance preserves the three native body positions when another provider changes visibility", () => {
+test("SMS inheritance preserves the two native body positions when another provider changes visibility", () => {
     const arch = readFileSync(new URL("../wizard/sms_composer_views.xml", import.meta.url), "utf8")
-    // Twilio addresses the first three bodies by position and extends their
-    // invisible expressions. Both installation orders must remain possible.
+    // Odoo 15 provides two SMS widgets and uses attrs for their visibility.
     const patches = Array.from(arch.matchAll(/<xpath expr="([^"]+)" position="([^"]+)">([\s\S]*?)<\/xpath>/g))
-    const target = "(//field[@name='body'][@widget='sms_widget'])[3]"
+    const target = "(//field[@name='body'][@widget='sms_widget'])[2]"
     const hide = patches.find(([, path, position]) => path === target && position === "attributes")
-    assert.match(hide?.[3] || "", /name="invisible" add="telnyx_uploads" separator=" or "/)
+    assert.match(hide?.[3] || "", /name="attrs".*'invisible'.*'telnyx_uploads'.*'comment_single_recipient'.*'recipient_single_valid'/)
     const editors = patches.filter(([, , , content]) => content.includes('<field name="body"'))
     assert.deepEqual(editors.map(([, path, position]) => [path, position]), [[target, "after"]])
 })

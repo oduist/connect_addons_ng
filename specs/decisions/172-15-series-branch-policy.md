@@ -3,9 +3,9 @@
 The Odoo 15 port from #208 targeted the core and Telnyx modules. Their
 views use the tree, attrs and legacy chatter syntax. Their browser assets
 use OWL 1, the legacy field registry and web.assets_qweb. The web phone
-loads the same vendored Telnyx SDK as the other series. The inline WhatsApp
-phone-field button and the newer Discuss message actions are absent on 15.
-Use the Telnyx messaging menu for the composers.
+loads the same vendored Telnyx SDK as the other series. Saved records offer Telnyx WhatsApp from
+readonly phone fields. Use the messaging menu for composers in place of
+the newer Discuss message actions.
 
 Odoo 15 consumes form bodies before ir.http dispatch and normally treats
 JSON posts as JSON-RPC. A post_load hook captures original request bytes
