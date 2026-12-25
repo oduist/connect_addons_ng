@@ -72,9 +72,7 @@ not exist.
 - **Two seams are added to core `connect.recording`:**
   `_fetch_media_to(temp_file)` extracted from `transcribe_recording()`, and
   `_get_media_src(proxy_recordings)` extracted from `_get_recording_widget()`.
-  Both are pure extract-method refactors with no behavior change and no
-  `release.version_info` branching, so the "Python identical across series
-  branches" invariant holds. The alternative — copying both methods wholesale
+  Both extractions preserve the original behavior. The alternative — copying both methods wholesale
   into `connect_s3` — would drift from core on every future change.
 - **Mixed mode is permanent.** Recordings created before the Console toggle stay
   on Twilio and are read the old way; there is no migration. This also means the

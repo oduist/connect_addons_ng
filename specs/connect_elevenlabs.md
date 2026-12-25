@@ -1,6 +1,6 @@
 # connect_elevenlabs — module spec
 
-Independent ElevenAgents integration (ADR-046). Version `19.0.2.0.0`,
+Independent ElevenAgents integration ([ADR-046](decisions/046-elevenlabs-as-twilio-addon.md)). Version `19.0.2.0.0`,
 depends on `connect` and `calendar`. The external Python package is
 `elevenlabs`. Knowledge belongs to this provider (ADR-103).
 

@@ -7,14 +7,14 @@
 - **Version**: 19.0.1.2.3
 - **Depends**: `connect`
 - **Python Dependencies**: none (plain `requests`; the official Infobip
-  Python SDK does not cover the Voice/Calls and Numbers APIs — ADR-036)
+  Python SDK does not cover the Voice/Calls and Numbers APIs — [ADR-036](decisions/036-connect-infobip-provider.md))
 - **Application**: No
 - **License**: Business Source License 1.1
 
 ## Overview
 
 Infobip provider module built in the image of connect_twilio/connect_telnyx
-(ADR-031/ADR-032/ADR-036). Owns its PBX configuration as
+(ADR-031/ADR-032/[ADR-036](decisions/036-connect-infobip-provider.md)). Owns its PBX configuration as
 `connect.infobip.*` models and `_inherit`s the shared ledger models with
 `infobip_`-prefixed fields/methods, so it co-installs with the other
 providers.
@@ -31,7 +31,7 @@ state on the parent `connect.channel`; ring timers are the platform's
 external phone via prioritized steps) or external numbers, click-to-call,
 web phone, recordings + core transcription, SMS (send/receive/DLR),
 WhatsApp (senders/templates/composer), message routing configuration.
-**Excluded** (ADR-036): IVR/callflows, recorded voicemail, RCS, Viber,
+**Excluded** ([ADR-036](decisions/036-connect-infobip-provider.md)): IVR/callflows, recorded voicemail, RCS, Viber,
 number purchasing, call price fetch, transfers, parallel ring.
 
 **Deliberately duplicated blocks** (no mixins — ADR-031): the exten
@@ -47,9 +47,9 @@ language list is NOT copied (no IVR in v1).
 | Field | Description |
 |-------|-------------|
 | `infobip_base_url` | Personalized API host (`https://{x}.api.infobip.com`) |
-| `infobip_api_key` | Secret (groups `base.group_erp_manager`, ADR-025) |
+| `infobip_api_key` | Secret (groups `base.group_erp_manager`, [ADR-025](decisions/025-freeswitch-webhook-token-auth.md)) |
 | `display_infobip_api_key` | Masked twin (`INFOBIP_PROTECTED_FIELDS` + `write()` pass) |
-| `infobip_webhook_token` | Auto-generated shared webhook secret (ADR-036) |
+| `infobip_webhook_token` | Auto-generated shared webhook secret ([ADR-036](decisions/036-connect-infobip-provider.md)) |
 | `infobip_verify_requests` | Webhook auth toggle (default on, fail-closed) |
 | `infobip_auto_sync` | Push per-number config on write/sync |
 | `infobip_calls_configuration_id` | Calls application ID (auto-created as "Odoo Connect") |
@@ -92,7 +92,7 @@ terminal-status and stale-timestamp guards),
 SAY_FINISHED → hangup chain; the language is persisted in
 `infobip_pending_say_language` and sent with the flushed `/say` — the
 user voicemail prompt uses `connect.user.infobip_say_language()`,
-system apologies stay `'en'`, ADR-037), `_infobip_create_dialog()`
+system apologies stay `'en'`, [ADR-037](decisions/037-user-prompt-language-voice.md)), `_infobip_create_dialog()`
 (Dialog bridge with `childCallRequest`, `connectTimeout`, correlation
 customData, optional recording, eager child upsert),
 `_infobip_start_user_ring()` / `_infobip_ring_step()` /
@@ -123,7 +123,7 @@ debug log.
 
 ### recording.py — `_inherit connect.recording`
 
-Attachment-first (ADR-036): `_on_infobip_recording(event)` creates rows
+Attachment-first ([ADR-036](decisions/036-connect-infobip-provider.md)): `_on_infobip_recording(event)` creates rows
 with `infobip_file_id` + `infobip_download_pending` (created with
 `skip_transcription`); cron `infobip_fetch_pending()` downloads bytes via
 the authorized `GET /calls/1/recordings/files/{id}` into
@@ -172,7 +172,7 @@ matching `client:{identity}@infobip`, `get_user_by_infobip_identity()`,
 `create_infobip_extension()`, `infobip_render_voicemail_prompt()`
 (jinja2, spoken by the say fallback), `infobip_say_language()`
 (BCP-47 `connect.user.language` → Infobip say code via
-`INFOBIP_SAY_LANGUAGE_MAP`, fallback = base subtag, ADR-037).
+`INFOBIP_SAY_LANGUAGE_MAP`, fallback = base subtag, [ADR-037](decisions/037-user-prompt-language-voice.md)).
 
 ### Owned config models
 
@@ -268,7 +268,7 @@ from / registered by core `connect` rather than copied here
 
 ## Tests
 
-Tests are colocated in `connect_infobip/tests/` (ADR-034: common,
+Tests are colocated in `connect_infobip/tests/` ([ADR-145](decisions/145-colocated-module-tests.md): common,
 settings, exten, outgoing_callerid, message send/receive, voice events,
 WhatsApp sender isolation and ACL). All HTTP is mocked.
 
@@ -280,7 +280,7 @@ WhatsApp sender isolation and ACL). All HTTP is mocked.
   `_check_retry_provider` before sending. Older receipts without a provider
   identifier cannot always be attributed to their original service.
 - API payload shapes flagged for live confirmation are listed in
-  ADR-036 (event envelope, dialog `connectTimeout`, customData
+  [ADR-036](decisions/036-connect-infobip-provider.md) (event envelope, dialog `connectTimeout`, customData
   round-trip, Numbers API config schemas, WhatsApp senders listing,
   DLR vocabulary, Subscriptions API variant).
 

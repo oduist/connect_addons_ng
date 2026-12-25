@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""8x8 webhook endpoints (ADR-066).
+"""8x8 webhook endpoints (ADR-170).
 
 All routes are public POST JSON endpoints authenticated by the shared
 webhook token, executed as the special webhook user, and declared

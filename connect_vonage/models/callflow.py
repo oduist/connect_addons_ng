@@ -173,7 +173,7 @@ class CallFlow(models.Model):
                 })
             # Vonage connect takes a single endpoint, so users ring
             # sequentially in priority order: the NCCO advances to the
-            # next action when a connect is unanswered (ADR-036).
+            # next action when a connect is unanswered (ADR-149).
             for user in self.ring_users:
                 callflows = self.env['connect.vonage.user_callflow'].sudo().search(
                     [('callflow_type', '=', 'client'),

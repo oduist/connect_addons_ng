@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Messages API tests: send, inbound webhook mapping, delivery status
-(ADR-036)."""
+(ADR-149)."""
 from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import ValidationError

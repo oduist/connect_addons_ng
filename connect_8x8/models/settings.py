@@ -29,7 +29,7 @@ EIGHTX8_VOICE_API_URL = 'https://voice.8x8.com'
 EIGHTX8_SMS_API_URL = 'https://sms.8x8.com'
 EIGHTX8_SYSTEM_VOICE_DEFAULT = 'en-US-Neural2-C'
 # Voice webhook types registered on the voice subaccount and the Odoo
-# route each one points at (ADR-066).
+# route each one points at (ADR-170).
 EIGHTX8_VOICE_WEBHOOKS = (
     ('VCA', 'voice/action'),
     ('VCS', 'voice/status'),
@@ -88,7 +88,7 @@ class Settings(models.Model):
     # Shared secret 8x8 presents on every webhook, as ?token= in the URL
     # and as the static Authorization header value registered with the
     # webhook. 8x8 does not sign webhooks, so this token plus HTTPS is the
-    # trust boundary (ADR-066).
+    # trust boundary (ADR-170).
     eightx8_webhook_token = fields.Char(
         groups='connect.group_admin',
         default=lambda self: secrets.token_urlsafe(32))

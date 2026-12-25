@@ -53,7 +53,7 @@ class TestFirewallModels(TransactionCase):
             self.Blacklist.create({"name": "x", "ip_or_cidr": "999.0.0.1"})
 
     # ------------------------------------------------------------------
-    # IPv6 acceptance + canonical normalization (ADR-037)
+    # IPv6 acceptance + canonical normalization (ADR-151)
     # ------------------------------------------------------------------
 
     def test_whitelist_accepts_ipv6(self):

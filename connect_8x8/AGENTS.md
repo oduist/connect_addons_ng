@@ -1,7 +1,8 @@
 # connect_8x8 — agent notes
 
 Module-specific guidance. The repository-wide rules in the root `AGENTS.md`
-still apply. Design decisions: ADR-066; wire formats: `specs/connect_8x8.md`.
+still apply. See [8x8 routing](../specs/decisions/170-8x8-routing.md)
+and [webhook handlers](controllers/eightx8_webhooks.py).
 
 ## Mental model
 
@@ -15,6 +16,10 @@ still apply. Design decisions: ADR-066; wire formats: `specs/connect_8x8.md`.
   `connect.call.eightx8_on_call_action`.
 - Only five callflow actions exist. Do not add builder methods for actions 8x8
   does not have (record, pause, dial, conference, sendDtmf).
+
+Keep token validation in `controllers/token_auth.py`. Exercise all supported
+authentication methods, replayed deliveries and rejected requests in
+`tests/test_webhook_access.py` and the routing tests.
 
 ## Debugging a call
 
@@ -32,5 +37,4 @@ still apply. Design decisions: ADR-066; wire formats: `specs/connect_8x8.md`.
 
 Caller-ID whitelisting, recording push and the exact VCA cadence after a
 bridged leg ends only show on a real subaccount. Test against a real 8x8
-account before claiming a routing change works (see the UNCONFIRMED list in
-ADR-066).
+account before claiming a routing change works.

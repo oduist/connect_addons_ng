@@ -22,7 +22,7 @@ which module handles their click-to-call (`originate_provider`) and which
 handles their messaging (`message_provider`).
 
 - **Author:** Oduist OÜ
-- **Odoo series** — 19.0 in this branch, with separate releases for 18.0 and 20.0
+- **Odoo series** — [development branch and supported targets](AGENTS.md)
 - **License:** Business Source License 1.1 (`BUSL-1.1`). Free commercial production use with visible Oduist Connect branding and accurate attribution. Each version transitions to LGPL-3.0-or-later after four years. See [`LICENSE`](connect/LICENSE) or [request a Commercial White Label License](https://oduist.com/pricing/#white-label).
 - **Documentation:** <https://connect.docs.oduist.com/>
 - **Odoo Apps releases** — [Preview or publish Connect modules to market_addons](.claude/skills/publish-market-addons/SKILL.md)
@@ -37,7 +37,7 @@ handles their messaging (`message_provider`).
 | **`connect_twilio`** | 2.2.0 | **Twilio** integration. Owns its numbers/extensions/call flows/caller IDs; Twilio Voice JS SDK web phone, SIP domains, TwiML apps, SMS & WhatsApp. |
 | **`connect_voicetel`** | 1.0.0 | **VoiceTel VoiceML** integration (Twilio-compatible, self-hosted). Owns numbers/extensions/call flows/caller IDs; JsSIP browser phone over SIP/WSS on tenant `*.vml.voice.tel` domains, VoiceML apps, SMS (inbound MMS media shows on the message), recordings pulled into Odoo. |
 | **`connect_freeswitch`** | 2.1.1 | **FreeSWITCH** integration (self-hosted). Owns numbers/extensions/call flows/endpoints/caller IDs; Verto WebRTC client, XML dialplan generation, SIP gateways/routes, FIFO, parking, SIP firewall. |
-| **`connect_freeswitch_website`** | 1.0.0 | Website snippets for FreeSWITCH number working schedules (Phone Status, Phone Opening Hours) + public `/freeswitch/schedule/*` endpoints. Only module allowed to depend on `website`. |
+| **`connect_freeswitch_website`** | 1.0.0 | Website snippets for FreeSWITCH number working schedules (Phone Status, Phone Opening Hours) + public `/freeswitch/schedule/*` endpoints. |
 | **`connect_asterisk`** | 2.1.0 | **Asterisk** integration for existing PBXs (FreePBX / Issabel / plain). Owns endpoints and DID mappings; JsSIP web phone over WSS, click-to-call and AMI event pipeline via the `oduist/asterisk-agent` sidecar, config-snippet generation. |
 | **`connect_telnyx`** | 1.3.0 | **Telnyx** integration (TeXML-first). Owns numbers/extensions/call flows/caller IDs; @telnyx/webrtc web phone, SIP domains (credential connections), per-user telephony credentials, SMS / WhatsApp / RCS, Ed25519 webhook validation. |
 | **`connect_livekit`** | 1.0.0 | **LiveKit** integration (self-hosted realtime stack). Video rooms with public guest links + Egress recording, SIP telephony via the livekit-sip bridge (BYO trunk), browser web phone, and voice-AI agents served by the `oduist/livekit-agent` sidecar. Admin-only. |
@@ -141,18 +141,11 @@ See `specs/architecture.md` for the authoritative design, and
 
 ---
 
-## Cross-branch versioning invariant
+## Cross-branch releases
 
-The **same product ships on each Odoo series** (19.0 / 18.0 / 17.0); only the
-leading version prefix differs. A module's `.py` files are **byte-identical
-across branches** — a backport touches only XML/HTML views and per-series
-`migrations/` entry points, never Python. Where Odoo genuinely behaves
-differently between versions, the file branches internally on
-`release.version_info[0]` rather than being forked per series.
-
-Manifest versions stay aligned across branches: if a module is `19.0.1.8.13`
-here, the same module on 18.0 is `18.0.1.8.13`. The tail (`1.8.13`) is the
-product version; the head marks the target Odoo series.
+Follow [the branch policy](AGENTS.md#versions-and-ports). Each series targets
+the same product behavior. API adaptations and migration paths can differ.
+Check the target branch for available modules while ports are in progress.
 
 ---
 

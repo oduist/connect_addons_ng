@@ -71,7 +71,7 @@ for easy access from other models.
 |--------|-------------|
 | `get_param()` | Singleton parameter access |
 | `set_param()` | Singleton parameter write |
-| `get_media_auth(media_url)` | Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider (ADR-060) |
+| `get_media_auth(media_url)` | Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider ([ADR-169](decisions/169-recording-media-proxy-auth.md)) |
 | `open_settings_form(view_xmlid="connect.connect_settings_form", name="General Settings")` | UI action opening the settings singleton through the given form view. Parametrized so each provider module's Settings menu opens the same record through its own standalone view (e.g. `connect_twilio.twilio_settings_form`). |
 | `_register_hook()` | Wraps the composed `originate_call()` once per registry (base_automation technique, `functools.wraps` keeps the api decorations) so every provider calls `_remember_originate_origin()` first (ADR-065) |
 | `_remember_originate_origin(number, res_model, res_id, user)` | Store `{model, res_id, number digits, at}` on the user's `connect.user.originate_origin` when `res_model` is a mail.thread record; failures are logged, never raised |
@@ -219,7 +219,7 @@ Order: `id desc`
 
 | Method | Description |
 |--------|-------------|
-| `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri` (ADR-051). |
+| `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri`. |
 | `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. When duplicate SIDs exist, both updates and parent links use the oldest row. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
@@ -411,10 +411,10 @@ only flags the recording (`transcription_pending`) so the provider webhook
 that created it returns immediately and the request transaction stays
 atomic. A completed manual or callback-driven transcription clears the same
 flag. The cron also clears stale pending flags on recordings that already have
-a transcript without sending the audio to OpenAI again (ADR-050). When
+a transcript without sending the audio to OpenAI again ([ADR-050](decisions/050-openai-transcription-pipeline.md)). When
 `delete_recording_after_transcription` is enabled, successful processing stores
 the transcript and summary on the linked call before deleting the recording
-row. Failed and unlinked recordings are retained (ADR-050).
+row. Failed and unlinked recordings are retained ([ADR-050](decisions/050-openai-transcription-pipeline.md)).
 
 **Notes:**
 - Transcription and summary methods use OpenAI directly (not Twilio), so they belong
@@ -431,12 +431,12 @@ row. Failed and unlinked recordings are retained (ADR-050).
   it does not change retention in the telephony provider's storage.
 - `transcribe_recording()` prefers the stored `recording_attachment` bytes
   (providers whose downloads require API auth store the file on the record,
-  e.g. connect_infobip — ADR-036) and only falls back to downloading
+  e.g. connect_infobip — [ADR-036](decisions/036-connect-infobip-provider.md)) and only falls back to downloading
   `media_url` (which may be proxied) before sending the audio to OpenAI
   Whisper. `get_transcript()` accepts either source.
 - Direct Whisper transcription stores an estimated USD price from OpenAI usage
   seconds (or response duration) at the published USD 0.006/minute rate
-  (ADR-050). Callback-provided prices use the same six-decimal precision
+  ([ADR-050](decisions/050-openai-transcription-pipeline.md)). Callback-provided prices use the same six-decimal precision
   instead of cent rounding.
 - `make_summary()` uses the `summary_prompt` and `openai_summary_model` from
   settings. `OPENAI_COMPLETION_MODEL` remains a deployment-level override.
@@ -466,7 +466,7 @@ links).
 | `voicemail_prompt` | Text | Jinja2 template |
 | `missed_calls_notify` | Boolean | |
 | `greeting_message` | Char | |
-| `language` | Selection | BCP-47 TTS language for the user's prompts. Default `en-US`. List from `_get_language_selection()` — deliberate 4th copy of the provider callflow lists (ADR-031/ADR-037) |
+| `language` | Selection | BCP-47 TTS language for the user's prompts. Default `en-US`. List from `_get_language_selection()` — deliberate copy of the provider callflow lists (ADR-031/[ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `voice` | Char | Provider-specific TTS voice name; empty = provider default (`Woman` on Twilio, `Polly.Joanna` on Telnyx) |
 | `summary_prompt` | Char | Per-user override |
 | `active` | Boolean | Default: True |
@@ -608,7 +608,7 @@ Order: `id desc`
 | `user` | Many2one | `res.users` |
 | `partner` | Many2one | `res.partner` |
 
-### 12. schedule.py - working schedules (issue #57, ADR-037)
+### 12. schedule.py - working schedules (issue #57, ADR-153)
 
 Provider-agnostic working-hours engine on top of `resource.calendar`.
 Provider modules attach a schedule to their number models and query it per
@@ -677,7 +677,7 @@ regeneration hooks.
   `(account_sid, auth_token)` for Twilio hosts only). The proxy supports HTTP range responses,
   enforces private, non-cacheable responses and uses a generic audio filename.
   Failed downloads return `502` and log the upstream status or exception class
-  without provider credentials or URLs (ADR-060).
+  without provider credentials or URLs ([ADR-169](decisions/169-recording-media-proxy-auth.md)).
 
 ---
 
@@ -705,19 +705,20 @@ keeps the abstract `connect.message.send()` contract.
 
 ### Groups
 
-Groups live under the **Connect** category/privilege (`groups.xml` defines
-`module_category_connect` + `module_connect_privilege`), so their display
-names are just "User", "Admin" and "Webhook":
+See [group definitions](../connect/security/groups.xml) for inheritance.
 
 | XML ID | Name | Description |
 |--------|------|-------------|
-| `group_user` | User | Basic access to calls, messages, recordings |
-| `group_admin` | Admin | Full CRUD on all models; implies `group_user` |
-| `group_webhook` | Webhook | Read/write/create for webhook-created records (no privilege/category — internal use) |
+| `group_user` | User | Basic access to calls, messages and recordings |
+| `group_reporting` | Supervisor | Inherits User and enables company reporting in the dashboard |
+| `group_admin` | Admin | Inherits User and Supervisor, with model-specific administrative rights |
+| `group_webhook` | Webhook | Internal identity with explicit grants for event processing |
 
 ### Access Rules
 
-All models get access rules for the three groups (`security/access_rules.xml`):
+The [core ACLs](../connect/security/access_rules.xml) grant the following
+permissions. Supervisor inherits the User column. Record rules, field groups
+and method-level checks also apply.
 
 | Model | User | Admin | Webhook |
 |-------|------|-------|---------|
@@ -740,7 +741,7 @@ Access rules for the PBX configuration models live in the provider modules
 next to the models themselves (ADR-031).
 
 `connect.settings` and `connect.debug` are
-**admin-only** — `group_user` has no model access. End-user features still need
+unavailable to ordinary users. The webhook identity has a limited debug grant. End-user features still need
 configuration values, so `connect.settings.get_param()` sudo-finds the singleton
 and returns the value without requiring the caller to hold model access; it only
 blocks parameters whose field carries a `groups=` restriction (the secrets, e.g.
@@ -750,6 +751,11 @@ non-sudo (configuration writes remain manager-only). The `debug()` helper writes
 `connect.debug` via sudo, so logging from user-triggered code keeps working.
 
 ### Record Rules
+
+Global [company rules](../connect/security/record_rules.xml) constrain calls,
+channels and recordings by active companies and linked partners, including
+for Connect Admin. See [company tests](../connect/tests/test_company_scope.py).
+Provider configuration and other records can have different scopes.
 
 - Users see only their own `connect.user` records
 - Admins see all `connect.user` records
