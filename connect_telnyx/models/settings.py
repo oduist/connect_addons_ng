@@ -14,6 +14,7 @@ from babel.core import Locale, UnknownLocaleError
 from odoo.addons.connect.compat import check_access, has_access
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools.sql import column_exists
 from telnyx import Telnyx
 
 from .utils import callback_url, has_errors
@@ -198,11 +199,15 @@ class Settings(models.Model):
         assistant cannot speak with them, so its selector asks for the
         catalog without them.
         """
-        settings = self.sudo().search([], limit=1)
-        try:
-            voices = json.loads(settings.telnyx_tts_voices or "[]")
-        except (TypeError, ValueError):
-            voices = []
+        # Odoo 17 resolves selection labels while building the registry,
+        # before extending an existing settings table on first installation.
+        voices = []
+        if self.env.registry.ready or column_exists(self.env.cr, self._table, 'telnyx_tts_voices'):
+            settings = self.sudo().search([], limit=1)
+            try:
+                voices = json.loads(settings.telnyx_tts_voices or "[]")
+            except (TypeError, ValueError):
+                voices = []
         if not isinstance(voices, list):
             voices = []
         catalog = {}
