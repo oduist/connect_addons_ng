@@ -1,4 +1,4 @@
-"""Pre-migration: provider model separation (19.0.4.0.0, ADR-031).
+"""Pre-migration: provider model separation (16.0.4.0.0, ADR-031).
 
 Runs BEFORE the ORM registry is rebuilt during `odoo -u connect`.
 
@@ -11,7 +11,7 @@ connect.asterisk.*). This script only protects the data:
      cannot drop them. Provider post-migrations copy the rows out of the
      archives (id-preserving); a later cleanup release drops the archives.
   2. Delete `ir.model.fields.selection` xmlid rows owned by the connect
-     modules — same Odoo 19 ondelete-str bug dodge as in 19.0.3.1.0:
+     modules — same Odoo 19 ondelete-str bug dodge as in 16.0.3.1.0:
      without this, `_process_end` crashes trying to unlink selection rows
      of removed fields. The selections of surviving fields are re-registered
      on load.
@@ -79,7 +79,7 @@ def migrate(cr, version):
     if not version:
         return  # fresh install; nothing to migrate
 
-    _logger.info("connect pre-migration: from %s to 19.0.4.0.0", version)
+    _logger.info("connect pre-migration: from %s to 16.0.4.0.0", version)
 
     # 1. Archive the moving tables.
     for source, archive in ARCHIVE_TABLES:
