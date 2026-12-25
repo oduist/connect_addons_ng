@@ -73,10 +73,15 @@ class Number(models.Model):
             client.incoming_phone_numbers.update(
                 self.sid,
                 voice_url=self.voice_url,
+                voice_method='POST',
                 voice_fallback_url=self.voice_fallback_url,
+                voice_fallback_method='POST',
                 sms_url=self.message_url,
+                sms_method='POST',
                 sms_fallback_url=self.message_fallback_url,
+                sms_fallback_method='POST',
                 status_callback=self.voice_status_url,
+                status_callback_method='POST',
             )
             debug(
                 self,
@@ -105,7 +110,8 @@ class Number(models.Model):
     @api.model
     def sync(self):
         client = self.env['connect.settings'].get_voicetel_client()
-        numbers = client.incoming_phone_numbers.iter()
+        # Finish pagination before updating webhooks or reconciling local SIDs.
+        numbers = list(client.incoming_phone_numbers.iter())
         for number in numbers:
             rec = self.search([('sid', '=', number.sid)])
             if not rec:

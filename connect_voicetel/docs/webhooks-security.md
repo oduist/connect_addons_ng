@@ -38,6 +38,9 @@ account credentials: VoiceML keeps the file only until it is archived to
 the tenant's own bucket or cleaned up. A recording that could not be
 fetched in time keeps its URL and is proxied with the credentials for as
 long as VoiceML serves it. The API key is never sent to a bucket URL.
+Odoo skips empty recording notifications for calls already marked busy,
+failed, unanswered or canceled. A brief answered call can still have audio
+even when VoiceML reports zero seconds.
 
 ## Access groups
 

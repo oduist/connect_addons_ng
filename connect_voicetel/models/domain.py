@@ -107,9 +107,12 @@ class Domain(models.Model):
             friendly_name=self.friendly_name,
             domain_name=self.domain_name,
             voice_url=self.application.voice_url,
+            voice_method='POST',
             voice_fallback_url=self.application.voice_fallback_url,
+            voice_fallback_method='POST',
             sip_registration=True,
             voice_status_callback_url=self.application.voice_status_url,
+            voice_status_callback_method='POST',
         )
         # One credential list per domain, mapped for both REGISTER and
         # INVITE authentication.
@@ -331,8 +334,11 @@ class Domain(models.Model):
                 self.sid,
                 friendly_name=self.friendly_name,
                 voice_url=self.application.voice_url,
+                voice_method='POST',
                 voice_fallback_url=self.application.voice_fallback_url,
+                voice_fallback_method='POST',
                 voice_status_callback_url=self.application.voice_status_url,
+                voice_status_callback_method='POST',
             )
             debug(self, "Domain {} updated".format(self.friendly_name))
         except Exception as e:

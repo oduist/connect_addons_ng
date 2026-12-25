@@ -73,9 +73,9 @@ class OutgoingCallerID(models.Model):
     def sync_outgoing_callerid(self, callerid_type):
         client = self.env['connect.settings'].get_voicetel_client()
         if callerid_type == 'outgoing_callerid':
-            numbers = client.outgoing_caller_ids.iter()
+            numbers = list(client.outgoing_caller_ids.iter())
         elif callerid_type == 'number':
-            numbers = client.incoming_phone_numbers.iter()
+            numbers = list(client.incoming_phone_numbers.iter())
         else:
             numbers = []
         for number in numbers:
@@ -111,9 +111,12 @@ class OutgoingCallerID(models.Model):
                     # from the number itself and cannot be set (SDK 0.9.3+).
 
         recs_to_remove = self.env[self._name].search(
-            [('sid', 'not in', [k.sid for k in numbers]), ('callerid_type', '=', callerid_type)])
+            [('sid', '!=', False), ('sid', 'not in', [k.sid for k in numbers]),
+             ('callerid_type', '=', callerid_type)])
         debug(self, 'Removing {} CallerIds: {}'.format(callerid_type, [k.number for k in recs_to_remove]))
-        recs_to_remove.unlink()
+        # Missing on VoiceML already: only remove the local mirror. A manual
+        # unlink would delete verified IDs remotely or reject owned numbers.
+        super(OutgoingCallerID, recs_to_remove).unlink()
 
     @api.model
     def sync(self):
