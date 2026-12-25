@@ -4,6 +4,7 @@ import io
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
@@ -64,14 +65,14 @@ class TestRecordingArchive(AsteriskTestCommon):
             self.assertEqual(records.filtered_domain(domain), other)
         # Once the full model is registered, the live rule checks the answering user.
         self.rec.write({'asterisk_scope': 'answerer'})
-        self.assertTrue(self.rec.with_user(self.user).has_access('read'))
-        self.assertFalse(self.rec.with_user(self.other).has_access('read'))
+        self.assertTrue(has_access(self.rec.with_user(self.user), 'read'))
+        self.assertFalse(has_access(self.rec.with_user(self.other), 'read'))
         self.rec.write({'asterisk_link_pending': True})
-        self.assertFalse(self.rec.with_user(self.user).has_access('read'))
+        self.assertFalse(has_access(self.rec.with_user(self.user), 'read'))
         self.rec.write({'asterisk_link_pending': False})
-        self.assertTrue(self.rec.with_user(self.user).has_access('read'))
+        self.assertTrue(has_access(self.rec.with_user(self.user), 'read'))
         self.rec.write({'asterisk_scope': 'private'})
-        self.assertFalse(self.rec.with_user(self.user).has_access('read'))
+        self.assertFalse(has_access(self.rec.with_user(self.user), 'read'))
 
     def test_explicit_opt_in_and_access(self):
         self.items._enqueue(self.rec)

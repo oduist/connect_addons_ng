@@ -6,6 +6,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
@@ -42,13 +43,13 @@ class TestTelnyxSounds(HttpCase):
     def test_listener_can_only_read(self):
         for rec in (self.sound, self.playlist, self.playlist.lines):
             listener = rec.with_user(self.user)
-            listener.check_access('read')
+            check_access(listener, 'read')
             for operation in ('write', 'create', 'unlink'):
-                self.assertFalse(listener.has_access(operation))
+                self.assertFalse(has_access(listener, operation))
         self.assertIn('<audio', self.sound.with_user(self.user).preview)
         with self.assertRaises(AccessError):
             self.sound.with_user(self.user).action_generate()
-        self.assertFalse(self.sound.with_user(self.env.ref('base.public_user')).has_access('read'))
+        self.assertFalse(has_access(self.sound.with_user(self.env.ref('base.public_user')), 'read'))
 
     def test_wav_integrity(self):
         for data in (b'not audio', wav_data()[:-2], b''):

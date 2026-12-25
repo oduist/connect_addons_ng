@@ -4,7 +4,6 @@
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
-import {user} from "@web/core/user"
 import {session} from "@web/session"
 
 patch(PhoneField.prototype, {
@@ -44,7 +43,7 @@ patch(PhoneField.prototype, {
                 res_model: "connect.whatsapp_composer",
                 views: [[false, "form"]],
                 context: {
-                    ...user.context,
+                    ...this.env.services.user.context,
                     active_model: this.props.record.resModel,
                     active_id: this.props.record.resId,
                     default_phone: this.props.record.data[this.props.name],

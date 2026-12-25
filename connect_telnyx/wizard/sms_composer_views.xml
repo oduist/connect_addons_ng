@@ -11,8 +11,11 @@
                 <attribute name="placeholder">One phone number, e.g. +1 202 555 0144</attribute>
                 <attribute name="onchange_on_keydown">True</attribute>
             </xpath>
-            <!-- Other providers extend visibility and rely on the first three native body positions. -->
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[3]" position="attributes">
+            <!-- Other providers extend visibility and rely on the two native body positions. -->
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="attributes">
+                <attribute name="invisible" add="telnyx_uploads" separator=" or "/>
+            </xpath>
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="attributes">
                 <attribute name="invisible" add="telnyx_uploads" separator=" or "/>
             </xpath>
             <xpath expr="//field[@name='body']" position="before">
@@ -49,7 +52,7 @@
                     Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
                 </div>
             </xpath>
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[3]" position="after">
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
                 <field name="body" widget="text" invisible="not telnyx_uploads" placeholder="Write an MMS..."/>
             </xpath>
             <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">

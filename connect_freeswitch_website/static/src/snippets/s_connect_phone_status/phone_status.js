@@ -1,8 +1,14 @@
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+/** @odoo-module **/
+import publicWidget from "@web/legacy/js/public/public_widget";
 
-export class ConnectPhoneStatus extends Interaction {
-    static selector = ".s_connect_phone_status";
+publicWidget.registry.ConnectPhoneStatus = publicWidget.Widget.extend({
+    selector: ".s_connect_phone_status",
+    disabledInEditableMode: true,
+
+    destroy() {
+        this.restoreContent?.();
+        this._super(...arguments);
+    },
 
     start() {
         const numberId = parseInt(this.el.dataset.numberId || "0", 10);
@@ -13,25 +19,24 @@ export class ConnectPhoneStatus extends Interaction {
         let timer;
         const refresh = async () => {
             try {
-                const response = await this.waitFor(
-                    fetch(`/freeswitch/schedule/status/${numberId}`)
-                );
+                const response = await fetch(`/freeswitch/schedule/status/${numberId}`);
+                if (this.isDestroyed()) return;
                 if (response.ok) {
-                    this.renderStatus(await this.waitFor(response.json()));
+                    this.renderStatus(await response.json());
                 } else if (response.status === 404) {
                     this.el.replaceChildren(...original);
                 }
             } catch {
                 // Preserve the last successful status during temporary outages.
             }
-            timer = setTimeout(refresh, 60000);
+            if (!this.isDestroyed()) timer = setTimeout(refresh, 60000);
         };
-        this.registerCleanup(() => {
+        this.restoreContent = () => {
             clearTimeout(timer);
             this.el.replaceChildren(...original);
-        });
+        };
         refresh();
-    }
+    },
 
     renderStatus(data) {
         const dataset = this.el.dataset;
@@ -67,8 +72,4 @@ export class ConnectPhoneStatus extends Interaction {
 
         this.el.replaceChildren(...parts);
     }
-}
-
-registry
-    .category("public.interactions")
-    .add("connect_freeswitch_website.phone_status", ConnectPhoneStatus);
+});

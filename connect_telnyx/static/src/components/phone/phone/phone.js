@@ -24,11 +24,10 @@ import {Contacts} from "@connect_telnyx/components/phone/contacts/contacts"
 import {setFocus} from "@connect_telnyx/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount, useExternalListener} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
 import {session as odooSession} from "@web/session"
 import {_t} from "@web/core/l10n/translation"
 
-const uid = user.userId
+const uid = odooSession.uid
 
 // TelnyxRTC error codes, see the error catalog in lib/telnyx-webrtc.js.
 // After these the SDK reconnects by itself (autoReconnect is on by

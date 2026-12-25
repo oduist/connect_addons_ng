@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.usage.report.list</field>
         <field name="model">connect.twilio.usage.report</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="category"/>
                 <field name="period"/>
@@ -14,7 +14,7 @@
                 <field name="through"/>
                 <field name="checked"/>
                 <field name="account_sid" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -115,7 +115,7 @@
     <record id="usage_report_action" model="ir.actions.act_window">
         <field name="name">Usage reports</field>
         <field name="res_model">connect.twilio.usage.report</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_usage_reports" name="Usage reports" parent="menu_connect_twilio"
               action="usage_report_action" sequence="64" groups="connect.group_admin"/>

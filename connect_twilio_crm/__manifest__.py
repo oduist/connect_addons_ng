@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM Twilio Bridge',
-    'version': '19.0.1.2.0',
+    'version': '17.0.1.2.0',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

@@ -10,6 +10,7 @@ from psycopg2.errors import UniqueViolation
 from psycopg2.extensions import TransactionRollbackError
 from telnyx import TelnyxError
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import models, api, fields, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
@@ -179,7 +180,7 @@ class ConnectMessage(models.Model):
         _sql_constraints = [('telnyx_inbound_unique', 'UNIQUE(telnyx_received_id)', REPEAT)]
 
     def copy_data(self, default=None):
-        self.check_access('read')
+        check_access(self, 'read')
         if any(row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref for row in self.sudo()):
             raise UserError('Queue receipts cannot be duplicated. Open the original message or campaign.')
         if any(row.telnyx_service_call_id or row.telnyx_operator_request or row.telnyx_whatsapp_request
@@ -201,7 +202,7 @@ class ConnectMessage(models.Model):
                                 or any(row.telnyx_masked or row.telnyx_pooled for row in self)):
             raise AccessError('Telnyx profile receipts are read-only.')
         if not self.env.su and RECEIPT_ROUTE.intersection(vals):
-            self.check_access('write')
+            check_access(self, 'write')
             webhook = self.env.ref('connect.user_connect_webhook')
             if any(row.telnyx_sent or row.telnyx_received_id or row.telnyx_exclusions or row.telnyx_tracker_id or row.telnyx_mailing_ref or (
                     row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
@@ -218,10 +219,10 @@ class ConnectMessage(models.Model):
                 or type(record_id) is not int or record_id <= 0):
             raise AccessError('Select an accessible document for this message.')
         document = self.env[model].browse(record_id).exists()
-        if not document or not document.has_access('read'):
+        if not document or not has_access(document, 'read'):
             raise AccessError('Select an accessible document for this message.')
         if require_write or (post and hasattr(document, 'message_post')):
-            document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
+            check_access(document, 'write' if require_write else getattr(document, '_mail_post_access', 'write'))
         return document
 
     @api.depends('status', 'message_type')
@@ -741,7 +742,7 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.check_access('create')
+        check_access(self, 'create')
         sender_user = self.env.user
         profile = self.env['connect.telnyx.sms.profile']._current()
         pooled = kwargs.get('telnyx_pool') is True
@@ -845,7 +846,7 @@ class ConnectMessage(models.Model):
 
     @api.private
     def telnyx_client_send(self, recipient, sender, body):
-        self.check_access('create')
+        check_access(self, 'create')
         profile = self._check_sms_route(recipient, sender)
         private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
@@ -918,7 +919,7 @@ class ConnectMessage(models.Model):
                     raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
-        self.check_access('read')
+        check_access(self, 'read')
         campaigns = {rec._telnyx_mailing() for rec in self}
         if any(campaigns):
             if len(campaigns) != 1 or 'mailing.mailing' not in self.env:
@@ -926,7 +927,7 @@ class ConnectMessage(models.Model):
             mailing = self.env['mailing.mailing'].browse(campaigns.pop()).exists()
             if not mailing:
                 raise ValidationError('The original SMS campaign is no longer available.')
-            mailing.check_access('read')
+            check_access(mailing, 'read')
             return mailing.get_formview_action()
         if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):
             self._check_retry_provider(False)

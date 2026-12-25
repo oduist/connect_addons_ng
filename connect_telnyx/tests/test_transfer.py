@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
@@ -96,7 +97,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             recording = self.call.recording_ids
             self.assertEqual(recording.channel, self.parent)
             self.assertFalse(recording.called_user)
-            self.assertFalse(recording.with_user(self.operator.user).has_access('read'))
+            self.assertFalse(has_access(recording.with_user(self.operator.user), 'read'))
             self.call._on_telnyx_call_status({
                 'CallSid': 'v3:late-recipient', 'ParentCallSid': self.parent.sid,
                 'Direction': 'inbound', 'CallStatus': 'completed', 'From': self.call.caller,
@@ -108,8 +109,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
                 receipt, CallSid='v3:late-recipient', RecordingSid='v3:recipient-recording'))
             direct = self.call.recording_ids - recording
             self.assertEqual(direct.called_user, self.target.user)
-            self.assertTrue(direct.with_user(self.target.user).has_access('read'))
-            self.assertFalse(direct.with_user(self.operator.user).has_access('read'))
+            self.assertTrue(has_access(direct.with_user(self.target.user), 'read'))
+            self.assertFalse(has_access(direct.with_user(self.operator.user), 'read'))
 
     def test_unavailable_stale_and_external_targets(self):
         with patch.object(type(self.settings), '_telnyx_api_request') as send:

@@ -5,6 +5,7 @@ import uuid
 
 from passlib.hash import pbkdf2_sha512
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -44,7 +45,7 @@ class MailboxPhone(models.Model):
             box.phone_enabled = bool(box.pin_digest)
 
     def _set_phone_pin(self):
-        self.check_access('write')
+        check_access(self, 'write')
         for box in self:
             pin = box.phone_pin
             if not pin:
@@ -56,7 +57,7 @@ class MailboxPhone(models.Model):
             box.invalidate_recordset(['phone_pin'], flush=False)
 
     def action_disable_phone(self):
-        self.check_access('write')
+        check_access(self, 'write')
         self.sudo().write({'pin_digest': False, 'pin_failures': {}, 'pin_revision': False})
 
     def _reader(self, agent):
@@ -65,7 +66,7 @@ class MailboxPhone(models.Model):
                 and self.company_id in agent.user.company_ids):
             return False
         box = self.with_user(agent.user).with_context(allowed_company_ids=[self.company_id.id])
-        return box if box.has_access('read') else False
+        return box if has_access(box, 'read') else False
 
     def _blocked(self, user_id):
         failure = (self.pin_failures or {}).get(str(user_id), {})

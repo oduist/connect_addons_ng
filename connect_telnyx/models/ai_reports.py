@@ -2,6 +2,8 @@
 from datetime import timedelta
 import logging
 
+from odoo import _
+from odoo.addons.connect.compat import check_access, filtered_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -90,9 +92,9 @@ class AIReport(models.Model):
     telnyx_quality_present = fields.Json(readonly=True, copy=False)
     telnyx_ai_version = fields.Char('Assistant version', readonly=True, copy=False)
     telnyx_ai_end_reason = fields.Char('AI end reason', readonly=True, copy=False)
-    telnyx_first_speech_ms = fields.Integer('First speech (ms)', aggregator='avg', readonly=True, copy=False)
-    telnyx_latency_p50 = fields.Integer('Median response (ms)', aggregator='avg', readonly=True, copy=False)
-    telnyx_latency_p95 = fields.Integer('P95 response (ms)', aggregator='avg', readonly=True, copy=False)
+    telnyx_first_speech_ms = fields.Integer('First speech (ms)', group_operator='avg', readonly=True, copy=False)
+    telnyx_latency_p50 = fields.Integer('Median response (ms)', group_operator='avg', readonly=True, copy=False)
+    telnyx_latency_p95 = fields.Integer('P95 response (ms)', group_operator='avg', readonly=True, copy=False)
     telnyx_user_turns = fields.Integer('Caller turns', readonly=True, copy=False)
     telnyx_assistant_turns = fields.Integer('Assistant turns', readonly=True, copy=False)
     telnyx_silence_timeouts = fields.Integer('Silence timeouts', readonly=True, copy=False)
@@ -117,13 +119,13 @@ class AIReport(models.Model):
 
     def _telnyx_followup_documents(self, relation, *, require_quality=False):
         """Resolve the protected source link, then check both records as the reader."""
-        calls = self._filtered_access('read')
+        calls = filtered_access(self, 'read')
         if require_quality:
             calls = calls.filtered('telnyx_quality_at')
         if not calls:
             return {}
         candidates = calls.sudo().mapped(relation)
-        readable = candidates.with_env(self.env)._filtered_access('read')
+        readable = filtered_access(candidates.with_env(self.env), 'read')
         matches = {}
         for document in readable:
             call = document.sudo().source_call_id
@@ -158,17 +160,17 @@ class AIReport(models.Model):
     @api.depends_context('lang', 'uid')
     def _quality_labels(self):
         labels = {
-            'error': self.env._('Error'), 'timeout': self.env._('Timeout'),
-            'transfer': self.env._('Transferred'), 'assistant_hangup': self.env._('Assistant hung up'),
-            'user_hangup': self.env._('Caller hung up'), 'other': self.env._('Other'),
+            'error': _('Error'), 'timeout': _('Timeout'),
+            'transfer': _('Transferred'), 'assistant_hangup': _('Assistant hung up'),
+            'user_hangup': _('Caller hung up'), 'other': _('Other'),
         }
         for call in self:
             agent = call.telnyx_ai_assistant
-            call.telnyx_quality_assistant = (agent.display_name if agent and agent.has_access('read')
-                                              else self.env._('Unlinked') if call.telnyx_quality_at else False)
+            call.telnyx_quality_assistant = (agent.display_name if agent and has_access(agent, 'read')
+                                              else _('Unlinked') if call.telnyx_quality_at else False)
             if call.telnyx_ai_handoff:
-                call.telnyx_quality_assistant = self.env._(
-                    'AI handoff · %s', call.telnyx_quality_assistant or self.env._('Unlinked'))
+                call.telnyx_quality_assistant = _(
+                    'AI handoff · %s', call.telnyx_quality_assistant or _('Unlinked'))
             call.telnyx_quality_ending = labels.get(call.telnyx_ai_end_reason, call.telnyx_ai_end_reason)
 
     @api.model_create_multi
@@ -188,7 +190,7 @@ class AIReport(models.Model):
         self.ensure_one()
         if not (self.env.su or self.env.user.has_group(ADMIN)):
             raise AccessError('Only Connect administrators can retrieve a historical AI report.')
-        self.check_access('write')
+        check_access(self, 'write')
         call = self.with_context({}, allowed_company_ids=self.env.companies.ids).sudo()
         call.flush_recordset()
         call.env.cr.execute('SELECT id FROM connect_call WHERE id = %s FOR UPDATE', [call.id])

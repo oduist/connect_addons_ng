@@ -107,7 +107,7 @@ export class PhoneTabs {
         if (!this.owner || !this.shared || this.popup || this.handler.busy()) return false
         const id = this.browser.crypto.randomUUID()
         this.pending = {id, until: Date.now() + 20000}
-        this.browser.open("/odoo?tnx_window=" + id, "_blank",
+        this.browser.open("/web?tnx_window=" + id, "_blank",
             "popup,width=410,height=652,noopener,noreferrer")
         clearTimeout(this.openTimeout)
         this.openTimeout = setTimeout(() => {

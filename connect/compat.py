@@ -35,3 +35,26 @@ def invalidate_read_access(env, *models):
     if release.version_info[0] >= 20:
         for model in models:
             env.transaction.invalidate_access_cache(model)
+
+
+def check_access(records, operation):
+    """Odoo 17 checks model permissions and record rules separately."""
+    records.check_access_rights(operation)
+    if records:
+        records.check_access_rule(operation)
+
+
+def has_access(records, operation):
+    from odoo.exceptions import AccessError
+
+    try:
+        check_access(records, operation)
+    except AccessError:
+        return False
+    return True
+
+
+def filtered_access(records, operation):
+    if not records.check_access_rights(operation, raise_exception=False):
+        return records.browse()
+    return records._filter_access_rules(operation)

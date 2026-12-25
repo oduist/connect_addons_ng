@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -89,8 +90,8 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertEqual(record.activity_ids.user_id, self.first.user)
         self.assertGreaterEqual(record.queue_due_at, before + timedelta(minutes=45))
         self.assertFalse(record.queue_overdue)
-        self.assertTrue(record.with_user(self.first.user).has_access('read'))
-        self.assertFalse(record.with_user(self.second.user).has_access('read'))
+        self.assertTrue(has_access(record.with_user(self.first.user), 'read'))
+        self.assertFalse(has_access(record.with_user(self.second.user), 'read'))
         self.assertNotIn('queue_id', record.with_user(self.first.user).fields_get())
         with self.assertRaises(AccessError):
             record.with_user(self.first.user).write({'queue_due_at': False})
@@ -166,9 +167,9 @@ class TestTelnyxQueue(TelnyxTestCommon):
 
     def test_scoped_queue_and_extension(self):
         for rec in (self.queue, self.ext):
-            self.assertTrue(rec.with_user(self.first.user).has_access('read'))
-            self.assertFalse(rec.with_user(self.first.user).has_access('write'))
-            self.assertFalse(rec.with_user(self.outside.user).has_access('read'))
+            self.assertTrue(has_access(rec.with_user(self.first.user), 'read'))
+            self.assertFalse(has_access(rec.with_user(self.first.user), 'write'))
+            self.assertFalse(has_access(rec.with_user(self.outside.user), 'read'))
         self.assertNotIn('paused', self.queue.with_user(self.first.user).fields_get())
         with self.assertRaises(AccessError):
             self.queue.with_user(self.first.user).render({})
@@ -630,7 +631,7 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.queue.require_login = True
         row = desk.my_queues(check_devices=True)['queues'][0]
         self.assertEqual(row['state'], 'out')
-        self.assertFalse(desk.has_access('write'))
+        self.assertFalse(has_access(desk, 'write'))
         self.assertNotIn('telnyx_queue_presence', self.first.with_user(self.first.user).fields_get())
         self.assertFalse(self.queue.with_user(self.outside.user).my_queues()['queues'])
         with self.assertRaises(AccessError):
@@ -665,11 +666,11 @@ class TestTelnyxQueue(TelnyxTestCommon):
         extension = self.env['connect.telnyx.exten'].create({
             'number': '8789', 'dst': f'connect.telnyx.queue,{direct.id}'})
         self.assertEqual(direct._roster(), self.outside)
-        self.assertTrue(extension.with_user(self.outside.user).has_access('read'))
-        self.assertFalse(extension.with_user(self.first.user).has_access('read'))
+        self.assertTrue(has_access(extension.with_user(self.outside.user), 'read'))
+        self.assertFalse(has_access(extension.with_user(self.first.user), 'read'))
         direct.extra_groups = self.queue.ring_group
         self.assertEqual(direct._roster(), self.first | self.second | self.outside)
-        self.assertTrue(extension.with_user(self.first.user).has_access('read'))
+        self.assertTrue(has_access(extension.with_user(self.first.user), 'read'))
         direct.direct_agents |= self.first
         self.assertEqual(len(direct._roster()), 3)
         seen = direct.with_user(self.outside.user).my_queues()['queues']

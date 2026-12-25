@@ -3,7 +3,7 @@
         <field name="name">connect.asterisk.queue.agent.list</field>
         <field name="model">connect.asterisk.queue.agent</field>
         <field name="arch" type="xml">
-            <list create="0" delete="0">
+            <tree create="0" delete="0">
                 <field name="queue"/>
                 <field name="member"/>
                 <field name="owner_id" groups="connect.group_admin"/>
@@ -17,13 +17,13 @@
                 <button name="action_ready" type="object" string="Available" invisible="desired == 'ready'"/>
                 <button name="action_break" type="object" string="Break" invisible="desired == 'break'"/>
                 <button name="action_offline" type="object" string="Sign out" invisible="desired == 'offline'"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="action_pbx_queue_agent" model="ir.actions.act_window">
         <field name="name">Queue Availability</field>
         <field name="res_model">connect.asterisk.queue.agent</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">tree</field>
         <field name="help" type="html"><p>Queue assignments appear after the PBX confirms publication.</p></field>
     </record>
     <menuitem id="menu_pbx_queue_agent" name="Queue Availability" parent="menu_pbx"
@@ -33,7 +33,7 @@
         <field name="name">connect.asterisk.callback.list</field>
         <field name="model">connect.asterisk.callback</field>
         <field name="arch" type="xml">
-            <list create="0" delete="0" decoration-muted="state != 'open'">
+            <tree create="0" delete="0" decoration-muted="state != 'open'">
                 <field name="queue"/>
                 <field name="number"/>
                 <field name="owner_id" groups="connect.group_admin"/>
@@ -49,7 +49,7 @@
                 <button name="action_done" type="object" string="Complete" invisible="state != 'open'"/>
                 <button name="action_cancel" type="object" string="Cancel" invisible="state != 'open'"
                         confirm="Cancel this callback request?"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_callback_form" model="ir.ui.view">
@@ -99,7 +99,7 @@
     <record id="action_pbx_callback" model="ir.actions.act_window">
         <field name="name">Queue Callbacks</field>
         <field name="res_model">connect.asterisk.callback</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="context">{'search_default_pending': 1}</field>
         <field name="help" type="html"><p>No pending callback requests.</p></field>
     </record>

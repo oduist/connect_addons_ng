@@ -3,7 +3,7 @@
         <field name="name">connect.asterisk.capture.list</field>
         <field name="model">connect.asterisk.capture</field>
         <field name="arch" type="xml">
-            <list create="false" delete="false" edit="false">
+            <tree create="false" delete="false" edit="false">
                 <header>
                     <button name="action_request" type="object" display="always" string="Capture SIP for 30 seconds"
                             class="btn-primary" groups="connect.group_admin"
@@ -17,7 +17,7 @@
                 <field name="packet_count" invisible="state != 'done'"/>
                 <field name="truncated" invisible="not truncated"/>
                 <field name="deadline" invisible="state not in ['pending','active','done']"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_capture_form" model="ir.ui.view">
@@ -62,12 +62,12 @@
                     </div>
                     <separator string="Matched call messages" invisible="state != 'done'"/>
                     <field name="trace_ids" invisible="state != 'done'" nolabel="1">
-                        <list create="false" delete="false" edit="false">
+                        <tree create="false" delete="false" edit="false">
                             <field name="local_time"/>
                             <field name="call_id"/>
                             <field name="channel_name"/>
                             <field name="detail"/>
-                        </list>
+                        </tree>
                     </field>
                 </sheet>
             </form>
@@ -76,7 +76,7 @@
     <record id="action_pbx_capture" model="ir.actions.act_window">
         <field name="name">SIP Captures</field>
         <field name="res_model">connect.asterisk.capture</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p>Request a short SIP capture, then open the result to download the sanitized PCAP.</p>
         </field>

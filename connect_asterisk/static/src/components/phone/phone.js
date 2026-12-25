@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {session} from "@web/session"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {_t} from "@web/core/l10n/translation"
 import {loadJS} from "@web/core/assets"
@@ -10,9 +11,8 @@ import {Contacts} from "@connect_asterisk/components/contacts/contacts"
 import {contactInitial, contactTone, browser, dialTone, setFocus, maskNumber} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, markup} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
 
-const uid = user.userId
+const uid = session.uid
 
 export class Phone extends Component {
     static template = 'connect_asterisk.phone'

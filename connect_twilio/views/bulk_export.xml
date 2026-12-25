@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.bulk.export.list</field>
         <field name="model">connect.twilio.bulk.export</field>
         <field name="arch" type="xml">
-            <list string="Log exports" duplicate="0">
+            <tree string="Log exports" duplicate="0">
                 <field name="name"/>
                 <field name="resource"/>
                 <field name="start"/>
@@ -14,7 +14,7 @@
                 <field name="summary"/>
                 <field name="daily" optional="hide"/>
                 <field name="files_checked"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="bulk_export_form" model="ir.ui.view">
@@ -112,7 +112,7 @@
     <record id="bulk_export_action" model="ir.actions.act_window">
         <field name="name">Log exports</field>
         <field name="res_model">connect.twilio.bulk.export</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_bulk_export" name="Log exports" parent="menu_connect_twilio"
               action="bulk_export_action" sequence="67" groups="connect.group_admin"/>

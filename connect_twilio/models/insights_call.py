@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 from datetime import timedelta
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -302,7 +303,7 @@ class Settings(models.Model):
             raise UserError('Multiple local channels match a Voice Insights call.')
         total = 0
         for leg in legs:
-            leg.call.check_access('read')
+            check_access(leg.call, 'read')
             if leg._insights_summary(by_sid[leg.sid]):
                 total += 1
         self.write({'twilio_iv_call_filters': False, 'twilio_iv_sync_status':

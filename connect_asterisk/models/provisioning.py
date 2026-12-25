@@ -6,6 +6,7 @@ import re
 import secrets
 from urllib.parse import urlsplit
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
@@ -140,7 +141,7 @@ class Provisioning(models.Model):
     def _check(self, allowed):
         self.ensure_one()
         require_admin(self.env)
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state not in allowed or (self.expires_at and self.expires_at <= fields.Datetime.now()):
             raise ValidationError('Refresh the enrollment or start a new one.')
 

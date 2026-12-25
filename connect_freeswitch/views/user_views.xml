@@ -34,14 +34,14 @@
                 </page>
                 <page name="endpoints" string="Endpoints">
                     <field name="freeswitch_endpoint_ids">
-                        <list editable="bottom">
+                        <tree editable="bottom">
                             <field name="name"/>
                             <field name="auth_user"/>
                             <field name="auth_password" password="True"/>
                             <field name="originate_ring"/>
                             <field name="auto_answer_header" optional="hide"/>
                             <field name="active" column_invisible="1"/>
-                        </list>
+                        </tree>
                     </field>
                 </page>
             </notebook>

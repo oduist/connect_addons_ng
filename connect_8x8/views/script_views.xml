@@ -4,7 +4,7 @@
     <record id="script_action" model="ir.actions.act_window">
         <field name="name">Callflow Scripts</field>
         <field name="res_model">connect.8x8.script</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_8x8_script"
@@ -17,12 +17,12 @@
         <field name="name">connect.8x8.script.tree</field>
         <field name="model">connect.8x8.script</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten"/>
                 <field name="description"/>
                 <field name="code_type"/>
-            </list>
+            </tree>
         </field>
     </record>
 

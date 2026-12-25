@@ -5,6 +5,7 @@ from time import monotonic
 
 from psycopg2.extras import Json
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -54,7 +55,7 @@ class QueueAgent(models.Model):
                  'revision': current['revision'] + 1}
         # As for reservations, do not edit res.groups on an availability change.
         # The employee row is the conflict boundary for two simultaneous tabs.
-        self.check_access('write')
+        check_access(self, 'write')
         columns = ['telnyx_queue_presence']
         self.flush_recordset(columns)
         self.env.cr.execute("""

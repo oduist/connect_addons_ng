@@ -4,6 +4,7 @@ from urllib.parse import urljoin
 
 from psycopg2.errors import DeadlockDetected, SerializationFailure
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -74,7 +75,7 @@ class Queue(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return self.env['connect.twilio.exten'].create_extension(self, self._name)
 
     def render(self, request=None, params=None):

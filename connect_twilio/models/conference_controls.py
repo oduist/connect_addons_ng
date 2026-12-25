@@ -2,6 +2,7 @@
 
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -50,8 +51,8 @@ class ConferenceControl(models.Model):
 
     def _control_room(self, *, operator=False, admin=False, closing=False):
         self.ensure_one()
-        self.check_access('read')
-        self.call_id.check_access('read')
+        check_access(self, 'read')
+        check_access(self.call_id, 'read')
         if admin:
             require_admin(self)
         room = self.sudo()

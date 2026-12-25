@@ -4,12 +4,12 @@
         <field name="name">connect.asterisk.announcement.contact.list</field>
         <field name="model">connect.asterisk.announcement.contact</field>
         <field name="arch" type="xml">
-            <list delete="false">
+            <tree delete="false">
                 <field name="name"/><field name="number"/>
                 <field name="state" widget="badge" decoration-danger="state == 'blocked'" decoration-success="state == 'approved'"/>
                 <field name="approved_by"/><field name="approved_at"/><field name="blocked_at"/>
                 <field name="recipient_refusal"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_consent_form" model="ir.ui.view">
@@ -46,7 +46,7 @@
     <record id="action_pbx_consent" model="ir.actions.act_window">
         <field name="name">Recipient Consent</field>
         <field name="res_model">connect.asterisk.announcement.contact</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Register a recipient</p>
             <p>Document permission to receive voice announcements or add a number to the do-not-call list.</p>
@@ -56,14 +56,14 @@
         <field name="name">connect.asterisk.announcement.list</field>
         <field name="model">connect.asterisk.announcement</field>
         <field name="arch" type="xml">
-            <list delete="false">
+            <tree delete="false">
                 <field name="name"/>
                 <field name="route_id"/>
                 <field name="state" widget="badge" decoration-info="state == 'running'" decoration-success="state == 'finished'"/>
                 <field name="caller"/>
                 <field name="started_by"/><field name="started_at"/>
                 <field name="note"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_announcement_form" model="ir.ui.view">
@@ -112,14 +112,14 @@
                     </group>
                     <group string="Delivery log" invisible="state == 'draft'">
                         <field name="attempt_ids" nolabel="1" colspan="2" readonly="1">
-                            <list create="false" edit="false" delete="false" open_form_view="false">
+                            <tree create="false" edit="false" delete="false" open_form_view="false">
                                 <field name="contact_id"/><field name="target" optional="show"/>
                                 <field name="state" widget="badge" width="146px" decoration-danger="state in ('failed','refused','unknown')"
                                        decoration-success="state == 'confirmed'" decoration-info="state in ('calling','answered')"/>
                                 <field name="sent_at" options="{'show_seconds':True}"/>
                                 <field name="answered_at" options="{'show_seconds':True}" optional="show"/>
                                 <field name="finished_at" options="{'show_seconds':True}"/>
-                            </list>
+                            </tree>
                         </field>
                     </group>
                 </sheet>
@@ -129,7 +129,7 @@
     <record id="action_pbx_announcement" model="ir.actions.act_window">
         <field name="name">Voice Announcements</field>
         <field name="res_model">connect.asterisk.announcement</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Prepare a service announcement</p>
             <p>Publish a route with an announcement prompt and record recipient consent first.</p>

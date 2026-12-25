@@ -1,6 +1,7 @@
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
@@ -48,7 +49,7 @@ class TestTelnyxMailbox(TelnyxTestCommon):
                                  (self.other, self.messages)):
             visible = self.messages.with_user(person.user).search([('id', 'in', (message | personal).ids)])
             self.assertEqual(set(visible.ids), set(expected.ids))
-            self.assertEqual(self.ext.with_user(person.user).has_access('read'), person != self.other)
+            self.assertEqual(has_access(self.ext.with_user(person.user), 'read'), person != self.other)
         reader = message.with_user(self.second.user)
         self.assertIn('/telnyx/mailbox/message/', reader.player)
         self.assertEqual(self.shared.with_user(self.second.user).inbox_count, 1)
@@ -92,8 +93,8 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         msg = self.messages.create({'mailbox_id': second.id, 'recording_id': 'personal-office'})
         for record in (second, msg):
             record = record.with_user(self.first.user)
-            self.assertFalse(record.with_context(allowed_company_ids=[self.env.company.id]).has_access('read'))
-            self.assertTrue(record.with_context(allowed_company_ids=[other.id]).has_access('read'))
+            self.assertFalse(has_access(record.with_context(allowed_company_ids=[self.env.company.id]), 'read'))
+            self.assertTrue(has_access(record.with_context(allowed_company_ids=[other.id]), 'read'))
         with self.assertRaises(ValidationError):
             second.write({'company_id': self.env.company.id})
 
@@ -121,8 +122,8 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         message = self.messages.search([('call_id', '=', self.call.id)])
         self.assertEqual(message.company_id, company)
         self.assertEqual(message.mailbox_id, office)
-        self.assertFalse(message.with_user(self.first.user).with_context(
-            allowed_company_ids=[self.env.company.id]).has_access('read'))
+        self.assertFalse(has_access(message.with_user(self.first.user).with_context(
+            allowed_company_ids=[self.env.company.id]), 'read'))
 
     def test_menu_waits_for_silence_before_binding_voicemail(self):
         flow = self.env['connect.telnyx.callflow'].create({
@@ -206,7 +207,7 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertEqual(len(emails), 2)
         for mail in emails:
             self.assertEqual(len(mail.recipient_ids), 1)
-            self.assertIn('/odoo/action-', mail.body_html)
+            self.assertIn('/web#action=', mail.body_html)
             self.assertNotIn(self.call.caller, mail.body_html)
             self.assertNotIn(msg.recording_id, mail.body_html)
             self.assertNotIn(self.payload['RecordingUrl'], mail.body_html)

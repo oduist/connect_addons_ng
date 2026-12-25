@@ -1,6 +1,7 @@
 """Activation of individual DIDs, local inbound pause and single-shot release."""
 from datetime import timedelta
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -79,7 +80,7 @@ class Number(models.Model):
     def _lock_number(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_number WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset()
@@ -264,7 +265,7 @@ class OrderLifecycle(models.Model):
     def action_collect_special(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if (self.mode != 'special' or self.carrier_status != 'ordered' or not self.child_refs
                 or self.state not in ('submitted', 'partial', 'requirements', 'succeeded', 'review')):
             raise UserError('Wait for the carrier to provide linked number orders.')
@@ -356,7 +357,7 @@ class OrderNumber(models.Model):
 
     def _active_line(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.order_id._lock()
         self.invalidate_recordset()
         if self.order_id.mode == 'release' or self.carrier_status != 'success':

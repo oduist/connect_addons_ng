@@ -96,10 +96,7 @@
             <xpath expr="(//field[@name='body'])[2]" position="attributes">
                 <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
             </xpath>
-            <xpath expr="(//field[@name='body'])[3]" position="attributes">
-                <attribute name="invisible" add="twilio_use_rcs or (twilio_can_send_sms and (twilio_as_mms or twilio_upload_ids))" separator=" or "/>
-            </xpath>
-            <xpath expr="(//field[@name='body'])[3]" position="after">
+            <xpath expr="(//field[@name='body'])[2]" position="after">
                 <field name="body" invisible="not twilio_use_rcs or twilio_rcs_template_id"
                        placeholder="Write the RCS message and SMS fallback text…"/>
                 <field name="body" invisible="not twilio_can_send_sms or twilio_use_rcs or not (twilio_as_mms or twilio_upload_ids)"

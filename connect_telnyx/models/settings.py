@@ -11,8 +11,10 @@ import phonenumbers
 import requests
 from babel.core import Locale, UnknownLocaleError
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools.sql import column_exists
 from telnyx import Telnyx
 
 from .utils import callback_url, has_errors
@@ -197,11 +199,15 @@ class Settings(models.Model):
         assistant cannot speak with them, so its selector asks for the
         catalog without them.
         """
-        settings = self.sudo().search([], limit=1)
-        try:
-            voices = json.loads(settings.telnyx_tts_voices or "[]")
-        except (TypeError, ValueError):
-            voices = []
+        # Odoo 17 resolves selection labels while building the registry,
+        # before extending an existing settings table on first installation.
+        voices = []
+        if self.env.registry.ready or column_exists(self.env.cr, self._table, 'telnyx_tts_voices'):
+            settings = self.sudo().search([], limit=1)
+            try:
+                voices = json.loads(settings.telnyx_tts_voices or "[]")
+            except (TypeError, ValueError):
+                voices = []
         if not isinstance(voices, list):
             voices = []
         catalog = {}
@@ -1017,7 +1023,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('The source record no longer exists.')
             obj.ensure_one()
-            obj.check_access('read')
+            check_access(obj, 'read')
             if ('company_id' in obj._fields and obj._fields['company_id'].type == 'many2one'
                     and obj._fields['company_id'].comodel_name == 'res.company' and obj.company_id):
                 if company and company != obj.company_id:
@@ -1054,7 +1060,7 @@ class Settings(models.Model):
         if partner_id:
             contact = self.env['res.partner'].with_user(user).with_context(
                 allowed_company_ids=[(company or user.company_id).id]).browse(partner_id)
-            if not contact.has_access('read') or (company and contact.company_id and contact.company_id != company):
+            if not has_access(contact, 'read') or (company and contact.company_id and contact.company_id != company):
                 partner_id = False
                 caller_name = ''
         if method != 'client':

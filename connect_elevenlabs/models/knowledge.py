@@ -1,5 +1,6 @@
 from urllib.parse import urlsplit
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
@@ -95,7 +96,7 @@ class ElevenlabsKnowledge(models.Model):
         self.ensure_one()
         settings = self.env['connect.settings']
         settings._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if owned and not settings._elevenlabs_owned('document', self.knowledge_id):
             raise ValidationError('Only locally created documents can be modified remotely.')
         return settings._elevenlabs_api()
@@ -227,8 +228,8 @@ class ElevenlabsKnowledge(models.Model):
     @api.model
     def sync_with_elevenlabs(self, page_size=100, search_term=None):
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('create')
-        self.check_access('write')
+        check_access(self, 'create')
+        check_access(self, 'write')
         client = self.env['connect.settings']._elevenlabs_api()
         known = {doc.knowledge_id: doc for doc in self.search([('knowledge_id', '!=', False)])}
         query = {'page_size': page_size, 'show_only_owned_documents': False}

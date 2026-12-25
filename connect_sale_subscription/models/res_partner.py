@@ -1,3 +1,4 @@
+from odoo import _
 from odoo import models
 
 
@@ -9,7 +10,7 @@ class Partner(models.Model):
         types['sales']['domain'] = [('is_subscription', '=', False)]
         types['subscriptions'] = {
             'model': 'sale.order', 'sequence': 40,
-            'label': self.env._('Subscriptions'), 'create': self.env._('New subscription'),
+            'label': _('Subscriptions'), 'create': _('New subscription'),
             'domain': [('is_subscription', '=', True)],
             'context': {'default_subscription_state': '1_draft'},
         }

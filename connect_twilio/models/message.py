@@ -4,6 +4,7 @@ import logging
 from markupsafe import Markup
 from twilio.twiml.messaging_response import MessagingResponse
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -345,7 +346,7 @@ class ConnectMessage(models.Model):
     def action_twilio_chatter_reply(self, mail_id):
         mail = self.env['mail.message'].browse(mail_id).exists()
         mail.ensure_one()
-        mail.check_access('read')
+        check_access(mail, 'read')
         message = mail.connect_message
         if not message or message.res_model != mail.model or message.res_id != mail.res_id:
             raise ValidationError('Open the original incoming Twilio message to reply.')

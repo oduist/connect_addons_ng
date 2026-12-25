@@ -7,6 +7,7 @@ import re
 import time
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
 from twilio.base.exceptions import TwilioException, TwilioRestException
@@ -16,7 +17,7 @@ from twilio.http.http_client import TwilioHttpClient
 def require_admin(records, operation='write'):
     if records.env.uid != SUPERUSER_ID and not records.env.user.has_group('connect.group_admin'):
         raise AccessError('Only a Connect administrator can perform this Twilio operation.')
-    records.check_access(operation)
+    check_access(records, operation)
 
 
 def valid_sid(value, prefix):

@@ -6,6 +6,7 @@ from uuid import UUID
 
 import phonenumbers
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -179,7 +180,7 @@ class CallerReputation(models.Model):
 
     def action_read_reputation(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         settings = self.env['connect.settings']
         settings._telnyx_require_admin()
         if not us_line(self.number):

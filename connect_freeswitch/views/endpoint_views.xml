@@ -4,14 +4,14 @@
         <field name="name">connect.freeswitch.endpoint.tree</field>
         <field name="model">connect.freeswitch.endpoint</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="connect_user_id"/>
                 <field name="exten" invisible="connect_user_id"/>
                 <field name="auth_user"/>
                 <field name="originate_ring" invisible="not connect_user_id"/>
                 <field name="auto_answer_header" optional="hide" invisible="not connect_user_id"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -75,7 +75,7 @@
     <record id="action_freeswitch_endpoint" model="ir.actions.act_window">
         <field name="name">Endpoints</field>
         <field name="res_model">connect.freeswitch.endpoint</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_freeswitch_endpoints"

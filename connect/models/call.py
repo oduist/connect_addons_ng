@@ -1,5 +1,6 @@
 import logging
 from markupsafe import escape
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 from ..compat import invalidate_read_access
@@ -52,7 +53,7 @@ class Call(models.Model):
     status = fields.Char(readonly=True)
     duration = fields.Integer(string='Seconds', readonly=True)
     average_seconds = fields.Float(
-        string='Average seconds', compute='_compute_average_seconds', store=True, aggregator='avg')
+        string='Average seconds', compute='_compute_average_seconds', store=True, group_operator='avg')
     contact_country = fields.Many2one(
         related='partner.country_id', string='Contact country', store=True)
     recording_ids = fields.One2many('connect.recording', 'call', readonly=True)
@@ -133,7 +134,7 @@ class Call(models.Model):
         if not model or not key or model not in self.env:
             return None
         record = self.env[model].browse(key).exists()
-        return record if record and record.has_access('read') else None
+        return record if record and has_access(record, 'read') else None
 
     def _assign_originate_origin(self):
         """Claim the pending click-to-call origin of the calling PBX user."""
@@ -162,7 +163,7 @@ class Call(models.Model):
     def _routed_business_model(self, model):
         """Scope optional business bridges even when a webhook runs as sudo."""
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         company = self.sudo().routing_company_id
         if not company:
             return self.env[model]

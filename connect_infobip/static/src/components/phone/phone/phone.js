@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {session} from "@web/session"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
@@ -9,9 +10,8 @@ import {Contacts} from "@connect_infobip/components/phone/contacts/contacts"
 import {dialTone, setFocus} from "@connect_infobip/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
 
-const uid = user.userId
+const uid = session.uid
 
 // Thin adapter exposing a Twilio-Device-like session API on top of an
 // infobip-rtc Call (ApplicationCall / IncomingApplicationCall), so the

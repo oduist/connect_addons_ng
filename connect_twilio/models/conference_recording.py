@@ -1,5 +1,6 @@
 """Reconcile room recordings without treating the first agent as their owner."""
 
+from odoo.addons.connect.compat import check_access
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -79,7 +80,7 @@ class ConferenceRecording(models.Model):
     def _recording_resource(self):
         self.ensure_one()
         require_admin(self)
-        self.call_id.check_access('read')
+        check_access(self.call_id, 'read')
         self._lock()
         if self.recording_deleted_at or not self.record:
             raise UserError('This conference has no available recording.')
