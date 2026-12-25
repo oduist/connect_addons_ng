@@ -1,155 +1,57 @@
 ---
 name: writing-odoo-module-description
-description: Use when writing or regenerating an Odoo module's Apps Store page (static/description/index.html) for an Oduist/connect addon — the store "description", app listing, module landing page, or features/marketing HTML shown in Odoo Apps and the Apps Store.
+description: Write, refresh or review an Oduist Connect module listing in Odoo Apps or the Apps Store. Use for static/description/index.html, Connect Alchemy artwork, screenshots, feature lists, manifest summaries and store banners for a single add-on or a full Odoo series.
 ---
 
-# Writing an Odoo Module Description
+# Connect Alchemy listings
 
-## Overview
+Work from the repository root. Read `template.html` here and open the shipped `connect_telnyx/static/description/index.html` for the full example. See `connect_crm` for a smaller integration and `connect_helpdesk` for a clearly labeled example when an Enterprise screen is unavailable. Edit each module’s HTML as the source of its text. The artwork script only generates images and refreshes the statistics in a matching image description. Leave the retired classic template and changelog alone.
 
-The "description" of an Odoo module is its **Apps Store page**:
-`static/description/index.html`. It follows the Oduist **"Aurora"** house
-style, the same palette the marketing site uses (`oduist-com/PALLETE.md`): one
-dark void slab holding a hero, a feature-card grid, a docs band and a footer,
-with Font Awesome (`fa-*`) icons. Regenerating it means **filling the known
-`template.html` with content extracted from the module's own code**, not
-inventing markup or a new visual language.
+## Check the source
 
-The palette is dark-only by design — the block paints its own `#04050a` ground
-so it reads as a deliberate panel on Odoo's light Apps page. `template-classic.html`
-holds the retired purple/amber skin for reference; never generate from it.
+1. For release work, fetch each requested series from the source repository, record its commit and use that series’ source tree. Check branch-specific capabilities, dependencies, version, original LICENSE and branding before copying files. Never fill gaps by copying a newer series into an older one. Skip Hidden compatibility packages and non-installable modules.
+2. Read the manifest, module guides, specification and actual code. Check user actions in views and phone widgets, matching and fallback rules in models, permissions in security files, provider callbacks in controllers, and scheduled behavior in data. Use tests to resolve edge cases. Verify optional bridges independently.
+3. Identify the buyer, one specific task and its outcome. Separate the base feature from paid provider services, Enterprise apps, sidecars and optional integrations. Keep unimplemented roadmap items out. Verify the supported Odoo edition and series.
+4. Read the module’s current LICENSE before writing setup copy. Match the actual grant. The current BSL 1.1 terms require the original Oduist branding to stay visible with substantially the same prominence and the origin to be represented accurately. Additional branding may appear alongside it. Other production use requires a separate Oduist commercial license. Refer to the included LICENSE. If terms differ, review the copy and generator checks before proceeding.
 
-> ⚠️ **All CSS must be inline `style=""` attributes — never a `<style>`
-> block.** Odoo's `html_sanitize` strips `<style>` and `<script>` tags out of
-> module descriptions (verified on Odoo 19 — a `<style>`-based design renders
-> completely unstyled in the backend Apps view), but it **keeps** inline
-> `style=""` attributes. Verified end-to-end on Odoo 19 for everything the
-> template uses: `linear-gradient`, `conic-gradient`, `filter:blur()`,
-> `background-clip:text` + `-webkit-text-fill-color`, `rgb(r g b / a)`,
-> `box-shadow` (incl. `inset`), `display:grid`, `clamp()`, `letter-spacing`,
-> `text-wrap:balance`. `template.html` is already written this way; keep it
-> that way. The trade-off is no `:hover` and no `@media` — responsiveness comes
-> from `grid-template-columns:repeat(auto-fit,minmax(288px,1fr))`, `flex-wrap`
-> and `clamp()`.
+## Write the listing
 
-> ⚠️ **Geist cannot be loaded.** A web font needs `<link>` or an `@font-face`
-> inside `<style>`, and the sanitizer removes both. The template asks for a
-> locally installed Geist and otherwise falls back to the system UI face; it is
-> designed to hold up on that fallback. Never add a font `<link>` to "fix" this.
+Use plain customer-facing English. Fill every placeholder in `template.html` and escape text and attributes. Keep a single fragment, local PNG basenames, system fonts and inline styles. Avoid scripts, stylesheets, links to external assets, embedded frames and external fonts. Use fluid image widths, wrapping layouts and headings that fit a phone. Match the family palette in `scripts/artwork.mjs`.
 
-Do not add external fonts, JS, `<link>`s or remote images; only the local
-`icon.png` is referenced.
+- **Hero** — Show the Odoo major series from the manifest, an identifiable title, one useful outcome and a brief explanation. Use the actual provider name. Keep the manifest summary short and descriptive. Preserve dependencies, license field, install flags and version for a listing-only edit.
+- **Example** — Start with a realistic customer question. Use two or three short, consecutive steps to show the answer, including what happens if a call goes unanswered or a match is unclear. The Northwind Bikes demo company can tie related pages together. Label fictional examples.
+- **Screenshots** — Use real Odoo screens with synthetic records. Start with the most informative task. Give each screen a heading, a caption explaining the decision or result, and meaningful alt text. Keep wide forms full width. Pair compact phone screens with adjacent copy. Use the gallery blocks in Telnyx or CRM for markup. Copy the reviewed PNGs into the module’s static/description folder.
+- **Feature list** — Group distinct, verifiable actions under numbered headings with real unordered lists. Cover the main workflows, settings, edge cases and administration. Give broad products a comprehensive list and small bridges only the features they own. Count the list items for the displayed total. Use the two-column responsive grid from the template.
+- **Before you install** — Include required apps, SDKs, accounts, routing and hosting prerequisites, optional costs, edition limits, consent considerations and the license notice. End with Oduist Connect Alchemy, the technical module name and license identifier.
 
-Do not confuse it with `doc/index.rst`, which is only a version **Change Log**.
+## Collect screenshots
 
-## When to Use
+Use an isolated Odoo database. Follow the project’s Oduflow and agent-browser instructions. Existing screenshots in module docs are suitable after visual review. Use company names, example domains and reserved phone numbers for demos. Keep credentials, account identifiers, private hosts, real customer details and browser chrome out. Capture the relevant form or tab, examine the PNG at full size and check for clipped text, overlapping buttons and empty states. Label optional modules visible in the screenshot. Avoid live calls or billable sends for screenshots.
 
-- "Generate/write/regenerate the description for module X"
-- A new addon under `connect_addons*` has no `static/description/index.html`
-- Refreshing the features list after adding functionality
+When the real UI is unavailable, substitute a clearly marked worked example such as a routing plan or sample ticket. Never present fabricated UI as a screenshot. Report which modules lack real screenshots.
 
-## Anatomy (fixed section order)
+## Generate the two images
 
-Everything lives inside one outer `<div style="…">` (font + padding). Every
-element carries its own inline `style=""`.
+Copy the common fields from `connect/__manifest__.py` into every public module. Use Oduist for author and maintainer, `https://oduist.com` for website, `support@oduist.com` for support, category Phone and license Other proprietary. Set `'price': 0` and `'currency': 'EUR'`. Keep each module's own version, summary, dependencies and installation flags.
 
-1. **Hero** — a void panel holding: a **kicker** (mono, uppercase, cyan
-   `#2dd4ff`; the provider / role label, e.g. `TWILIO INTEGRATION`), the
-   **title** (benefit slogan, ends `!`), a **sub** line, the shared `icon.png`
-   in a raised badge, and one blurred **aurora bloom** (`aria-hidden`).
-3. **Features** — a cyan mono "What's inside" kicker + a heading + a
-   `repeat(auto-fit,minmax(288px,1fr))` grid of cards. Each card is an icon
-   chip (a `fa-*` icon in cyan on `#14161f`) + a title + a one-line
-   description. The **last** card is the CTA — a gradient hairline border and a
-   gradient icon chip — for an upcoming feature or call to action.
-4. **Docs band** — "Docs & support" + a gradient button to oduist.com.
-5. **Footer** — `Oduist` wordmark in gradient text + the
-   `Connecting Odoo to Everything` tagline in mono.
+All series currently share `'live_test_url': 'https://connect-demo-18.oduist.com/'`. When the demo moves, update the manifests and `PUBLIC_METADATA` in `scripts/check.py` across all three series together. The listing checker also runs before publication and rejects missing or mismatched fields, including boolean or string prices.
 
-### Palette discipline
+From the repository root, install the locked portal dependencies if needed. The script uses Node, Python 3, Perl, the portal’s cloc and sharp packages and its source statistics function.
 
-Aurora has two rules worth honouring, both from `PALLETE.md`:
+```sh
+skill=.claude/skills/writing-odoo-module-description
+(cd portal && npm ci)
+node "$skill/scripts/artwork.mjs" connect_crm
+# For a full series instead
+node "$skill/scripts/artwork.mjs" --all
+python3 "$skill/scripts/check.py" --all
+```
 
-- **One Gradient** — `linear-gradient(100deg,#2dd4ff,#7c83ff 42%,#e16bff)` is
-  the only multi-hue element, and only for actions, the brand mark and aurora
-  blurs. In this template that is exactly four places: the hero bloom, the CTA
-  card, the docs button, the wordmark. Every other accent is flat cyan.
-- **Earned glow** — one focal glow per section. The template spends its on the
-  hero bloom; do not add another.
+- Maintain concise banner titles and two lines of copy in `scripts/banners.json`. Use the symbols and families from `connect_book/static/src/book/catalog.js`. For an integration supply a short suffix in `symbol` and use the catalog parent. Specify `parent` in JSON only if missing there.
+- Use the skill’s shared `icon.png` unchanged. The manifest preview must be `'images': ['static/description/banner.png']`. The hero uses `alchemy.png`. Both images are generated locally. Inspect the longest title and symbol, especially on bridges.
+- Run after manifest edits. Use the printed statistics for a new hero alt text in the form `Module name. 1,234 lines of code in 12 Python, 3 XML and 4 JavaScript files.` The three small counts are files. The script updates existing counts in this format. Regenerate per series from its source tree.
+- The checker accepts individual module names or `--all`. It validates local files, coverage, licensing markers and markup. It does not replace checking the actual UI.
 
-| Role | Value |
-| --- | --- |
-| Void / page ground | `#04050a` |
-| Panel (cards, bands) | `#0e0f14` |
-| Raised (icon chips) | `#14161f` |
-| Ink / muted / faint | `#eef0fa` / `#9aa1bd` / `#5b6184` |
-| Accent (kickers, icons) | `#2dd4ff` |
-| Hairline / strong | `rgb(255 255 255 / .08)` / `.16` |
-| Ink on gradient fills | `#06070d` |
+## Verify the result
 
-Start from `template.html` in this skill directory — it is the full inline-styled
-block with `{{PLACEHOLDER}}`s.
-
-## Procedure
-
-1. **Read `__manifest__.py`.** Take `name`, `summary`, `category`, `depends`
-   and `auto_install`.
-   - If `depends` includes `connect` (and the module isn't `connect` itself),
-     it is an **extension module** → make the first feature card
-     `fa-plug` / "Built for Connect" / "An extension of the Connect
-     communication platform." (for modules that also need FreeSWITCH, say
-     "Built for Connect & FreeSWITCH").
-2. **Derive the feature cards from the code**, in user-facing terms — not model
-   names. Each card is `(fa-icon, short title, one-line description)`. Scan:
-   - `models/` — new business capabilities (a `connect.agent` model → `fa-microchip`
-     "AI voice agents"; a recording field → `fa-microphone` "Call recording").
-   - `views/` — buttons/actions the user sees (a "Call" button on a form →
-     `fa-phone` "One-click calling").
-   - `controllers/` — webhooks/external endpoints exposed.
-   - `data/` — shipped templates, crons, automated flows.
-   Write 4–7 cards; titles 2–4 words, descriptions one plain sentence. Pick
-   **Font Awesome 4.7** icon names only (they render on the Apps Store): e.g.
-   `fa-plug fa-phone fa-headphones fa-microphone fa-sitemap fa-comments
-   fa-whatsapp fa-server fa-shield fa-random fa-microchip fa-bolt
-   fa-video-camera fa-magic fa-paper-plane-o`.
-3. **Eyebrow + slogan + sub** from `summary`/`name`, phrased as a customer
-   benefit. The eyebrow is the provider/role label (e.g. `INFOBIP INTEGRATION`,
-   `CORE PLATFORM`).
-4. **Fill `template.html`**, deleting the `.ocx-note` block if it doesn't apply,
-   and write it to `<module>/static/description/index.html`. Keep the `<style>`
-   block byte-for-byte identical to the template.
-5. **Images & manifest wiring** (do NOT invent PNGs):
-   - **`icon.png` is shared across ALL connect addons — present and future.**
-     The canonical file ships **inside this skill** as `icon.png`. Every
-     module's `static/description/icon.png` must be a byte-for-byte copy of it;
-     never fabricate or reuse a different icon. Copy it in:
-     `cp "$SKILL_DIR/icon.png" <module>/static/description/icon.png`
-     (`$SKILL_DIR` = this skill's directory). It is identical to
-     `connect/static/description/icon.png`.
-   - The manifest `'images'` preview should point at
-     `static/description/logo.png` when a dedicated store banner exists. When
-     there is no `logo.png` (the common case in this repo), reuse the shared
-     icon instead: `'images': ['static/description/icon.png']`. Never fabricate
-     a `logo.png`.
-
-## Common Mistakes
-
-- **Using a `<style>` block or CSS classes for styling** — Odoo strips `<style>`
-  from module descriptions and the page renders unstyled. All CSS must be inline
-  `style=""` attributes.
-- **Adding a font `<link>` so Geist loads** — the sanitizer removes it; the
-  fallback stack is the design, not a bug.
-- **Reaching for a second gradient or a second glow** — breaks the two Aurora
-  rules above. Flat cyan is the accent everywhere else.
-- **Generating from `template-classic.html`** — that is the retired skin.
-- Adding external fonts, `<link>`s, `<script>`s or remote images — the page must
-  stay self-contained; only local `icon.png` is referenced.
-- Using Font Awesome 5/6 icon names (`fa-robot`, `fa-solid …`) — the Apps Store
-  ships FA **4.7**; stick to 4.7 names.
-- Listing model/technical names instead of user benefits.
-- Forgetting the `ocx-card--cta` modifier on the last (call-to-action) card.
-- Regenerating `doc/index.rst` (that's the changelog) when asked for the
-  description.
-- Using a per-module or fabricated `icon.png` — always copy the canonical
-  `icon.png` bundled in this skill. Never fabricate a `logo.png`; point
-  `'images'` at `icon.png` when no `logo.png` exists.
+Run `git diff --check`. Review new files as well as tracked diffs. Refresh the Apps list for summary changes, then inspect `ir.module.module.description_html` on a real matching Odoo instance. Verify rewritten image paths, the feature count, the setup section and the license. Check the Apps detail view in a browser at desktop and mobile widths. Look for overflow, broken images, illegible screenshots and missing inline styling. Report the series and verification scope. Treat marketplace publication as a separate task.

@@ -2,12 +2,16 @@
 {
     'name': 'Oduist Connect Book',
     'version': '20.0.1.0.4',
-    'category': 'Phone',
-    'summary': 'Read the Connect documentation inside Odoo',
     'author': 'Oduist',
     'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
     'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
     'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Search the installed Connect guides inside Odoo',
     'description': """
 Connect Book
 ============
@@ -37,7 +41,7 @@ matches what you run. No separate wiki, nothing to keep in sync by hand.
             '/connect_book/static/src/book/book.xml',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
     'auto_install': False,
