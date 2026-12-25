@@ -8,6 +8,7 @@ bogus caller.
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_voicetel.models.voiceml_response import VoiceResponse
 
 from .common import VoiceTelTestCommon
@@ -19,9 +20,9 @@ class TestUserCallerId(VoiceTelTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.test/')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'web.base.url', 'https://odoo.test/')
         Settings = type(cls.env['connect.settings'])
         with patch.object(Settings, 'get_voicetel_client', return_value=None):

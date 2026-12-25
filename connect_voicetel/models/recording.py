@@ -5,7 +5,9 @@ import logging
 
 import requests
 
-from odoo import models, api
+from odoo import models, api, release
+if release.version_info[0] >= 20:
+    from odoo.tools.binary import BinaryBytes
 
 from odoo.addons.connect.models.settings import debug
 
@@ -81,9 +83,15 @@ class Recording(models.Model):
                     raise ValueError('empty recording body')
                 content_type = (response.headers.get('Content-Type') or '').lower()
                 extension = '.mp3' if 'mpeg' in content_type else '.wav'
+                filename = '{}{}'.format(rec.sid or 'recording', extension)
+                audio = content
+                if release.version_info[0] >= 20:
+                    audio = BinaryBytes(audio, filename)
+                else:
+                    audio = base64.b64encode(audio)
                 rec.with_context(tracking_disable=True).write({
-                    'recording_attachment': base64.b64encode(content),
-                    'recording_filename': '{}{}'.format(rec.sid or 'recording', extension),
+                    'recording_attachment': audio,
+                    'recording_filename': filename,
                 })
                 debug(self, 'Downloaded VoiceML recording {} ({} bytes)'.format(
                     rec.sid, len(content)))
