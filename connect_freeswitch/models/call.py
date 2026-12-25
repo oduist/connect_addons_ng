@@ -151,7 +151,7 @@ class Call(models.Model):
         # dialstring (channel variables and bridge data) via str.format,
         # so it must not carry originate metacharacters ({}[]<>,&'|" etc.).
         # Restrict to an optional leading '+' followed by digits and the
-        # DTMF feature-code characters '*'/'#' (ADR-026).
+        # DTMF feature-code characters '*'/'#' (ADR-140).
         if not re.fullmatch(r'\+?[0-9*#]{1,20}', number):
             raise UserError("Invalid phone number: {}".format(number))
 
@@ -289,7 +289,7 @@ class Call(models.Model):
 
     @contextmanager
     def _freeswitch_event_locks(self, uuid, chain_id=None):
-        """Serialize sibling CDRs and same-leg audio uploads (ADR-013).
+        """Serialize sibling CDRs and same-leg audio uploads (ADR-137).
 
         Webhooks run in their own request transaction. With REPEATABLE READ
         a waiting SELECT already has a stale snapshot when it acquires a

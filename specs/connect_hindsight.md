@@ -12,7 +12,7 @@
 
 ## Overview
 
-`connect_hindsight` gives Odoo customer memory through **Hindsight** (ADR-043).
+`connect_hindsight` gives Odoo customer memory through **Hindsight** ([ADR-156](decisions/156-connect-memory-outbox-inbox.md)).
 Odoo is strictly an **event emitter**: it never calls a memory engine. It writes
 neutral domain events into `connect.hindsight.outbox` (a JSON envelope per row); the
 Hindsight gateway pulls pending rows over HTTP, stores them in Hindsight,
@@ -34,7 +34,7 @@ Design invariants:
 - **Provider ownership.** The Hindsight addon and gateway own the
   `/connect_hindsight/` routes. The gateway requests Hindsight and unscoped
   events. Other providers own their own routes and gateways.
-- **Byte-identical Python across series.** `memory_outbox.py` branches on
+- **Series-specific APIs.** `memory_outbox.py` branches on
   `release.version_info[0] >= 19` for `models.Constraint` vs `_sql_constraints`;
   `controllers/main.py` branches the route type `json` vs `jsonrpc`.
 

@@ -12,7 +12,7 @@ active Connect employee by the original organizer, independently of the
 assistant's current assignment. Keep cancellation available.
 
 Extend `_local_voice_writes` to serialize create, move and cancel on the
-matched call before any mutation (ADR-035). Searches do not take a write
+matched call before any mutation ([ADR-146](decisions/146-connect-telnyx-ai-assistants.md)). Searches do not take a write
 lock. Conflict checks on the booking still govern different calls.
 
 Resolve the active tool channel with `_voice_tool_call` and match the

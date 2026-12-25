@@ -1,4 +1,4 @@
-# Telnyx batch SMS through the Odoo queue
+# ADR-132 — Telnyx batch SMS through the Odoo queue
 
 Mass mode clears the single recipient field. Reading it cannot send a
 batch and a synchronous loop would bypass queueing and duplicate checks.

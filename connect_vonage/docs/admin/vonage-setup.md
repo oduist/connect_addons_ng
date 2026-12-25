@@ -82,7 +82,7 @@ are stored as recordings with source `voicemail`.
 - Ring groups ring users **sequentially** (Vonage NCCO `connect` takes
   a single endpoint).
 - WhatsApp/MMS sending, call transfer and simultaneous ring are not
-  available yet (see ADR-036).
+  available yet (see ADR-149).
 
 If resource synchronization fails after application creation, the application
 ID and key remain saved. Correct the reported problem and run synchronization

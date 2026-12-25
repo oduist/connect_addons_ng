@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Softphone i18n catalog tests (ADR-038).
+"""Softphone i18n catalog tests (ADR-154).
 
 Reads the shipped po files through Odoo's code-translation loader, which
 is exactly the path the web client uses for JS/OWL terms. A malformed po

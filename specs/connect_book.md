@@ -18,7 +18,7 @@ pages from that module's own `docs/` folder, and presents the **User Guide** and
 
 The documentation it reads is the documentation the site is built from — the
 same files, the same titles, the same order. There is no second tree and no
-export step (ADR-059).
+export step ([ADR-059](decisions/059-connect-book-reads-the-mkdocs-tree.md)).
 
 Responsibilities:
 

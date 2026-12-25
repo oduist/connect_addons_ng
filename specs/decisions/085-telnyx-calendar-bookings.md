@@ -35,7 +35,7 @@ cancellation are managed from the booking.
 
 ## Competing confirmations
 
-The call lock in ADR-035 handles a replay from a single conversation.
+The call lock in [ADR-146](146-connect-telnyx-ai-assistants.md) handles a replay from a single conversation.
 Two distinct callers can still select the same person and time. Simultaneous
 GiST exclusion checks produced a database deadlock in that case. An advisory
 lock avoided the deadlock, but left a stale snapshot. A losing insert

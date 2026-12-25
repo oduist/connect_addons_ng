@@ -7,7 +7,7 @@ authentication header value (``Bearer <token>``) stored with the webhook.
 Either one is accepted, so a webhook pasted by hand into the 8x8 Connect
 portal with a Bearer token or a Basic Auth password also works.
 Fail-closed: requests are rejected when no token is configured, unless
-verification is explicitly disabled (eightx8_verify_requests). ADR-066.
+verification is explicitly disabled (eightx8_verify_requests). ADR-170.
 """
 import base64
 import binascii
