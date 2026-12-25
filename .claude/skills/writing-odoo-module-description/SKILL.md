@@ -32,7 +32,9 @@ When the real UI is unavailable, substitute a clearly marked worked example such
 
 ## Generate the two images
 
-Set `'price': 0` and `'currency': 'EUR'` in every public module manifest, following `connect/__manifest__.py`. The listing checker also runs before publication. It rejects missing values, boolean or string prices, nonzero prices and any currency other than EUR.
+Copy the common fields from `connect/__manifest__.py` into every public module. Use Oduist for author and maintainer, `https://oduist.com` for website, `support@oduist.com` for support, category Phone and license Other proprietary. Set `'price': 0` and `'currency': 'EUR'`. Keep each module's own version, summary, dependencies and installation flags.
+
+All series currently share `'live_test_url': 'https://connect-demo-18.oduist.com/'`. When the demo moves, update the manifests and `PUBLIC_METADATA` in `scripts/check.py` across all three series together. The listing checker also runs before publication and rejects missing or mismatched fields, including boolean or string prices.
 
 From the repository root, install the locked portal dependencies if needed. The script uses Node, Python 3, Perl, the portal’s cloc and sharp packages and its source statistics function.
 

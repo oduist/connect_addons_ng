@@ -2,9 +2,14 @@
     'name': 'Oduist Connect Infobip',
     'version': '20.0.1.2.6',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Answer calls in the browser and manage Infobip SMS and WhatsApp',
     'depends': ['connect'],
     # No external_dependencies: the Infobip API is called with plain
@@ -41,5 +46,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

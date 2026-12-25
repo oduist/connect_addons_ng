@@ -8,6 +8,15 @@ import struct
 
 SKILL = Path(__file__).resolve().parents[1]
 MODULE = re.compile(r"connect(?:_[a-z0-9]+)*")
+PUBLIC_METADATA = {
+    "author": "Oduist",
+    "maintainer": "Oduist",
+    "website": "https://oduist.com",
+    "support": "support@oduist.com",
+    "live_test_url": "https://connect-demo-18.oduist.com/",
+    "category": "Phone",
+    "license": "Other proprietary",
+}
 
 
 class Listing(HTMLParser):
@@ -52,6 +61,9 @@ def check(module, manifest):
         raise ValueError("set the manifest price explicitly to 0")
     if manifest.get("currency") != "EUR":
         raise ValueError("set the manifest currency explicitly to EUR")
+    for key, expected in PUBLIC_METADATA.items():
+        if manifest.get(key) != expected:
+            raise ValueError(f"set the manifest {key} to {expected!r}")
     folder = module / "static/description"
     if manifest.get("images") != ["static/description/banner.png"]:
         raise ValueError("set the manifest preview to banner.png")

@@ -2,9 +2,14 @@
     'name': 'Oduist Connect Telnyx Website',
     'version': '20.0.1.1.0',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Let visitors call from an Odoo website using their browser microphone',
     'depends': ['connect_telnyx', 'website'],
     'data': [
@@ -22,5 +27,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

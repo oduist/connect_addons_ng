@@ -2,14 +2,16 @@
 {
     'name': 'Oduist Connect Book',
     'version': '20.0.1.0.4',
-    'category': 'Phone',
-    'summary': 'Search the installed Connect guides inside Odoo',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'maintainer': 'Oduist',
-    'support': 'support@oduist.com',
-    'license': 'Other proprietary',
+    'summary': 'Search the installed Connect guides inside Odoo',
     'description': """
 Connect Book
 ============

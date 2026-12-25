@@ -2,9 +2,14 @@
     'name': 'Oduist Connect Dograh',
     'version': '20.0.1.0.2',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Route FreeSWITCH extensions to Dograh workflows and log campaign calls',
     'depends': ['connect', 'connect_freeswitch'],
     # No external_dependencies: Dograh is called with plain requests
@@ -19,5 +24,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

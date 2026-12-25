@@ -2,9 +2,14 @@
     'name': 'Oduist Connect',
     'version': '20.0.4.6.5',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'category': 'Phone',
     'summary': 'Shared call history, contact matching, recordings and messages across providers',
     'depends': ['base', 'mail', 'contacts', 'sms', 'resource'],
     'external_dependencies': {
@@ -43,5 +48,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': True,
-    'license': 'Other proprietary',
 }

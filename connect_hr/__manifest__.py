@@ -1,11 +1,16 @@
 {
     'name': 'Oduist Connect HR',
     'version': '20.0.1.0.4',
-    'category': 'Phone',
-    'summary': 'Identify staff calls by work phone or mobile number',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
+    'summary': 'Identify staff calls by work phone or mobile number',
     'depends': ['connect', 'hr'],
     'data': [
         'security/webhook.xml',
@@ -15,5 +20,4 @@
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }
