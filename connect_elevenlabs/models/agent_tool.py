@@ -1,15 +1,13 @@
 # -*- coding: utf-8 -*-
-import json
 import re
 import urllib.parse
-import logging
+import hashlib
 
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError
-from elevenlabs import ToolRequestModel
-from elevenlabs.core.api_error import ApiError
+from .settings import notice
+from .conversation import display
 
-logger = logging.getLogger(__name__)
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -20,11 +18,14 @@ class ElevenlabsAgentTool(models.Model):
     _order = 'name ASC'
 
     name = fields.Char(required=True)
-    tool_id = fields.Char()
-    synced = fields.Boolean(default=False, string='Synced to ElevenLabs')
+    tool_id = fields.Char(copy=False, readonly=True, index=True)
+    dependencies = fields.Text(readonly=True, copy=False, groups='connect.group_admin')
+    executions = fields.Text(readonly=True, copy=False, groups='connect.group_admin')
+    remote_type = fields.Char(readonly=True, copy=False)
+    synced = fields.Boolean(default=False, copy=False, string='Synced to ElevenLabs')
     description = fields.Text(required=True)
     tool_type = fields.Selection(
-        [('client', 'Client'), ('webhook', 'Webhook'), ('system', 'System')], default='webhook', required=True)
+        [('client', 'Client'), ('webhook', 'Webhook'), ('system', 'System'), ('linked', 'External tool')], default='webhook', required=True)
     path = fields.Char()
     url = fields.Char(string='URL')
     method = fields.Selection(
@@ -56,12 +57,26 @@ class ElevenlabsAgentTool(models.Model):
         ]
 
     def get_tool_url(self):
-        api_url = self.env['ir.config_parameter'].sudo().get_param('connect.api_url')
+        api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
+        address = self.path or self.url or ''
+        if any(c.isspace() or ord(c) < 32 or c == '\\' for c in address):
+            raise ValidationError('Use a tool address without whitespace or backslashes.')
+        try:
+            target = urllib.parse.urlsplit(address)
+            _ = target.port
+        except ValueError as exc:
+            raise ValidationError('Use a valid tool address.') from exc
+        if target.fragment or target.username is not None or target.password is not None or any(
+                re.search(r'(?i)secret|token|key|password|credential|signature|authorization', key)
+                for key, value in urllib.parse.parse_qsl(target.query, keep_blank_values=True)):
+            raise ValidationError('Remove credentials and fragments from the tool address.')
         if self.path:
-            # We return Odoo URL for internal tools.
+            if target.scheme or target.netloc or self.path.startswith('//'):
+                raise ValidationError('Use a relative Odoo path or the external URL field.')
             return urllib.parse.urljoin(api_url, self.path)
         elif self.url:
-            # External URLs.
+            if target.scheme != 'https' or not target.hostname:
+                raise ValidationError('Use an HTTPS tool URL without credentials.')
             return self.url
         else:
             # Constraint to set path or URL!
@@ -69,10 +84,10 @@ class ElevenlabsAgentTool(models.Model):
 
     @api.constrains('name')
     def _check_name(self):
-        match = re.match("^[a-zA-Z0-9_-]{1,64}$", self.name)
-        if not match:
-            raise ValidationError(
-                'Name must be less than 64 characters long and contain only alphanumerics, underscores and hyphens')
+        for rec in self:
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", rec.name):
+                raise ValidationError(
+                    'Use up to 64 alphanumerics, underscores and hyphens for the tool name.')
 
     @api.constrains('response_timeout_secs')
     def _check_response_timeout_secs(self):
@@ -83,240 +98,138 @@ class ElevenlabsAgentTool(models.Model):
                 raise ValidationError(
                     f'Please enter a response timeout value between {min_response_timeout_secs} and {max_response_timeout_secs}')
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        res = super().create(vals_list)
-        if res.tool_type != 'system' and not self.env.context.get('install_mode'):
-            res._sync_to_elevenlabs()
-        return res
 
-    def compute_agent_tools_config(self):
-        """Compute tool configuration using plain dictionaries (fallback method)"""
-        try:
-            dynamic_variable_placeholders = {}
-            if self.tool_type == 'client':
-                # Build client tool configuration
-                parameters = {}
-                required = []
+    @api.model
+    def _import_tools(self, client):
+        known = {tool.tool_id: tool for tool in self.search([]) if tool.tool_id}
+        count = 0
+        for item in client.pages('get_tools_route', 'tools', query={'page_size': 100}):
+            uid = item['id']
+            config = item['tool_config']
+            if uid in known:
+                continue
+            # External configurations can contain credentials. Store a reference only.
+            name = re.sub(r'[^a-zA-Z0-9_-]', '_', config.get('name') or 'remote')[:64]
+            if self.search_count([('name', '=', name)]):
+                name = name[:50] + '_' + hashlib.sha256(uid.encode()).hexdigest()[:12]
+            known[uid] = self.create({
+                'name': name, 'tool_id': uid, 'synced': True, 'tool_type': 'linked',
+                'remote_type': config.get('type'), 'description': 'Managed in ElevenLabs',
+            })
+            count += 1
+        return count
 
-                for param in self.params:
-                    parameters[param.name] = {
-                        'type': param.data_type,
-                        'description': param.description if param.value_type == 'description' else param.name
-                    }
-                    if param.required:
-                        required.append(param.name)
-
-
-                tool_config = {
-                    'name': self.name,
-                    'description': self.description,
-                    'type': self.tool_type,
-                    'expects_response': self.client_expects_response,
-                    'parameters': {
-                        'type': 'object',
-                        'properties': parameters,
-                        'required': required
-                    } if parameters else {},
-                    'response_timeout_secs': self.response_timeout_secs,
-                }
-
-
-            elif self.tool_type == 'webhook':
-                # Build webhook tool configuration
-                agent_token = self.env['connect.settings'].sudo().get_param('elevenlabs_agent_token')
-                api_schema = {
-                    'method': self.method,
-                    'url': self.get_tool_url(),
-                    'request_headers': {
-                        'x-elevenlabs-agent-token': agent_token,
-                    },
-                }
-
-                # Add request body schema for body parameters
-                if self.param_type == 'body':
-                    properties = {}
-                    required = []
-
-                    if self.params:
-                        for param in self.params:
-                            properties[param.name] = {
-                                'type': param.data_type,
-                            }
-                            if param.value_type == 'dynamic_variable':
-                                dyn_name = param.dynamic_variable or param.name
-                                properties[param.name].update({'dynamic_variable': dyn_name})
-                                dynamic_variable_placeholders.update({dyn_name: "default"})
-                            else:
-                                properties[param.name].update({
-                                    'description': param.description if param.value_type == 'description' else param.name
-                                })
-                            if param.required:
-                                required.append(param.name)
-
-                    request_body_schema = {
-                        'type': 'object',
-                        'properties': properties,
-                        'required': required
-                    }
-                    if self.body_params_description:
-                        request_body_schema['description'] = self.body_params_description
-                    api_schema['request_body_schema'] = request_body_schema
-
-                tool_config = {
-                    'name': self.name,
-                    'description': self.description,
-                    'type': self.tool_type,
-                    'api_schema': api_schema,
-                    'response_timeout_secs': self.response_timeout_secs,
-                    'dynamic_variables': dynamic_variable_placeholders,
-                }
-
+    def _compute_agent_tools_config(self):
+        self.ensure_one()
+        self.env['connect.settings']._check_elevenlabs_admin()
+        if self.tool_type not in ('webhook', 'client'):
+            raise ValidationError('Publish local webhook or client tools only.')
+        properties, required, placeholders = {}, [], {}
+        for param in self.params:
+            if not param.name or param.name in properties:
+                raise ValidationError('Each parameter needs a unique identifier.')
+            prop = {'type': param.data_type}
+            if param.value_type == 'constant_value':
+                prop = param._constant_schema()
+            elif param.value_type == 'dynamic_variable':
+                name = param.dynamic_variable or param.name
+                prop['dynamic_variable'] = name
+                if not name.startswith('system__'):
+                    placeholders[name] = 'default'
             else:
-                # System tools or other types
-                tool_config = {
-                    'name': self.name,
-                    'description': self.description,
-                    'type': self.tool_type,
-                }
-
-
-            logger.info(f'Dict-based tool config: {json.dumps(tool_config, indent=2)}')
-            return tool_config
-
-        except Exception as e:
-            logger.error(f'Error creating dict-based tool config: {e}')
-            raise ValidationError(f'Failed to create tool configuration: {str(e)}')
-
-    def write(self, vals):
-        """Override write to update tool in ElevenLabs when changed"""
-        result = super().write(vals)
-        if not self.env.context.get('skip_elevenlabs') and not self.env.context.get('install_mode'):
-            for record in self:
-                if record.tool_type == 'system':
-                    record._sync_system_tool_to_agents()
-                elif record.synced and record.tool_id:
-                    try:
-                        record.update_elevenlabs_tool()
-                    except Exception as e:
-                        logger.warning(f'Failed to update ElevenLabs tool {record.name}: {e}')
-        return result
-
-    def _sync_system_tool_to_agents(self):
-        """System tools are part of agent config, sync by updating all agents that use this tool"""
-        agents = self.env['connect.elevenlabs_agent'].search([('tools', 'in', self.id)])
-        for agent in agents:
-            try:
-                agent.update_elevenlabs_agent()
-            except Exception as e:
-                logger.warning(f'Failed to update agent {agent.name} after system tool change: {e}')
-
-    def unlink(self):
-        """Override unlink to delete tool from ElevenLabs"""
-        for record in self:
-            if record.tool_id:
-                try:
-                    record.delete_elevenlabs_tool()
-                except Exception as e:
-                    logger.warning(f'Failed to delete ElevenLabs tool {record.name}: {e}')
-                    # Continue with deletion even if ElevenLabs deletion fails
-
-        return super().unlink()
-
-    def update_elevenlabs_tool(self):
-        """Update tool in ElevenLabs"""
-        if not self.tool_id:
-            return
-
-        client = self.env['connect.settings'].get_elevenlabs_client()
-
-        try:
-            # Try model-based approach first
-            tool_config = self.compute_agent_tools_config()
-
-            response = client.conversational_ai.tools.update(
-                tool_id=self.tool_id,
-                request=ToolRequestModel(tool_config=tool_config)
-            )
-
-            logger.info(f'Successfully updated ElevenLabs tool: {self.name}')
-
-        except ApiError as e:
-            if e.status_code == 404:
-                logger.warning(f'Tool {self.name} not found in ElevenLabs, recreating...')
-                self.with_context(skip_elevenlabs=True).write({'tool_id': False, 'synced': False})
-                self._sync_to_elevenlabs()
-            else:
-                logger.error(f'Error updating ElevenLabs tool {self.name}: {e}')
-                raise ValidationError(f'Failed to update ElevenLabs tool: {str(e)}')
-        except Exception as e:
-            logger.error(f'Error updating ElevenLabs tool {self.name}: {e}')
-            raise ValidationError(f'Failed to update ElevenLabs tool: {str(e)}')
-
-    def delete_elevenlabs_tool(self):
-        """Delete tool from ElevenLabs"""
-        if not self.tool_id:
-            return
-
-        client = self.env['connect.settings'].get_elevenlabs_client()
-
-        try:
-            client.conversational_ai.tools.delete(tool_id=self.tool_id)
-            logger.info(f'Successfully deleted ElevenLabs tool: {self.name}')
-
-        except Exception as e:
-            logger.error(f'Error deleting ElevenLabs tool {self.name}: {e}')
-            raise ValidationError(f'Failed to delete ElevenLabs tool: {str(e)}')
+                prop['description'] = param.description or param.name
+            properties[param.name] = prop
+            if param.required:
+                required.append(param.name)
+        schema = {'type': 'object', 'properties': properties, 'required': required}
+        if self.body_params_description:
+            schema['description'] = self.body_params_description
+        config = {
+            'name': self.name, 'description': self.description, 'type': self.tool_type,
+            'response_timeout_secs': self.response_timeout_secs, 'disable_interruptions': self.disable_interruptions,
+            'dynamic_variables': {'dynamic_variable_placeholders': placeholders},
+        }
+        if self.tool_type == 'client':
+            config.update(expects_response=self.client_expects_response, parameters=schema)
+        else:
+            api_schema = {'method': self.method, 'url': self.get_tool_url(), 'request_headers': {}}
+            if self.path:
+                api_schema['request_headers']['x-elevenlabs-agent-token'] = (
+                    self.env['connect.settings'].sudo().get_param('elevenlabs_agent_token'))
+                config['follow_redirects'] = False
+            if properties:
+                api_schema['query_params_schema' if self.method == 'GET' else 'request_body_schema'] = schema
+            config['api_schema'] = api_schema
+        return config
 
     def _sync_to_elevenlabs(self):
-        """Internal method to sync tool to ElevenLabs"""
-        client = self.env['connect.settings'].get_elevenlabs_client()
-        try:
-            tool_config = self.compute_agent_tools_config()
-            tool = client.conversational_ai.tools.create(
-                request=ToolRequestModel(tool_config=tool_config)
-            )
-            self.write({'tool_id': tool.id, 'synced': True})
-            logger.info(f'Successfully synced tool: {self.name} with ID: {tool.id}')
-        except Exception as e:
-            logger.error(f'Error syncing tool {self.name}: {e}')
-            raise ValidationError(f'Failed to sync ElevenLabs tool: {str(e)}')
+        self.ensure_one()
+        settings = self.env['connect.settings']
+        client = settings._elevenlabs_api()
+        if self.path:
+            settings._elevenlabs_settings()._check_elevenlabs_url()
+        body = {'tool_config': self._compute_agent_tools_config()}
+        if self.tool_id:
+            if not settings._elevenlabs_owned('tool', self.tool_id):
+                # An upgraded site knows its previous tool IDs. Permit an
+                # explicit update only after verifying the same Odoo endpoint.
+                # This never grants deletion rights to a legacy link.
+                if not self.path or not self.synced or self.tool_type != 'webhook':
+                    raise ValidationError('External tools are read-only. Publish a local copy to make changes.')
+                live = client.request('get_tool_route', {'tool_id': self.tool_id})['tool_config']
+                if live.get('name') != self.name or (live.get('api_schema') or {}).get('url') != self.get_tool_url():
+                    raise ValidationError('The linked tool no longer matches this Odoo endpoint.')
+            client.request('update_tool_route', {'tool_id': self.tool_id}, body=body)
+        else:
+            response = client.request('add_tool_route', body=body)
+            self.tool_id = response['id']
+            settings._elevenlabs_owned('tool', self.tool_id, add=True)
+        self.synced = True
+
+    def update_elevenlabs_tool(self):
+        self._sync_to_elevenlabs()
+        return notice('Tool published.')
+
+    def action_executions(self):
+        self.ensure_one()
+        client = self.env['connect.settings']._elevenlabs_api()
+        data = client.request('get_tool_executions_route', {'tool_id': self.tool_id}, query={'page_size': 25})
+        # Never persist tool arguments, customer data or request headers here.
+        self.executions = display([{key: row.get(key) for key in (
+            'conversation_id', 'agent_id', 'timestamp', 'latency_secs', 'is_error', 'error_type',
+        )} for row in data['executions']])
+        return True
+
+    def _tool_dependencies(self):
+        client = self.env['connect.settings']._elevenlabs_api()
+        return list(client.pages('get_tool_dependent_agents_route', 'agents',
+                                 path={'tool_id': self.tool_id}, query={'include_branches': True}))
+
+    def action_dependencies(self):
+        self.ensure_one()
+        deps = self._tool_dependencies()
+        self.dependencies = '\n'.join(item.get('name') or item.get('id') or 'Restricted agent' for item in deps) or 'No dependent agents'
+        return True
+
+    def action_unlink_remote(self):
+        self.env['connect.settings']._check_elevenlabs_admin()
+        self.write({'synced': False, 'tool_id': False, 'dependencies': False})
+        return True
+
+    def delete_elevenlabs_tool(self):
+        self.ensure_one()
+        settings = self.env['connect.settings']
+        if not settings._elevenlabs_owned('tool', self.tool_id):
+            raise ValidationError('This tool was not created by this database.')
+        if self._tool_dependencies() or self.env['connect.elevenlabs_agent'].search_count([('tools', 'in', self.ids)]):
+            raise ValidationError('Remove agent references before deleting the tool.')
+        settings._elevenlabs_api().request('delete_tool_route', {'tool_id': self.tool_id})
+        settings._elevenlabs_owned('tool', self.tool_id, remove=True)
+        return self.action_unlink_remote()
 
     def remove_all_from_elevenlabs(self):
-        """Delete all tools from ElevenLabs and mark all Odoo tools as not synced"""
-        client = self.env['connect.settings'].get_elevenlabs_client()
-        deleted_count = 0
-        failed_tools = []
-        try:
-            response = client.conversational_ai.tools.list()
-            elevenlabs_tools = response.tools if hasattr(response, 'tools') else []
-        except Exception as e:
-            logger.error(f'Failed to fetch tools from ElevenLabs: {e}')
-            raise ValidationError(f'Failed to fetch tools from ElevenLabs: {str(e)}')
-        for tool in elevenlabs_tools:
-            tool_id = tool.id if hasattr(tool, 'id') else tool.get('id')
-            tool_name = tool_id
-            try:
-                client.conversational_ai.tools.delete(tool_id=tool_id)
-                deleted_count += 1
-            except Exception as e:
-                failed_tools.append(f"{tool_name}: {str(e)}")
-                logger.warning(f'Failed to delete ElevenLabs tool {tool_name}: {e}')
-        self.search([]).with_context(skip_elevenlabs=True).write({'synced': False, 'tool_id': False})
-        message = f'Deleted {deleted_count} tool(s) from ElevenLabs'
-        msg_type = 'success'
-        if failed_tools:
-            message += f'. Failed: {", ".join(failed_tools)}'
-            msg_type = 'warning' if deleted_count > 0 else 'danger'
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': 'Remove All Tools',
-                'message': message,
-                'type': msg_type,
-            }
-        }
+        self.env['connect.settings']._check_elevenlabs_admin()
+        raise ValidationError('Select a managed tool and check its dependencies before deleting it.')
 
 
 class ElevenlabsAgentToolparams(models.Model):
@@ -334,6 +247,18 @@ class ElevenlabsAgentToolparams(models.Model):
     dynamic_variable = fields.Char()
     description = fields.Text()
     tool = fields.Many2one('connect.elevenlabs_agent_tool')
+
+    def _constant_schema(self):
+        value = self.constant_value
+        if not value:
+            raise ValidationError('A constant parameter requires a value.')
+        if self.data_type == 'integer':
+            value = int(value)
+        elif self.data_type == 'boolean':
+            if value.lower() not in ('true', 'false'):
+                raise ValidationError('Boolean constants must be true or false.')
+            value = value.lower() == 'true'
+        return {'type': self.data_type, 'constant_value': value}
 
     @api.onchange('name')
     def _set_dynamic_variable(self):

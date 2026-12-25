@@ -1,0 +1,3 @@
+site_name: Vonage
+nav:
+  - Vonage Integration: admin/vonage-setup.md

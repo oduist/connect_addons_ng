@@ -1,13 +1,15 @@
 /** @odoo-module **/
 
 import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
+import { ConnectBrand } from "@connect/components/brand/brand";
 import { PhoneDialpad } from "./phone_systray";
 import { ParkingPanel } from "./parking_panel";
 
 
 export class PhonePanel extends Component {
     static template = "connect_freeswitch.PhonePanel";
-    static components = { PhoneDialpad, ParkingPanel };
+    static components = { PhoneDialpad, ParkingPanel, ConnectBrand };
     static props = {
         bus: Object,
         displayMode: String,
@@ -27,7 +29,12 @@ export class PhonePanel extends Component {
             this.state.vertoState = detail.vertoState;
         };
         this._onCallStateChanged = ({ detail }) => {
+            // An auto-answered parking callback skips the incoming state.
+            const autoAnswered = this.state.callState === "idle" && detail.callState === "active";
             this.state.callState = detail.callState;
+            if (detail.callState === "incoming" || autoAnswered) {
+                this.state.activeTab = "dialer";
+            }
             if (detail.callState === "idle") {
                 this.state.callerName = "";
                 this.state.callerNumber = "";
@@ -74,6 +81,17 @@ export class PhonePanel extends Component {
             this.props.bus.removeEventListener("phoneClose", this._onClose);
             this.props.bus.removeEventListener("phoneNavigated", this._onNavigated);
         });
+    }
+
+    getStateText() {
+        switch (this.state.vertoState) {
+            case "disconnected": return _t("Disconnected");
+            case "connecting": return _t("Connecting...");
+            case "reconnecting": return _t("Reconnecting...");
+            case "registered": return _t("Ready");
+            case "error": return _t("Error");
+            default: return this.state.vertoState;
+        }
     }
 
     get modeClass() {

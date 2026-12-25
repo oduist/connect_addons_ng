@@ -27,8 +27,7 @@
         <field name="arch" type="xml">
             <!-- Twilio extension stat button -->
             <xpath expr="//header" position="inside">
-                <button name="create_twilio_extension" type="object"
-                        string="Twilio Extension" class="btn btn-primary"/>
+                <button name="create_twilio_extension" type="object" string="Twilio Extension" class="btn btn-primary"/>
             </xpath>
 
             <!-- Add username and domain to User Info group -->
@@ -38,8 +37,7 @@
 
             <xpath expr="//field[@name='active']" position="after">
                 <field name="domain"/>
-                <field name="twilio_edge"
-                       help="Choose the closest Twilio Edge or use Global Low-latency routing."/>
+                <field name="twilio_edge" help="Choose the closest Twilio Edge or use Global Low-latency routing."/>
                 <field name="twilio_exten" readonly="1"/>
                 <field name="twilio_outgoing_callerid"/>
             </xpath>
@@ -56,20 +54,25 @@
                     <group>
                         <group string="SIP Phone">
                             <field name="sip_enabled" string="Enabled"/>
+                            <field name="twilio_sip_auto_answer" attrs="{'invisible': [('sip_enabled', '=', False)]}"/>
                             <field name="sip_priority" string="Priority"/>
-                            <field name="password" password="1"
-                                   invisible="sip_enabled == False"/>
-                            <field name="sip_ring_timeout" string="Ring Timeout"
-                                   invisible="sip_enabled == False"
-                                   required="sip_enabled == True"/>
-                            <field name="connect_uri" string="SIP URI"
-                                   invisible="sip_enabled == False"/>
+                            <field name="password" password="1" groups="connect.group_admin" help="Saving a new password changes the SIP credential in Twilio. Enable managed changes first." attrs="{'invisible': [('sip_enabled', '=', False)]}"/>
+                            <field name="sid" groups="connect.group_admin" string="Credential SID" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="twilio_sip_managed" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <button name="action_twilio_link_credential" string="Link existing credential" type="object" groups="connect.group_admin" attrs="{'invisible': ['|', ('sip_enabled', '=', False), ('sid', '!=', False)]}"/>
+                            <button name="delete_sip_account" string="Remove credential in Twilio" type="object" groups="connect.group_admin" confirm="Remove this SIP credential in Twilio? Phones using it will no longer be able to register." attrs="{'invisible': [('twilio_sip_managed', '=', False)]}"/>
+                            <field name="sip_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('sip_enabled', '=', False)], 'required': [('sip_enabled', '=', True)]}"/>
+                            <field name="connect_uri" string="SIP URI" attrs="{'invisible': [('sip_enabled', '=', False)]}"/>
                         </group>
                         <group string="Web Phone">
                             <field name="client_enabled" string="Enabled"/>
                             <field name="client_priority" string="Priority"/>
-                            <field name="client_ring_timeout" string="Ring Timeout"
-                                   invisible="client_enabled == False"/>
+                            <field name="client_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('client_enabled', '=', False)]}"/>
+                        </group>
+                        <group string="Mobile forwarding">
+                            <field name="twilio_mobile_fallback"/>
+                            <field name="twilio_mobile_number" placeholder="+12025550129" attrs="{'invisible': [('twilio_mobile_fallback', '=', False)], 'required': [('twilio_mobile_fallback', '!=', False)]}"/>
+                            <field name="twilio_mobile_timeout" attrs="{'invisible': [('twilio_mobile_fallback', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

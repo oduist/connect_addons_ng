@@ -92,7 +92,7 @@ class LivekitWebhooksController(http.Controller):
             return self._json({'error': 'invalid body'}, status=400)
         request.env['connect.call'].with_user(
             request.env.ref('connect.user_connect_webhook')
-        ).on_livekit_webhook(event)
+        )._on_livekit_webhook(event)
         return self._json({'status': 'ok'})
 
     @http.route('/livekit/webhook/recording/<string:filename>',
@@ -102,7 +102,7 @@ class LivekitWebhooksController(http.Controller):
         """Receive an egress file from the uploader sidecar.
 
         The upload may arrive before or after egress_ended — both orders
-        are safe (livekit_store_recording_file merges by filename).
+        are safe (_livekit_store_recording_file merges by filename).
         """
         if not self._check_agent_token():
             return self._unauthorized()
@@ -114,7 +114,7 @@ class LivekitWebhooksController(http.Controller):
         webhook_user = request.env.ref('connect.user_connect_webhook')
         rec_id = request.env['connect.recording'].with_user(
             webhook_user.id
-        ).livekit_store_recording_file(
+        )._livekit_store_recording_file(
             filename, base64.b64encode(file_data))
         return self._json({'status': 'ok', 'recording_id': rec_id})
 
@@ -159,7 +159,7 @@ class LivekitWebhooksController(http.Controller):
             return error
         channel_sid = payload.pop('channel_sid', None)
         try:
-            result = agent.execute_tool(tool_name, payload, channel_sid)
+            result = agent._execute_tool(tool_name, payload, channel_sid)
         except ValidationError as e:
             return self._json({'ok': False, 'error': str(e)}, status=400)
         return self._json(result)
@@ -176,5 +176,5 @@ class LivekitWebhooksController(http.Controller):
             return error
         rec_id = request.env['connect.call'].with_user(
             request.env.ref('connect.user_connect_webhook')
-        ).livekit_apply_agent_transcript(agent, payload)
+        )._livekit_apply_agent_transcript(agent, payload)
         return self._json({'status': 'ok', 'recording_id': rec_id})

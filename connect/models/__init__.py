@@ -1,4 +1,5 @@
 from . import call
+from . import dashboard
 from . import channel
 from . import debug
 from . import favorite

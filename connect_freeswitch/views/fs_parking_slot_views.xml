@@ -5,7 +5,7 @@
         <field name="name">connect.freeswitch.parking.slot.tree</field>
         <field name="model">connect.freeswitch.parking.slot</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="sequence" widget="handle"/>
                 <field name="exten"/>
                 <field name="name"/>
@@ -15,7 +15,7 @@
                 <field name="parked_by_user"/>
                 <field name="parked_at"/>
                 <field name="active"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -25,19 +25,9 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_unpark"
-                            type="object"
-                            string="Unpark"
-                            class="btn-primary"
-                            invisible="not is_occupied"/>
-                    <button name="action_reset"
-                            type="object"
-                            string="Reset Slot"
-                            confirm="Clear slot state without touching FreeSWITCH?"
-                            invisible="not is_occupied"/>
-                    <button name="action_sync_from_fs"
-                            type="object"
-                            string="Sync from FreeSWITCH"/>
+                    <button name="action_unpark" type="object" string="Unpark" class="btn-primary" attrs="{'invisible': [('is_occupied', '=', False)]}"/>
+                    <button name="action_reset" type="object" string="Reset Slot" confirm="Clear slot state without touching FreeSWITCH?" attrs="{'invisible': [('is_occupied', '=', False)]}"/>
+                    <button name="action_sync_from_fs" type="object" string="Sync from FreeSWITCH"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -49,8 +39,7 @@
                             <field name="sequence"/>
                             <field name="active"/>
                         </group>
-                        <group string="Currently Parked"
-                               invisible="not is_occupied">
+                        <group string="Currently Parked" attrs="{'invisible': [('is_occupied', '=', False)]}">
                             <field name="is_occupied"/>
                             <field name="parked_call"/>
                             <field name="parked_caller_number"/>
@@ -69,7 +58,7 @@
         <field name="name">Sync from FreeSWITCH</field>
         <field name="model_id" ref="model_connect_freeswitch_parking_slot"/>
         <field name="binding_model_id" ref="model_connect_freeswitch_parking_slot"/>
-        <field name="binding_view_types">list</field>
+        <field name="binding_view_types">tree</field>
         <field name="state">code</field>
         <field name="code">action = records.action_sync_from_fs()</field>
     </record>
@@ -78,7 +67,7 @@
         <field name="name">Reset Slot State</field>
         <field name="model_id" ref="model_connect_freeswitch_parking_slot"/>
         <field name="binding_model_id" ref="model_connect_freeswitch_parking_slot"/>
-        <field name="binding_view_types">list</field>
+        <field name="binding_view_types">tree</field>
         <field name="state">code</field>
         <field name="code">records.action_reset()</field>
     </record>
@@ -86,7 +75,7 @@
     <record id="action_fs_parking_slot" model="ir.actions.act_window">
         <field name="name">Parking Slots</field>
         <field name="res_model">connect.freeswitch.parking.slot</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Add a parking slot</p>
             <p>Parking slots let users put active calls on hold and retrieve them
@@ -95,11 +84,6 @@
         </field>
     </record>
 
-    <menuitem id="menu_fs_parking_slot"
-              name="Parking Slots"
-              parent="menu_freeswitch_root"
-              action="action_fs_parking_slot"
-              sequence="70"
-              groups="connect.group_admin"/>
+    <menuitem id="menu_fs_parking_slot" name="Parking Slots" parent="menu_freeswitch_root" action="action_fs_parking_slot" sequence="70" groups="connect.group_admin"/>
 
 </odoo>

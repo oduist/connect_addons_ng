@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import json
 import logging
 import re
@@ -10,6 +11,8 @@ from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
+
+TEMPLATE_SYNC = object()
 
 WHATSAPP_CATEGORIES = [
     ('MARKETING', 'Marketing'),
@@ -45,25 +48,40 @@ class TelnyxWhatsappTemplate(models.Model):
         help='Template body. Use {{1}}, {{2}}, ... for variables.')
     variables = fields.Text(string='Variables',
         help='JSON mapping like {"1": "Sample value"} used as the preview/default values.')
-    components = fields.Text(string='Components (JSON)', readonly=True,
+    components = fields.Text(copy=False, string='Components (JSON)', readonly=True,
         help='Raw template components as returned by Telnyx.')
     waba_id = fields.Char(string='Business Account ID')
-    telnyx_id = fields.Char(string='Telnyx ID', readonly=True, index=True)
-    template_id = fields.Char(string='Meta Template ID', readonly=True)
-    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
-    rejection_reason = fields.Char(readonly=True)
+    telnyx_id = fields.Char(string='Telnyx ID', copy=False, readonly=True, index=True)
+    template_id = fields.Char(string='Meta Template ID', copy=False, readonly=True)
+    status = fields.Selection(selection=WHATSAPP_STATUSES, copy=False, default='unsubmitted', required=True, readonly=True)
+    rejection_reason = fields.Char(copy=False, readonly=True)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
+
+    def write(self, vals):
+        protected = {'name', 'language', 'category', 'waba_id', 'body', 'components'}
+        if self.env.context.get('telnyx_template_sync') is not TEMPLATE_SYNC and protected.intersection(vals):
+            for template in self:
+                if (template.telnyx_id or template.status == 'APPROVED') and any(
+                        template[key] != vals[key] for key in protected.intersection(vals)):
+                    raise ValidationError('Create a new template or sync the approved version from Telnyx.')
+        return super().write(vals)
 
     @api.constrains('variables')
     def _check_variables_json(self):
         for rec in self:
             if not rec.variables:
                 continue
-            try:
-                dict(json.loads(rec.variables))
-            except Exception as e:
-                raise ValidationError(
-                    'Variables must be a JSON object like {"1": "value"}.') from e
+            rec._variable_mapping(rec.variables)
+
+    @api.model
+    def _variable_mapping(self, variables_json):
+        try:
+            mapping = json.loads(variables_json) if variables_json else {}
+        except (ValueError, TypeError):
+            mapping = None
+        if not isinstance(mapping, dict):
+            raise ValidationError('Variables must be a JSON object like {"1": "value"}.')
+        return mapping
 
     @api.constrains('name')
     def _check_name(self):
@@ -106,19 +124,15 @@ class TelnyxWhatsappTemplate(models.Model):
     def _ordered_variable_values(self, variables_json):
         """Return body parameter values ordered by the {{n}} index."""
         self.ensure_one()
-        try:
-            mapping = json.loads(variables_json) if variables_json else {}
-        except Exception:
-            mapping = {}
-        indices = []
-        for idx in re.findall(r"{{\s*(\d+)\s*}}", self.body or ''):
-            if idx not in indices:
-                indices.append(idx)
-        return [mapping.get(idx, '') for idx in indices]
+        mapping = self._variable_mapping(variables_json)
+        indices = set(re.findall(r"{{\s*(\d+)\s*}}", self.body or ''))
+        return [mapping.get(idx, '') for idx in sorted(indices, key=int)]
 
     def create_in_telnyx(self):
         """Submit the template for Meta approval via Telnyx."""
         self.ensure_one()
+        self.env['connect.settings']._telnyx_require_admin()
+        compat.check_access(self, 'write')
         if self.telnyx_id:
             raise ValidationError('This template is already submitted!')
         if not self.body:
@@ -139,7 +153,7 @@ class TelnyxWhatsappTemplate(models.Model):
         try:
             # Called through the settings helper: the SDK WhatsApp
             # resources double the /v2 path segment (see sender sync).
-            response = self.env['connect.settings'].telnyx_api_request(
+            response = self.env['connect.settings']._telnyx_api_request(
                 'POST', 'whatsapp/message_templates',
                 payload={
                     'name': self.name,
@@ -152,9 +166,17 @@ class TelnyxWhatsappTemplate(models.Model):
         except Exception as e:
             raise ValidationError('Template submit error: {}'.format(
                 format_connect_response(e)))
-        data = response.get('data') or response
+        data = response.get('data', response) if isinstance(response, dict) else None
+        account = data.get('whatsapp_business_account') if isinstance(data, dict) else None
+        if (not isinstance(data, dict) or response.get('errors') or data.get('errors')
+                or not isinstance(data.get('id'), str) or not data['id'].strip()
+                or (account is not None and (not isinstance(account, dict) or account.get('id', waba_id) != waba_id))
+                or data.get('name', self.name) != self.name or data.get('language', self.language) != self.language):
+            raise ValidationError('Template submission unconfirmed. Sync templates in Telnyx before retrying.')
+        if 'components' in data and self._template_body_from_components(data['components']) != self.body:
+            raise ValidationError('Template text not confirmed. Sync the template before using it.')
         self.write({
-            'telnyx_id': data.get('id', False),
+            'telnyx_id': data['id'],
             'template_id': data.get('template_id', False),
             'status': data.get('status') or 'PENDING',
             'waba_id': waba_id,
@@ -172,19 +194,10 @@ class TelnyxWhatsappTemplate(models.Model):
 
     @api.model
     def sync(self):
-        try:
-            response = self.env['connect.settings'].telnyx_api_request(
-                'GET', 'whatsapp/message_templates')
-            items = response.get('data') or []
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Templates: {}".format(
-                format_connect_response(e)))
-        seen_ids = set()
-        for item in items:
-            telnyx_id = item.get('id')
-            if not telnyx_id:
-                continue
-            seen_ids.add(telnyx_id)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('whatsapp/message_templates')
+        for telnyx_id, item in items.items():
             components = [
                 c if isinstance(c, dict) else dict(c)
                 for c in (item.get('components') or [])
@@ -204,22 +217,27 @@ class TelnyxWhatsappTemplate(models.Model):
             body = self._template_body_from_components(components)
             if body:
                 vals['body'] = body
-            rec = self.search([('telnyx_id', '=', telnyx_id)], limit=1)
-            if not rec:
+            rec = self.search([('telnyx_id', '=', telnyx_id)])
+            if not body and not rec:
+                continue
+            if not rec and vals['waba_id']:
                 rec = self.search([
                     ('telnyx_id', '=', False),
+                    ('waba_id', '=', vals['waba_id']),
                     ('name', '=', item.get('name')),
-                    ('language', '=', item.get('language'))], limit=1)
+                    ('language', '=', item.get('language'))], limit=2)
+                if len(rec) > 1:
+                    rec = self.browse()
             if rec:
-                rec.write(vals)
-                debug(self, 'Updated WhatsApp template {}'.format(rec.name))
+                rec.with_context(telnyx_template_sync=TEMPLATE_SYNC).write(vals)
+                debug(self, 'Updated WhatsApp template {}'.format(vals['name']))
             else:
                 self.create([vals])
                 debug(self, 'Created WhatsApp template {}'.format(vals['name']))
         # Drop local copies of templates removed in Telnyx (submitted ones only)
         missing = self.search([
             ('telnyx_id', '!=', False),
-            ('telnyx_id', 'not in', list(seen_ids))])
+            ('telnyx_id', 'not in', list(items))])
         if missing:
             debug(self, 'Removing missing WhatsApp templates: {}'.format(
                 ', '.join(missing.mapped('name'))))

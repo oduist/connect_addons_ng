@@ -1,6 +1,5 @@
 import logging
 import re
-from xml.sax.saxutils import escape as xml_escape
 
 from odoo import api, fields, models
 
@@ -93,12 +92,12 @@ class Number(models.Model):
         if destination == 'user' and user:
             return user.freeswitch_exten_number
         elif destination == 'callflow' and callflow:
-            return callflow.exten_number or str(callflow.id)
+            return callflow._dialplan_target()
         elif destination == 'fs_fifo' and fifo:
-            return fifo.exten_number or str(fifo.id)
+            return fifo._dialplan_target()
         return ''
 
-    def generate_dialplan(self, params):
+    def _generate_dialplan(self, params):
         """Generate FreeSWITCH dialplan XML for inbound DID routing."""
         self.ensure_one()
 
@@ -112,8 +111,7 @@ class Number(models.Model):
                     self.closed_destination, self.closed_user,
                     self.closed_callflow, self.closed_fs_fifo_id)
                 if status['prompt_message']:
-                    schedule_prompt = xml_escape(
-                        status['prompt_message'], {'"': '&quot;'})
+                    schedule_prompt = status['prompt_message']
         transfer_target = self._get_transfer_target(
             destination, user, callflow, fifo)
 
@@ -132,7 +130,7 @@ class Number(models.Model):
                 caller_number)
             caller_name = partner.display_name if partner else ''
 
-        return self.env['connect.freeswitch.template'].render('dialplan_inbound_did', {
+        return self.env['connect.freeswitch.template']._render('dialplan_inbound_did', {
             'number_regex': number_regex,
             'did_label': digits,
             'phone_number': raw,

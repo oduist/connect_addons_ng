@@ -5,7 +5,6 @@ from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
-from odoo.addons.connect.models.settings import debug
 
 logger = logging.getLogger(__name__)
 

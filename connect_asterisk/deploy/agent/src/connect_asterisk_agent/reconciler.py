@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 
 from .ami import AMIClient
 from .ami_handler import AMIHandler
@@ -49,6 +48,9 @@ class Reconciler:
         self.ami = ami
         self.handler = handler
         self.call_state = call_state
+        if settings.managed_pbx:
+            from .pbx import Publisher
+            self.publisher = Publisher()
         self._wakeup = asyncio.Event()
         self._scopes: set[str] = set()
 
@@ -64,6 +66,12 @@ class Reconciler:
         config = await self.odoo.get("/asterisk/api/config")
         if not isinstance(config, dict):
             return
+        if self.settings.managed_pbx:
+            if self.handler.recordings is not None:
+                self.handler.recordings.set_enabled(bool(config.get("recordings_enabled")))
+            if "pbx_revision" in config:
+                await self.publisher.sync(self.odoo, config["pbx_revision"], self.ami)
+            return
         ami = config.get("ami") or {}
         cache = {
             "ami_host": ami.get("host") or self.settings.ami_host,
@@ -77,11 +85,13 @@ class Reconciler:
         }
         changed = any(
             getattr(self.settings, key, None) != value
-            for key, value in cache.items()
+            for key, value in cache.items() if key.startswith("ami_")
         )
         apply_cache_to_settings(self.settings, cache)
+        if self.handler.recordings is not None:
+            self.handler.recordings.set_enabled(self.settings.recordings_enabled)
         save_runtime_cache(
-            self.settings.state_path.replace("state.json", "config.json"),
+            self.settings.config_path,
             {key: getattr(self.settings, key)
              for key in runtime_cache_keys()})
         if config.get("events"):
@@ -98,16 +108,16 @@ class Reconciler:
     async def _reconcile_channels(self) -> None:
         if not self.ami.is_connected:
             return
+        tracked = self.call_state.active_uniqueids()
         events = await self.ami.action(
             {"Action": "CoreShowChannels"}, timeout=15, collect_events=True)
         alive = {event.get("Uniqueid") for event in events
                  if event.get("Uniqueid")}
-        tracked = self.call_state.active_uniqueids()
-        for uniqueid in tracked - alive:
+        for uniqueid in (tracked - alive) & self.call_state.active_uniqueids():
             info = self.call_state.get(uniqueid)
             logger.info("Reconcile: emitting synthetic Hangup for %s (%s)",
                         uniqueid, info.channel if info else "?")
-            self.handler.handle({
+            await self.ami.queue_reconciled_hangup({
                 "Event": "Hangup",
                 "Uniqueid": uniqueid,
                 "Linkedid": uniqueid,
@@ -116,8 +126,8 @@ class Reconciler:
                 "Cause-txt": "agent-reconciled",
                 "ChannelStateDesc": "Unknown",
             })
-            self.call_state.forget(uniqueid)
-        evicted = self.call_state.evict_stale()
+        # Preserve both new calls and legs awaiting an ordered synthetic end.
+        evicted = self.call_state.evict_stale(alive=alive | self.call_state.active_uniqueids())
         if evicted:
             logger.debug("Evicted %d stale channel entries", evicted)
 
@@ -127,24 +137,22 @@ class Reconciler:
 
     async def run(self) -> None:
         self.trigger("all")
-        last_periodic = 0.0
+        loop = asyncio.get_running_loop()
+        interval = max(15, self.settings.reconcile_interval)
+        deadline = loop.time() + interval
         while True:
             try:
                 await asyncio.wait_for(
                     self._wakeup.wait(),
-                    timeout=max(15, self.settings.reconcile_interval))
+                    timeout=max(0, deadline - loop.time()))
             except asyncio.TimeoutError:
                 pass
             await asyncio.sleep(DEBOUNCE_DELAY)
             scopes, self._scopes = self._scopes, set()
             self._wakeup.clear()
-            if not scopes:
-                # Periodic safety net.
-                if time.time() - last_periodic >= \
-                        self.settings.reconcile_interval:
-                    scopes = {"channels"}
-                else:
-                    continue
+            if loop.time() >= deadline:
+                scopes.add("all")
+                deadline = loop.time() + interval
             if scopes & {"all", "config"}:
                 try:
                     await self._pull_config()
@@ -153,6 +161,5 @@ class Reconciler:
             if scopes & {"all", "channels"}:
                 try:
                     await self._reconcile_channels()
-                    last_periodic = time.time()
                 except Exception as exc:
                     logger.warning("Channel reconciliation failed: %s", exc)

@@ -302,6 +302,8 @@ class Settings(models.Model):
                     label="FreeSWITCH Webhook Token",
                 )
         res = super().write(vals)
+        if "freeswitch_domain" in vals and self.env['connect.fs_fifo'].sudo().search([], limit=1):
+            self.env['connect.fs_fifo']._trigger_fifo_reload()
         # Notify the firewall service that settings changed.
         if any(k.startswith("firewall_") or k == "display_firewall_service_token"
                for k in vals):
@@ -319,7 +321,7 @@ class Settings(models.Model):
             number, res_model=res_model, res_id=res_id)
 
     @api.model
-    def get_recording_webhook_url(self):
+    def _get_recording_webhook_url(self):
         """Recording upload base URL including the auth token path segment.
 
         record_session derives the file format from the URL extension, so
@@ -336,7 +338,7 @@ class Settings(models.Model):
             base_url if base_url.endswith('/') else base_url + '/', token)
 
     @api.model
-    def get_voicemail_webhook_url(self):
+    def _get_voicemail_webhook_url(self):
         """Voicemail upload base URL including the auth token path segment."""
         base_url = self.env['ir.config_parameter'].sudo().get_param(
             'web.base.url') or ''
@@ -377,7 +379,7 @@ class Settings(models.Model):
         try:
             server = xmlrpc.client.ServerProxy(url, context=context)
             result = server.freeswitch.api(command, args)
-            logger.info("FreeSWITCH API %s %s: %s", command, args, result)
+            logger.debug("FreeSWITCH API %s completed", command)
             return result, None
         except xmlrpc.client.ProtocolError as e:
             # HTTP-level error from mod_xml_rpc; 401 means bad credentials.
@@ -392,11 +394,11 @@ class Settings(models.Model):
             return None, 'UNREACHABLE'
         except Exception as e:
             # xmlrpc.client.Fault, malformed XML, parse errors, etc.
-            logger.error("FreeSWITCH XML-RPC invalid response: %s", e)
+            logger.error("FreeSWITCH XML-RPC invalid response: %s", type(e).__name__)
             return None, 'INVALID RESPONSE'
 
     @api.model
-    def freeswitch_api(self, command, args=''):
+    def _freeswitch_api(self, command, args=''):
         """Execute a FreeSWITCH API command via mod_xml_rpc.
 
         Returns the command response string, or False on failure.
@@ -444,7 +446,7 @@ class Settings(models.Model):
 
         # 2. Active calls
         fs_calls = '0'
-        calls_response = self.freeswitch_api('show', 'calls count')
+        calls_response = self._freeswitch_api('show', 'calls count')
         if calls_response:
             m = re.search(r'(\d+)\s+total', calls_response)
             if m:
@@ -452,7 +454,7 @@ class Settings(models.Model):
 
         # 3. Registered endpoints
         fs_registrations = '0'
-        reg_response = self.freeswitch_api(
+        reg_response = self._freeswitch_api(
             'sofia', 'xmlstatus profile external reg')
         if reg_response and not reg_response.startswith('-ERR'):
             try:
@@ -474,7 +476,7 @@ class Settings(models.Model):
         }
         gateway_lines = []
         for gw in gateways:
-            gw_response = self.freeswitch_api(
+            gw_response = self._freeswitch_api(
                 'sofia', 'xmlstatus gateway {}'.format(gw.name))
             gw_status = 'Unknown'
             if not gw_response:

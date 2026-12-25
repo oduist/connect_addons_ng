@@ -1,0 +1,15 @@
+# Fumadocs and Connect Book share this navigation and the pages in docs/.
+site_name: VoiceTel
+nav:
+  - Admin Guide:
+    - Overview: index.md
+    - Installation: installation.md
+    - Account Configuration: configuration.md
+    - Users, SIP & Browser Phone: users-and-sip.md
+    - Numbers & Call Routing: numbers-and-routing.md
+    - Call Flows & VoiceML Apps: call-flows-voiceml.md
+    - Messaging (SMS): messaging.md
+    - Webhooks & Security: webhooks-security.md
+    - Maintenance: maintenance.md
+  - User Guide:
+    - Browser Phone: user/browser-phone.md

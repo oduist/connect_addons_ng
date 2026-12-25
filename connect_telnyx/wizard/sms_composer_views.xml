@@ -5,8 +5,52 @@
         <field name="model">sms.composer</field>
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//field[@name='numbers']" position="attributes">
+                <attribute name="invisible">0</attribute>
+                <attribute name="string">To</attribute>
+                <attribute name="placeholder">One phone number, e.g. +1 202 555 0144</attribute>
+                <attribute name="onchange_on_keydown">True</attribute>
+            <attribute name="attrs">{'invisible': ['|', ('telnyx_can_attach', '=', False), ('composition_mode', '!=', 'numbers')]}</attribute>
+            </xpath>
+            <!-- Other providers extend visibility and rely on the first three native body positions. -->
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', ('telnyx_uploads', '!=', False), '&amp;', ('comment_single_recipient', '!=', False), ('recipient_single_valid', '=', False)]}</attribute>
+            </xpath>
             <xpath expr="//field[@name='body']" position="before">
-                <field name="outgoing_callerid"/>
+                <field name="telnyx_can_attach" invisible="1"/>
+                <field name="telnyx_pool_available" invisible="1"/>
+                <field name="telnyx_text_blocked" invisible="1"/>
+                <div class="text-muted mb-2" invisible="not telnyx_can_attach or not comment_single_recipient">
+                    Editing the recipient changes only this message. The contact will stay unchanged.
+                </div>
+                <div class="alert alert-danger" role="alert" invisible="not telnyx_text_blocked">
+                    <field name="telnyx_text_warning" nolabel="1" readonly="1"/>
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="telnyx_text_blocked or not telnyx_text_warning">
+                    <field name="telnyx_text_warning" nolabel="1" readonly="1"/>
+                </div>
+                <group invisible="not telnyx_can_attach">
+                    <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
+                    <field name="telnyx_choose_sender" invisible="1" readonly="1" force_save="1"/>
+                    <div class="alert alert-warning" role="alert" colspan="2" invisible="not telnyx_choose_sender or outgoing_callerid or telnyx_pool">
+                        The original SMS number is unavailable. Choose a sender.
+                    </div>
+                    <field name="outgoing_callerid" string="From" invisible="telnyx_pool" required="telnyx_choose_sender and not telnyx_pool"/>
+                    <field name="telnyx_uploads" widget="many2many_binary" string="MMS files" options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}" invisible="not comment_single_recipient"/>
+                </group>
+                <div class="alert alert-warning" role="alert" invisible="not telnyx_mms_issue">
+                    <field name="telnyx_mms_issue" nolabel="1" readonly="1"/>
+                </div>
+                <div class="text-muted mb-2" invisible="not telnyx_uploads">
+                    One MMS with up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined.
+                    Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
+                </div>
+            </xpath>
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[3]" position="after">
+                <field name="body" widget="text" invisible="not telnyx_uploads" placeholder="Write an MMS..."/>
+            </xpath>
+            <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
+                <attribute name="invisible" add="telnyx_mms_issue or telnyx_text_blocked" separator=" or "/>
             </xpath>
         </field>
     </record>

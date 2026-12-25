@@ -1,0 +1,150 @@
+import base64
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+from elevenlabs import ElevenLabs
+
+from odoo import Command
+from odoo.exceptions import ValidationError
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestSpeech(TransactionCase):
+    def setUp(self):
+        super().setUp()
+        self.settings = self.env['connect.settings'].sudo()._elevenlabs_settings()
+        self.voice = self.env['connect.elevenlabs_voice'].create({'name': 'Mock', 'voice_id': 'mock_tts'})
+        self.settings.write({
+            'elevenlabs_enabled': True, 'elevenlabs_voice': self.voice.id, 'elevenlabs_api_key': 'placeholder',
+            'transcript_provider': 'elevenlabs', 'elevenlabs_workspace': False,
+            'elevenlabs_stt_model': 'scribe_v3', 'elevenlabs_language': 'en', 'elevenlabs_diarize': True,
+            'elevenlabs_speakers': 2, 'elevenlabs_secondary_languages': 'ro, fr',
+            'elevenlabs_keyterms': 'Test term\nTest term', 'openai_api_key': False,
+        })
+        self.recording = self.env['connect.recording'].sudo().with_context(skip_transcription=True).create({
+            'recording_attachment': base64.b64encode(b'audio-sample')})
+        self.prompts = self.env['connect.elevenlabs_file'].sudo()
+
+    def test_submit_with_real_sdk_and_mock_http(self):
+        calls = []
+
+        def speech(request):
+            calls.append(request)
+            return httpx.Response(200, json={
+                'language_code': 'en', 'language_probability': 0.99, 'text': 'Test', 'transcription_id': 'tr_42',
+                'words': [{'text': 'Test', 'type': 'word', 'start': 0, 'end': 1.2, 'logprob': -0.07,
+                           'speaker_id': 'speaker_0', 'characters': [{'text': 'T', 'start': 0, 'end': 0.2}]}],
+            })
+
+        rec = self.recording
+        client = ElevenLabs(api_key='placeholder', httpx_client=httpx.Client(transport=httpx.MockTransport(speech)))
+        with patch.object(type(self.settings), 'get_elevenlabs_client', return_value=client):
+            rec.get_transcript()
+            rec.get_transcript()
+            self.assertTrue(rec.transcription_pending)
+            self.assertEqual(calls, [])
+            rec.transcribe_recording(False, 'summary')
+            rec.get_transcript()
+        self.assertEqual(len(calls), 1, rec.transcription_error)
+        self.assertEqual(calls[0].url.path, '/v1/speech-to-text')
+        for field in [b'audio-sample', b'scribe_v3', b'keyterms', b'secondary_language_codes', b'num_speakers']:
+            self.assertIn(field, calls[0].content)
+        self.assertEqual(rec.elevenlabs_stt_state, 'done')
+        self.assertEqual(rec.elevenlabs_stt_id, 'tr_42')
+        self.assertEqual(rec.elevenlabs_stt_words[0]['speaker_id'], 'speaker_0')
+        self.assertEqual(rec.elevenlabs_stt_words[0]['characters'][0]['text'], 'T')
+        self.assertFalse(rec.transcription_pending)
+
+    def test_summary_failure_preserves_result(self):
+        rec = self.recording
+        text = 'One two three four five six seven eight nine'
+        with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk, \
+                patch.object(type(self.settings), 'get_openai_client'), \
+                patch.object(type(rec), 'make_summary', side_effect=[RuntimeError('sensitive'), {'summary': 'OK'}]):
+            convert = sdk.return_value.speech_to_text.convert
+            convert.return_value = SimpleNamespace(text=text)
+            rec.transcribe_recording('test', 'summary')
+            self.assertEqual(rec.transcript, text)
+            self.assertNotIn('sensitive', rec.transcription_error)
+            rec.transcribe_recording('test', 'summary')
+            self.assertFalse(rec.transcription_error)
+            self.assertIn('OK', rec.summary)
+            convert.assert_called_once()
+
+    def test_uncertain_transcription_stops_until_reconciled(self):
+        rec = self.recording
+        with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk:
+            convert = sdk.return_value.speech_to_text.convert
+            convert.side_effect = TimeoutError('secret')
+            rec.transcribe_recording(False, '')
+            self.assertEqual(rec.elevenlabs_stt_state, 'unknown')
+            self.assertNotIn('secret', rec.transcription_error)
+            self.assertEqual(convert.call_args.kwargs['request_options']['max_retries'], 0)
+            rec.transcribe_recording(False, '')
+            with self.assertRaises(ValidationError):
+                rec.get_transcript()
+            rec.elevenlabs_stt_id = 'tr_verified'
+            sdk.return_value.speech_to_text.transcripts.get.return_value = SimpleNamespace(text='Recovered')
+            rec.action_recover_scribe()
+            self.assertEqual(rec.transcript, 'Recovered')
+            convert.assert_called_once()
+
+    def test_missing_media_never_sent(self):
+        rec = self.recording
+        with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk, \
+                patch.object(type(rec), '_fetch_media_to', side_effect=ValueError('secret')):
+            rec.transcribe_recording(False, '')
+            self.assertEqual(rec.elevenlabs_stt_state, 'failed')
+            self.assertNotIn('secret', rec.transcription_error)
+            sdk.return_value.speech_to_text.convert.assert_not_called()
+
+    def test_speech_option_limits(self):
+        for vals in ({'elevenlabs_speakers': 33}, {'elevenlabs_keyterms': 'unwanted<text>'},
+                     {'elevenlabs_stt_model': 'scribe_v1'}, {'elevenlabs_language': 'incorrect'}):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.settings.write(vals)
+        self.settings.elevenlabs_tts_language = 'fr'
+        with self.assertRaises(ValidationError):
+            self.settings._prompt_options()
+
+    def test_streamed_prompt_with_dictionary_and_model(self):
+        models = self.env['connect.elevenlabs_model']
+        model = models.create({'kind': 'tts', 'name': 'Flash', 'remote_id': 'eleven_flash_v2_5', 'languages': 'en, ro'})
+        dictionary = models.create({'kind': 'dictionary', 'remote_id': 'dict-test', 'name': 'Names', 'version_id': 'v2'})
+        self.settings.write({'elevenlabs_tts_model': model.id, 'elevenlabs_tts_language': 'ro',
+                             'elevenlabs_tts_dictionaries': [Command.set(dictionary.ids)]})
+        calls = []
+
+        def speech(request):
+            calls.append(request)
+            return httpx.Response(200, content=b'ID3Test')
+
+        client = ElevenLabs(api_key='placeholder', httpx_client=httpx.Client(transport=httpx.MockTransport(speech)))
+        with patch.object(type(self.settings), 'get_elevenlabs_client', return_value=client):
+            prompt = self.prompts.create({'text': 'Public welcome'})
+            self.assertEqual(prompt.state, 'queued')
+            self.assertFalse(calls)
+            self.prompts._cron_prompts()
+            prompt._regenerate_file()
+            self.prompts._cron_prompts()
+            self.assertEqual(prompt.state, 'done', prompt.problem)
+            self.assertEqual(base64.b64decode(prompt.file), b'ID3Test')
+            self.assertIn(prompt.filename, prompt.get_file_path())
+            self.assertEqual(len(calls), 1)
+            self.assertIn('/text-to-speech/mock_tts/stream', calls[0].url.path)
+            self.assertIn(b'dict-test', calls[0].content)
+            self.assertIn(b'eleven_flash_v2_5', calls[0].content)
+
+    def test_prompt_timeout_requires_manual_review(self):
+        with patch.object(type(self.settings), 'get_elevenlabs_client') as sdk:
+            stream = sdk.return_value.text_to_speech.stream
+            stream.side_effect = TimeoutError('private')
+            prompt = self.prompts.create({'text': 'Welcome'})
+            self.prompts._cron_prompts()
+            self.prompts._cron_prompts()
+            self.assertFalse(prompt.file)
+            self.assertEqual(prompt.state, 'unknown')
+            self.assertNotIn('private', prompt.problem)
+            stream.assert_called_once()

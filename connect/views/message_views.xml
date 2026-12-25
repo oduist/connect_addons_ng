@@ -23,9 +23,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_retry" type="object" string="Retry"
-                            class="btn-primary"
-                   attrs="{'invisible': [('status', '!=', 'failed')]}"/>
+                    <button name="action_retry" type="object" string="Retry" class="btn-primary" attrs="{'invisible': [('status', '!=', 'failed')]}"/>
                 </header>
                 <sheet>
                     <group>
@@ -34,8 +32,8 @@
                             <field name="status"/>
                             <field name="message_type"/>
                             <field name="message_sid"/>
-                            <field name="from_number"/>
-                            <field name="to_number"/>
+                            <field name="from_number" widget="phone"/>
+                            <field name="to_number" widget="phone"/>
                             <field name="partner"/>
                             <field name="sender_user"/>
                             <field name="ref"/>
@@ -51,14 +49,12 @@
                     <group string="Body">
                         <field name="body" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Media"
-                   attrs="{'invisible': [('media_url', '=', False)]}">
+                    <group string="Media" attrs="{'invisible': [('media_url', '=', False)]}">
                         <field name="media_widget" nolabel="1" colspan="2"/>
                         <field name="media_url"/>
                         <field name="media_content_type"/>
                     </group>
-                    <group string="Error"
-                   attrs="{'invisible': [('has_error', '=', False)]}">
+                    <group string="Error" attrs="{'invisible': [('has_error', '=', False)]}">
                         <field name="has_error"/>
                         <field name="error_code"/>
                         <field name="error_message"/>

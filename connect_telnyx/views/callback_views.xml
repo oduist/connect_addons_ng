@@ -1,0 +1,89 @@
+<odoo>
+    <record id="view_telnyx_callback_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.callback.list</field>
+        <field name="model">connect.telnyx.callback</field>
+        <field name="arch" type="xml">
+            <tree create="0" decoration-muted="state == 'closed'" decoration-danger="queue_overdue or (deadline and deadline &lt; today)">
+                <field name="queue_overdue" invisible="True"/>
+                <field name="name" string="Request"/>
+                <field name="phone" widget="phone"/>
+                <field name="user_id"/>
+                <field name="deadline"/>
+                <field name="requested_at" optional="show"/>
+                <field name="queue_due_at" optional="show"/>
+                <field name="queue_id" optional="hide" groups="connect.group_admin"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'closed'" decoration-info="state == 'open'"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_callback_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.callback.form</field>
+        <field name="model">connect.telnyx.callback</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0">
+                <header>
+                    <button name="action_finish" type="object" string="Close request" class="btn-primary" attrs="{'invisible': [('state', '!=', 'open')]}"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <h1><field name="name"/></h1>
+                    <group>
+                        <group>
+                            <field name="phone" widget="phone"/>
+                            <field name="user_id" groups="!connect.group_admin" readonly="1"/>
+                            <field name="user_id" groups="connect.group_admin" options="{'no_create': True}"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="source_call_id" groups="connect.group_admin"/>
+                            <field name="queue_id" groups="connect.group_admin" attrs="{'invisible': [('queue_id', '=', False)]}"/>
+                        </group>
+                        <group>
+                            <field name="deadline" attrs="{'readonly': [('state', '=', 'closed')]}"/>
+                            <field name="queue_due_at" attrs="{'invisible': [('queue_due_at', '=', False)]}"/>
+                            <field name="queue_overdue" class="text-danger" attrs="{'invisible': [('queue_overdue', '=', False)]}"/>
+                            <field name="requested_at" attrs="{'invisible': [('requested_at', '=', False)]}"/>
+                            <field name="requested_iso" attrs="{'invisible': [('requested_at', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="details"/>
+                        <field name="resolution" placeholder="How did the callback go?"/>
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="message_ids" widget="mail_thread"/>
+                </div>
+            </form>
+        </field>
+    </record>
+    <record id="view_telnyx_callback_search" model="ir.ui.view">
+        <field name="name">connect.telnyx.callback.search</field>
+        <field name="model">connect.telnyx.callback</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="phone"/>
+                <field name="user_id"/>
+                <filter name="open" string="Open" domain="[('state', '=', 'open')]"/>
+                <filter name="closed" string="Closed" domain="[('state', '=', 'closed')]"/>
+                <separator/>
+                <filter name="assigned" string="My callbacks" domain="[('user_id', '=', uid)]"/>
+                <separator/>
+                <filter name="from_queue" string="From a queue" domain="[('queue_due_at', '!=', False)]"/>
+                <filter name="queue_overdue" string="Overdue queue callbacks" domain="[('queue_overdue', '=', True)]"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_telnyx_callbacks" model="ir.actions.act_window">
+        <field name="name">Callback Requests</field>
+        <field name="res_model">connect.telnyx.callback</field>
+        <field name="view_mode">tree,form</field>
+        <field name="context">{'search_default_open': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No pending callbacks</p>
+            <p>Confirmed requests also appear in the assigned operator's Call Agenda.</p>
+        </field>
+    </record>
+    <menuitem id="menu_telnyx_callbacks" name="Callback Requests" parent="menu_connect_telnyx" action="action_telnyx_callbacks" sequence="12" groups="connect.group_user,connect.group_admin"/>
+</odoo>

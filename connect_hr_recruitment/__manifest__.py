@@ -1,0 +1,18 @@
+{
+    'name': 'Oduist Connect Recruitment',
+    'version': '15.0.1.0.1',
+    'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Find job applications and start a new one from the Connect phone',
+    'depends': ['connect_hr', 'hr_recruitment'],
+    'images': ['static/description/banner.png'],
+    'installable': True,
+    'application': False,
+}

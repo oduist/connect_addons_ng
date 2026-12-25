@@ -21,7 +21,8 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_sync" string="Sync" type="object" class="btn-primary"/>
+                    <button name="action_sync" string="Sync" type="object" class="btn-primary" groups="connect.group_admin"/>
+                    <button name="action_check_voice" string="Check calling" type="object" icon="fa-phone" groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -33,6 +34,8 @@
                             <field name="status"/>
                             <field name="quality_rating"/>
                             <field name="calling_enabled"/>
+                            <field name="voice_checked" attrs="{'invisible': [('voice_checked', '=', False)]}"/>
+                            <field name="voice_pilot" attrs="{'invisible': ['&amp;', ('voice_pilot', '=', False), '|', ('calling_enabled', '=', False), ('number_id', '=', False)]}"/>
                             <field name="number_id"/>
                             <field name="is_default"/>
                             <field name="no_sync"/>
@@ -40,6 +43,27 @@
                         <group string="Identifiers">
                             <field name="phone_number_id"/>
                             <field name="waba_id"/>
+                        </group>
+                    </group>
+                    <group string="External number · WhatsApp inbound" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('number_id', '!=', False), ('byon_flow_id', '=', False)]}">
+                        <group>
+                            <field name="byon_flow_id" options="{'no_create':True}" domain="[('published_version_id','!=',False)]"/>
+                            <field name="byon_status" widget="badge" decoration-success="byon_status == 'active'" decoration-warning="byon_status == 'review'"/>
+                            <field name="byon_connection" attrs="{'invisible': [('byon_connection', '=', False)]}"/>
+                            <field name="byon_checked" attrs="{'invisible': [('byon_checked', '=', False)]}"/>
+                            <div colspan="2" class="d-flex gap-2 flex-wrap" attrs="{'invisible': [('byon_flow_id', '=', False)]}">
+                                <button name="action_check_byon" string="Check and enable inbound" type="object" class="btn-primary" confirm="Review the existing Telnyx route and enable it here if all checks pass? An unsuccessful check pauses new calls. No carrier settings will change." attrs="{'invisible': [('calling_enabled', '=', False)]}"/>
+                                <button name="action_pause_byon" string="Pause inbound" type="object" class="btn-secondary" attrs="{'invisible': [('byon_connection', '=', False)]}"/>
+                            </div>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                Use a dedicated TeXML application for a WhatsApp number hosted outside Telnyx.
+                                Configure both URLs in Telnyx using POST. Keep the application free of ordinary
+                                numbers, SIP subdomains and fallback URLs. Repeat the check after portal changes.
+                            </div>
+                            <field name="byon_voice_url" widget="CopyClipboardChar"/>
+                            <field name="byon_status_url" widget="CopyClipboardChar"/>
                         </group>
                     </group>
                     <group string="Business Profile">
@@ -64,10 +88,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_telnyx_whatsapp_senders"
-              name="WhatsApp Senders"
-              parent="menu_telnyx_messages"
-              action="action_telnyx_whatsapp_sender"
-              groups="connect.group_admin"
-              sequence="30"/>
+    <menuitem id="menu_telnyx_whatsapp_senders" name="WhatsApp Senders" parent="menu_telnyx_messages" action="action_telnyx_whatsapp_sender" groups="connect.group_admin" sequence="30"/>
 </odoo>

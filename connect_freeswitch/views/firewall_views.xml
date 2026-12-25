@@ -9,12 +9,12 @@
         <field name="name">connect.firewall.whitelist.list</field>
         <field name="model">connect.firewall.whitelist</field>
         <field name="arch" type="xml">
-            <list editable="bottom">
+            <tree editable="bottom">
                 <field name="name"/>
                 <field name="ip_or_cidr"/>
                 <field name="note" optional="show"/>
                 <field name="active" widget="boolean_toggle"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -40,7 +40,7 @@
     <record id="action_firewall_whitelist" model="ir.actions.act_window">
         <field name="name">Firewall Whitelist</field>
         <field name="res_model">connect.firewall.whitelist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No whitelist entries yet.</p>
             <p>Whitelisted IPs and subnets bypass all automatic banning logic.</p>
@@ -55,12 +55,12 @@
         <field name="name">connect.firewall.blacklist.list</field>
         <field name="model">connect.firewall.blacklist</field>
         <field name="arch" type="xml">
-            <list editable="bottom">
+            <tree editable="bottom">
                 <field name="name"/>
                 <field name="ip_or_cidr"/>
                 <field name="note" optional="show"/>
                 <field name="active" widget="boolean_toggle"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -86,7 +86,7 @@
     <record id="action_firewall_blacklist" model="ir.actions.act_window">
         <field name="name">Firewall Blacklist</field>
         <field name="res_model">connect.firewall.blacklist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No permanent bans yet.</p>
             <p>Add an IP or subnet here to block it permanently. Temporary auto-bans live in the kernel only and are visible in the firewall dashboard.</p>
@@ -101,7 +101,7 @@
         <field name="name">connect.firewall.event.list</field>
         <field name="model">connect.firewall.event</field>
         <field name="arch" type="xml">
-            <list create="false" edit="false" delete="false">
+            <tree create="false" edit="false" delete="false">
                 <field name="ts"/>
                 <field name="event_type"/>
                 <field name="ip"/>
@@ -109,11 +109,9 @@
                 <field name="user_agent" optional="hide"/>
                 <field name="service" optional="hide"/>
                 <field name="details" optional="hide"/>
-                <field name="is_banned" column_invisible="1"/>
-                <button name="action_unban_ip" type="object"
-                        string="Unban" icon="fa-unlock"
-                        invisible="not is_banned"/>
-            </list>
+                <field name="is_banned" invisible="1"/>
+                <button name="action_unban_ip" type="object" string="Unban" icon="fa-unlock" attrs="{'invisible': [('is_banned', '=', False)]}"/>
+            </tree>
         </field>
     </record>
 
@@ -123,10 +121,7 @@
         <field name="arch" type="xml">
             <form create="false" edit="false" delete="false">
                 <header>
-                    <button name="action_unban_ip" type="object"
-                            string="Unban" icon="fa-unlock"
-                            class="btn-primary"
-                            invisible="not is_banned"/>
+                    <button name="action_unban_ip" type="object" string="Unban" icon="fa-unlock" class="btn-primary" attrs="{'invisible': [('is_banned', '=', False)]}"/>
                 </header>
                 <sheet>
                     <group>
@@ -157,19 +152,13 @@
             <search>
                 <field name="ip"/>
                 <field name="account_id"/>
-                <filter string="Auto-Bans" name="auto_ban"
-                        domain="[('event_type', '=', 'auto_ban')]"/>
-                <filter string="Auth Failures" name="auth_fail"
-                        domain="[('event_type', '=', 'auth_fail')]"/>
-                <filter string="Auth Successes" name="auth_success"
-                        domain="[('event_type', '=', 'auth_success')]"/>
-                <filter string="Service Errors" name="service_error"
-                        domain="[('event_type', '=', 'service_error')]"/>
+                <filter string="Auto-Bans" name="auto_ban" domain="[('event_type', '=', 'auto_ban')]"/>
+                <filter string="Auth Failures" name="auth_fail" domain="[('event_type', '=', 'auth_fail')]"/>
+                <filter string="Auth Successes" name="auth_success" domain="[('event_type', '=', 'auth_success')]"/>
+                <filter string="Service Errors" name="service_error" domain="[('event_type', '=', 'service_error')]"/>
                 <separator/>
-                <filter string="Group by Event Type" name="group_event_type"
-                        context="{'group_by': 'event_type'}"/>
-                <filter string="Group by IP" name="group_ip"
-                        context="{'group_by': 'ip'}"/>
+                <filter string="Group by Event Type" name="group_event_type" context="{'group_by': 'event_type'}"/>
+                <filter string="Group by IP" name="group_ip" context="{'group_by': 'ip'}"/>
             </search>
         </field>
     </record>
@@ -177,7 +166,7 @@
     <record id="action_firewall_event" model="ir.actions.act_window">
         <field name="name">Firewall Events</field>
         <field name="res_model">connect.firewall.event</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">tree</field>
         <field name="search_view_id" ref="view_firewall_event_search"/>
     </record>
 
@@ -196,10 +185,7 @@
                     </div>
                     <group>
                         <group string="Status">
-                            <field name="status" widget="badge"
-                                   decoration-success="status == 'online'"
-                                   decoration-warning="status == 'stale'"
-                                   decoration-danger="status == 'offline'"/>
+                            <field name="status" widget="badge" decoration-success="status == 'online'" decoration-warning="status == 'stale'" decoration-danger="status == 'offline'"/>
                             <field name="esl_connected" widget="boolean_toggle" readonly="1"/>
                             <field name="version"/>
                             <field name="uptime_seconds"/>
@@ -246,34 +232,14 @@ action = {
     <!-- Menus under Connect/PBX                                      -->
     <!-- ============================================================ -->
 
-    <menuitem id="menu_firewall_root"
-              name="Firewall"
-              parent="menu_freeswitch_root"
-              groups="connect.group_admin"
-              sequence="80"/>
+    <menuitem id="menu_firewall_root" name="Firewall" parent="menu_freeswitch_root" groups="connect.group_admin" sequence="80"/>
 
-    <menuitem id="menu_firewall_agent"
-              name="Agent Status"
-              parent="menu_firewall_root"
-              action="action_firewall_agent_open"
-              sequence="10"/>
+    <menuitem id="menu_firewall_agent" name="Agent Status" parent="menu_firewall_root" action="action_firewall_agent_open" sequence="10"/>
 
-    <menuitem id="menu_firewall_whitelist"
-              name="Whitelist"
-              parent="menu_firewall_root"
-              action="action_firewall_whitelist"
-              sequence="20"/>
+    <menuitem id="menu_firewall_whitelist" name="Whitelist" parent="menu_firewall_root" action="action_firewall_whitelist" sequence="20"/>
 
-    <menuitem id="menu_firewall_blacklist"
-              name="Blacklist"
-              parent="menu_firewall_root"
-              action="action_firewall_blacklist"
-              sequence="30"/>
+    <menuitem id="menu_firewall_blacklist" name="Blacklist" parent="menu_firewall_root" action="action_firewall_blacklist" sequence="30"/>
 
-    <menuitem id="menu_firewall_events"
-              name="Events"
-              parent="menu_firewall_root"
-              action="action_firewall_event"
-              sequence="40"/>
+    <menuitem id="menu_firewall_events" name="Events" parent="menu_firewall_root" action="action_firewall_event" sequence="40"/>
 
 </odoo>

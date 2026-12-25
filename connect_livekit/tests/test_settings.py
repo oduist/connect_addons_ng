@@ -38,7 +38,7 @@ class TestLivekitSettings(LivekitTestCommon):
         self.assertGreater(len(token), 20)
 
     def test_create_token_is_jwt(self):
-        token = self.env['connect.settings'].livekit_create_token(
+        token = self.env['connect.settings']._livekit_create_token(
             identity='user-1', room_name='meet-abc')
         # JWT: three dot-separated base64url segments.
         self.assertEqual(token.count('.'), 2)

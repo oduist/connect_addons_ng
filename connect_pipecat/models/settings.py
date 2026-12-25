@@ -3,7 +3,7 @@ import secrets
 import httpx
 
 from odoo import fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
 
@@ -65,11 +65,13 @@ class Settings(models.Model):
 
     def check_pipecat_status(self):
         self.ensure_one()
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Connect administrator access is required.')
         url = self.get_pipecat_http_url().rstrip('/')
         token = self.sudo().get_param('pipecat_service_token') or ''
         if not url or not token:
             self.pipecat_status = 'NOT CONFIGURED'
-            raise UserError('Configure the sidecar URL and service token first.')
+            return False
         try:
             response = httpx.get(
                 url + '/health',
@@ -79,7 +81,7 @@ class Settings(models.Model):
             response.raise_for_status()
             data = response.json()
             self.pipecat_status = 'UP ({})'.format(data.get('version', 'unknown'))
-        except Exception as exc:
+        except (httpx.HTTPError, ValueError, AttributeError):
             self.pipecat_status = 'DOWN'
-            raise UserError('Pipecat sidecar is unavailable: {}'.format(exc)) from exc
+            return False
         return True

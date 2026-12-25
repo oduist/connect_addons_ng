@@ -1,0 +1,160 @@
+<odoo>
+    <record id="conversation_list" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_conversation.list</field>
+        <field name="model">connect.elevenlabs_conversation</field>
+        <field name="arch" type="xml">
+            <tree create="0" duplicate="0" decoration-muted="purged">
+                <field name="started_at"/>
+                <field name="agent"/>
+                <field name="partner"/>
+                <field name="channel"/>
+                <field name="direction" optional="hide"/>
+                <field name="duration" sum="Seconds"/>
+                <field name="cost" sum="Credits"/>
+                <field name="status" widget="badge" decoration-danger="status == 'failed'"/>
+                <field name="result" widget="badge" decoration-success="result == 'success'" decoration-warning="result == 'failure'"/>
+                <field name="has_audio" optional="show"/>
+                <field name="uid" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="purged" invisible="1"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="conversation_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_conversation.form</field>
+        <field name="model">connect.elevenlabs_conversation</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0">
+                <header groups="connect.group_admin" attrs="{'invisible': [('purged', '!=', False)]}">
+                    <button type="object" name="action_refresh" string="Recover details" class="btn-primary"/>
+                    <button type="object" name="action_fetch_files" string="Download private files" attrs="{'invisible': [('file_metadata', '=', False)]}"/>
+                    <button type="object" name="action_purge" string="Clear local content" confirm="Permanently clear this local transcript, summary, audio, analysis and conversation files?"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-info" role="alert" attrs="{'invisible': [('purged', '=', False)]}">Local content has expired.</div>
+                    <div class="oe_title">
+                        <h2><field name="uid"/></h2>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="agent"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="partner"/>
+                            <field name="call" attrs="{'invisible': [('call', '=', False)]}"/>
+                            <field name="message" options="{'no_create':True}" attrs="{'invisible': [('call', '!=', False)]}"/>
+                            <field name="channel"/>
+                            <field name="direction" attrs="{'invisible': [('direction', '=', False)]}"/>
+                        </group>
+                        <group>
+                            <field name="started_at"/>
+                            <field name="status"/>
+                            <field name="outcome" attrs="{'invisible': [('outcome', '=', False)]}"/>
+                            <field name="failure" attrs="{'invisible': [('failure', '=', False)]}"/>
+                            <field name="result"/>
+                            <field name="duration"/>
+                            <field name="cost"/>
+                            <field name="language"/>
+                            <field name="expires_at"/>
+                        </group>
+                    </group>
+                    <notebook attrs="{'invisible': [('purged', '!=', False)]}">
+                        <page string="Conversation" name="conversation">
+                            <group>
+                                <field name="summary"/>
+                                <field name="audio_name" invisible="1"/>
+                                <field name="audio" filename="audio_name" attrs="{'invisible': [('audio', '=', False)]}"/>
+                                <field name="attachment_ids" widget="many2many_binary" attrs="{'invisible': [('attachment_ids', '=', False)]}"/>
+                                <field name="transcript"/>
+                            </group>
+                        </page>
+                        <page string="Results" name="results">
+                            <group>
+                                <field name="rating"/>
+                                <field name="tag_ids_text"/>
+                                <button type="object" name="action_assign_tags" groups="connect.group_admin" string="Assign tags" confirm="Assign these tags in ElevenLabs?"/>
+                                <field name="feedback"/>
+                                <button type="object" name="action_feedback" groups="connect.group_admin" string="Send feedback" confirm="Submit this rating to ElevenLabs?"/>
+                                <field name="evaluation"/>
+                                <field name="collected"/>
+                            </group>
+                        </page>
+                        <page string="Turns" name="turns">
+                            <field name="turns" nolabel="1" class="font-monospace"/>
+                        </page>
+                        <page string="Diagnostics" name="diagnostics" groups="connect.group_admin">
+                            <group>
+                                <field name="branch_uid"/>
+                                <field name="version_uid"/>
+                                <field name="campaign_uid"/>
+                                <field name="campaign_lead_uid"/>
+                                <field name="file_metadata"/>
+                                <field name="usage"/>
+                                <field name="tool_activity"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="conversation_search" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_conversation.search</field>
+        <field name="model">connect.elevenlabs_conversation</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="uid" string="Conversation" filter_domain="['|','|',('uid','ilike',self),('summary','ilike',self),('transcript','ilike',self)]"/>
+                <field name="agent"/>
+                <field name="partner"/>
+                <field name="tag_ids_text"/>
+                <filter name="failed" string="Connection failed" domain="[('status','=','failed')]"/>
+                <filter name="unsuccessful" string="Agent task failed" domain="[('result','=','failure')]"/>
+                <filter name="date" string="Started" date="started_at"/>
+                <group>
+                    <filter name="group_agent" string="Agent" context="{'group_by':'agent'}"/>
+                    <filter name="group_channel" string="Channel" context="{'group_by':'channel'}"/>
+                    <filter name="group_result" string="Agent result" context="{'group_by':'result'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="conversation_action" model="ir.actions.act_window">
+        <field name="name">Conversations</field>
+        <field name="res_model">connect.elevenlabs_conversation</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="conversation_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No conversations yet</p>
+            <p>Signed post-call events and recovered history appear here after processing.</p>
+        </field>
+    </record>
+    <menuitem id="conversation_menu" parent="menu_connect_elevenlabs" sequence="11" action="conversation_action"/>
+
+    <record id="event_list" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_event.list</field>
+        <field name="model">connect.elevenlabs_event</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0" decoration-danger="state == 'error'" decoration-warning="state in ['retry','unknown']">
+                <field name="create_date"/>
+                <field name="event_type"/>
+                <field name="operation"/>
+                <field name="create_uid" optional="hide"/>
+                <field name="agent"/>
+                <field name="conversation_uid"/>
+                <field name="attempts"/>
+                <field name="state"/>
+                <field name="due" attrs="{'invisible': [('state', 'in', ['done', 'ignored'])]}"/>
+                <field name="error"/>
+                <button type="object" name="action_reconciled" string="Close after review" confirm="I checked the provider result. Allow a new request with these parameters?" attrs="{'invisible': [('state', '!=', 'unknown')]}"/>
+                <button type="object" name="action_retry" string="Retry" attrs="{'invisible': [('state', 'not in', ['retry', 'error'])]}"/>
+            </tree>
+        </field>
+    </record>
+    <record id="event_action" model="ir.actions.act_window">
+        <field name="name">Delivery log</field>
+        <field name="res_model">connect.elevenlabs_event</field>
+        <field name="view_mode">tree</field>
+    </record>
+    <menuitem id="event_menu" parent="menu_connect_elevenlabs_config" sequence="20" action="event_action" groups="connect.group_admin"/>
+</odoo>

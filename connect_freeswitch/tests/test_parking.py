@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 from unittest.mock import patch
 
 from odoo.exceptions import UserError
@@ -71,7 +72,7 @@ class ParkingSlotTestCase(TransactionCase):
     def test_action_park_call_success(self):
         """Successful park writes slot state and calls freeswitch_api."""
         with patch.object(
-            type(self.env['connect.settings']), 'freeswitch_api',
+            type(self.env['connect.settings']), '_freeswitch_api',
             return_value='+OK Success',
         ) as fs_api:
             result = self.slot_701.action_park_call(self.call.id)
@@ -85,7 +86,7 @@ class ParkingSlotTestCase(TransactionCase):
         # inline valet_park would bypass it (see fs_parking_slot.py).
         self.assertIn('701 XML default', args)
 
-        self.slot_701.invalidate_recordset()
+        compat.invalidate_recordset(self.slot_701)
         self.assertTrue(self.slot_701.is_occupied)
         self.assertEqual(self.slot_701.parked_uuid, 'uuid-remote-leg-xxx')
         self.assertEqual(self.slot_701.parked_call, self.call)
@@ -104,7 +105,7 @@ class ParkingSlotTestCase(TransactionCase):
         """No remote channel -> UserError; freeswitch_api not called."""
         self.channel.unlink()
         with patch.object(
-            type(self.env['connect.settings']), 'freeswitch_api',
+            type(self.env['connect.settings']), '_freeswitch_api',
         ) as fs_api:
             with self.assertRaises(UserError):
                 self.slot_701.action_park_call(self.call.id)
@@ -115,12 +116,12 @@ class ParkingSlotTestCase(TransactionCase):
         # Occupy 701 so 702 should be selected
         self.slot_701.write({'parked_uuid': 'xxx'})
         with patch.object(
-            type(self.env['connect.settings']), 'freeswitch_api',
+            type(self.env['connect.settings']), '_freeswitch_api',
             return_value='+OK Success',
         ):
             self.call.action_fs_park()
 
-        self.slot_702.invalidate_recordset()
+        compat.invalidate_recordset(self.slot_702)
         self.assertTrue(self.slot_702.is_occupied)
         self.assertFalse(self.slot_702.parked_call != self.call)
 
@@ -142,7 +143,7 @@ class ParkingSlotTestCase(TransactionCase):
             caller_number='+48999888777',
             caller_name='Caller Name',
         )
-        self.slot_701.invalidate_recordset()
+        compat.invalidate_recordset(self.slot_701)
         self.assertEqual(self.slot_701.parked_uuid, 'fs-uuid-aaa')
         self.assertTrue(self.slot_701.is_occupied)
         self.assertEqual(self.slot_701.parked_caller_number, '+48999888777')
@@ -157,7 +158,7 @@ class ParkingSlotTestCase(TransactionCase):
         self.Slot.on_parking_entered(
             exten='701', uuid='fs-uuid-aaa',
             caller_number='2', caller_name='Two')
-        self.slot_701.invalidate_recordset()
+        compat.invalidate_recordset(self.slot_701)
         # Idempotency: fields should not have been overwritten with new values
         self.assertEqual(self.slot_701.parked_caller_number, '1')
         self.assertEqual(self.slot_701.parked_at, parked_at_first)
@@ -175,11 +176,18 @@ class ParkingSlotTestCase(TransactionCase):
             'parked_caller_name': 'Someone',
         })
         self.Slot.on_parking_released(exten='701')
-        self.slot_701.invalidate_recordset()
+        compat.invalidate_recordset(self.slot_701)
         self.assertFalse(self.slot_701.is_occupied)
         self.assertFalse(self.slot_701.parked_uuid)
         self.assertFalse(self.slot_701.parked_caller_number)
         self.assertFalse(self.slot_701.parked_caller_name)
+
+    def test_old_release_does_not_clear_new_occupant(self):
+        self.slot_701.parked_uuid = 'current'
+        self.Slot.on_parking_released(exten='701', uuid='previous')
+        self.assertEqual(self.slot_701.parked_uuid, 'current')
+        self.Slot.on_parking_released(exten='701', uuid='current')
+        self.assertFalse(self.slot_701.parked_uuid)
 
     def test_webhook_released_idempotent_on_empty_slot(self):
         """Releasing an already-empty slot is safe."""
@@ -208,7 +216,7 @@ class ParkingWebhookHttpCase(HttpCase):
             '&caller_number=%2B48111&caller_name=WebCaller'
             '&token=' + token)
         self.assertEqual(resp.status_code, 200)
-        slot.invalidate_recordset()
+        compat.invalidate_recordset(slot)
         self.assertTrue(slot.is_occupied)
         self.assertEqual(slot.parked_uuid, 'ws-uuid-1')
 
@@ -216,7 +224,7 @@ class ParkingWebhookHttpCase(HttpCase):
             '/freeswitch/webhook/parking?event=released&slot=701'
             '&token=' + token)
         self.assertEqual(resp2.status_code, 200)
-        slot.invalidate_recordset()
+        compat.invalidate_recordset(slot)
         self.assertFalse(slot.is_occupied)
 
     def test_parking_webhook_rejects_missing_params(self):

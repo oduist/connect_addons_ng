@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import json
 from unittest import mock
 
@@ -26,14 +27,23 @@ class TestPipecatAgent(TransactionCase):
             'model': 'connect.pipecat.agent',
             'res_id': self.agent.id,
         })
-        xml = self.agent.generate_dialplan({}, exten=exten)
+        xml = self.agent._generate_dialplan({}, exten=exten)
         self.assertIn('uuid_audio_fork(', xml)
         self.assertIn('wss://voice.example.com/ws?call_uuid=', xml)
         self.assertIn('agent_id=%s' % self.agent.id, xml)
         self.assertIn('MOD_AUDIO_BASIC_AUTH_USERNAME=pipecat', xml)
         self.assertIn('MOD_AUDIO_BASIC_AUTH_PASSWORD=', xml)
         self.assertIn('application="park"', xml)
+        self.assertIn('park_timeout=%s' % self.agent.max_duration, xml)
+        self.assertTrue(self.agent.generate_dialplan._api_private)
         self.assertIn('mono 16k pipecat {} true true 16000', xml)
+
+    def test_health_failure_persists_status(self):
+        settings = self.settings.search([], limit=1)
+        settings.pipecat_status = 'UP'
+        with mock.patch('httpx.get', side_effect=ValueError('bad response')):
+            self.assertFalse(settings.check_pipecat_status())
+        self.assertEqual(settings.pipecat_status, 'DOWN')
 
     def test_create_extension_action(self):
         action = self.agent.create_extension()
@@ -99,6 +109,7 @@ class TestPipecatAPI(HttpCase):
             'call': cls.call.id,
             'channel': cls.channel.id,
             'call_sid': cls.channel.sid,
+            'sid': cls.channel.sid + '__pipecat',
             'status': 'completed',
             'source': 'freeswitch',
         })
@@ -142,8 +153,8 @@ class TestPipecatAPI(HttpCase):
             'summary': 'The caller said hello.',
         })
         self.assertEqual(response.status_code, 200)
-        self.recording.invalidate_recordset()
-        self.call.invalidate_recordset()
+        compat.invalidate_recordset(self.recording)
+        compat.invalidate_recordset(self.call)
         self.assertEqual(self.recording.transcript, 'Caller: Hello\nAgent: Hi')
         self.assertIn('The caller said hello.', str(self.recording.summary))
         self.assertIn('The caller said hello.', str(self.call.summary))
@@ -157,15 +168,39 @@ class TestPipecatAPI(HttpCase):
             return '+OK'
 
         with mock.patch.object(
-                type(self.env['connect.settings']), 'freeswitch_api', fake_api):
+                type(self.env['connect.settings']), '_freeswitch_api', fake_api):
             response = self._post('/pipecat/transfer', {
                 'call_uuid': self.channel.sid,
                 'agent_id': self.agent.id,
             })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(calls, [
-            ('uuid_audio_fork', '%s stop' % self.channel.sid),
+            ('uuid_audio_fork', '%s stop pipecat' % self.channel.sid),
             ('uuid_transfer', '%s %s' % (
                 self.channel.sid, self.transfer_exten.number,
             )),
         ])
+
+    def test_transcript_without_agent_recording_preserves_other_segments(self):
+        self.recording.write({'sid': self.channel.sid + '__human', 'transcript': 'Human'})
+        result = self._post('/pipecat/call-result', {
+            'call_uuid': self.channel.sid, 'transcript': 'Bot only',
+        }).json()
+        self.assertFalse(result['recording_id'])
+        compat.invalidate_recordset(self.call)
+        compat.invalidate_recordset(self.recording)
+        self.assertEqual(self.call.transcript, 'Bot only')
+        self.assertEqual(self.recording.transcript, 'Human')
+
+    def test_transfer_stops_on_rejected_command(self):
+        with mock.patch.object(type(self.settings), '_freeswitch_api', return_value='-ERR missing') as command:
+            response = self._post('/pipecat/transfer', {
+                'call_uuid': self.channel.sid, 'agent_id': self.agent.id,
+            })
+            self.assertFalse(response.json()['ok'])
+            command.assert_called_once()
+            self.assertFalse(self._post('/pipecat/hangup', {'call_uuid': self.channel.sid}).json()['ok'])
+
+    def test_rejects_malformed_control_messages(self):
+        for payload in ([], {'call_uuid': 'leg other'}):
+            self.assertEqual(self._post('/pipecat/hangup', payload).status_code, 400)

@@ -10,13 +10,15 @@ Endpoints:
   GET  /asterisk/healthz — readiness (503 unless AMI is connected)
 
 Everything except the health probes requires ``Authorization: Bearer
-<agent_token>``. No allowlist on /ami_action — the Bearer token is the
-trust boundary (ADR-015 rationale); real privilege limits belong in the
-AMI user's write classes in manager.conf.
+<agent_token>``. Managed PBX restricts actions to status and validated
+phone originates. External PBXs use their AMI user's write classes.
 """
 from __future__ import annotations
 
 import logging
+import json
+import re
+from pathlib import Path
 import secrets
 import time
 
@@ -33,6 +35,7 @@ from .recordings import RecordingUploader
 from .reconciler import Reconciler
 
 logger = logging.getLogger(__name__)
+MONITOR = Path("/var/spool/asterisk/monitor")
 
 
 def _check_bearer(request: Request, token: str) -> bool:
@@ -42,6 +45,24 @@ def _check_bearer(request: Request, token: str) -> bool:
     if not auth.lower().startswith("bearer "):
         return False
     return secrets.compare_digest(auth[7:].strip(), token)
+
+
+def managed_action(action):
+    if action == {"Action": "CoreStatus"}:
+        return True
+    if (action.get("Action") != "Originate" or action.get("Context") != "from-internal"
+            or str(action.get("Priority")) != "1" or set(action) - {
+                "Action", "Context", "Priority", "Timeout", "Channel", "Exten", "Async",
+                "EarlyMedia", "CallerID", "ChannelId", "OtherChannelId", "Variable"}):
+        return False
+    if not (re.fullmatch(r"PJSIP/[A-Za-z0-9_.-]+", str(action.get("Channel")))
+            and not action["Channel"].startswith("PJSIP/provider-")
+            and all(not str(action.get(key, '')).startswith(('pbx-notice-', 'pbx-coach-'))
+                    for key in ('ChannelId', 'OtherChannelId'))
+            and re.fullmatch(r"[+]?[0-9]{1,20}", str(action.get("Exten")))):
+        return False
+    return all(re.fullmatch(r"__(REALCALLERIDNUM|CALLERIDNUMINTERNAL)=[0-9]+", str(v))
+               for v in action.get("Variable", []))
 
 
 def build_app(
@@ -117,6 +138,8 @@ def build_app(
         action = (payload or {}).get("action")
         if not isinstance(action, dict) or not action.get("Action"):
             return JSONResponse({"error": "bad_action"}, status_code=400)
+        if settings.managed_pbx and not managed_action(action):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         collect = bool(payload.get("collect_events"))
         timeout = float(payload.get("timeout") or 10)
         try:
@@ -127,6 +150,21 @@ def build_app(
                            action.get("Action"), exc)
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {"response": response}
+
+    @app.post("/api/supervision")
+    async def supervision(request: Request):
+        if not settings.managed_pbx:
+            return JSONResponse({"error": "not_managed"}, status_code=404)
+        from .pbx import HOME
+        from .supervision import request_session
+        try:
+            data = await request.json()
+            meta = json.loads((HOME / "stable" / "checks.json").read_text())
+            if await request_session(ami, meta, data):
+                return {"ok": True}
+        except Exception as exc:
+            logger.warning("Supervision unavailable (%s)", type(exc).__name__)
+        return JSONResponse({"error": "ineligible_call"}, status_code=409)
 
     @app.post("/originate")
     async def originate(request: Request):
@@ -142,6 +180,8 @@ def build_app(
         if not isinstance(action, dict) or \
                 action.get("Action") != "Originate":
             return JSONResponse({"error": "bad_action"}, status_code=400)
+        if settings.managed_pbx and not managed_action(action):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         try:
             response = await ami.action(action, timeout=15)
         except Exception as exc:
@@ -151,7 +191,7 @@ def build_app(
 
     @app.post("/recording_fetch")
     async def recording_fetch(request: Request):
-        if recordings is None:
+        if recordings is None or not recordings.enabled:
             return JSONResponse(
                 {"error": "recordings_disabled"}, status_code=400)
         try:
@@ -166,6 +206,9 @@ def build_app(
         if not uniqueid or not path:
             return JSONResponse({"error": "unknown_recording"},
                                 status_code=404)
+        if settings.managed_pbx and (not re.fullmatch(r"[a-zA-Z0-9.-]+", uniqueid)
+                                     or Path(path).resolve() != MONITOR / (uniqueid + ".wav")):
+            return JSONResponse({"error": "unknown_recording"}, status_code=404)
         recordings.schedule(uniqueid, path)
         return {"status": "queued", "sid": uniqueid, "path": path}
 

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """connect.freeswitch.callflow tests (moved from the shared core callflow
 suite after the provider model separation, ADR-031)."""
+from odoo.addons.connect import compat
 from odoo.tests import tagged
 from odoo import Command
 
@@ -66,7 +67,7 @@ class TestFsCallflow(FsTestCommon):
 
     def test_generate_dialplan_empty(self):
         """Callflow with no actions responds 404."""
-        xml = self.callflow.generate_dialplan({}, exten=None)
+        xml = self.callflow._generate_dialplan({}, exten=None)
         self.assertIn('respond', xml)
 
     def _enable_voicemail(self, callflow=None):
@@ -87,13 +88,13 @@ class TestFsCallflow(FsTestCommon):
             'res_id': user.id,
         })
         user.freeswitch_exten = exten
-        user.invalidate_recordset()
+        compat.invalidate_recordset(user)
         return user
 
     def test_generate_dialplan_standalone_voicemail(self):
         self._enable_voicemail()
 
-        xml = self.callflow.generate_dialplan({}, exten=None)
+        xml = self.callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('application="answer"', xml)
         self.assertIn('application="speak"', xml)
@@ -106,7 +107,7 @@ class TestFsCallflow(FsTestCommon):
         self._enable_voicemail()
         self.callflow.write({'ring_users': [Command.set([user.id])]})
 
-        xml = self.callflow.generate_dialplan({}, exten=None)
+        xml = self.callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('application="bridge"', xml)
         self.assertIn('application="record"', xml)
@@ -122,14 +123,14 @@ class TestFsCallflow(FsTestCommon):
             'res_id': fifo.id,
         })
         fifo.exten = exten
-        fifo.invalidate_recordset()
+        compat.invalidate_recordset(fifo)
         self._enable_voicemail()
         self.callflow.write({
             'ring_users': [Command.set([user.id])],
             'fs_fifo_id': fifo.id,
         })
 
-        xml = self.callflow.generate_dialplan({}, exten=None)
+        xml = self.callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('transfer" data="762 XML default"', xml)
         self.assertNotIn('application="record"', xml)
@@ -147,7 +148,7 @@ class TestFsCallflow(FsTestCommon):
             ],
         })
 
-        xml = self.callflow.generate_dialplan({}, exten=None)
+        xml = self.callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('bind_digit_action', xml)
         self.assertIn('application="record"', xml)

@@ -31,7 +31,7 @@ class TestInboundDidRouting(TransactionCase):
 
     def test_regex_stored_with_plus_matches_both_forms(self):
         num = self.Number.create({"phone_number": "+41215121140"})
-        expr = _expression(num.generate_dialplan({}))
+        expr = _expression(num._generate_dialplan({}))
         # Trunk may send either form; both must match the rendered regex.
         self.assertTrue(re.match(expr, "41215121140"))
         self.assertTrue(re.match(expr, "+41215121140"))
@@ -40,7 +40,7 @@ class TestInboundDidRouting(TransactionCase):
 
     def test_regex_stored_without_plus_matches_both_forms(self):
         num = self.Number.create({"phone_number": "41215121140"})
-        expr = _expression(num.generate_dialplan({}))
+        expr = _expression(num._generate_dialplan({}))
         self.assertTrue(re.match(expr, "41215121140"))
         self.assertTrue(re.match(expr, "+41215121140"))
         self.assertIsNone(re.match(expr, "4121512114"))
@@ -49,7 +49,7 @@ class TestInboundDidRouting(TransactionCase):
         # A bare number (no destination) renders the 404 branch but must still
         # render every template variable (StrictUndefined would raise otherwise).
         num = self.Number.create({"phone_number": "+15550001111"})
-        xml = num.generate_dialplan({})
+        xml = num._generate_dialplan({})
         self.assertIn("odoo_call_direction=inbound", xml)
         self.assertIn("odoo_number_id=%s" % num.id, xml)
         self.assertIn('name="did_15550001111"', xml)
@@ -114,18 +114,18 @@ class TestInboundDidCallerName(TransactionCase):
         })
 
     def test_matched_partner_name_injected(self):
-        xml = self.number.generate_dialplan(
+        xml = self.number._generate_dialplan(
             {"Caller-Caller-ID-Number": "+41795000992"})
         self.assertIn(
             'data="effective_caller_id_name=Ada Lovelace"', xml)
 
     def test_unknown_caller_no_injection(self):
-        xml = self.number.generate_dialplan(
+        xml = self.number._generate_dialplan(
             {"Caller-Caller-ID-Number": "+41799999999"})
         self.assertNotIn("effective_caller_id_name=", xml)
 
     def test_no_caller_param_no_injection(self):
         # Existing callers pass {}; StrictUndefined must not raise and no
         # caller name is injected.
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertNotIn("effective_caller_id_name=", xml)

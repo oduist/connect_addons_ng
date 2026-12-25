@@ -1,0 +1,35 @@
+.o_tnx_agenda {
+    background: #f6f7f9;
+    > div { max-width: 1280px; }
+    .o_tnx_agenda_window {
+        display: grid;
+        grid-template-columns: minmax(330px, 36%) 1fr;
+        background: var(--o-view-background-color, white);
+        border: 1px solid #dfe3e8;
+        border-radius: 10px;
+        overflow: hidden;
+        min-height: 490px;
+        aside { border-right: 1px solid #dfe3e8; }
+        article { min-width: 0; }
+    }
+    .o_tnx_agenda_phone { background: #f2f6f6; border-radius: 8px; }
+    .o_tnx_agenda_rows { max-height: 64vh; overflow-y: auto; }
+    .o_tnx_plan {
+        padding: 1rem;
+        width: 100%;
+        border: 0;
+        border-bottom: 1px solid #edf0f3;
+        border-inline-start: 4px solid transparent;
+        text-align: start;
+        background: transparent;
+        &:hover { background: #f7f8fa; }
+        &.selected { border-inline-start-color: $o-brand-primary; background: #f3f0f5; }
+    }
+    @media (max-width: 820px) {
+        .o_tnx_agenda_window {
+            display: block;
+            aside { border-right: 0; border-bottom: 1px solid #dfe3e8; }
+        }
+        .o_tnx_agenda_rows { max-height: 25vh; }
+    }
+}

@@ -26,31 +26,13 @@ class ConnectMessage(models.Model):
 
     infobip_bulk_id = fields.Char(readonly=True)
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check Infobip numbers and WhatsApp senders to
-        determine direction.
-
-        Known limitation (ADR-032/ADR-036): co-installing several
-        messaging provider modules leaves the last-loaded module owning
-        this compute and send() until a core dispatcher hook exists.
-        """
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.infobip.number'].search(
-                    []).mapped('phone_number')
-                our_whatsapp = self.env[
-                    'connect.infobip.whatsapp_sender'
-                ].search([]).mapped('number')
-                all_our_numbers = set(our_numbers) | set(our_whatsapp)
-                if rec.from_number in all_our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.infobip.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.infobip.whatsapp_sender'].sudo().with_context(active_test=False)
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number'))
+                | set(senders.search([]).mapped('number')))
 
     @api.model
     def _infobip_format_number(self, number):
@@ -97,37 +79,42 @@ class ConnectMessage(models.Model):
         return values
 
     @api.model
-    def infobip_receive(self, event):
+    def _infobip_receive(self, event):
         """Process the inbound SMS webhook ({"results": [...]} envelope,
         Numbers API forward-to-HTTP)."""
-        try:
-            for result in event.get('results') or []:
-                logger.info('Received Infobip SMS webhook data:\n%s', result)
-                self._infobip_dispatch_inbound(
-                    self._infobip_message_values(result))
-        except Exception as e:
-            logger.error('Error handling incoming message: %s', e)
-        return ''
+        return self._infobip_apply_results(
+            event, lambda result: self._infobip_dispatch_inbound(
+                self._infobip_message_values(result)))
 
     @api.model
-    def infobip_receive_whatsapp(self, event):
-        """Process the inbound WhatsApp webhook (same results envelope,
-        typed message payloads)."""
-        try:
-            for result in event.get('results') or []:
-                logger.info(
-                    'Received Infobip WhatsApp webhook data:\n%s', result)
-                self._infobip_dispatch_inbound(
-                    self._infobip_whatsapp_values(result))
-        except Exception as e:
-            logger.error('Error handling incoming WhatsApp message: %s', e)
+    def _infobip_receive_whatsapp(self, event):
+        """Process each WhatsApp result independently of its siblings."""
+        return self._infobip_apply_results(
+            event, lambda result: self._infobip_dispatch_inbound(
+                self._infobip_whatsapp_values(result)))
+
+    @api.model
+    def _infobip_apply_results(self, event, handler):
+        for result in event.get('results') or []:
+            try:
+                with self.env.cr.savepoint():
+                    handler(result)
+            except Exception:
+                logger.exception('Error processing Infobip webhook result')
         return ''
 
     @api.model
     def _infobip_dispatch_inbound(self, values):
-        """Shared inbound tail: threading, message_configuration routing,
-        chatter. Line-for-line port of the Telnyx message.received branch
-        (ADR-033 shapes)."""
+        """Thread an inbound message or route it to a configured record."""
+        sid = values.get('message_sid')
+        if sid:
+            existing = self.sudo().search([
+                ('message_sid', '=', sid),
+                ('message_type', '=', values['message_type']),
+                ('status', '=', 'received'),
+            ], limit=1)
+            if existing:
+                return existing
         from_number = values.get('from_number')
         to_number = values.get('to_number')
         partner = self.env['res.partner'].get_partner_by_number(from_number)
@@ -137,6 +124,7 @@ class ConnectMessage(models.Model):
         # exchanged with this correspondent.
         last_message = self.env['connect.message'].search(
             [
+                ('message_type', '=', values['message_type']),
                 ('from_number', '=', to_number),
                 ('to_number', '=', from_number),
             ],
@@ -172,7 +160,7 @@ class ConnectMessage(models.Model):
                 target_msg = False
         message = self.env['connect.message'].sudo().create(values)
         # Message destination handling
-        if not target_msg:
+        if not valid_target:
             target_msg = message
             valid_target = True
             config = self.env[
@@ -278,51 +266,51 @@ class ConnectMessage(models.Model):
         return message
 
     @api.model
-    def infobip_process_delivery_report(self, event):
+    def _infobip_process_delivery_report(self, event):
         """Unified SMS + WhatsApp delivery report handler. SMS reports
         arrive via the per-send notifyUrl; WhatsApp DLR forwarding is
         pointed at the same URL on the Infobip side (ADR-036)."""
-        try:
-            for result in event.get('results') or []:
-                logger.info('Received Infobip delivery report:\n%s', result)
-                message = self.env['connect.message'].sudo().search(
-                    [('message_sid', '=', result.get('messageId'))], limit=1)
-                if not message:
-                    continue
-                status_info = result.get('status') or {}
-                group = (status_info.get('groupName') or '').lower()
-                if not group:
-                    continue
-                message.update(
-                    {'status': DLR_STATUS_MAP.get(group, group)})
-                if group in FAILED_STATUSES:
-                    error = result.get('error') or {}
-                    message.update(
-                        {
-                            'error_code': str(
-                                error.get('id') or error.get('name') or ''),
-                            'error_message': (error.get('description')
-                                              or status_info.get('description')),
-                            'has_error': True,
-                        }
-                    )
-                    # Mirror the Twilio status-callback UX: surface the
-                    # failure in the chatter of the related record.
-                    if (message.message_type == 'WhatsApp'
-                            and message.res_model and message.res_id):
-                        connect_partner = self.env.ref(
-                            'connect.user_connect_webhook').partner_id
-                        sender = self.env[
-                            'connect.infobip.whatsapp_sender'
-                        ].search([], limit=1)
-                        if sender:
-                            sender.chatter_post(
-                                message.res_model, message.res_id,
-                                connect_partner.id,
-                                'Failed to send this WhatsApp message')
-        except Exception as e:
-            logger.error('Error handling delivery report: %s', e)
-        return ''
+        return self._infobip_apply_results(event, self._infobip_update_delivery)
+
+    @api.model
+    def _infobip_update_delivery(self, result):
+        if not result.get('messageId'):
+            return
+        message = self.env['connect.message'].sudo().search(
+            [('message_sid', '=', result.get('messageId'))], limit=1)
+        if not message:
+            return
+        status_info = result.get('status') or {}
+        group = (status_info.get('groupName') or '').lower()
+        if not group:
+            return
+        message.update(
+            {'status': DLR_STATUS_MAP.get(group, group)})
+        if group in FAILED_STATUSES:
+            error = result.get('error') or {}
+            message.update(
+                {
+                    'error_code': str(
+                        error.get('id') or error.get('name') or ''),
+                    'error_message': (error.get('description')
+                                      or status_info.get('description')),
+                    'has_error': True,
+                }
+            )
+            # Mirror the Twilio status-callback UX: surface the
+            # failure in the chatter of the related record.
+            if (message.message_type == 'WhatsApp'
+                    and message.res_model and message.res_id):
+                connect_partner = self.env.ref(
+                    'connect.user_connect_webhook').partner_id
+                sender = self.env[
+                    'connect.infobip.whatsapp_sender'
+                ].search([], limit=1)
+                if sender:
+                    sender.chatter_post(
+                        message.res_model, message.res_id,
+                        connect_partner.id,
+                        'Failed to send this WhatsApp message')
 
     def send(
         self,
@@ -356,7 +344,7 @@ class ConnectMessage(models.Model):
                     'You dont have an outgoing callerid number!'
                 )
             sender = number.number
-        result = self.infobip_client_send(recipient, sender, body)
+        result = self._infobip_client_send(recipient, sender, body)
         if result is False:
             raise ValidationError(
                 'Unexpected error! Contact admin or maintainer!'
@@ -425,7 +413,7 @@ class ConnectMessage(models.Model):
                     res_model
                 )
 
-    def infobip_client_send(self, recipient, sender, body):
+    def _infobip_client_send(self, recipient, sender, body):
         """Send one SMS via /sms/2/text/advanced. The per-message notifyUrl
         delivers DLRs without account-level subscription setup (ADR-036).
         Returns the first messages[] entry (with bulkId) or False."""
@@ -436,14 +424,14 @@ class ConnectMessage(models.Model):
                 'from': (sender or '').lstrip('+'),
                 'destinations': [{'to': (recipient or '').lstrip('+')}],
                 'text': body,
-                'notifyUrl': Settings.get_infobip_webhook_url(
+                'notifyUrl': Settings._get_infobip_webhook_url(
                     'message_status'),
                 'notifyContentType': 'application/json',
                 'intermediateReport': True,
             }]
         }
         try:
-            response = Settings.infobip_api_request(
+            response = Settings._infobip_api_request(
                 'POST', '/sms/2/text/advanced', payload)
         except Exception as e:
             logger.exception(e)
@@ -455,6 +443,10 @@ class ConnectMessage(models.Model):
         return result
 
     def action_retry(self):
+        if (not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'infobip'):
+            return super().action_retry()
+        self._check_retry_provider('infobip')
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue

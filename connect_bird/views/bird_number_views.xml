@@ -5,13 +5,13 @@
         <field name="name">connect.bird.number.tree</field>
         <field name="model">connect.bird.number</field>
         <field name="arch" type="xml">
-            <list create="false">
+            <tree create="false">
                 <field name="number"/>
                 <field name="name"/>
                 <field name="capabilities"/>
                 <field name="status"/>
                 <field name="is_default"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -41,13 +41,9 @@
     <record id="action_bird_numbers" model="ir.actions.act_window">
         <field name="name">Bird Numbers</field>
         <field name="res_model">connect.bird.number</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_bird_numbers"
-              name="Numbers"
-              parent="menu_connect_bird"
-              action="action_bird_numbers"
-              sequence="10"/>
+    <menuitem id="menu_bird_numbers" name="Numbers" parent="menu_connect_bird" action="action_bird_numbers" sequence="10"/>
 
 </odoo>

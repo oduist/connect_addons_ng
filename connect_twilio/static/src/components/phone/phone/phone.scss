@@ -1,307 +1,848 @@
-.o_root_connect_phone {
-  $color-white: #ffffff;
-  $color-red: #d92929;
-  $color-gray: #90a0af;
-  $color-gray-medium: #c7c8c8ef;
-  $color-gray-light: #e9ecef;
-  $color-green-light: #41ff00;
-  $color-orange: #ffa500;
+.o_connect_softphone {
+  --csp-paper: #ffffff;
+  --csp-ink: #232938;
+  // Raised surface for the call controls, sitting just off the paper.
+  --csp-raised: #f2f4f8;
+  --csp-mark: rgba(108, 76, 132, .16);
+  --csp-plum: #674361;
+  --csp-plum-wash: #F1ECF5;
+  --csp-signal: #087958;
+  --csp-stop: #bf3543;
+  // The same red as text rather than as a button fill. They part company on a
+  // dark ground, where text has to lift for contrast but a fill must not.
+  --csp-stop-ink: var(--csp-stop);
+  --csp-slate: #596377;
+  --csp-hairline: rgba(25, 19, 37, .09);
+  --csp-faint: #596377;
 
-  width: 300px;
-  height: 520px;
+  // Screens read these rather than the raw values, so a screen can be moved
+  // between contexts without hunting down hard-coded colours.
+  --csp-bg: var(--csp-paper);
+  --csp-fg: var(--csp-ink);
+  --csp-muted: var(--csp-slate);
+  --csp-line: var(--csp-hairline);
+  --csp-hover: rgba(108, 76, 132, .055);
+
   position: fixed;
-  background-color: $color-white;
-  border-radius: 6px;
-  border: $o-brand-odoo 1px solid;
-  display: flex;
   bottom: 0;
-  font-size: 12px;
-  flex-flow: column nowrap;
   z-index: 1100;
+  display: flex;
+  flex-flow: column nowrap;
+  width: 356px;
+  max-width: 100vw;
+  height: 548px;
+  max-height: 100dvh;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--csp-bg);
+  color: var(--csp-fg);
+  font-size: 14px;
+  font-feature-settings: "tnum" 1;
+  box-shadow: 0 12px 48px rgba(27, 21, 41, .22), 0 2px 8px rgba(27, 21, 41, .12);
 
-  .flex-container {
-    display: flex;
-    justify-content: space-around;
+  button {
+    font: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+      opacity: .4;
+    }
   }
 
-  .flex-item {
+  button:focus-visible, input:focus-visible {
+    outline: 2px solid #337dc5;
+    outline-offset: -2px;
+  }
+
+  .o_csp_hd {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 6px 10px 6px 16px;
+    background: #443348;
+    color: white;
+    cursor: move;
+    user-select: none;
+  }
+
+  .o_csp_who {
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: .005em;
+  }
+
+  .o_csp_sub {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14.5px;
+    font-weight: 400;
+    color: white;
+  }
+
+  .o_csp_spacer {
     flex: 1;
   }
 
-  .o_header_phone {
-    border-radius: 4px 4px 0 0;
-    position: relative;
-    background-color: $o-brand-odoo;
-    color: $color-white;
-    width: 100%;
-    height: 25px;
+  .o_csp_iconbtn {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: white;
 
-    .o_header_content {
-      font-size: 12px;
-      display: inline-flex;
-      color: $color-white;
-      margin-left: 5px;
-      margin-top: 5px;
-      width: 97%;
-      cursor: default;
+    &:hover {
+      background: rgba(255,255,255,.16);
     }
 
-    .fa {
-      margin-top: 2px;
-    }
-
-    .o_header_title {
-      margin-left: 5px;
-    }
-
-    .o_header_close {
-      margin-left: auto;
-      margin-right: 2px;
-      cursor: pointer;
+    svg {
+      width: 15px;
+      height: 15px;
     }
   }
 
-  .o_body_phone {
+  .o_csp_dot {
+    flex: 0 0 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ffce68;
+  }
+
+  .o_csp_dot_on {
+    background: #78ebc5;
+    box-shadow: 0 0 0 3px rgba(22, 169, 107, .16);
+  }
+
+  .o_csp_dot_ring {
+    background: #78ebc5;
+    animation: o_csp_pulse 1.3s ease-in-out infinite;
+  }
+
+  .o_csp_dot_rec {
+    background: var(--csp-stop);
+    animation: o_csp_pulse 1.8s ease-in-out infinite;
+  }
+
+  // -------------------------------------------------------------------- body
+  .o_csp_bd {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-flow: column nowrap;
     overflow: auto;
-
-    .o_phone_number_content {
-      padding: 5px 10px;
-      position: relative;
-      border-bottom: 1px solid $o-brand-odoo;
-
-      .o_phone_number_input {
-        color: $o-brand-odoo;
-        font-size: 20px;
-        font-weight: 800;
-        border: none;
-        width: 90%;
-
-        :focus {
-          outline: none;
-          box-shadow: none;
-          border-color: transparent;
-        }
-      }
-
-      .o_phone_number_back {
-        cursor: pointer;
-        font-size: 20px;
-        position: absolute;
-        padding-right: 7px;
-        right: 0;
-        color: $o-brand-odoo;
-        top: 10px;
-      }
-    }
-
-    .o_suggestion {
-      height: 369px;
-      overflow: auto;
-
-      .o_contact_table {
-        tr {
-          border-bottom: 1px solid $o-brand-odoo;
-
-          &:hover {
-            background-color: $color-gray-light;
-            cursor: pointer;
-          }
-        }
-
-        .o_contact_avatar {
-          margin: 5px;
-          width: 50px;
-          height: 50px;
-
-          img {
-            border-radius: 50%;
-          }
-        }
-
-        .o_contact_info {
-          cursor: default;
-          font-size: 15px;
-          color: $o-brand-odoo;
-          width: 176px;
-
-          .o_contact_phone {
-            margin-left: 5px;
-          }
-        }
-
-        .o_contact_call_button {
-          width: 60px;
-
-          .phone_call_contact {
-            width: 35px;
-            height: 30px;
-          }
-
-          button {
-            color: $o-brand-odoo;
-            border: none;
-            background: transparent;
-
-            .fa {
-              font-size: 25px;
-            }
-          }
-        }
-      }
-    }
-
-    .o_keypad {
-      .o_keypad_button {
-        color: $o-brand-odoo;
-        display: inline-flex;
-        justify-content: center;
-        width: 99px;
-        line-height: 1;
-        padding: 15px;
-        font-size: 45px;
-        border: none;
-        background: transparent;
-        border-radius: 5px;
-
-        &:hover {
-          background: $color-gray-light
-        }
-      }
-    }
-
-    //In call style
-    .o_phone_call_details {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 375px;
-
-      .o_partner_link {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        cursor: pointer;
-      }
-
-      .o_partner_avatar {
-        width: 100px;
-        height: 100px;
-        border-radius: 50%;
-      }
-
-      .o_partner_name {
-        font-size: 18px;
-        color: $o-brand-odoo;
-        text-align: center;
-      }
-
-      .custom-whatsapp {
-          margin-right: 5px;
-          color: #70bd53;
-      }
-    }
   }
 
-  .o_dial_panel_position {
-    border-top: 1px solid $color-gray;
-    border-radius: 0 0 6px 6px;
-  }
-
-
-  .o_phone_lines_position {
-    bottom: 0;
-    position: fixed;
-    border-top: 1px solid $color-gray;
-    color: $o-brand-odoo;
-    justify-content: center;
-    font-size: 20px;
-    text-align: center;
-
-    div.active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-
-    .line-1 {
-      border-right: 1px solid #90a0af;
-    }
-
-    .col-6 {
-      padding-top: 5px;
-      cursor: pointer;
-    }
-
-    .inactive {
-      cursor: auto;
-    }
-
-    button.active {
-      color: $color-green-light;
-    }
-
-    button.hold {
-      color: $color-orange;
-    }
-  }
-
-  .o_phone_tabs {
-    border-bottom: 1px solid $o-brand-odoo;
-
-    .active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-  }
-
-  .o_dial_panel {
-    justify-content: center;
-    background-color: $color-gray-light;
+  .o_csp_screen {
+    flex: 1;
+    min-height: 0;
     display: flex;
-    height: 40px;
-    width: 100%;
-    flex-flow: row wrap;
+    flex-flow: column nowrap;
+    overflow: hidden;
+  }
+
+  .o_csp_scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .o_csp_gap {
+    flex: 1;
+    min-height: 12px;
+  }
+
+  // the live call, kept on screen while forwarding or sending tones
+  .o_csp_onair {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 18px;
+    border-bottom: 1px solid var(--csp-line);
+    background: var(--csp-raised);
+    font-size: 14px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_onair_who {
+    font-weight: 500;
+    color: var(--csp-fg);
+  }
+
+  .o_csp_onair_t {
+    margin-left: auto;
+  }
+
+  // ----------------------------------------------------------- dial field
+  .o_csp_dialfield {
+    flex: none;
+    padding: 14px 16px 8px;
+  }
+
+  .o_csp_num {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 4px 10px;
+    border: 1px solid var(--csp-line);
+    border-radius: 10px;
+
+    &:focus-within {
+      border-color: var(--csp-plum);
+      box-shadow: 0 0 0 2px var(--csp-mark);
+    }
+  }
+
+  .o_csp_val {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    font-size: 18px;
+    &:focus-visible { outline: none; }
+    font-weight: 400;
+    letter-spacing: -.015em;
+    line-height: 1.2;
+
+    &::placeholder {
+      color: var(--csp-faint);
+      font-size: 15px;
+      letter-spacing: 0;
+    }
+  }
+
+  .o_csp_bsp {
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--csp-muted);
+
+    &:hover {
+      background: var(--csp-hover);
+    }
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
+  // the live match under the number
+  .o_csp_match {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    font-size: 14px;
+    color: var(--csp-muted);
+
+    b {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+      color: var(--csp-fg);
+    }
+  }
+
+  .o_csp_match_muted b {
+    font-weight: 400;
+  }
+
+  .o_csp_ext {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--csp-plum-wash);
+    color: var(--csp-plum);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  // --------------------------------------------------------------- keypad
+  .o_csp_keys {
+    flex: 1;
+    min-height: 200px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: 1fr;
+    gap: 8px;
+    padding: 6px 16px;
+  }
+
+  .o_csp_key {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    line-height: 1;
+    border: 0;
+    border-radius: 12px;
+    background: var(--csp-raised);
+    color: var(--csp-fg);
+    &:hover { background: var(--csp-plum-wash); }
+    &:active { background: var(--csp-mark); }
+  }
+
+  .o_csp_key_d { font-size: 27px; }
+
+  .o_csp_key_l {
+    height: 10px;
+    color: var(--csp-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+  }
+
+  .o_csp_dialbar {
+    display: flex;
+    gap: 8px;
+    flex: none;
+    padding: 10px 16px 16px;
+  }
+
+  .o_csp_mini {
+    display: grid;
+    place-items: center;
+    flex: 0 0 48px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--csp-raised);
+    color: var(--csp-muted);
+    &:hover { background: var(--csp-plum-wash); }
+    svg { width: 18px; height: 18px; }
+  }
+
+  .o_csp_wa_call {
+    color: var(--csp-ink);
+    align-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    gap: 2px;
+  }
+
+  .o_csp_stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 16px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    > * { flex-shrink: 0; max-width: 100%; }
+    text-align: center;
+  }
+
+  .o_csp_av {
+    display: grid;
+    place-items: center;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: var(--csp-hover);
+  }
+
+  // Stands in for an avatar when there is no record to take one from.
+  .o_csp_av_ph {
+    color: #fff;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .o_csp_av_md.o_csp_av_ph {
+    font-size: 21px;
+  }
+
+  .o_csp_av_lg.o_csp_av_ph {
+    font-size: 34px;
+    font-weight: 400;
+  }
+
+  .o_csp_av_lg {
+    flex: none;
+    width: 88px;
+    height: 88px;
+    border-radius: 24px;
+  }
+
+  .o_csp_av_md {
+    flex: none;
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+  }
+
+  .o_csp_stage_name {
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: -.01em;
+  }
+
+  .o_csp_stage_number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 15.5px;
+    color: var(--csp-muted);
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+  }
+
+  .o_csp_timer {
+    font-size: 16px;
+    color: var(--csp-muted);
+    line-height: 1;
+    letter-spacing: .01em;
+  }
+
+  .o_csp_status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 20px;
+    font-size: 14px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_ringing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_reclive {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_recerr {
+    font-size: 13.5px;
+    color: var(--csp-stop-ink);
+  }
+
+  // the leg a call was forwarded to
+  .o_csp_leg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: var(--csp-hover);
+    font-size: 14px;
+    color: var(--csp-muted);
+    cursor: pointer;
+
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+
+  .o_csp_leg_num {
+    color: var(--csp-faint);
+  }
+
+  // quick actions under the stage
+  .o_csp_quick {
+    display: flex;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .o_csp_quickitem {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 
     button {
-      color: $o-brand-odoo;
-      border: none;
-      background: transparent;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--csp-raised);
+      color: var(--csp-slate);
 
-      .fa {
-        font-size: 30px;
-      }
-    }
-
-    .active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-  }
-
-  .mt-auto {
-    .o_dial_panel {
-      button {
-        margin-top: 2px;
-
-        .call, .reject-call {
-          font-size: x-large;
-          border-radius: 50%;
-          padding: 5px;
-          color: #fefefe;
-        }
-
-        .call {
-          background: #70bd53;
-        }
-
-        .reject-call {
-          background: $color-red;
-        }
+      svg {
+        width: 19px;
+        height: 19px;
       }
     }
   }
 
-  button:focus, input:focus {
-    outline: none;
+  .o_csp_lbl {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--csp-muted);
   }
+
+  // --------------------------------------------------------- call controls
+  .o_csp_ctrls {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 10px 16px;
+  }
+
+  .o_csp_ctrl {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 52px;
+    gap: 5px;
+    padding: 6px 1px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--csp-raised);
+    color: var(--csp-muted);
+    font-size: 11px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    &:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--csp-mark); }
+    svg { width: 18px; height: 18px; }
+  }
+
+  .o_csp_ctrl_active, .o_csp_mini[aria-pressed="true"] {
+    background: var(--csp-plum);
+    color: var(--csp-bg);
+  }
+
+  .o_csp_hangbar, .o_csp_answerbar {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 16px;
+  }
+
+  .o_csp_fab, .o_csp_hang, .o_csp_ans {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    border: 0;
+    border-radius: 12px;
+    background: #087958;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    &:hover { filter: brightness(.9); }
+    svg { width: 21px; height: 21px; }
+  }
+
+  .o_csp_hang, .o_csp_ans_no { background: var(--csp-stop); }
+  .o_csp_hang_quiet { background: var(--csp-raised); color: var(--csp-fg); }
+
+  .o_csp_tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 0 6px;
+    border-bottom: 1px solid var(--csp-line);
+  }
+
+  .o_csp_tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 58px;
+    border: 0;
+    background: none;
+    color: var(--csp-muted);
+    font-size: 12px;
+    line-height: 1.2;
+    &:hover { background: var(--csp-raised); }
+    svg { width: 18px; height: 18px; }
+  }
+
+  .o_csp_tab_sel {
+    box-shadow: inset 0 -3px var(--csp-plum);
+    color: var(--csp-plum);
+    font-weight: 600;
+  }
+
+  .o_csp_search {
+    flex: 0 0 46px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--csp-line);
+    color: var(--csp-muted);
+    font-size: 14.5px;
+
+    svg {
+      flex: 0 0 15px;
+      width: 15px;
+      height: 15px;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: none;
+      color: var(--csp-fg);
+      font: inherit;
+
+      &::placeholder {
+        color: var(--csp-muted);
+      }
+    }
+  }
+
+  .o_csp_daylabel {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px 4px;
+    font-size: 13px;
+    color: var(--csp-muted);
+
+    &:after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--csp-line);
+    }
+  }
+
+  .o_csp_sectionhead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 4px;
+    font-size: 13px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_count {
+    color: var(--csp-faint);
+  }
+
+  .o_csp_row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--csp-hover);
+    }
+  }
+
+  .o_csp_rowmain {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .o_csp_n {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 15.5px;
+    font-weight: 500;
+    letter-spacing: -.005em;
+
+    mark {
+      padding: 0 1px;
+      border-radius: 3px;
+      background: var(--csp-mark);
+      color: inherit;
+    }
+  }
+
+  .o_csp_m {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    color: var(--csp-muted);
+
+    svg {
+      flex: 0 0 13px;
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  .o_csp_in {
+    color: var(--csp-signal);
+  }
+
+  .o_csp_miss {
+    color: var(--csp-stop-ink);
+  }
+
+  .o_csp_rowend {
+    flex: 0 0 auto;
+    color: var(--csp-faint);
+    font-size: 13.5px;
+  }
+
+  .o_csp_callbtn {
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1.5px solid rgba(22, 169, 107, .35);
+    border-radius: 50%;
+    background: none;
+    color: var(--csp-signal);
+
+    &:hover {
+      background: rgba(22, 169, 107, .09);
+    }
+
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+
+  .o_csp_rowbtn {
+    flex: 0 0 30px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--csp-faint);
+
+    &:hover {
+      background: var(--csp-hover);
+      color: var(--csp-muted);
+    }
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  .o_csp_rowbtn_on {
+    color: var(--csp-plum);
+  }
+
+  .o_csp_empty {
+    padding: 48px 32px;
+    color: var(--csp-muted);
+    font-size: 14px;
+    line-height: 1.55;
+    text-align: center;
+  }
+
+  // ---------------------------------------------------------- favourites
+  .o_csp_favgrid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 14px;
+  }
+
+  .o_csp_favcell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 6px 11px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: inherit;
+
+    &:hover {
+      background: var(--csp-hover);
+    }
+
+    &:hover .o_csp_favdel {
+      opacity: 1;
+    }
+
+    .o_csp_n {
+      max-width: 96px;
+      font-size: 13.5px;
+      line-height: 1.25;
+      text-align: center;
+    }
+  }
+
+  .o_csp_favsub {
+    font-size: 12.5px;
+    color: var(--csp-muted);
+  }
+
+  .o_csp_favdel {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    opacity: 0;
+    transition: opacity .12s ease-out;
+  }
+
+  .o_csp_callerid {
+    margin: 6px 18px 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--csp-line);
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--csp-muted);
+
+    b {
+      font-weight: 500;
+      color: var(--csp-fg);
+    }
+  }
+}
+
+@keyframes o_csp_pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
 }
 
 .o_hide {

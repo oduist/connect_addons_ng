@@ -23,8 +23,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="get_transcript" type="object" string="Transcribe"
-                            class="btn-primary" icon="fa-microphone"/>
+                    <button name="get_transcript" type="object" string="Transcribe" groups="connect.group_admin" class="btn-primary" icon="fa-microphone"/>
                 </header>
                 <sheet>
                     <group name="summary" string="Summary" attrs="{'invisible': [('summary', '=', False)]}">
@@ -45,8 +44,7 @@
                                     <field name="start_time"/>
                                     <field name="duration_human" string="Duration"/>
                                     <field name="status"/>
-                                    <field name="transcription_error"
-                                           attrs="{'invisible': [('transcription_error', '=', False)]}"/>
+                                    <field name="transcription_error" attrs="{'invisible': [('transcription_error', '=', False)]}"/>
                                 </group>
                             </group>
                         </page>
@@ -65,7 +63,7 @@
                                     <field name="media_url"/>
                                     <field name="source"/>
                                 </group>
-                                <group name="costs" string="Costs">
+                                <group name="costs" string="Costs" groups="connect.group_admin">
                                     <field name="price"/>
                                     <field name="price_unit"/>
                                     <field name="transcription_price"/>
@@ -75,9 +73,8 @@
                     </notebook>
                 </sheet>
                 <div class="oe_chatter">
-                    <field name="message_follower_ids"/>
-                    <field name="activity_ids"/>
-                    <field name="message_ids"/>
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="message_ids" widget="mail_thread"/>
                 </div>
             </form>
         </field>
@@ -89,9 +86,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_recordings"
-              name="Recordings"
-              parent="menu_connect_calls"
-              action="action_connect_recording"
-              sequence="30"/>
+    <menuitem id="menu_connect_recordings" name="Recordings" parent="menu_connect_calls" action="action_connect_recording" sequence="30"/>
 </odoo>

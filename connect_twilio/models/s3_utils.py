@@ -46,6 +46,7 @@ def build_iam_policy(prefix=S3_BUCKET_PREFIX):
                     "s3:CreateBucket",
                     "s3:PutBucketPublicAccessBlock",
                     "s3:PutEncryptionConfiguration",
+                    "s3:GetLifecycleConfiguration",
                     "s3:PutLifecycleConfiguration",
                     "s3:GetBucketLocation",
                 ],

@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 from odoo.tests import tagged
 
 from .common import ConnectCrmTestCommon
@@ -32,7 +33,7 @@ class TestCallActions(ConnectCrmTestCommon):
         existing = self._create_lead(name='Existing', phone='+380671717171')
         call = self._create_call(caller='+380671717171')
         action = call.create_lead_button()
-        call.invalidate_recordset(['lead'])
+        compat.invalidate_recordset(call, ['lead'])
         self.assertEqual(call.lead, existing)
         self.assertEqual(action['res_id'], existing.id)
 
@@ -71,6 +72,6 @@ class TestCallActions(ConnectCrmTestCommon):
         lead = self._create_lead(name='Stats', phone='+380672222222')
         self._create_call(caller='+380672222222', lead=lead.id)
         self._create_call(caller='+380672222222', lead=lead.id)
-        lead.invalidate_recordset(['connect_calls', 'connect_calls_count'])
+        compat.invalidate_recordset(lead, ['connect_calls', 'connect_calls_count'])
         self.assertEqual(len(lead.connect_calls), 2)
         self.assertEqual(lead.connect_calls_count, 2)

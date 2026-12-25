@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Sale
 - **Technical:** `connect_sale`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.1
 - **Depends:** `connect`, `sale`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -16,19 +16,19 @@ It is **provider-agnostic** — it depends only on `connect.call`, not on
 `connect_twilio`, `connect_freeswitch`, `connect_asterisk`, `connect_telnyx` or
 `connect_infobip`. It works for calls originated or received through any of them,
 since all providers funnel events through the shared `connect.call` ledger and its
-`process_call_event()` hook.
+`_match_call_records()` hook.
 
 Responsibilities:
 - Link `connect.call` records to `sale.order` by matching the call's partner
   against that partner's open quotations/orders
 - Create a new sale order (or open the already-linked one) directly from a call,
   via `create_sale_order_button`
-- Show the linked order in the call form/list and the active-calls widget
+- Show the linked order in the call form and list
 - Register call summaries (OpenAI transcriptions) to the linked order's chatter
 
 Unlike `connect_hr`, this bridge matches **by partner**, not by phone number — the
 call must already have `partner` populated (set by core's own partner-matching in
-`process_call_event()`) before the sale lookup runs.
+`_match_call_records()`) before the sale lookup runs.
 
 ---
 
@@ -49,14 +49,14 @@ Links calls to sale orders.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: if the call has a partner and no order yet, looks up an open order for that partner via `get_order_by_partner()` and links it |
+| `_match_call_records()` | Override: if the call has a partner and no order yet, looks up an open order for that partner via `get_order_by_partner()` and links it |
 | `_get_ref()` | Override: returns `sale.order,<id>` if `sale_order` is set, else falls through to `super()` |
 | `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`/`connect_call_id` in context) |
 | `unlink_sale_order()` | UI action: clear `sale_order` on this call |
 | `get_widget_fields()` | Override: adds `'sale_order'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds the linked order to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`process_call_event()` behavior:**
+**`_match_call_records()` behavior:**
 
 ```python
 if not call.sale_order and call.partner:
@@ -87,7 +87,7 @@ Extends sale orders with call tracking, partner lookup, and phone display.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `sale_order`) | All calls linked to this order |
-| `connect_calls_count` | Integer | Computed, **stored** (`@api.depends('connect_calls')`); count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience on the order form/search |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
 
@@ -95,9 +95,9 @@ Extends sale orders with call tracking, partner lookup, and phone display.
 
 | Method | Description |
 |--------|-------------|
-| `_get_connect_calls_count()` | Compute (`@api.depends('connect_calls')`): `search_count` on `connect.call` filtered by `sale_order` |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_order_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='id desc'`, `limit=1`) order for `partner` whose `state` is `draft`, `sent`, or `sale` (i.e. still open — excludes `cancel` and, notably, does not special-case `done`/locked orders beyond the explicit whitelist); runs `.sudo()` |
-| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created order onto that call (`call.sale_order = recs[0]`); clears the registry cache (`self.env.registry.clear_cache()`) when records were created |
+| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created order onto that call (`call.sale_order = recs[0]`) |
 
 `get_order_by_partner` returns an empty recordset (not `False`) on no match,
 consistent with the ORM convention used across the other bridges' lookup helpers.
@@ -110,7 +110,7 @@ consistent with the ORM convention used across the other bridges' lookup helpers
 |-------|------|--------|-------|--------|
 | `sale.order` | ✓ | — | — | — |
 
-**Why read-only suffices:** `process_call_event()` only sets `call.sale_order` — a
+**Why read-only suffices:** `_match_call_records()` only sets `call.sale_order` — a
 field on `connect.call`, already writable by the webhook user through core security
 — it never creates or writes `sale.order` directly. `get_order_by_partner()` and
 `register_summary_to_rec()` both run with elevated rights (`.sudo()` /
@@ -138,7 +138,7 @@ unlink `sale.order` directly — read access is the full requirement.
 - **Form extension** (`sale.view_order_form`): smart button in `button_box` showing
   `connect_calls_count` (fa-phone icon, `widget="statinfo"`), opening
   `connect_calls_sale_action`; also inserts `partner_phone`/`partner_mobile`
-  read-only fields after `partner_id`
+  read-only fields with `widget="phone"` after `partner_id`
 - **Search extensions** (`sale.sale_order_view_search_inherit_quotation` and
   `sale.sale_order_view_search_inherit_sale`): add `partner_phone`/`partner_mobile`
   as searchable fields after `partner_id`, on both the quotations and the sales
@@ -150,7 +150,7 @@ unlink `sale.order` directly — read access is the full requirement.
 
 | Core concept | How connect_sale uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match `call.partner` to an open `sale.order` at call start |
+| `connect.call._match_call_records()` | Override — match `call.partner` to an open `sale.order` at call start |
 | `connect.call.get_widget_fields()` | Override — exposes `sale_order` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the order |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
@@ -161,7 +161,19 @@ unlink `sale.order` directly — read access is the full requirement.
 
 ## Prerequisites in Core `connect`
 
-None — this bridge only relies on the standing `connect.call.process_call_event()`
+None — this bridge only relies on the standing `connect.call._match_call_records()`
 hook, `get_widget_fields()`, `register_summary_to_rec()`, `connect.call.partner`
 (already populated by core's own partner-matching) and `connect.settings`, all
 already present in core.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `sales` for `sale.order.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies field permissions, record rules
+and active companies before counting or opening.

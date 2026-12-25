@@ -18,7 +18,7 @@
                                 (PRO or AI edition). Steps: 1) enable the
                                 integration and set the PBX URL, 2) download
                                 the CRM template, 3) upload it in the 3CX
-                                Admin Console under Integrations &#8594; CRM,
+                                Admin Console under Integrations → CRM,
                                 4) set each user's 3CX extension on the
                                 Connect user. Calls are journaled into the
                                 ledger when they end; click-to-call opens
@@ -26,24 +26,11 @@
                             </div>
                             <group>
                                 <group string="Integration">
-                                    <field name="threecx_enabled"
-                                           widget="boolean_toggle"/>
-                                    <field name="threecx_pbx_url"
-                                           placeholder="https://mycompany.3cx.eu"/>
-                                    <field name="display_threecx_api_key"
-                                           password="True"
-                                           placeholder="**** (min 24 chars, [A-Za-z0-9_-])"/>
-                                    <button name="threecx_generate_api_key"
-                                            type="object"
-                                            string="GENERATE API KEY"
-                                            class="btn btn-secondary"
-                                            confirm="Generate a new API key? The CRM template must be re-downloaded and re-uploaded to 3CX."
-                                            colspan="2"/>
-                                    <button name="threecx_download_template"
-                                            type="object"
-                                            string="DOWNLOAD CRM TEMPLATE"
-                                            class="btn btn-primary"
-                                            colspan="2"/>
+                                    <field name="threecx_enabled" widget="boolean_toggle"/>
+                                    <field name="threecx_pbx_url" placeholder="https://mycompany.3cx.eu"/>
+                                    <field name="display_threecx_api_key" password="True" placeholder="**** (min 24 chars, [A-Za-z0-9_-])"/>
+                                    <button name="threecx_generate_api_key" type="object" string="GENERATE API KEY" class="btn btn-secondary" confirm="Generate a new API key? The CRM template must be re-downloaded and re-uploaded to 3CX." colspan="2"/>
+                                    <button name="threecx_download_template" type="object" string="DOWNLOAD CRM TEMPLATE" class="btn btn-primary" colspan="2"/>
                                 </group>
                                 <group string="Status">
                                     <field name="threecx_last_lookup"/>
@@ -52,27 +39,18 @@
                             </group>
                             <group>
                                 <group string="Agent (Deep Tier — 3CX AI 8SC+)">
-                                    <field name="threecx_agent_enabled"
-                                           widget="boolean_toggle"/>
-                                    <field name="threecx_agent_url"
-                                           placeholder="http://host.docker.internal:8083"/>
+                                    <field name="threecx_agent_enabled" widget="boolean_toggle"/>
+                                    <field name="threecx_agent_url" placeholder="http://host.docker.internal:8083"/>
                                     <field name="threecx_client_id"/>
-                                    <field name="display_threecx_client_secret"
-                                           password="True"
-                                           placeholder="****"/>
-                                    <field name="threecx_recordings_enabled"
-                                           widget="boolean_toggle"/>
+                                    <field name="display_threecx_client_secret" password="True" placeholder="****"/>
+                                    <field name="threecx_recordings_enabled" widget="boolean_toggle"/>
                                     <field name="threecx_originate_timeout"/>
                                 </group>
                                 <group string="Agent Status">
                                     <field name="threecx_agent_status"/>
                                     <field name="threecx_agent_version"/>
                                     <field name="threecx_last_heartbeat"/>
-                                    <button name="threecx_ping_agent"
-                                            type="object"
-                                            string="PING AGENT"
-                                            class="btn btn-info"
-                                            colspan="2"/>
+                                    <button name="threecx_ping_agent" type="object" string="PING AGENT" class="btn btn-info" colspan="2"/>
                                 </group>
                             </group>
                         </page>
@@ -90,11 +68,6 @@
         <field name="code">action = model.open_settings_form("connect_3cx.connect_settings_form_threecx", "3CX Settings")</field>
     </record>
 
-    <menuitem id="menu_threecx_settings"
-              name="Settings"
-              parent="menu_threecx_config"
-              action="threecx_settings_action"
-              groups="connect.group_admin"
-              sequence="20"/>
+    <menuitem id="menu_threecx_settings" name="Settings" parent="menu_threecx_config" action="threecx_settings_action" groups="connect.group_admin" sequence="20"/>
 
 </odoo>

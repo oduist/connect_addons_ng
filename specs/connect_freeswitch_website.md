@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH Website
 - **Technical:** `connect_freeswitch_website`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.1
 - **Depends:** `connect_freeswitch`, `website`
 - **Application:** False
 - **Auto-install:** False (explicit opt-in: it adds public endpoints)
@@ -13,9 +13,9 @@
 ## Overview
 
 Website snippets showing the working-schedule state of FreeSWITCH phone
-numbers to site visitors (issue #57, ADR-153). The module is the only place
-in the product with a `website` dependency: core `connect` owns the schedule
-engine, `connect_freeswitch` owns the routing, this module only renders.
+numbers to site visitors (issue #57, [ADR-153](decisions/153-working-schedule.md)). This bridge owns the
+`website` dependency for FreeSWITCH. Core `connect` owns the schedule
+engine and `connect_freeswitch` owns routing.
 
 Two snippets (group "content" in the website builder):
 
@@ -28,11 +28,12 @@ Two snippets (group "content" in the website builder):
   phone number, days ahead (1–60), show holiday/special-day labels, long or
   short date format.
 
-## Models
+## Models (`models/number.py`)
 
-None. `security/access_rules.xml` grants `website.group_website_designer`
-read on `connect.freeswitch.number` and `connect.schedule` so the builder's
-record picker (`BuilderMany2One`) can search numbers.
+The `connect.freeswitch.number` extension exposes `website_schedule_numbers()`
+to website designers. The method returns only ids and phone numbers for
+enabled schedules. The legacy `name` alias is retained for existing views.
+The two former designer read grants are disabled on upgrade.
 
 ## Controllers (`controllers/main.py`)
 
@@ -58,9 +59,10 @@ read via sudo; dates and times are localized server-side (babel patterns via
   `data-days`, `data-show-labels`, `data-date-format`).
 - `static/src/website_builder/` — builder options
   (`website-plugins` registry, `website.website_builder_assets` bundle):
-  one plugin exposing two `BaseOptionComponent`s and the
-  `connectPhoneNumber` builder action that stores the picked
-  `connect.freeswitch.number` id into `data-number-id`.
+  both options use a filtered `BuilderSelect` and store the selected id in
+  `data-number-id`. Both inner blocks register in `snippet_content`.
+  Phone status refreshes once per minute and restores the original content
+  on removal. Dates a week or more away include the month and day.
 
 ## Tests
 

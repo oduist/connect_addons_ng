@@ -1,0 +1,173 @@
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.ManualCall">
+        <Dialog title="title" size="'md'" footer="false">
+            <form t-on-submit.prevent="submit" class="o_tnx_manual">
+                <p class="text-muted">Record a conversation that took place outside Connect. This does not dial the number.</p>
+                <label class="form-label" for="tnx_manual_number">Phone number</label>
+                <input type="tel" id="tnx_manual_number" class="form-control mb-3" required="required"
+                       t-model="state.number" t-att-readonly="props.activity || props.partnerId"/>
+                <div class="row g-2">
+                    <div class="col-sm-4">
+                        <label class="form-label" for="tnx_manual_direction">Direction</label>
+                        <select id="tnx_manual_direction" class="form-select" t-model="state.direction">
+                            <option value="outgoing">Outgoing</option>
+                            <option value="incoming">Incoming</option>
+                        </select>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label" for="tnx_manual_result">Result</label>
+                        <select id="tnx_manual_result" class="form-select" t-model="state.result">
+                            <option value="completed">Completed</option>
+                            <option value="busy">Busy</option>
+                            <option value="no-answer">No answer</option>
+                        </select>
+                    </div>
+                    <div t-if="state.result === 'completed'" class="col-sm-4">
+                        <label class="form-label" for="tnx_manual_duration">Duration in seconds</label>
+                        <input type="number" id="tnx_manual_duration" min="0" max="86400" class="form-control"
+                               t-model="state.seconds" required="required"/>
+                    </div>
+                </div>
+                <label class="form-label mt-3" for="tnx_manual_summary">Summary</label>
+                <textarea id="tnx_manual_summary" rows="4" class="form-control mb-3" required="required"
+                          t-model="state.summary" maxlength="5000"/>
+                <button class="btn btn-primary" type="submit" t-att-disabled="state.pending">Save call</button>
+                <button class="btn btn-link" type="button" t-on-click="props.close">Cancel</button>
+            </form>
+        </Dialog>
+    </t>
+    <t t-name="connect_telnyx.CallAgenda">
+        <main class="o_action o_tnx_agenda overflow-auto">
+            <div class="mx-auto p-3 p-md-4">
+                <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h1 class="h2 mb-0">Call agenda</h1>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-secondary" t-on-click="() => this.load()" t-att-disabled="state.pending or state.loading">
+                            <i t-attf-class="fa fa-refresh me-2 {{ state.loading ? 'fa-spin' : '' }}" aria-hidden="true"/>Refresh
+                        </button>
+                        <button class="btn btn-primary" t-on-click="() => this.manual()">
+                            <i class="fa fa-plus me-2" aria-hidden="true"/>Log a call
+                        </button>
+                    </div>
+                </header>
+                <section class="o_tnx_agenda_window">
+                    <aside>
+                        <div class="p-3 border-bottom">
+                            <input type="search" class="form-control mb-3" aria-label="Search calls" t-model="state.query"
+                                   t-on-input="search" maxlength="120" placeholder="Search activities, contacts or numbers"/>
+                            <div class="d-flex flex-wrap gap-1">
+                                <button t-foreach="periods" t-as="p" t-key="p[0]"
+                                        t-attf-class="btn btn-sm {{state.period === p[0] ? 'btn-primary' : 'btn-light'}}"
+                                        t-on-click="() => this.filter(p[0])" t-att-disabled="state.pending">
+                                    <t t-esc="p[1]"/> <span class="ms-1" t-esc="state.counts[p[0]]"/>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="o_tnx_agenda_rows">
+                            <button t-foreach="state.rows" t-as="row" t-key="row.id" t-att-data-id="row.id"
+                                    t-attf-class="o_tnx_plan {{state.selected === row.id ? 'selected' : ''}}"
+                                    t-on-click="() => this.select(row)" t-att-disabled="state.pending">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <strong class="text-truncate" t-esc="row.title"/>
+                                    <small t-attf-class="text-nowrap {{row.period === 'overdue' ? 'text-danger' : 'text-muted'}}">
+                                        <i t-if="row.period === 'overdue'" class="fa fa-clock-o me-1"/>
+                                        <t t-esc="date(row.date)"/>
+                                    </small>
+                                </div>
+                                <div class="text-truncate mt-1 text-muted" t-esc="row.document"/>
+                                <div class="mt-1 small" t-if="row.number" t-esc="row.number"/>
+                            </button>
+                            <p t-if="!state.rows.length" class="p-3 mb-0 text-muted">No calls match this view.</p>
+                        </div>
+                        <div t-if="state.counts[state.period] > 50" class="p-2 d-flex justify-content-between">
+                            <button class="btn btn-secondary" t-att-disabled="!state.offset"
+                                    t-on-click="() => this.filter(state.period, state.offset - 50)">Previous</button>
+                            <button class="btn btn-secondary" t-att-disabled="state.offset + 50 >= state.counts[state.period]"
+                                    t-on-click="() => this.filter(state.period, state.offset + 50)">Next</button>
+                        </div>
+                    </aside>
+                    <article t-if="current" t-key="current.id" class="p-3 p-lg-4">
+                        <t t-set="row" t-value="current"/>
+                        <t t-set="edit" t-value="draft"/>
+                        <div class="d-flex gap-2 align-items-start justify-content-between">
+                            <div>
+                                <small t-if="row.period === 'overdue'" class="text-danger fw-semibold">Overdue</small>
+                                <h2 class="h3 text-break" t-esc="row.title"/>
+                                <button class="btn btn-link text-start px-0 py-0" t-on-click="() => this.open(row.model, row.res_id)">
+                                    <i class="fa fa-external-link me-2"/><t t-esc="row.document"/>
+                                </button>
+                            </div>
+                            <button t-if="!row.call and row.number" class="btn btn-outline-secondary text-nowrap"
+                                    t-on-click="() => this.manual(row)" t-att-disabled="state.waiting === row.id">Log manually</button>
+                        </div>
+                        <section class="o_tnx_agenda_phone mt-3 d-flex align-items-center flex-wrap gap-2 p-3">
+                            <div class="flex-grow-1">
+                                <div class="text-muted" t-if="row.contact and row.contact !== row.document" t-esc="row.contact"/>
+                                <strong class="fs-4" t-if="row.number" t-esc="row.number"/>
+                                <span t-else="">Check the phone number on the source record.</span>
+                            </div>
+                            <t t-if="row.number and state.methods.length">
+                                <select class="form-select w-auto" aria-label="Calling device" t-model="state.method">
+                                    <option t-foreach="state.methods" t-as="method" t-key="method.id" t-att-value="method.id" t-esc="method.name"/>
+                                </select>
+                                <button class="btn btn-primary" t-on-click="() => this.change('call', row)"
+                                        t-att-disabled="state.pending or state.loading or state.waiting">
+                                    <i class="fa fa-phone me-2" aria-hidden="true"/>Call
+                                </button>
+                            </t>
+                            <small t-elif="row.number" class="text-muted">Select a Telnyx phone for click-to-call.</small>
+                        </section>
+                        <div t-if="row.call or state.waiting === row.id" class="mt-2">
+                            <i t-if="state.waiting === row.id" class="fa fa-spin fa-spinner me-2"/>
+                            <button t-if="row.call" class="btn btn-link ps-0 text-capitalize" t-on-click="() => this.open('connect.call', row.call.id)">
+                                <t t-esc="row.call.status"/> · <t t-esc="row.call.duration"/> · #<t t-esc="row.call.id"/>
+                            </button>
+                            <span t-else="">Waiting for the call…</span>
+                            <t t-if="row.can_create_task and state.waiting !== row.id">
+                                <button t-if="edit.savedTask and edit.savedTask.callId === row.call.id"
+                                        class="btn btn-link" t-on-click="() => this.open(edit.savedTask.model, edit.savedTask.id)">
+                                    <i class="fa fa-check me-1" aria-hidden="true"/>Open task
+                                </button>
+                                <button t-else="" class="btn btn-secondary btn-sm" t-on-click="() => this.newTask(row)"
+                                        t-att-disabled="state.pending or state.loading">
+                                    <i class="fa fa-plus me-1" aria-hidden="true"/>New task
+                                </button>
+                            </t>
+                        </div>
+                        <div class="d-flex gap-2 align-items-center flex-wrap my-3">
+                            <label for="tnx_due_date" class="me-1">Due date</label>
+                            <input type="date" id="tnx_due_date" class="form-control w-auto" t-model="edit.date"/>
+                            <button class="btn btn-secondary" t-att-disabled="state.pending or !edit.date or row.date === edit.date"
+                                    t-on-click="() => this.change('reschedule', row)">Reschedule</button>
+                        </div>
+                        <form class="border-top pt-3" t-on-submit.prevent="() => this.change('finish', row)">
+                            <div class="d-flex gap-2 justify-content-between align-items-center mb-2">
+                                <label for="tnx_activity_result" class="fw-semibold">Call result</label>
+                                <button t-if="row.call and row.call.summary" type="button" class="btn btn-link btn-sm"
+                                        t-on-click="useSummary">Use call summary</button>
+                            </div>
+                            <textarea id="tnx_activity_result" rows="4" class="form-control" t-model="edit.result" maxlength="5000"
+                                      required="required" placeholder="What did you agree on?"/>
+                            <div t-if="row.can_follow" class="form-check my-3">
+                                <input type="checkbox" class="form-check-input" id="tnx_followup" t-model="edit.follow"/>
+                                <label for="tnx_followup" class="form-check-label">Add a follow-up To Do for me</label>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 mb-3" t-if="edit.follow and row.can_follow">
+                                <input type="text" class="form-control flex-grow-1" aria-label="Follow-up title" required="required"
+                                       maxlength="200" t-model="edit.task" placeholder="Next step"/>
+                                <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required" t-model="edit.deadline"/>
+                            </div>
+                            <button type="submit" class="btn btn-primary mt-2"
+                                    t-att-disabled="state.pending or state.loading or !edit.result.trim()">Complete activity</button>
+                        </form>
+                    </article>
+                    <div t-else="" class="text-center text-muted mx-auto p-5 align-self-center">
+                        <i class="fa fa-calendar-check-o fa-3x mb-3"/>
+                        <h2 class="h4">No call selected</h2>
+                        Schedule a Call activity on a contact or business record.
+                    </div>
+                </section>
+            </div>
+        </main>
+    </t>
+</templates>

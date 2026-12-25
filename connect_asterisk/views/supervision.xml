@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_pbx_supervisor" model="ir.actions.client">
+        <field name="name">Live Calls</field>
+        <field name="tag">connect_asterisk.supervisor</field>
+    </record>
+    <menuitem id="menu_pbx_supervisor" name="Live Calls" parent="menu_pbx" action="action_pbx_supervisor" groups="connect.group_admin" sequence="1"/>
+    <record id="pbx_supervision_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.supervision.list</field>
+        <field name="model">connect.asterisk.supervision</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="create_date" string="Requested"/>
+                <field name="requested_by"/>
+                <field name="target_user_id"/>
+                <field name="call_id" optional="hide"/>
+                <field name="mode"/>
+                <field name="reason"/>
+                <field name="started" optional="hide"/>
+                <field name="ended"/>
+                <field name="state" widget="badge" decoration-success="state == 'active'" decoration-warning="state in ('failed','unknown')"/>
+            </tree>
+        </field>
+    </record>
+    <record id="pbx_supervision_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.supervision.form</field>
+        <field name="model">connect.asterisk.supervision</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false" delete="false">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="requested_by"/><field name="target_user_id"/>
+                            <field name="mode"/><field name="call_id"/>
+                        </group>
+                        <group>
+                            <field name="create_date" string="Requested"/><field name="started"/>
+                            <field name="ended"/><field name="state"/>
+                        </group>
+                        <field name="reason" colspan="2"/><field name="ref" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_supervision" model="ir.actions.act_window">
+        <field name="name">Supervision History</field>
+        <field name="res_model">connect.asterisk.supervision</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html"><p>No supervision requests yet.</p></field>
+    </record>
+    <menuitem id="menu_pbx_supervision" name="Supervision History" parent="menu_pbx" action="action_pbx_supervision" groups="connect.group_admin" sequence="63"/>
+    <record id="pbx_ratings_list" model="ir.ui.view">
+        <field name="name">connect.channel.survey.list</field>
+        <field name="model">connect.channel</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="asterisk_review_at" string="Survey time"/>
+                <field name="call"/>
+                <field name="asterisk_queue_number" string="Queue"/>
+                <field name="asterisk_operator"/>
+                <field name="asterisk_wait"/>
+                <field name="duration_human"/>
+                <field name="asterisk_rating" avg="Average score" decoration-danger="asterisk_rating &lt; 3" decoration-success="asterisk_rating &gt; 3"/>
+            </tree>
+        </field>
+    </record>
+    <record id="pbx_ratings_pivot" model="ir.ui.view">
+        <field name="name">connect.channel.survey.pivot</field>
+        <field name="model">connect.channel</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <pivot string="Caller ratings">
+                <field name="asterisk_operator" type="row"/>
+                <field name="asterisk_review_at" interval="week" type="col"/>
+                <field name="asterisk_rating" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+    <record id="action_pbx_ratings" model="ir.actions.act_window">
+        <field name="name">Caller Ratings</field>
+        <field name="res_model">connect.channel</field>
+        <field name="view_mode">tree,pivot,form</field>
+        <field name="domain">[('asterisk_rating','&gt;',0)]</field>
+        <field name="help" type="html"><p>No ratings yet. Select a satisfaction question on an incoming route to invite callers to rate conversations.</p></field>
+    </record>
+    <record id="action_pbx_ratings_pivot" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="pbx_ratings_pivot"/>
+        <field name="act_window_id" ref="action_pbx_ratings"/>
+    </record>
+    <record id="action_pbx_ratings_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">tree</field>
+        <field name="view_id" ref="pbx_ratings_list"/>
+        <field name="act_window_id" ref="action_pbx_ratings"/>
+    </record>
+    <menuitem id="menu_pbx_ratings" name="Caller Ratings" parent="menu_pbx" action="action_pbx_ratings" groups="connect.group_admin" sequence="64"/>
+</odoo>

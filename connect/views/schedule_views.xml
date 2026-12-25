@@ -20,16 +20,11 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="generate_slots" type="object"
-                            string="Regenerate Availability"
-                            class="btn-secondary" icon="fa-refresh"
-                            groups="connect.group_admin"/>
+                    <button name="generate_slots" type="object" string="Regenerate Availability" class="btn-secondary" icon="fa-refresh" groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_slots" type="object"
-                                class="oe_stat_button" icon="fa-calendar"
-                                string="Availability"/>
+                        <button name="action_view_slots" type="object" class="oe_stat_button" icon="fa-calendar" string="Availability"/>
                     </div>
                     <group>
                         <group>
@@ -122,9 +117,7 @@
         <field name="name">connect.schedule.slot.calendar</field>
         <field name="model">connect.schedule.slot</field>
         <field name="arch" type="xml">
-            <calendar date_start="start" date_stop="stop" all_day="allday"
-                      color="schedule_id" mode="week" quick_add="0"
-                      create="0" delete="0" event_open_popup="1">
+            <calendar date_start="start" date_stop="stop" all_day="allday" color="schedule_id" mode="week" quick_create="0" create="0" edit="0" delete="0" event_open_popup="1">
                 <field name="schedule_id" filters="1"/>
                 <field name="slot_type"/>
             </calendar>
@@ -153,22 +146,15 @@
             <search>
                 <field name="schedule_id"/>
                 <field name="name"/>
-                <filter name="filter_available" string="Available"
-                        domain="[('slot_type', '=', 'available')]"/>
-                <filter name="filter_closed" string="Closed"
-                        domain="[('slot_type', '=', 'closed')]"/>
+                <filter name="filter_available" string="Available" domain="[('slot_type', '=', 'available')]"/>
+                <filter name="filter_closed" string="Closed" domain="[('slot_type', '=', 'closed')]"/>
                 <separator/>
-                <filter name="filter_schedule" string="Working Schedule"
-                        domain="[('slot_type', '=', 'schedule')]"/>
-                <filter name="filter_holiday" string="Public Holidays"
-                        domain="[('slot_type', '=', 'holiday')]"/>
-                <filter name="filter_special" string="Special Working Days"
-                        domain="[('slot_type', '=', 'special')]"/>
+                <filter name="filter_schedule" string="Working Schedule" domain="[('slot_type', '=', 'schedule')]"/>
+                <filter name="filter_holiday" string="Public Holidays" domain="[('slot_type', '=', 'holiday')]"/>
+                <filter name="filter_special" string="Special Working Days" domain="[('slot_type', '=', 'special')]"/>
                 <group>
-                    <filter name="group_schedule" string="Schedule"
-                            context="{'group_by': 'schedule_id'}"/>
-                    <filter name="group_type" string="Type"
-                            context="{'group_by': 'slot_type'}"/>
+                    <filter name="group_schedule" string="Schedule" context="{'group_by': 'schedule_id'}"/>
+                    <filter name="group_type" string="Type" context="{'group_by': 'slot_type'}"/>
                 </group>
             </search>
         </field>
@@ -182,32 +168,12 @@
     </record>
 
     <!-- Menus -->
-    <menuitem id="menu_connect_availability"
-              name="Availability"
-              parent="menu_connect_root"
-              action="action_connect_schedule_slot"
-              groups="connect.group_user"
-              sequence="25"/>
+    <menuitem id="menu_connect_availability" name="Availability" parent="menu_connect_root" action="action_connect_schedule_slot" groups="connect.group_user" sequence="25"/>
 
-    <menuitem id="menu_connect_schedule"
-              name="Working Schedules"
-              parent="menu_connect_settings"
-              action="action_connect_schedule"
-              groups="connect.group_admin"
-              sequence="40"/>
+    <menuitem id="menu_connect_schedule" name="Working Schedules" parent="menu_connect_settings" action="action_connect_schedule" groups="connect.group_admin" sequence="40"/>
 
-    <menuitem id="menu_connect_schedule_special_day"
-              name="Special Working Days"
-              parent="menu_connect_settings"
-              action="action_connect_schedule_special_day"
-              groups="connect.group_admin"
-              sequence="41"/>
+    <menuitem id="menu_connect_schedule_special_day" name="Special Working Days" parent="menu_connect_settings" action="action_connect_schedule_special_day" groups="connect.group_admin" sequence="41"/>
 
-    <menuitem id="menu_connect_resource_calendar"
-              name="Working Times"
-              parent="menu_connect_settings"
-              action="resource.action_resource_calendar_form"
-              groups="connect.group_admin"
-              sequence="42"/>
+    <menuitem id="menu_connect_resource_calendar" name="Working Times" parent="menu_connect_settings" action="resource.action_resource_calendar_form" groups="connect.group_admin" sequence="42"/>
 
 </odoo>

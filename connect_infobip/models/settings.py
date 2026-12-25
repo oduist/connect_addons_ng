@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 import requests
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -65,6 +65,7 @@ class Settings(models.Model):
              "REST API (agent leg rings first) instead of calling the "
              "Infobip application directly from the browser.")
     infobip_webhook_urls = fields.Text(
+        groups='connect.group_admin',
         compute='_get_infobip_webhook_urls', string='Infobip Webhook URLs')
 
     def _get_infobip_webhook_urls(self):
@@ -72,22 +73,22 @@ class Settings(models.Model):
             try:
                 rec.infobip_webhook_urls = '\n'.join([
                     'Voice receive URL: {}'.format(
-                        self.get_infobip_webhook_url('voice/received')),
+                        self._get_infobip_webhook_url('voice/received')),
                     'Voice event URL: {}'.format(
-                        self.get_infobip_webhook_url('voice/event')),
+                        self._get_infobip_webhook_url('voice/event')),
                     'Inbound SMS URL: {}'.format(
-                        self.get_infobip_webhook_url('message')),
+                        self._get_infobip_webhook_url('message')),
                     'Inbound WhatsApp URL: {}'.format(
-                        self.get_infobip_webhook_url('whatsapp')),
+                        self._get_infobip_webhook_url('whatsapp')),
                     'Delivery report URL: {}'.format(
-                        self.get_infobip_webhook_url('message_status')),
+                        self._get_infobip_webhook_url('message_status')),
                 ])
             except Exception:
                 logger.exception('Webhook URLs compute error:')
                 rec.infobip_webhook_urls = ''
 
     @api.model
-    def get_infobip_webhook_url(self, endpoint):
+    def _get_infobip_webhook_url(self, endpoint):
         """Absolute webhook URL with the shared token, for the Infobip side."""
         api_url = self.sudo().get_param('api_url')
         url = urljoin(api_url, 'infobip/webhook/{}'.format(endpoint))
@@ -111,9 +112,9 @@ class Settings(models.Model):
         base_url = (self.sudo().get_param('infobip_base_url') or '').strip()
         if not base_url:
             raise ValidationError('Set the Infobip base URL first!')
-        if not base_url.endswith('/'):
-            base_url += '/'
-        url = urljoin(base_url, path.lstrip('/'))
+        if not path.startswith('/') or path.startswith('//'):
+            raise ValidationError('Expected an Infobip API path.')
+        url = base_url.rstrip('/') + path
         try:
             response = requests.request(
                 method.upper(), url,
@@ -151,8 +152,8 @@ class Settings(models.Model):
         return response
 
     @api.model
-    def infobip_api_request(self, method, path, payload=None, params=None,
-                            timeout=20):
+    def _infobip_api_request(self, method, path, payload=None, params=None,
+                             timeout=20):
         """Call an Infobip endpoint and return the decoded JSON body."""
         response = self._infobip_http(
             method, path, payload=payload, params=params, timeout=timeout)
@@ -165,18 +166,18 @@ class Settings(models.Model):
                 'Infobip API returned an invalid JSON response.') from exc
 
     @api.model
-    def infobip_api_request_raw(self, method, path, params=None, timeout=60):
+    def _infobip_api_request_raw(self, method, path, params=None, timeout=60):
         """Call an Infobip endpoint and return raw bytes (file downloads)."""
         response = self._infobip_http(
             method, path, params=params, timeout=timeout)
         return response.content
 
     @api.model
-    def infobip_list_numbers(self):
+    def _infobip_list_numbers(self):
         """List all numbers owned in the account (Numbers API, paginated)."""
         results, page = [], 0
         while True:
-            data = self.infobip_api_request(
+            data = self._infobip_api_request(
                 'GET', '/numbers/1/numbers',
                 params={'page': page, 'size': 100})
             batch = data.get('numbers') or data.get('results') or []
@@ -186,7 +187,13 @@ class Settings(models.Model):
             page += 1
         return results
 
+    @api.model
+    def _infobip_require_admin(self):
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only Connect administrators can manage Infobip.')
+
     def infobip_sync(self):
+        self._infobip_require_admin()
         if not self.sudo().get_param('infobip_api_key'):
             raise ValidationError('You must set the Infobip API key!')
         if not self.sudo().get_param('infobip_base_url'):
@@ -195,7 +202,7 @@ class Settings(models.Model):
         if api_url_check:
             raise ValidationError(api_url_check)
         try:
-            self.infobip_setup_webhooks()
+            self._infobip_setup_webhooks()
             self.env['connect.infobip.number'].sync()
             self.env['connect.infobip.outgoing_callerid'].sync()
             # WhatsApp onboarding is optional on the Infobip account —
@@ -222,7 +229,7 @@ class Settings(models.Model):
             else:
                 raise
 
-    def infobip_setup_webhooks(self):
+    def _infobip_setup_webhooks(self):
         """Best-effort provisioning of the Infobip-side voice plumbing.
 
         Auto-creates the 'Odoo Connect' Calls configuration when the ID is
@@ -236,7 +243,7 @@ class Settings(models.Model):
         cfg = self.sudo().get_param('infobip_calls_configuration_id')
         if not cfg:
             try:
-                existing = self.infobip_api_request(
+                existing = self._infobip_api_request(
                     'GET', '/calls/1/configurations',
                     params={'page': 0, 'size': 100})
                 for item in existing.get('results', []):
@@ -244,7 +251,7 @@ class Settings(models.Model):
                         cfg = item.get('id')
                         break
                 if not cfg:
-                    created = self.infobip_api_request(
+                    created = self._infobip_api_request(
                         'POST', '/calls/1/configurations',
                         {'name': 'Odoo Connect'})
                     cfg = created.get('id')
@@ -362,7 +369,7 @@ class Settings(models.Model):
             payload['maxDuration'] = call_duration_limit
         debug(self, 'Infobip originate to {}: agent endpoint {}'.format(
             number, endpoint.get('identity') or endpoint.get('phoneNumber')))
-        resp = self.infobip_api_request('POST', '/calls/1/calls', payload)
+        resp = self._infobip_api_request('POST', '/calls/1/calls', payload)
         sid = resp.get('id')
         if not sid:
             debug(
@@ -377,18 +384,22 @@ class Settings(models.Model):
         # a duplicate channel.
         self.env.cr.execute(
             'SELECT pg_advisory_xact_lock(hashtext(%s))', [sid])
-        channel = self.env['connect.channel'].sudo().process_channel_event({
-            'sid': sid,
-            'technical_direction': 'outbound-api',
-            'caller': callerId,
-            'called': number,
-            'status': 'initiated',
-            'caller_pbx_user_id': connect_user.id,
-        })
+        Channel = self.env['connect.channel'].sudo()
+        channel = Channel.search([('sid', '=', sid)], limit=1)
+        if not channel:
+            channel = Channel.process_channel_event({
+                'sid': sid,
+                'technical_direction': 'outbound-api',
+                'caller': callerId,
+                'called': number,
+                'status': 'initiated',
+                'caller_pbx_user_id': connect_user.id,
+            })
         channel.write({
+            'infobip_leg': True,
             'infobip_originate_dest': number,
             'caller_user': user.id,
-            'partner': partner_id,
+            'partner': partner_id or channel.partner.id,
         })
 
     def write(self, vals):

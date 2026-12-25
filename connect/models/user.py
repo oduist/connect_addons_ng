@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 import json
 import logging
 import re
@@ -5,9 +6,6 @@ from datetime import timedelta
 
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
-
-from .compat import invalidate_records
-
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from .settings import debug
@@ -137,18 +135,23 @@ class User(models.Model):
         # connect.user CRUD (already gated by connect.group_admin on the
         # model ACL). Use sudo so a Connect admin who is not also an Odoo
         # system administrator can still create/remove connect.users.
-        if self.user and self.user.has_group('base.group_system') and self.user.has_group('base.group_erp_manager'):
-            group_connect_admin = self.env.ref('connect.group_admin').sudo()
-            if action == 'add':
-                group_connect_admin.write({attribute_name: [(4, self.user.id)]})
+        #
+        # Iterate: write() calls this on whatever recordset it was given, so
+        # editing two PBX users at once used to reach has_group() with a
+        # multi-record self and raise "Expected singleton".
+        for rec in self:
+            if not rec.user:
+                continue
+            if (rec.user.has_group('base.group_system')
+                    and rec.user.has_group('base.group_erp_manager')):
+                group = self.env.ref('connect.group_admin').sudo()
             else:
-                group_connect_admin.with_context(install_mode=True).write({attribute_name: [(3, self.user.id)]})
-        elif self.user:
-            group_connect_user = self.env.ref('connect.group_user').sudo()
+                group = self.env.ref('connect.group_user').sudo()
             if action == 'add':
-                group_connect_user.write({attribute_name: [(4, self.user.id)]})
+                group.write({attribute_name: [(4, rec.user.id)]})
             else:
-                group_connect_user.with_context(install_mode=True).write({attribute_name: [(3, self.user.id)]})
+                group.with_context(install_mode=True).write(
+                    {attribute_name: [(3, rec.user.id)]})
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -156,7 +159,9 @@ class User(models.Model):
         for connect_user in recs:
             connect_user.manage_group()
         if recs and not self.env.context.get('no_clear_cache'):
-            if release.version_info[0] >= 17:
+            if release.version_info[0] >= 20:
+                self.env.transaction.invalidate_ormcache()
+            elif release.version_info[0] >= 17:
                 self.env.registry.clear_cache()
             else:
                 self.clear_caches()
@@ -167,7 +172,9 @@ class User(models.Model):
             rec.manage_group('remove')
         res = super(User, self).unlink()
         if res and not self.env.context.get('no_clear_cache'):
-            if release.version_info[0] >= 17:
+            if release.version_info[0] >= 20:
+                self.env.transaction.invalidate_ormcache()
+            elif release.version_info[0] >= 17:
                 self.env.registry.clear_cache()
             else:
                 self.clear_caches()
@@ -179,11 +186,42 @@ class User(models.Model):
         res = super().write(vals)
         self.manage_group()
         if res and not self.env.context.get('no_clear_cache'):
-            if release.version_info[0] >= 17:
+            if release.version_info[0] >= 20:
+                self.env.transaction.invalidate_ormcache()
+            elif release.version_info[0] >= 17:
                 self.env.registry.clear_cache()
             else:
                 self.clear_caches()
         return res
+
+    @api.model
+    def _directory_hidden_numbers(self):
+        """Provider number field -> Connect user IDs withheld from the directory."""
+        return {}
+
+    @api.model
+    def _directory_read(self, number_fields, query, *, limit, exact=False):
+        hidden = self._directory_hidden_numbers()
+        terms = [] if exact else [[('name', 'ilike', query)]]
+        for field in number_fields:
+            term = [(field, '=', query)] if exact else [(field, '=ilike', '%{}%'.format(query))]
+            if hidden.get(field):
+                # Filtering only the payload would still confirm a guessed number.
+                term = ['&', ('id', 'not in', list(hidden[field]))] + term
+            terms.append(term)
+        domain = ['|'] * (len(terms) - 1) + [part for term in terms for part in term]
+        records = self.sudo().search_read(
+            domain, ['id', 'name', 'user'] + number_fields, order='name asc', limit=limit)
+        visible = []
+        for row in records:
+            restricted = False
+            for field, ids in hidden.items():
+                if row['id'] in ids:
+                    row[field] = False
+                    restricted = True
+            if not restricted or any(row.get(field) for field in number_fields):
+                visible.append(row)
+        return visible
 
     @api.model
     def get_user_by_exten_number(self, search_query):
@@ -193,16 +231,55 @@ class User(models.Model):
         number_fields = self._pbx_number_fields()
         if not number_fields:
             return False
-        domain = ['|'] * (len(number_fields) - 1) + [
-            [field_name, '=', search_query] for field_name in number_fields]
-        search_fields = ['id', 'name', 'user'] + number_fields
-        user = self.sudo().search_read(domain, search_fields, limit=1)
+        user = self._directory_read(number_fields, search_query, limit=1, exact=True)
         if not user:
             return False
         # Keep the historical key used by the transfer widget.
         user[0]['exten_number'] = next(
             (user[0][f] for f in number_fields if user[0].get(f)), '')
+        # The colleague's contact. Every res.users has one, and it is the
+        # record a caller actually wants when they ask to open the person on
+        # the other end -- the user record is an account, the partner is the
+        # person.
+        record = self.sudo().browse(user[0]['id'])
+        user[0]['partner_id'] = record.user.partner_id.id or False
         return user[0]
+
+    @api.model
+    def search_directory(self, search_query, limit=10):
+        """Colleagues a Connect user may dial, by name or extension.
+
+        The `rule_connect_user_own` record rule deliberately keeps a Connect
+        user out of every other connect.user record, and rightly so: provider
+        modules hang credentials off this model (connect_twilio adds
+        `password`, `username` and `sid`). A softphone still has to let
+        someone dial a colleague, so this runs sudo and hand-picks the only
+        two things a directory needs -- who they are and what to dial.
+        Nothing else leaves the model, and the record rule is untouched.
+
+        Returns a list of {id, name, user_id, exten_number}; provider
+        extension fields come from `_pbx_number_fields()`, so a database with
+        several providers installed resolves whichever one the colleague has.
+        """
+        has_group = self.env.user.has_group
+        if not any([has_group('connect.group_user'), has_group('connect.group_admin')]):
+            raise ValidationError('Only Connect users can search other Connect users!')
+        query = (search_query or '').strip()
+        if not query:
+            return []
+        number_fields = self._pbx_number_fields()
+        records = self._directory_read(number_fields, query, limit=limit)
+        return [
+            {
+                'id': record['id'],
+                'name': record['name'],
+                'user_id': record['user'][0] if record['user'] else False,
+                'exten_number': next(
+                    (record[field_name] for field_name in number_fields
+                     if record.get(field_name)), ''),
+            }
+            for record in records
+        ]
 
     @api.model
     def get_user_by_uri(self, userinfo):
@@ -221,7 +298,7 @@ class User(models.Model):
             "UPDATE connect_user SET originate_origin = %s WHERE id = %s",
             (json.dumps(payload) if payload else None, self.id),
         )
-        invalidate_records(self, ['originate_origin'])
+        compat.invalidate_recordset(self, ['originate_origin'])
 
     @api.model
     def _originate_digits(self, number):
@@ -247,4 +324,3 @@ class User(models.Model):
             return None
         self._set_originate_origin(None)
         return {'model': pending.get('model'), 'res_id': pending.get('res_id')}
-

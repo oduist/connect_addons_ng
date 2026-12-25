@@ -1,0 +1,6 @@
+site_name: Telnyx Inventory
+nav:
+  - User Guide:
+      - Check stock and delivery by phone: user/availability.md
+  - Admin Guide:
+      - Choose what inventory information to share: admin/configure.md

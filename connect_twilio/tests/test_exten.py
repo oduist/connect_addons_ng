@@ -82,7 +82,7 @@ class TestTwilioExten(TwilioTestCommon):
             second.write({
                 'model': 'connect.user', 'res_id': self.connect_user.id})
             self.env.flush_all()
-        self.env.invalidate_all()
+        self.env.cache.invalidate()
         self.assertEqual(self.connect_user.twilio_exten, self.exten)
 
     def test_moving_an_extension_releases_the_previous_user(self):

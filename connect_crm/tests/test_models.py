@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 from psycopg2 import IntegrityError
 
 from odoo.tests import tagged
@@ -46,10 +47,10 @@ class TestModels(ConnectCrmTestCommon):
         self.assertFalse(missing, 'Missing settings fields: %s' % missing)
 
     def test_message_configuration_destination_has_lead(self):
-        # The extension moved to the auto-installed connect_crm_twilio
+        # The extension moved to the auto-installed connect_twilio_crm
         # bridge; the model only exists when connect_twilio is installed.
         if 'connect.twilio.message_configuration' not in self.env:
-            self.skipTest('connect_twilio / connect_crm_twilio not installed')
+            self.skipTest('connect_twilio / connect_twilio_crm not installed')
         MC = self.env['connect.twilio.message_configuration']
         sel = dict(MC._fields['destination']._description_selection(self.env))
         self.assertIn('crm.lead', sel)
@@ -81,5 +82,5 @@ class TestModels(ConnectCrmTestCommon):
     def test_phone_normalized_cleared_when_empty(self):
         lead = self._create_lead(phone='+380671234567')
         lead.phone = False
-        lead.invalidate_recordset(['phone_normalized'])
+        compat.invalidate_recordset(lead, ['phone_normalized'])
         self.assertFalse(lead.phone_normalized)

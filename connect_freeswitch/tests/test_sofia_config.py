@@ -23,7 +23,7 @@ class TestSofiaConfig(HttpCase):
         # Gateway writes schedule a post-commit reload (ADR-028); keep every
         # FreeSWITCH call in this test class in-process.
         patcher = mock.patch.object(
-            type(cls.env["connect.settings"]), "freeswitch_api",
+            type(cls.env["connect.settings"]), "_freeswitch_api",
             return_value="OK",
         )
         patcher.start()

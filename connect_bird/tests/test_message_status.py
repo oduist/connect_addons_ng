@@ -24,7 +24,7 @@ class TestBirdMessageStatus(BirdTestCommon):
 
     def test_status_from_event_name(self):
         message = self._make_message('m-status')
-        self.env['connect.message'].update_bird_status(
+        self.env['connect.message']._update_bird_status(
             {'sms_id': 'm-status', 'to': '+31612345678',
              'from': '+15550001'},
             'sms.delivered')
@@ -32,7 +32,7 @@ class TestBirdMessageStatus(BirdTestCommon):
 
     def test_failed_event_sets_error(self):
         message = self._make_message('m-fail')
-        self.env['connect.message'].update_bird_status({
+        self.env['connect.message']._update_bird_status({
             'sms_id': 'm-fail',
             'to': '+31612345678',
             'from': '+15550001',
@@ -48,7 +48,7 @@ class TestBirdMessageStatus(BirdTestCommon):
         # Message objects carry the failure as last_error (live shape:
         # insufficient_balance on the probe workspace).
         message = self._make_message('m-rej')
-        self.env['connect.message'].update_bird_status({
+        self.env['connect.message']._update_bird_status({
             'sms_id': 'm-rej',
             'to': '+31612345678',
             'from': '+15550001',
@@ -95,7 +95,7 @@ class TestBirdMessageStatus(BirdTestCommon):
     def test_unknown_message_upserted(self):
         # A message sent outside Odoo (or a webhook racing our send
         # commit) creates an outgoing ledger row.
-        self.env['connect.message'].update_bird_status({
+        self.env['connect.message']._update_bird_status({
             'whatsapp_id': 'm-external',
             'from': '+15550001',
             'to': '+31687654321',
@@ -108,3 +108,41 @@ class TestBirdMessageStatus(BirdTestCommon):
         self.assertEqual(message.message_type, 'WhatsApp')
         self.assertEqual(message.status, 'sent')
         self.assertEqual(message.bird_number, self.number)
+
+    def test_receipt_before_registration(self):
+        ledger = self.env['connect.message']
+        ledger._update_bird_status({
+            'sms_id': 'sms_early', 'from': self.number.number,
+            'to': '+31612345678',
+        }, 'sms.delivered')
+        sent = ledger._register_bird_outgoing_message(
+            {'id': 'sms_early', 'status': 'accepted'}, self.number, 'sms',
+            '+31612345678', 'hello')
+        self.assertEqual(sent.status, 'delivered')
+        self.assertEqual(sent.sender_user, self.env.user)
+        self.assertFalse(sent.bird_status_only)
+        self.assertEqual(ledger.search_count([('bird_message_id', '=', 'sms_early')]), 1)
+
+    def test_poll_reconciles_concurrent_receipt(self):
+        ledger = self.env['connect.message']
+        ledger._update_bird_status({
+            'sms_id': 'sms_race', 'from': self.number.number,
+            'to': '+31612345678', 'error': {'code': 'blocked'},
+        }, 'sms.failed')
+        sent = self._make_message('sms_race')
+        sent.sender_user = self.env.user
+        with patch_bird_request(BirdApiMock()):
+            ledger._cron_poll_bird_status()
+        self.assertEqual(ledger.search([('bird_message_id', '=', 'sms_race')]), sent)
+        self.assertEqual(sent.status, 'failed')
+        self.assertEqual(sent.error_code, 'blocked')
+
+    def test_poll_rotates_pending_messages(self):
+        self._make_message('sms_pending1')
+        self._make_message('sms_pending2')
+        mock = BirdApiMock(default={'status': 'sent'})
+        with patch_bird_request(mock):
+            for _i in range(2):
+                self.env['connect.message']._cron_poll_bird_status(limit=1)
+        self.assertEqual({c['path'] for c in mock.calls}, {
+            '/sms/messages/sms_pending1', '/sms/messages/sms_pending2'})

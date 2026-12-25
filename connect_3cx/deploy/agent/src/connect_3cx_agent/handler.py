@@ -63,6 +63,7 @@ class CallControlHandler:
             # material.
             self.dropped_count += 1
             return
+        entity = "/" + entity.lstrip("/")
         dn, pid = parsed
         if event_type == EVENT_UPSERT:
             await self._on_upsert(entity, dn, pid)

@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 import logging
 
 from odoo import api, fields, models
@@ -13,18 +14,19 @@ class Ticket(models.Model):
 
     connect_calls = fields.One2many('connect.call', 'ticket')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True,
+        compute='_get_connect_calls_count', string='Calls',
     )
     phone_normalized = fields.Char(
         compute='_get_phone_normalized', index=True, store=True,
     )
 
     @api.depends('connect_calls')
+    @api.depends_context('uid')
     def _get_connect_calls_count(self):
+        counts = dict(compat.read_group(self.env['connect.call'],
+            [('ticket', 'in', self.ids)], ['ticket'], ['__count']))
         for rec in self:
-            rec.connect_calls_count = self.env['connect.call'].search_count(
-                [('ticket', '=', rec.id)],
-            )
+            rec.connect_calls_count = counts.get(rec._origin, 0)
 
     @api.depends('partner_phone')
     def _get_phone_normalized(self):
@@ -38,26 +40,42 @@ class Ticket(models.Model):
     def create(self, vals_list):
         recs = super().create(vals_list)
         if self.env.context.get('connect_call_id') and recs:
-            call = self.env['connect.call'].sudo().browse(
+            call = self.env['connect.call'].browse(
                 self.env.context['connect_call_id'],
             )
-            call.ticket = recs[0]
-        if recs:
-            self.env.registry.clear_cache()
+            if not call.ticket:
+                call.ticket = recs[0]
         return recs
+
+    @api.model
+    def _connect_routing_team(self, company):
+        """An elevated Helpdesk default may select any company's team."""
+        teams = self.env['helpdesk.team'].with_context(active_test=True)
+        default = self.env['connect.settings'].get_param('auto_create_tickets_team')
+        domain = [('company_id', '=', company.id), ('active', '=', True)]
+        if default:
+            selected = teams.search(domain + [('id', '=', default.id)], limit=1)
+            if selected:
+                return selected
+        candidates = teams.search(domain, limit=2)
+        return candidates if len(candidates) == 1 else teams
 
     def _search_ticket_by_number(self, number):
         open_stages_ids = self.env['helpdesk.stage'].sudo().search(
             [('fold', '=', False)],
         ).ids
         domain = [
+            ('company_id', 'in', [False, self.env.company.id]),
             ('active', '=', True),
             '|',
             ('stage_id', 'in', open_stages_ids),
             ('stage_id', '=', False),
             ('phone_normalized', '=', number),
         ]
-        found = self.env['helpdesk.ticket'].sudo().search(domain, order='id desc')
+        if self.env.context.get('connect_scoped_call'):
+            domain.extend([('company_id', '=', self.env.company.id), '|',
+                           ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
+        found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning(
                 '[CONNECT_HELPDESK] MULTIPLE OPEN TICKETS FOUND BY NUMBER %s, '
@@ -70,7 +88,7 @@ class Ticket(models.Model):
 
     def get_ticket_by_number(self, number, country=None):
         number = strip_number(number)
-        if not number or len(number) < MAX_EXTEN_LEN:
+        if not number or len(number) <= MAX_EXTEN_LEN:
             debug(self, 'Ticket by number {}: skip search'.format(number))
             return self.env['helpdesk.ticket']
         ticket = self._search_ticket_by_number('+{}'.format(number))

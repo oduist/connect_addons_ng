@@ -1,0 +1,3 @@
+site_name: 3CX
+nav:
+  - 3CX Integration: admin/3cx-setup.md

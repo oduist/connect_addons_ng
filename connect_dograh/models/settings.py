@@ -6,12 +6,22 @@ import uuid
 import requests
 
 from odoo import api, fields, models
+from odoo.exceptions import AccessError
 
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
 PROTECTED_FIELDS.append('display_dograh_service_token')
 
 logger = logging.getLogger(__name__)
+
+
+def valid_run_id(value):
+    return value is None or bool(re.fullmatch(r'[1-9][0-9]{0,18}', str(value)))
+
+
+def valid_media_url(value):
+    return isinstance(value, str) and bool(re.fullmatch(
+        r'wss?://[A-Za-z0-9._-]+(?::[0-9]+)?(?:[/?][A-Za-z0-9\-._~:/?=&%]*)?', value))
 
 
 class Settings(models.Model):
@@ -31,21 +41,27 @@ class Settings(models.Model):
     # Shared secret for both control-plane directions: Odoo -> Dograh
     # inbound webhooks and Dograh -> Odoo /dograh/api/* callbacks (ADR-041).
     dograh_service_token = fields.Char(
-        string='Dograh Service Token (Stored)',
+        string='Dograh Service Token',
         groups='connect.group_admin',
         default=lambda self: secrets.token_urlsafe(32))
-    display_dograh_service_token = fields.Char(string='Dograh Service Token')
+    display_dograh_service_token = fields.Char(
+        string='Masked Dograh Service Token', groups='connect.group_admin')
     dograh_status = fields.Char(readonly=True)
 
     def write(self, vals):
-        if 'display_dograh_service_token' in vals and not self.env.context.get(
-                'skip_protected_fields'):
-            self._validate_firewall_secret(
-                vals.get('display_dograh_service_token'),
-                label='Dograh Service Token')
+        # Older forms write the masked twin. Core only copies nonempty values.
+        if not self.env.context.get('skip_protected_fields'):
+            for key in ('display_dograh_service_token', 'dograh_service_token'):
+                if key in vals:
+                    token = (vals[key] or '').strip()
+                    self._validate_firewall_secret(token, label='Dograh Service Token')
+                    vals = dict(vals, **{key: token or False})
+                    if not token:
+                        vals.update(dograh_service_token=False,
+                                    display_dograh_service_token=False)
         return super().write(vals)
 
-    def get_dograh_api_url(self):
+    def _get_dograh_api_url(self):
         """Normalized Dograh API base URL (scheme required, no trailing /)."""
         url = (self.sudo().get_param('dograh_api_url') or '').strip()
         if not url:
@@ -55,8 +71,8 @@ class Settings(models.Model):
         return url.rstrip('/')
 
     @api.model
-    def dograh_originate(self, to_number, websocket_url, from_number=None,
-                         run_id=None):
+    def _dograh_originate(self, to_number, websocket_url, from_number=None,
+                         run_id=None, media_watchdog=False):
         """Originate an outbound leg and fork its audio to Dograh.
 
         Called by Dograh's freeswitch provider (``initiate_call``) for
@@ -68,14 +84,19 @@ class Settings(models.Model):
         Returns ``(result_dict, None)`` on success or
         ``(error_dict, http_status)`` on failure.
         """
-        to_number = re.sub(r'[\s()\-]', '', to_number or '')
+        if not isinstance(to_number, str):
+            return {'error': 'invalid to_number'}, 400
+        if from_number is not None and not isinstance(from_number, str):
+            return {'error': 'invalid from_number'}, 400
+        if not valid_run_id(run_id):
+            return {'error': 'invalid workflow_run_id'}, 400
+        to_number = re.sub(r'[\s()\-]', '', to_number)
         # Both values are interpolated into the FreeSWITCH originate
         # dialstring, so they must not carry originate metacharacters
         # ({}[]<>,&'|" etc. — ADR-140).
         if not re.fullmatch(r'\+?[0-9*#]{1,20}', to_number):
             return {'error': 'invalid to_number'}, 400
-        if not re.fullmatch(r'wss?://[A-Za-z0-9\-._~:/?=&%]+',
-                            websocket_url or ''):
+        if not valid_media_url(websocket_url):
             return {'error': 'invalid websocket_url'}, 400
         caller_number = re.sub(r'[\s()\-]', '', from_number or '')
         if caller_number and not re.fullmatch(r'\+?[0-9*#]{1,20}',
@@ -115,10 +136,12 @@ class Settings(models.Model):
                 'origination_caller_id_number={}'.format(caller_number))
         if run_id:
             variables.append('odoo_dograh_run_id={}'.format(run_id))
+        if media_watchdog is True:
+            variables.append('dograh_media_watchdog=true')
         cmd = '{{{}}}{} dograh_outbound XML default'.format(
             ','.join(variables), dial_string)
         logger.info('Dograh originate: %s', cmd)
-        result = self.sudo().freeswitch_api('originate', cmd)
+        result = self.sudo()._freeswitch_api('originate', cmd)
         if result is False:
             return {'error': 'freeswitch unreachable'}, 502
         if result.startswith('-ERR'):
@@ -130,7 +153,9 @@ class Settings(models.Model):
 
     def check_dograh_status(self):
         self.ensure_one()
-        api_url = self.get_dograh_api_url()
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Connect administrator access is required.')
+        api_url = self._get_dograh_api_url()
         if not api_url:
             self.dograh_status = 'NOT CONFIGURED'
             return

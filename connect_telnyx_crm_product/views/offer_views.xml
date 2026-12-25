@@ -1,0 +1,93 @@
+<odoo>
+    <record id="view_lead_form_telnyx_offers" model="ir.ui.view">
+        <field name="name">crm.lead.form.telnyx.offers</field>
+        <field name="model">crm.lead</field>
+        <field name="inherit_id" ref="crm.crm_lead_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page name="telnyx_offers" string="Product offers" groups="connect.group_user,connect.group_admin">
+                    <button name="action_telnyx_offer" type="object" string="Share products by RCS" class="btn-primary mb-2" icon="fa-paper-plane-o"/>
+                    <p class="text-muted">See the first button reply to each card here. Check unconfirmed submissions
+                        in Telnyx before preparing another message.</p>
+                    <field name="telnyx_offers" readonly="1" nolabel="1" mode="tree,kanban">
+                        <tree create="0" delete="0" edit="0">
+                            <field name="create_date" string="Submitted"/>
+                            <field name="telnyx_offer_breakdown" widget="html" width="370px"/>
+                            <field name="telnyx_offer_mode"/>
+                            <field name="status" widget="badge" decoration-warning="status == 'unconfirmed'" decoration-success="status == 'delivered'" decoration-danger="status == 'failed'"/>
+                            <field name="telnyx_offer_reply" widget="badge" string="First reply" optional="hide" decoration-success="telnyx_offer_reply == 'yes'" decoration-info="telnyx_offer_reply == 'details'"/>
+                            <field name="telnyx_offer_at" string="First reply at" optional="show"/>
+                        </tree>
+                        <kanban create="0" delete="0" edit="0" class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="kanban-box">
+                                    <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+                                        <field name="telnyx_offer_mode" class="fw-bold"/>
+                                        <field name="status" widget="badge" decoration-warning="status == 'unconfirmed'" decoration-success="status == 'delivered'" decoration-danger="status == 'failed'"/>
+                                    </div>
+                                    <div class="text-muted small mb-2">Sent for processing <field name="create_date"/></div>
+                                    <field name="telnyx_offer_breakdown" widget="html" class="text-break"/>
+                                    <div class="text-muted small mt-1" t-if="record.telnyx_offer_at.raw_value">
+                                        First reply <field name="telnyx_offer_at"/>
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_rcs_composer_product" model="ir.ui.view">
+        <field name="name">connect.telnyx.rcs_composer.product.form</field>
+        <field name="model">connect.telnyx.rcs_composer</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_rcs_composer_form"/>
+        <field name="arch" type="xml">
+            <field name="phone" position="attributes">
+                <attribute name="attrs">{'invisible': [('telnyx_offer', '!=', False)]}</attribute>
+            </field>
+            <field name="phone" position="after">
+                <field name="phone" readonly="1" invisible="not telnyx_offer" force_save="1"/>
+            </field>
+            <field name="body" position="before">
+                <field name="telnyx_offer" invisible="1"/>
+                <field name="product_id" invisible="not telnyx_offer" required="telnyx_offer" options="{'no_create':True,'no_open':True}"/>
+                <field name="additional_product_ids" widget="many2many_tags" invisible="not telnyx_offer or not product_id" options="{'no_create': True, 'no_open': True}" domain="[('sale_ok', '=', True), ('id', '!=', product_id)]" placeholder="Add up to nine more"/>
+            </field>
+            <xpath expr="//form/group" position="after">
+                <div invisible="not telnyx_offer">
+                    <field name="preview_cards" widget="html" nolabel="1" readonly="1" invisible="not product_id or not additional_product_ids or capability in ['sms', 'text']"/>
+                    <div class="d-flex gap-3 p-3 border rounded mb-2 align-items-center" invisible="not product_id">
+                        <field name="preview_image" widget="image" options="{'size': [100, 100]}" nolabel="1" class="mb-0" invisible="additional_product_ids or capability in ['sms', 'text']"/>
+                        <div>
+                            <div class="fw-bold" invisible="not additional_product_ids">Text version</div>
+                            <field name="preview_text" nolabel="1" class="mb-1"/>
+                            <div class="d-flex flex-wrap gap-2" invisible="capability in ['sms', 'text', 'unknown']">
+                                <span class="badge rounded-pill text-bg-light border">Interested</span>
+                                <span class="badge rounded-pill text-bg-light border">Need details</span>
+                                <span class="badge rounded-pill text-bg-light border">Not now</span>
+                            </div>
+                            <small class="text-muted">Catalog price only. Text delivery omits the image and buttons.</small>
+                        </div>
+                    </div>
+                    <div invisible="capability" class="text-muted">Check the device to review the delivery channel.</div>
+                    <div invisible="capability != 'unknown'" class="text-danger">No verified result. Sending is blocked.</div>
+                    <div invisible="capability != 'text' or not additional_product_ids" class="text-warning">
+                        This device cannot show a carousel. Review the single text message above.
+                    </div>
+                    <div invisible="capability != 'sms' or sms_fallback" class="text-warning">
+                        To send by SMS, enable fallback, enter a sender and check again.</div>
+                    <div invisible="capability != 'sms' or not sms_fallback" class="text-warning">This will send an SMS only.</div>
+                    <div invisible="capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback)">
+                        <field name="offer_consent" class="oe_inline"/>
+                        <label for="offer_consent" class="ms-1"/>
+                    </div>
+                </div>
+            </xpath>
+            <button name="action_send_rcs" position="attributes">
+                <attribute name="invisible">telnyx_offer and (not offer_consent or capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback))</attribute>
+            </button>
+        </field>
+    </record>
+</odoo>

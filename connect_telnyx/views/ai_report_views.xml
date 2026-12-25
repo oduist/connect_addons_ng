@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_telnyx_quality_form" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="view_connect_call_form_telnyx"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[field[@name='telnyx_ai_assistant']]" position="after">
+                <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality" groups="connect.group_admin" class="btn btn-secondary" icon="fa-download" confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported." attrs="{'invisible': ['|', '|', ('telnyx_quality_at', '!=', False), ('telnyx_ai_conversation_id', '=', False), ('status', '!=', 'completed')]}"/>
+                <group name="telnyx_quality_report" attrs="{'invisible': [('telnyx_quality_at', '=', False)]}">
+                    <group string="AI voice quality">
+                        <field name="telnyx_quality_assistant"/>
+                        <field name="telnyx_quality_present" invisible="1"/>
+                        <field name="telnyx_quality_at"/>
+                        <field name="telnyx_ai_version" attrs="{'invisible': [('telnyx_ai_version', '=', False)]}"/>
+                        <field name="telnyx_ai_task" string="Telnyx assessment"/>
+                        <label for="telnyx_quality_callback" groups="connect.group_user" attrs="{'invisible': [('telnyx_quality_callback', '=', False)]}"/>
+                        <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" name="quality_callback" attrs="{'invisible': [('telnyx_quality_callback', '=', False)]}">
+                            <field name="telnyx_quality_callback" class="w-auto" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
+                            <button name="action_telnyx_quality_callback" type="object" string="View callback" class="btn-link"/>
+                        </div>
+                        <field name="telnyx_quality_ending" decoration-warning="telnyx_quality_ending and telnyx_ai_end_reason == 'timeout'"/>
+                        <field name="telnyx_ai_end_reason" invisible="1"/>
+                        <field name="telnyx_ai_loop"/>
+                        <field name="telnyx_ai_failures" attrs="{'invisible': [('telnyx_ai_failures', '=', False)]}"/>
+                    </group>
+                    <group string="Response times and turns">
+                        <field name="has_telnyx_first_speech_ms" invisible="1"/>
+                        <field name="telnyx_first_speech_ms" attrs="{'invisible': [('has_telnyx_first_speech_ms', '=', False)]}"/>
+                        <field name="has_telnyx_latency_p50" invisible="1"/>
+                        <field name="telnyx_latency_p50" attrs="{'invisible': [('has_telnyx_latency_p50', '=', False)]}"/>
+                        <field name="has_telnyx_latency_p95" invisible="1"/>
+                        <field name="telnyx_latency_p95" attrs="{'invisible': [('has_telnyx_latency_p95', '=', False)]}"/>
+                        <field name="has_telnyx_ai_errors" invisible="1"/>
+                        <field name="telnyx_ai_errors" attrs="{'invisible': [('has_telnyx_ai_errors', '=', False)]}"/>
+                        <field name="has_telnyx_silence_timeouts" invisible="1"/>
+                        <field name="telnyx_silence_timeouts" attrs="{'invisible': [('has_telnyx_silence_timeouts', '=', False)]}"/>
+                        <field name="has_telnyx_user_turns" invisible="1"/>
+                        <field name="telnyx_user_turns" attrs="{'invisible': [('has_telnyx_user_turns', '=', False)]}"/>
+                        <field name="has_telnyx_assistant_turns" invisible="1"/>
+                        <field name="telnyx_assistant_turns" attrs="{'invisible': [('has_telnyx_assistant_turns', '=', False)]}"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Keep the ordinary call form intact outside the reporting action. -->
+    <record id="view_telnyx_quality_detail" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.detail</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="mode">primary</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <xpath expr="//form/sheet/group[1]" position="before">
+                <xpath expr="//group[@name='telnyx_quality_report']" position="move"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_telnyx_quality_list" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.list</field>
+        <field name="model">connect.call</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0" delete="0" default_order="create_date desc" decoration-danger="telnyx_ai_errors or telnyx_ai_loop == 'yes'">
+                <field name="create_date" string="Call" width="166px"/>
+                <field name="telnyx_quality_assistant"/>
+                <field name="telnyx_ai_version" string="Version" optional="hide"/>
+                <field name="telnyx_ai_task" string="Telnyx" widget="badge" width="108px" decoration-success="telnyx_ai_task == 'success'" decoration-warning="telnyx_ai_task == 'failure'"/>
+                <field name="telnyx_quality_callback" optional="show" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
+                <field name="telnyx_quality_present" invisible="1"/>
+                <field name="has_telnyx_first_speech_ms" invisible="1"/>
+                <field name="telnyx_first_speech_ms" string="First (ms)" attrs="{'invisible': [('has_telnyx_first_speech_ms', '=', False)]}"/>
+                <field name="has_telnyx_latency_p50" invisible="1"/>
+                <field name="telnyx_latency_p50" string="P50 (ms)" attrs="{'invisible': [('has_telnyx_latency_p50', '=', False)]}"/>
+                <field name="has_telnyx_latency_p95" invisible="1"/>
+                <field name="telnyx_latency_p95" string="P95 (ms)" attrs="{'invisible': [('has_telnyx_latency_p95', '=', False)]}"/>
+                <field name="has_telnyx_ai_errors" invisible="1"/>
+                <field name="telnyx_ai_errors" string="Errors" attrs="{'invisible': [('has_telnyx_ai_errors', '=', False)]}"/>
+                <field name="telnyx_ai_loop" string="Loop"/>
+                <field name="telnyx_ai_failures" optional="hide"/>
+                <field name="telnyx_ai_end_reason" invisible="1"/>
+                <field name="telnyx_quality_ending" width="155px" decoration-warning="telnyx_ai_end_reason == 'timeout'"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_quality_search" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.search</field>
+        <field name="model">connect.call</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="telnyx_ai_assistant"/>
+                <field name="telnyx_ai_version"/>
+                <field name="telnyx_ai_end_reason"/>
+                <filter name="loop" string="Loops" domain="[('telnyx_ai_loop','=','yes')]"/>
+                <filter name="failed" string="Failed tasks" domain="[('telnyx_ai_task','=','failure')]"/>
+                <filter name="errors" string="Errors" domain="[('telnyx_ai_errors','&gt;',0)]"/>
+                <separator/>
+                <filter name="timeouts" string="Timeouts" domain="[('telnyx_ai_end_reason','=','timeout')]"/>
+                <filter name="unlinked" string="Unlinked assistants" domain="[('telnyx_ai_assistant','=',False)]"/>
+                <separator/>
+                <filter name="ai_handoff" string="AI handoffs" domain="[('telnyx_ai_handoff','=',True)]"/>
+                <separator/>
+                <filter name="call_date" string="Call date" date="create_date"/>
+                <group>
+                    <filter name="assistant" string="Assistant" context="{'group_by':'telnyx_ai_assistant'}"/>
+                    <filter name="version" string="Version" context="{'group_by':'telnyx_ai_version'}"/>
+                    <filter name="task" string="Task result" context="{'group_by':'telnyx_ai_task'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_telnyx_quality" model="ir.actions.act_window">
+        <field name="name">AI Call Quality</field>
+        <field name="res_model">connect.call</field>
+        <field name="view_mode">tree,form</field>
+        <field name="view_id" ref="view_telnyx_quality_list"/>
+        <field name="search_view_id" ref="view_telnyx_quality_search"/>
+        <field name="domain">[('telnyx_quality_at','!=',False)]</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No voice quality reports yet</p>
+            <p>Enable quality collection on an assistant. Reports arrive after completed conversations sync.</p>
+        </field>
+    </record>
+    <record id="action_telnyx_quality_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">tree</field>
+        <field name="view_id" ref="view_telnyx_quality_list"/>
+        <field name="act_window_id" ref="action_telnyx_quality"/>
+    </record>
+    <record id="action_telnyx_quality_detail" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="view_telnyx_quality_detail"/>
+        <field name="act_window_id" ref="action_telnyx_quality"/>
+    </record>
+    <menuitem id="menu_telnyx_quality" name="AI Call Quality" parent="menu_connect_telnyx" action="action_telnyx_quality" sequence="21" groups="connect.group_user,connect.group_admin"/>
+</odoo>

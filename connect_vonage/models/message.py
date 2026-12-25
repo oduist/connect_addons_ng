@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import ast
 import json
 import logging
@@ -31,22 +32,6 @@ MEDIA_CONTENT_TYPES = {
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check own Vonage numbers for direction."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.number'].search([]).mapped(
-                    'phone_number')
-                if rec.from_number in set(our_numbers):
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
-
     @api.model
     def get_vonage_message_values(self, params):
         """Map a Messages API v1 inbound webhook to connect.message vals."""
@@ -74,13 +59,13 @@ class ConnectMessage(models.Model):
         return values
 
     @api.model
-    def receive(self, params):
+    def receive_vonage(self, params):
         message_uuid = params.get('message_uuid')
         if not message_uuid:
             logger.error('Inbound Vonage message has no message_uuid.')
             return False
         lock_vonage_webhook(self.env.cr, 'message', message_uuid)
-        if self.sudo().search_count(
+        if compat.search_count(self.sudo(),
                 [('message_sid', '=', message_uuid)], limit=1):
             return True
         try:
@@ -124,10 +109,10 @@ class ConnectMessage(models.Model):
                 values.update({'parent_message': parent_msg.id})
             message = self.env['connect.message'].sudo().create(values)
             # Message destination handling
-            if not target_msg:
+            if not valid_target:
                 target_msg = message
                 valid_target = True
-                config = self.env['connect.message_configuration'].search(
+                config = self.env['connect.vonage.message_configuration'].sudo().search(
                     [('number.phone_number', '=', to_number)], limit=1)
                 dest_model = (
                     config.destination
@@ -166,14 +151,14 @@ class ConnectMessage(models.Model):
                 if obj.exists() and hasattr(obj, 'message_post'):
                     body = Markup(
                         "<div class='d-flex flex-row px-1'>"
-                        "<span class='px-1'>{}</span></div>".format(
-                            values.get('body')))
+                        "<span class='px-1'>{}</span></div>").format(
+                            values.get('body'))
                     if message.media_url:
                         body = Markup(
                             "<div class='d-flex flex-row'>"
                             "<span class='px-1'>{}</span>"
-                            "<br/>{}</div>".format(
-                                values.get('body'), message.media_widget))
+                            "<br/>{}</div>").format(
+                                values.get('body'), message.media_widget)
                     link = Markup(
                         '<small><a href="/web#id={}&model=connect.message'
                         '&view_type=form">Message</a></small>'.format(
@@ -197,7 +182,7 @@ class ConnectMessage(models.Model):
         return True
 
     @api.model
-    def update_message_status(self, params):
+    def vonage_update_message_status(self, params):
         self = self.sudo()
         debug(self, 'Message status: %s' % json.dumps(params, indent=2))
         message = self.search(
@@ -209,6 +194,7 @@ class ConnectMessage(models.Model):
         status = params.get('status')
         vals = {'status': status}
         if status in ('rejected', 'undeliverable'):
+            vals['status'] = 'failed'
             error = params.get('error') or {}
             vals.update({
                 'has_error': True,
@@ -219,17 +205,21 @@ class ConnectMessage(models.Model):
         return True
 
     def send(self, recipient, body, res_id=None, res_model=None,
-             outgoing_callerid=None):
+             outgoing_callerid=None, **kwargs):
+        if self.env['connect.settings']._get_message_provider() != 'vonage':
+            return super().send(
+                recipient, body, res_id=res_id, res_model=res_model,
+                outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
         if outgoing_callerid:
             sender = outgoing_callerid
         else:
-            number = sender_user.connect_user.outgoing_callerid
+            number = sender_user.connect_user.vonage_outgoing_callerid
             if not number:
                 raise ValidationError(
                     'You dont have an outgoing callerid number!')
             sender = number.number
-        client = self.env['connect.settings'].get_client()
+        client = self.env['connect.settings'].vonage_get_client()
         try:
             response = client.messages.send(Sms(
                 to=to_vonage_number(recipient),
@@ -261,7 +251,7 @@ class ConnectMessage(models.Model):
                 link = Markup(
                     '<small><a href="/web#id={}&model=connect.message'
                     '&view_type=form">Message</a></small>'.format(message.id))
-                chat_body = Markup(str(body) + '<br/>' + str(link))
+                chat_body = Markup('{}<br/>{}').format(body, link)
                 kwargs = {
                     'body': chat_body,
                     'subtype_id': mt_note,
@@ -284,6 +274,10 @@ class ConnectMessage(models.Model):
                 self.env['connect.settings'].connect_reload_view(res_model)
 
     def action_retry(self):
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'vonage'):
+            return super().action_retry()
+        self._check_retry_provider('vonage')
         for rec in self:
             if rec.status != 'failed':
                 continue

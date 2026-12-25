@@ -5,25 +5,21 @@ import re
 
 
 def ensure_vonage_usernames(env):
-    """Backfill provider-safe usernames and restore the required constraint."""
+    """Backfill provider-safe usernames for legacy accounts."""
     users = env['connect.user'].sudo().with_context(active_test=False).search(
         [], order='id')
     used = {
-        user.username.casefold()
+        user.vonage_username.casefold()
         for user in users
-        if user.username
+        if user.vonage_username
     }
-    for user in users.filtered(lambda rec: not rec.username):
+    for user in users.filtered(lambda rec: rec.vonage_user_id and not rec.vonage_username):
         base = re.sub(r'[^A-Za-z0-9]', '', user.user.login or '')
         base = base or 'user{}'.format(user.user.id or user.id)
-        username = base
+        vonage_username = base
         suffix = 1
-        while username.casefold() in used:
+        while vonage_username.casefold() in used:
             suffix += 1
-            username = '{}{}'.format(base, suffix)
-        user.with_context(skip_sync=True).write({'username': username})
-        used.add(username.casefold())
-
-    users.flush_recordset(['username'])
-    env.cr.execute(
-        'ALTER TABLE connect_user ALTER COLUMN username SET NOT NULL')
+            vonage_username = '{}{}'.format(base, suffix)
+        user.with_context(skip_sync=True).write({'vonage_username': vonage_username})
+        used.add(vonage_username.casefold())

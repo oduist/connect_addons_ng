@@ -1,7 +1,7 @@
-# connect_crm_twilio
+# connect_crm_twilio upgrade compatibility
 
-[Design and contracts](../specs/connect_crm.md)
-
-This series implements the Twilio CRM bridge here. Keep CRM dependencies
-outside the provider. Exercise inbound routing with both parents installed,
-including missing and ambiguous lead matches.
+Implement features and tests in [connect_twilio_crm](../connect_twilio_crm/AGENTS.md).
+Keep this legacy package installable and non-automatic for upgrades.
+Follow [bridge upgrades](../specs/decisions/103-integration-upgrades.md).
+Check external IDs, existing data and third-party dependencies on upgrade
+before retiring this package. Run the core bridge upgrade suite.

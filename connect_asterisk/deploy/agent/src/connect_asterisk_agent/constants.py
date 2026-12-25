@@ -28,6 +28,7 @@ FORWARDED_FIELDS = (
     "Event",
     "Uniqueid",
     "Linkedid",
+    "TargetLinkedid",
     "Channel",
     "CallerIDNum",
     "CallerIDName",
@@ -44,16 +45,22 @@ FORWARDED_FIELDS = (
 )
 
 
-def event_passes(event: dict) -> bool:
+def event_passes(event: dict, *, managed: bool = False) -> bool:
     """Per-event guard conditions (the cheap, mechanical filters)."""
     name = event.get("Event")
     channel = event.get("Channel", "")
-    if channel.startswith("Local/"):
+    if name == "NewCallerid":
+        return managed and channel.startswith("Local/") and channel.endswith(";2")
+    if channel.startswith("Local/") and not managed:
         return False
     if name == "Newstate":
         return event.get("ChannelStateDesc") == "Up"
     if name == "VarSet":
-        return event.get("Variable") == "MIXMONITOR_FILENAME"
+        variable = event.get("Variable")
+        return (variable in {"MIXMONITOR_FILENAME", "PBX_DEST", "PBX_QUEUE_RESULT"} or
+                (managed and variable in {"PBX_DID", "PBX_CALLER", "PBX_PROVIDER", "PBX_QUEUE_INFO",
+                                          "PBX_REVIEWING", "PBX_RATING", "PBX_MONITOR_OK"}
+                 and bool(event.get("Value"))))
     if name == "OriginateResponse":
         return event.get("Response") == "Failure"
     return True

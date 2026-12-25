@@ -75,7 +75,7 @@ class FreeSwitchGateway(models.Model):
     def write(self, vals):
         result = super().write(vals)
         self._reload_sofia_profile()
-        if 'inbound_ips' in vals:
+        if 'inbound_ips' in vals or 'active' in vals:
             self._reload_acl()
         return result
 
@@ -109,11 +109,11 @@ class FreeSwitchGateway(models.Model):
         now-committed gateway config via xml_curl.
         """
         Settings = self.env['connect.settings']
-        status = Settings.freeswitch_api('sofia', 'status profile external')
+        status = Settings._freeswitch_api('sofia', 'status profile external')
         if not status or 'Invalid Profile' in status:
-            Settings.freeswitch_api('sofia', 'profile external start')
+            Settings._freeswitch_api('sofia', 'profile external start')
         else:
-            Settings.freeswitch_api(
+            Settings._freeswitch_api(
                 'sofia', 'profile external restart reloadxml')
 
     def _reload_acl(self):
@@ -125,7 +125,7 @@ class FreeSwitchGateway(models.Model):
     @api.model
     def _apply_acl_reload(self):
         """Ask FreeSWITCH to reload ACL configuration."""
-        self.env['connect.settings'].freeswitch_api('reloadacl')
+        self.env['connect.settings']._freeswitch_api('reloadacl')
 
     @api.model
     def _get_all_acl_ips(self):
@@ -142,7 +142,7 @@ class FreeSwitchGateway(models.Model):
     def generate_sofia_gateway_xml(self):
         """Generate FreeSWITCH gateway XML string."""
         self.ensure_one()
-        return self.env['connect.freeswitch.template'].render('config_sofia_gateway', {
+        return self.env['connect.freeswitch.template']._render('config_sofia_gateway', {
             'name': self.name,
             'proxy': self.proxy,
             'username': self.username or '',

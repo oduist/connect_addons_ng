@@ -25,7 +25,7 @@ from .config import (
     runtime_cache_keys,
     save_runtime_cache,
 )
-from .handler import CallControlHandler
+from .handler import CallControlHandler, EVENT_UPSERT
 from .odoo_client import OdooClient
 from .state import ParticipantRegistry
 from .tcx_api import ThreeCXClient
@@ -109,9 +109,16 @@ class Reconciler:
     async def _reconcile_participants(self) -> None:
         if not self.tcx.configured():
             return
+        tracked = self.registry.active_entities()
         dump = await self.tcx.callcontrol_state()
+        if not isinstance(dump, list):
+            return
         live = live_participant_entities(dump)
-        stale = self.registry.active_entities() - live
+        for entity in live - self.registry.active_entities():
+            await self.handler.handle_message({
+                "event": {"event_type": EVENT_UPSERT, "entity": entity},
+            })
+        stale = tracked - live
         for entity in stale:
             logger.info("Reconcile: synthetic remove for %s", entity)
             self.handler.emit_synthetic_remove(entity)
