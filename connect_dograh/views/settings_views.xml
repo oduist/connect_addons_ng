@@ -15,12 +15,9 @@
                         <page name="dograh" string="Dograh">
                             <group>
                                 <group string="Dograh API" name="dograh_api">
-                                    <field name="dograh_api_url"
-                                           placeholder="https://dograh-api.example.com"/>
+                                    <field name="dograh_api_url" placeholder="https://dograh-api.example.com"/>
                                     <field name="dograh_status" readonly="1"/>
-                                    <button colspan="2" name="check_dograh_status"
-                                            type="object" string="CHECK STATUS"
-                                            class="btn btn-primary"/>
+                                    <button colspan="2" name="check_dograh_status" type="object" string="CHECK STATUS" class="btn btn-primary"/>
                                 </group>
                                 <group string="FreeSWITCH Provider" name="dograh_provider">
                                     <div colspan="2">
@@ -30,8 +27,7 @@
                                         and this Odoo base URL.</small>
                                     </div>
                                     <field name="dograh_account_id"/>
-                                    <field name="display_dograh_service_token"
-                                           password="1"/>
+                                    <field name="dograh_service_token" groups="connect.group_admin" widget="CopyClipboardChar" password="1"/>
                                 </group>
                             </group>
                         </page>
@@ -49,11 +45,6 @@
         <field name="code">action = model.open_settings_form("connect_dograh.connect_settings_form_dograh", "Dograh Settings")</field>
     </record>
 
-    <menuitem id="menu_dograh_settings"
-              name="Settings"
-              parent="menu_dograh_config"
-              action="dograh_settings_action"
-              groups="connect.group_admin"
-              sequence="10"/>
+    <menuitem id="menu_dograh_settings" name="Settings" parent="menu_dograh_config" action="dograh_settings_action" groups="connect.group_admin" sequence="10"/>
 
 </odoo>

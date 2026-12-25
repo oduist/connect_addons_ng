@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Standalone 8x8 settings form on the shared connect.settings
+         singleton: only 8x8 fields, opened from the 8x8 menu. -->
+    <record id="connect_settings_form_8x8" model="ir.ui.view">
+        <field name="name">connect.settings.form.8x8</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" eval="False"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false">
+                <sheet>
+                    <notebook>
+                        <page name="eightx8_api" string="8x8 API">
+                            <group>
+                                <group string="8x8 Connect Credentials" name="eightx8_api">
+                                    <div colspan="2">
+                                        <small><strong>You can find your API key and subaccount in
+                                            <a href="https://connect.8x8.com/" target="_blank">8x8 Connect</a>
+                                            (Developer &gt; API Keys).
+                                        </strong></small>
+                                    </div>
+                                    <field name="eightx8_auto_sync" groups="base.group_no_one"/>
+                                    <field name="display_eightx8_api_key" string="API Key" password="1"/>
+                                    <field name="eightx8_voice_subaccount_id" string="Voice Subaccount"/>
+                                    <field name="eightx8_sms_subaccount_id" string="SMS Subaccount"/>
+                                    <field name="eightx8_account_id" string="Account ID"/>
+                                    <field name="eightx8_sms_sender" placeholder="MyCompany or +15551234567"/>
+                                    <button colspan="2" name="eightx8_sync" type="object" string="SYNC 8X8 ACCOUNT" class="btn btn-primary"/>
+                                </group>
+                                <group string="Voice">
+                                    <field name="eightx8_system_voice" placeholder="en-US-Neural2-C"/>
+                                    <field name="eightx8_bridge_callerid"/>
+                                    <field name="eightx8_speech_profiles_display" readonly="1" widget="text"/>
+                                </group>
+                            </group>
+                            <group string="Webhooks" name="eightx8_webhooks">
+                                <div colspan="2" class="text-muted">
+                                    SYNC 8X8 ACCOUNT registers the voice webhooks on the voice
+                                    subaccount (and the SMS webhooks when the account ID is set).
+                                    To configure them by hand, paste these URLs into 8x8 Connect:
+                                    each one already carries the shared webhook token.
+                                </div>
+                                <field name="eightx8_voice_action_url" string="Voice Call Action (VCA)" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_voice_status_url" string="Voice Call Status (VCS)" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_voice_summary_url" string="Voice Session Summary (VSS)" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_sms_inbound_url" string="Inbound SMS" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_voice_recording_url" string="Voice Recording Uploaded (VRU)" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_sms_dlr_url" string="SMS Delivery Receipts" widget="CopyClipboardChar" readonly="1"/>
+                                <field name="eightx8_webhooks_status" string="Last Registration" readonly="1"/>
+                            </group>
+                        </page>
+                        <page string="Development" groups="base.group_no_one" name="eightx8_dev">
+                            <group>
+                                <group string="Security">
+                                    <field name="eightx8_verify_requests"/>
+                                    <field name="eightx8_webhook_token" widget="CopyClipboardChar"/>
+                                    <button name="eightx8_regenerate_webhook_token" type="object" string="REGENERATE TOKEN" class="btn btn-secondary" colspan="2" confirm="8x8 webhooks configured with the current token stop being accepted until you update them. Continue?"/>
+                                </group>
+                                <group string="Endpoints">
+                                    <field name="eightx8_voice_api_url"/>
+                                    <field name="eightx8_sms_api_url"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record model="ir.actions.server" id="eightx8_settings_action">
+        <field name="type">ir.actions.server</field>
+        <field name="name">8x8 Settings</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_8x8.connect_settings_form_8x8", "8x8 Settings")</field>
+    </record>
+
+    <menuitem id="menu_8x8_settings" name="Settings" parent="menu_8x8_config" action="eightx8_settings_action" groups="connect.group_admin" sequence="10"/>
+
+</odoo>

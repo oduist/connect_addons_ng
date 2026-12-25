@@ -1,26 +1,28 @@
 # -*- encoding: utf-8 -*-
 
 {
-    'name': 'Connect Elevenlabs Sale',
-    'version': '15.0.1.0.1',
+    'name': 'Oduist Connect ElevenLabs Sale',
+    'version': '15.0.1.1.0',
     'author': 'Oduist',
     'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
+    'category': 'Phone',
+    'license': 'Other proprietary',
     'price': 0,
     'currency': 'EUR',
-    'support': 'support@oduist.com',
-    'license': 'Other proprietary',
-    'category': 'Phone',
-    'summary': 'AI Sale Management',
+    'summary': 'Let agents describe products, prepare quotations and check existing orders',
     'description': "AI Sale Management",
     "depends": ['connect_elevenlabs', 'sale_management', 'website_sale'],
     'data': [
         'data/tools.xml',
+        'views/reception.xml',
     ],
     'demo': [
     ],
     'installable': True,
     'application': False,
     'auto_install': False,
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
 }

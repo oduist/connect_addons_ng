@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """FreeSWITCH user voicemail fallback tests."""
+from odoo.addons.connect import compat
 import base64
 from unittest.mock import patch
 
@@ -35,7 +36,7 @@ class TestUserVoicemailDialplan(FsTestCommon):
             voicemail_enabled=False,
         )
 
-        xml = user.generate_dialplan({})
+        xml = user._generate_dialplan({})
 
         self.assertIn('application="bridge"', xml)
         self.assertNotIn('/freeswitch/webhook/voicemail/', xml)
@@ -51,7 +52,7 @@ class TestUserVoicemailDialplan(FsTestCommon):
         )
         user.user.name = 'Jane & "QA"'
 
-        xml = user.generate_dialplan({})
+        xml = user._generate_dialplan({})
 
         self.assertIn(
             'data="piper|en-US|Hello Jane &amp; &quot;QA&quot; '
@@ -80,7 +81,7 @@ class TestUserVoicemailDialplan(FsTestCommon):
             language='fr-FR',
         )
 
-        xml = user.generate_dialplan({})
+        xml = user._generate_dialplan({})
 
         self.assertIn('data="piper|fr-FR|Bonjour"', xml)
 
@@ -151,7 +152,7 @@ class TestVoicemailWebhook(HttpCase):
             data=b'RIFFxxxx')
 
         self.assertEqual(resp.status_code, 200)
-        call.invalidate_recordset(['voicemail_url', 'voicemail_duration'])
+        compat.invalidate_recordset(call, ['voicemail_url', 'voicemail_duration'])
         self.assertIn('/web/content?model=connect.recording', call.voicemail_url)
         self.assertIn('field=recording_attachment', call.voicemail_url)
         self.assertEqual(call.voicemail_duration, 12)
@@ -188,7 +189,7 @@ class TestVoicemailCdrLink(TransactionCase):
             call_id = self.env['connect.call']._process_cdr_locked(cdr_data)
 
         call = self.env['connect.call'].browse(call_id)
-        recording.invalidate_recordset(['call', 'channel'])
+        compat.invalidate_recordset(recording, ['call', 'channel'])
         self.assertEqual(recording.call, call)
         self.assertTrue(recording.channel)
         self.assertIn('/web/content?model=connect.recording', call.voicemail_url)

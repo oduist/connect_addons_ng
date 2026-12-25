@@ -1,7 +1,7 @@
+from odoo.addons.connect import compat
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
-from odoo.addons.connect.models.compat import invalidate_records
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
@@ -64,6 +64,7 @@ class TestRecording(ConnectTestCommon):
 
     def test_recording_widget_with_media_url(self):
         """Test recording widget generates audio tag with proxy URL."""
+        self.env['connect.settings'].set_param('proxy_recordings', True)
         widget = self.recording.recording_widget
         self.assertIn('<audio', widget)
         self.assertIn('/connect/recording/', widget)
@@ -77,7 +78,7 @@ class TestRecording(ConnectTestCommon):
     def test_list_view_summary(self):
         """Test list_view_summary mirrors summary."""
         self.recording.summary = '<p>Test Summary</p>'
-        invalidate_records(self.recording)
+        compat.invalidate_recordset(self.recording)
         self.assertEqual(self.recording.list_view_summary, self.recording.summary)
 
     def test_sync_summary_to_call(self):

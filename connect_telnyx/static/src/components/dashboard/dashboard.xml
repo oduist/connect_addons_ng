@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.QueueDashboard" owl="1">
+        <t t-set="q" t-value="props.report.extra.queues"/>
+        <section t-if="q" class="cd_panel cd_queues">
+            <div class="cd_heading">
+                <h2 class="h4 m-0">Queue activity</h2>
+                <span class="ms-auto">Average wait <b t-out="duration(q.summary.average)"/>
+                    <span class="text-muted ms-1">vs <t t-out="duration(props.report.extra.previous.average)"/></span>
+                </span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle text-end mt-2 mb-1 text-nowrap">
+                    <thead>
+                        <tr>
+                            <th class="text-start">Queue</th>
+                            <th t-foreach="columns" t-as="col" t-key="col.key" t-out="col.label"/>
+                            <th>Mean wait</th><th>Longest</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="q.rows" t-as="row" t-key="row.id">
+                            <td class="text-start"><b t-out="row.name"/></td>
+                            <td t-foreach="columns" t-as="col" t-key="col.key">
+                                <span t-if="props.report.aggregate_only" class="p-1" t-out="row[col.key]"/>
+                                <button t-else="" class="btn btn-link p-1" t-on-click="() => this.details(row,col)" t-out="row[col.key]"/>
+                            </td>
+                            <td t-out="duration(row.average)"/>
+                            <td t-out="duration(row.finished ? row.longest : null)"/>
+                        </tr>
+                        <tr class="fw-bold">
+                            <td class="text-start">All queues</td>
+                            <td t-foreach="columns" t-as="col" t-key="col.key">
+                                <span t-if="props.report.aggregate_only" class="p-1" t-out="q.summary[col.key]"/>
+                                <button t-else="" class="btn btn-link fw-bold p-1" t-on-click="() => this.details(null,col)" t-out="q.summary[col.key]"/>
+                            </td>
+                            <td t-out="duration(q.summary.average)"/><td/>
+                        </tr>
+                        <tr class="text-muted">
+                            <td class="text-start">Previous</td>
+                            <td t-foreach="columns" t-as="col" t-key="col.key" class="pe-2" t-out="props.report.extra.previous[col.key]"/>
+                            <td t-out="duration(props.report.extra.previous.average)"/><td/>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="cd_foot text-muted">
+                Wait excludes overflow and open calls. A caller who leaves the queue unanswered may reach another destination.
+            </div>
+        </section>
+    </t>
+</templates>

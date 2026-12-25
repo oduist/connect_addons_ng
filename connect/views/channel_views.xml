@@ -28,8 +28,8 @@
                             <field name="call"/>
                             <field name="parent_channel"/>
                             <field name="parent_sid"/>
-                            <field name="caller"/>
-                            <field name="called"/>
+                            <field name="caller" widget="phone"/>
+                            <field name="called" widget="phone"/>
                             <field name="to"/>
                             <field name="technical_direction" string="Direction"/>
                             <field name="status"/>
@@ -49,14 +49,14 @@
                     </group>
                     <group>
                         <group string="Computed Numbers">
-                            <field name="caller_number"/>
-                            <field name="called_number"/>
+                            <field name="caller_number" widget="phone"/>
+                            <field name="called_number" widget="phone"/>
                         </group>
                     </group>
                 </sheet>
                 <div class="oe_chatter">
-                    <field name="message_follower_ids"/>
-                    <field name="message_ids"/>
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="message_ids" widget="mail_thread"/>
                 </div>
             </form>
         </field>
@@ -68,10 +68,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_channels"
-              name="Channels"
-              parent="menu_connect_calls"
-              action="action_connect_channel"
-              groups="connect.group_admin"
-              sequence="40"/>
+    <menuitem id="menu_connect_channels" name="Channels" parent="menu_connect_calls" action="action_connect_channel" groups="connect.group_admin" sequence="40"/>
 </odoo>

@@ -37,7 +37,7 @@ class TestGatewaySofiaReload(TransactionCase):
             return "OK"
 
         patcher = mock.patch.object(
-            type(self.Settings), "freeswitch_api", side_effect=fake_api
+            type(self.Settings), "_freeswitch_api", side_effect=fake_api
         )
         return calls, patcher
 

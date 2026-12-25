@@ -1,0 +1,177 @@
+<odoo>
+    <record id="port_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.port.list</field>
+        <field name="model">connect.telnyx.port</field>
+        <field name="arch" type="xml">
+            <tree string="Number porting" decoration-warning="state == 'exception'">
+                <field name="phone"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="available" widget="badge" decoration-success="available == 'yes'" decoration-danger="available == 'no'"/>
+                <field name="state" widget="badge" decoration-warning="state == 'exception'" decoration-success="state == 'ported'"/>
+                <field name="pending" optional="show" decoration-warning="pending"/>
+                <field name="missing"/>
+                <field name="requested_at" optional="hide"/>
+                <field name="confirmed_at"/>
+                <field name="refreshed"/>
+                <field name="route"/>
+            </tree>
+        </field>
+    </record>
+    <record id="port_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.port.form</field>
+        <field name="model">connect.telnyx.port</field>
+        <field name="arch" type="xml">
+            <form string="Number porting" duplicate="0">
+                <header>
+                    <button type="object" name="action_portability" string="Check portability" class="btn-primary" confirm="Send this number to Telnyx for a portability check? No order will be created." attrs="{'invisible': [('carrier_id', '!=', False)]}"/>
+                    <button type="object" name="action_refresh" string="Find existing order" attrs="{'invisible': [('carrier_id', '!=', False)]}"/>
+                    <button type="object" name="action_refresh" string="Refresh" icon="fa-refresh" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                    <button type="object" name="action_check_route" string="Check voice route" attrs="{'invisible': [('state', '!=', 'ported')]}"/>
+                    <button name="action_create_draft" string="Create carrier draft" type="object" context="{'port_review': review_token}" class="btn-primary" confirm="Create one port order draft in Telnyx for this number? This does not submit it." attrs="{'invisible': ['|', '|', '|', '|', ('operations_enabled', '=', False), ('pending', '!=', False), ('carrier_id', '!=', False), ('lookup_sid', '!=', False), ('available', '!=', 'yes')]}"/>
+                    <button name="action_change" string="Carrier comments" type="object" context="{'port_review': review_token, 'port_task': 'reply'}" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                    <button name="action_submit_port" string="Submit transfer" type="object" class="btn-primary" context="{'port_review': review_token}" confirm="Submit this number to Telnyx for transfer from the current carrier? Charges and a service interruption are possible. Confirm you have authority and have reviewed the current order, documents and requested date." attrs="{'invisible': ['|', '|', '|', '|', '|', '|', ('operations_enabled', '=', False), ('pending', '!=', False), ('state', 'not in', ['draft', 'exception']), ('requirements_met', '=', False), ('missing', '!=', False), ('staged_loa', '!=', False), ('staged_invoice', '!=', False)]}"/>
+                </header>
+                <sheet>
+                    <field name="operations_enabled" invisible="1"/>
+                    <field name="review_token" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('pending', '=', False)]}">
+                        <strong>Verification needed</strong>
+                        <group>
+                            <field name="pending"/>
+                            <field name="pending_at"/>
+                            <field name="request_ref"/>
+                        </group>
+                        <p>Review the request in Mission Control and refresh here before continuing.
+                            Do not repeat the operation.</p>
+                        <button name="action_acknowledge_change" type="object" string="I checked this update in Mission Control" context="{'port_review': review_token}" confirm="Have you compared the carrier values and confirmed this update is no longer processing?" attrs="{'invisible': [('pending', 'not in', ['subscriber', 'date'])]}"/>
+                    </div>
+                    <div class="oe_title">
+                        <label for="phone"/>
+                        <h1><field name="phone" placeholder="+442071234567" attrs="{'readonly': [('id', '!=', False)]}"/></h1>
+                    </div>
+                    <group>
+                        <group string="Portability">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="reference" attrs="{'invisible': [('reference', '=', False)]}"/>
+                            <field name="available" widget="badge" decoration-success="available == 'yes'" decoration-danger="available == 'no'" attrs="{'invisible': [('checked', '=', False)]}"/>
+                            <field name="fast" attrs="{'invisible': [('available', '!=', 'yes')]}"/>
+                            <field name="reason" attrs="{'invisible': [('reason', '=', False)]}"/>
+                            <field name="checked" attrs="{'invisible': [('checked', '=', False)]}"/>
+                        </group>
+                        <group string="Carrier order">
+                            <field name="lookup_sid" placeholder="Optional, for an exact match" attrs="{'invisible': [('carrier_id', '!=', False)]}"/>
+                            <field name="carrier_id" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                            <field name="state" widget="badge" decoration-success="state == 'ported'" decoration-warning="state == 'exception'" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                            <field name="refreshed" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                            <field name="updated" attrs="{'invisible': [('updated', '=', False)]}"/>
+                            <field name="requested_at" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                            <field name="confirmed_at" attrs="{'invisible': [('carrier_id', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <p class="text-muted" attrs="{'invisible': [('carrier_id', '!=', False)]}">One number per case. Check portability
+                        or look up an order using the number or its Telnyx order ID. Neither action starts a transfer.</p>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('issues', '=', False)]}">
+                        <strong>Carrier corrections</strong><br/><field name="issues" nolabel="1"/>
+                    </div>
+                    <group string="After cutover" attrs="{'invisible': [('state', '!=', 'ported')]}">
+                        <field name="route"/>
+                        <field name="route_checked"/>
+                        <p colspan="2">Check the destination, schedule and a real inbound call separately.
+                            Use the inventory preview to review routing changes.</p>
+                    </group>
+                    <p class="text-muted" attrs="{'invisible': ['|', ('operations_enabled', '!=', False), ('state', 'in', ['ported', 'cancelled'])]}">
+                        Changes are disabled. You can still check portability and read existing orders.
+                    </p>
+                    <group string="Prepare this transfer" attrs="{'invisible': ['|', '|', ('operations_enabled', '=', False), ('pending', '!=', False), ('state', 'not in', ['draft', 'exception'])]}">
+                        <div class="d-flex flex-wrap gap-2" colspan="2">
+                            <button name="action_change" type="object" string="Customer and address" context="{'port_review': review_token, 'port_task': 'subscriber'}"/>
+                            <button name="action_change" type="object" string="Upload authorization" context="{'port_review': review_token, 'port_task': 'loa'}" attrs="{'invisible': [('staged_loa', '!=', False)]}"/>
+                            <button name="action_change" type="object" string="Upload invoice" context="{'port_review': review_token, 'port_task': 'invoice'}" attrs="{'invisible': [('staged_invoice', '!=', False)]}"/>
+                            <button name="action_change" type="object" string="Choose cutover" context="{'port_review': review_token, 'port_task': 'date'}"/>
+                        </div>
+                        <p colspan="2">Review the carrier draft and complete any country-specific fields in Mission Control.
+                            A requested date does not guarantee a service window.</p>
+                    </group>
+                    <notebook>
+                        <page string="Requirements" name="proof" attrs="{'invisible': [('carrier_id', '=', False)]}">
+                            <group>
+                                <group>
+                                    <field name="requirements_met"/>
+                                    <field name="missing"/>
+                                </group>
+                                <group>
+                                    <field name="loa_ref"/>
+                                    <field name="invoice_ref"/>
+                                    <field name="staged_loa" attrs="{'invisible': [('staged_loa', '=', False)]}"/>
+                                    <field name="staged_invoice" attrs="{'invisible': [('staged_invoice', '=', False)]}"/>
+                                    <button name="action_link_documents" type="object" string="Link uploaded documents" context="{'port_review': review_token}" class="btn-primary" confirm="Link the new document IDs to this transfer? Matching document types will replace their previous references." attrs="{'invisible': ['|', '|', '|', ('operations_enabled', '=', False), ('pending', '!=', False), ('state', 'not in', ['draft', 'exception']), '&amp;', ('staged_loa', '=', False), ('staged_invoice', '=', False)]}"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="History" name="history">
+                            <field name="event_ids" nolabel="1" readonly="1">
+                                <tree create="0" delete="0" edit="0">
+                                    <field name="create_date" string="Time"/>
+                                    <field name="create_uid" string="Operator"/>
+                                    <field name="label"/>
+                                    <field name="state"/>
+                                    <field name="confirmed_at"/>
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_porting" model="ir.actions.act_window">
+        <field name="name">Number Porting</field>
+        <field name="res_model">connect.telnyx.port</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Check a number or follow an existing transfer</p>
+            <p>Review portability, documents, carrier corrections and the confirmed cutover.</p>
+        </field>
+    </record>
+    <menuitem id="menu_number_porting" name="Number Porting" parent="menu_telnyx_config" groups="connect.group_admin" sequence="24" action="action_porting"/>
+    <record id="view_port_change" model="ir.ui.view">
+        <field name="name">connect.telnyx.port.change.form</field>
+        <field name="model">connect.telnyx.port.change</field>
+        <field name="arch" type="xml">
+            <form string="Porting changes" create="0">
+                <field name="task" invisible="1"/>
+                <field name="can_send" invisible="1"/>
+                <group>
+                    <field name="port_id" string="Phone number" options="{'no_open': True}"/>
+                    <field name="overview" attrs="{'invisible': [('task', 'not in', ['reply', 'date'])]}"/>
+                    <field name="body" placeholder="Send a question or answer to Telnyx. Do not include passwords, PINs or tax IDs." attrs="{'invisible': ['|', ('task', '!=', 'reply'), ('can_send', '=', False)]}"/>
+                    <field name="cutover" attrs="{'invisible': [('task', '!=', 'date')], 'required': [('task', '=', 'date')]}"/>
+                    <field name="document" attrs="{'invisible': [('task', 'not in', ['loa', 'invoice'])], 'required': [('task', 'in', ['loa', 'invoice'])]}"/>
+                </group>
+                <group attrs="{'invisible': [('task', '!=', 'subscriber')]}">
+                    <group string="Current carrier">
+                        <field name="entity" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="signer" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="billing_phone" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="account_number" password="True"/>
+                    </group>
+                    <group string="Service address">
+                        <field name="street" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="city" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="region" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="postal_code" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                        <field name="country_id" options="{'no_create':True}" attrs="{'required': [('task', '=', 'subscriber')]}"/>
+                    </group>
+                </group>
+                <div attrs="{'invisible': [('task', 'not in', ['loa', 'invoice'])]}">PDF, PNG or JPEG up to 8 MB.
+                    Once uploaded, review the document ID and link it on the case.</div>
+                <p attrs="{'invisible': [('can_send', '=', False)]}">This sends the selected information to Telnyx. Submission of the
+                    completed port order is a separate step.</p>
+                <footer>
+                    <button name="action_send" string="Send to Telnyx" class="btn-primary" type="object" confirm="Send the displayed information to Telnyx for this number?" attrs="{'invisible': [('can_send', '=', False)]}"/>
+                    <button string="Close" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

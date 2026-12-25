@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <function model="connect.call" name="_refresh_dashboard_scope"/>
     <data noupdate="1">
         <record id="domain_route_call" model="connect.telnyx.texml">
             <field name="name">SIP Domain Calls</field>

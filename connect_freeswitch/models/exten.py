@@ -255,7 +255,7 @@ class Exten(models.Model):
             }
         }
 
-    def generate_dialplan(self, params):
+    def _generate_dialplan(self, params):
         """Generate FreeSWITCH dialplan XML for this extension."""
         self.ensure_one()
         if not self.dst:
@@ -264,4 +264,4 @@ class Exten(models.Model):
                     '<action application="respond" data="404"/>'
                     '</condition></extension>').format(number=re.escape(self.number))
 
-        return self.dst.generate_dialplan(params, exten=self)
+        return self.dst._generate_dialplan(params, exten=self)

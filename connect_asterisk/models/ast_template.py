@@ -42,13 +42,23 @@ class AsteriskTemplate(models.Model):
             rec.is_customized = (rec.content or '') != (rec.default_content or '')
 
     def write(self, vals):
+        # XML upgrades refresh both values. Keep edits and update the
+        # target of Reset to Default without clobbering the live snippet.
+        if 'default_content' in vals and 'content' in vals:
+            customized = self.filtered('is_customized')
+            if customized:
+                super(AsteriskTemplate, customized).write(
+                    {key: value for key, value in vals.items() if key != 'content'})
+                self = self - customized
+                if not self:
+                    return True
         result = super().write(vals)
         if 'content' in vals:
-            self.env.registry.clear_cache()
+            self.env.registry.clear_caches()
         return result
 
     def unlink(self):
-        self.env.registry.clear_cache()
+        self.env.registry.clear_caches()
         return super().unlink()
 
     def reset_to_default(self):

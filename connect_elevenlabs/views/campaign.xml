@@ -1,0 +1,144 @@
+<odoo>
+    <record id="consent_partner_form" model="ir.ui.view">
+        <field name="name">res.partner.form.elevenlabs.consent</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page name="elevenlabs_consent" string="ElevenLabs" groups="connect.group_admin">
+                    <group string="Outbound consent">
+                        <field name="elevenlabs_consent"/>
+                        <field name="elevenlabs_consent_evidence" attrs="{'required': ['&amp;', ('elevenlabs_consent', '!=', False), ('elevenlabs_consent', '!=', 'blocked')]}"/>
+                        <field name="elevenlabs_consent_until"/>
+                    </group>
+                    <p>To stop an active campaign for this contact, also suppress the recipient in the campaign.</p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="campaign_list" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_campaign.list</field>
+        <field name="model">connect.elevenlabs_campaign</field>
+        <field name="arch" type="xml">
+            <tree decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'">
+                <header>
+                    <button type="object" name="action_import_batches" string="Import existing batches"/>
+                </header>
+                <field name="name"/>
+                <field name="agent"/>
+                <field name="mode"/>
+                <field name="channel"/>
+                <field name="scheduled_at"/>
+                <field name="tz"/>
+                <field name="remote_uid" optional="hide"/>
+                <field name="state" widget="badge"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="campaign_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_campaign.form</field>
+        <field name="model">connect.elevenlabs_campaign</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_preview" type="object" string="Preview" class="btn-primary" attrs="{'invisible': ['|', ('state', 'not in', ['draft', 'review']), ('mode', '=', 'batch')]}"/>
+                    <button name="action_queue" type="object" string="Launch" class="btn-primary" confirm="Authorize paid contact with all reviewed recipients on the displayed schedule?" attrs="{'invisible': [('state', '!=', 'review')]}"/>
+                    <button name="action_reschedule" type="object" string="Edit schedule" attrs="{'invisible': ['|', ('state', 'not in', ['review', 'queued']), ('sent_at', '!=', False)]}"/>
+                    <button name="action_refresh" type="object" string="Refresh" attrs="{'invisible': ['|', ('remote_uid', '=', False), ('mode', '=', 'single')]}"/>
+                    <button name="action_batch_retry_draft" type="object" string="Draft retry for failed contacts" attrs="{'invisible': ['|', ('mode', '!=', 'batch'), ('state', 'not in', ['done', 'failed'])]}"/>
+                    <button name="action_pause" type="object" string="Pause" confirm="Pause this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('mode', '!=', 'campaign')]}"/>
+                    <button name="action_resume" type="object" string="Resume" confirm="Resume paid delivery for this campaign?" attrs="{'invisible': ['|', ('state', '!=', 'paused'), ('mode', '!=', 'campaign')]}"/>
+                    <button name="action_stop" type="object" string="Stop" confirm="Stop this campaign or cancel the queued submission?" attrs="{'invisible': ['|', ('state', 'not in', ['queued', 'active', 'paused']), '&amp;', ('state', '=', 'queued'), ('sent_at', '!=', False)]}"/>
+                    <button name="action_reconcile" type="object" string="Reconcile with same key" confirm="Repeat this exact authorized request with its original key? It will launch if never received." attrs="{'invisible': ['|', '|', ('state', '!=', 'unknown'), ('mode', '!=', 'campaign'), ('remote_uid', '!=', False)]}"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,review,queued,active,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Campaign name" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/></h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('error', '=', False)]}">
+                        <field name="error"/>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="agent" options="{'no_create':True}" domain="[('agent_uid','!=',False)]" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="mode" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="channel" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="provider" attrs="{'invisible': ['|', ('mode', '!=', 'single'), ('channel', '!=', 'phone')], 'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="sender_id" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])], 'required': [('mode', '!=', 'batch')]}"/>
+                        </group>
+                        <group>
+                            <field name="scheduled_at" placeholder="Next queue run" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="tz" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                            <field name="sent_at" attrs="{'invisible': [('sent_at', '=', False)]}"/>
+                            <field name="remote_uid" attrs="{'invisible': [('remote_uid', '=', False)]}"/>
+                            <field name="remote_status" attrs="{'invisible': [('remote_status', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <group attrs="{'invisible': [('channel', '=', 'phone')]}">
+                        <field name="template_name" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                        <field name="template_language" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                        <field name="template_params" placeholder="{&quot;components&quot;: []}" attrs="{'invisible': ['|', ('mode', '!=', 'single'), ('channel', '!=', 'wa_message')], 'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                    </group>
+                    <notebook>
+                        <page string="Recipients" attrs="{'invisible': [('mode', '=', 'batch')]}">
+                            <p>Verify the permitted channel and consent reference in each contact's ElevenLabs tab.</p>
+                            <p attrs="{'invisible': [('mode', '!=', 'single')]}">Single calls and messages use the provider's default agent routing.</p>
+                            <field name="partner_ids" nolabel="1" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}">
+                                <tree>
+                                    <field name="display_name"/>
+                                    <field name="phone"/>
+                                    <field name="tz"/>
+                                    <field name="elevenlabs_consent"/>
+                                    <field name="elevenlabs_consent_until"/>
+                                </tree>
+                            </field>
+                            <group attrs="{'invisible': ['|', ('mode', '!=', 'campaign'), ('remote_uid', '=', False)]}">
+                                <field name="suppress_partner" domain="[('id','in',partner_ids)]"/>
+                                <button name="action_suppress" string="Suppress recipient" type="object" confirm="Suppress this campaign lead and block future contact in Odoo?"/>
+                            </group>
+                        </page>
+                        <page string="Calling policy" attrs="{'invisible': [('mode', '=', 'batch')]}">
+                            <group>
+                                <group>
+                                    <field name="weekdays" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                    <field name="start_hour" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                    <field name="end_hour" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                </group>
+                                <group attrs="{'invisible': [('mode', '!=', 'campaign')]}">
+                                    <field name="limit" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                    <field name="concurrency" attrs="{'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                    <field name="max_calls" attrs="{'invisible': [('channel', '=', 'wa_message')], 'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                    <field name="delay_minutes" attrs="{'invisible': [('channel', '=', 'wa_message')], 'readonly': [('state', 'not in', ['draft', 'review'])]}"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Preview" attrs="{'invisible': [('preview', '=', False)]}">
+                            <field name="preview" class="font-monospace" nolabel="1"/>
+                        </page>
+                        <page string="Delivery" attrs="{'invisible': ['&amp;', ('results', '=', False), ('sent_at', '=', False)]}">
+                            <group>
+                                <field name="idempotency_key" attrs="{'invisible': [('mode', '!=', 'campaign')]}"/>
+                                <field name="results"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="campaign_action" model="ir.actions.act_window">
+        <field name="name">Outbound campaigns</field>
+        <field name="res_model">connect.elevenlabs_campaign</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="campaign_menu" parent="menu_connect_elevenlabs" sequence="16" action="campaign_action" groups="connect.group_admin"/>
+    <record id="campaign_company" model="ir.rule">
+        <field name="name">ElevenLabs campaigns in selected companies</field>
+        <field name="model_id" ref="model_connect_elevenlabs_campaign"/>
+        <field name="domain_force">[('company_id','in',company_ids)]</field>
+    </record>
+</odoo>

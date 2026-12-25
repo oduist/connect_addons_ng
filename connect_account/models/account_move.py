@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 import logging
 
 from odoo import api, fields, models
@@ -10,28 +11,30 @@ class AccountMove(models.Model):
 
     connect_calls = fields.One2many('connect.call', 'invoice')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True,
+        compute='_get_connect_calls_count', string='Calls',
     )
     partner_phone = fields.Char(related='partner_id.phone')
     partner_mobile = fields.Char(related='partner_id.mobile')
 
     @api.depends('connect_calls')
+    @api.depends_context('uid')
     def _get_connect_calls_count(self):
+        counts = dict(compat.read_group(self.env['connect.call'],
+            [('invoice', 'in', self.ids)], ['invoice'], ['__count']))
         for rec in self:
-            rec.connect_calls_count = self.env['connect.call'].search_count(
-                [('invoice', '=', rec.id)],
-            )
+            rec.connect_calls_count = counts.get(rec._origin, 0)
 
     @api.model
     def get_invoice_by_partner(self, partner):
         if not partner:
             return self.env['account.move']
-        return self.env['account.move'].sudo().search(
+        return self.search(
             [
+                ('company_id', '=', self.env.company.id),
                 ('partner_id', '=', partner.id),
                 ('state', '=', 'posted'),
                 ('move_type', '=', 'out_invoice'),
-                ('payment_state', '!=', 'paid'),
+                ('payment_state', 'not in', ('paid', 'reversed')),
             ],
             order='invoice_date desc, id desc', limit=1,
         )

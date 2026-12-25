@@ -6,8 +6,8 @@
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
-                <field name="bird_message_id"/>
-                <field name="bird_number"/>
+                <field name="bird_message_id" attrs="{'invisible': [('bird_message_id', '=', False)]}"/>
+                <field name="bird_number" attrs="{'invisible': [('bird_number', '=', False)]}"/>
             </xpath>
         </field>
     </record>

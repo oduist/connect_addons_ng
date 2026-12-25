@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 import httpx
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -101,8 +101,8 @@ class Settings(models.Model):
         return BIRD_HOST_TEMPLATE.format(region=region)
 
     @api.model
-    def bird_request(self, method, path, payload=None, params=None,
-                     timeout=15, raise_exc=True):
+    def _bird_request(self, method, path, payload=None, params=None,
+                      timeout=15, raise_exc=True):
         """Single entry point for Bird platform API calls.
 
         ``path`` is relative to /v1, e.g. '/sms/messages'. Returns the
@@ -125,7 +125,7 @@ class Settings(models.Model):
             message = 'Bird API connection error: {}'.format(e)
             logger.error(message)
             if raise_exc:
-                raise ValidationError(message)
+                raise ValidationError(message) from e
             return False
         debug(self, 'Bird {} {} -> {}'.format(method, path, res.status_code))
         if res.status_code in (200, 201, 202, 204):
@@ -170,33 +170,42 @@ class Settings(models.Model):
         return '{} {}'.format(res.status_code, (res.text or '')[:200])
 
     @api.model
-    def bird_paginate(self, path, params=None):
+    def _bird_paginate(self, path, params=None):
         """Iterate a cursor-paginated collection (data / next_cursor)."""
         params = dict(params or {})
         params.setdefault('limit', 100)
         while True:
-            data = self.bird_request('GET', path, params=params,
-                                     raise_exc=False)
-            if data is False:
-                return
-            for item in data.get('data') or []:
-                yield item
+            data = self._bird_request('GET', path, params=params,
+                                      raise_exc=False)
+            if not isinstance(data, dict) or not isinstance(data.get('data'), list):
+                raise ValidationError('Incomplete Bird collection: {}'.format(path))
+            yield from data['data']
             cursor = data.get('next_cursor')
             if not cursor:
                 return
             params['starting_after'] = cursor
 
+    @api.model
+    def _check_bird_admin(self):
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only Connect administrators can manage Bird settings.')
+
     # Deliberately NOT named sync(): other providers (connect_twilio)
     # override connect.settings.sync() without chaining, so with
     # co-installation the last-loaded module would shadow it.
     def sync_bird(self):
+        self._check_bird_admin()
         if not self.sudo().get_param('bird_access_key'):
             raise ValidationError('You must set the Bird access key!')
         api_url_check = self.check_api_url()
         if api_url_check:
             raise ValidationError(api_url_check)
-        self.env['connect.bird.number'].sync()
-        self.env['connect.bird.message_template'].sync()
+        numbers_ok = self.env['connect.bird.number'].sync()
+        templates_ok = self.env['connect.bird.message_template'].sync()
+        if not (numbers_ok and templates_ok):
+            return self.connect_notify(
+                'Some Bird collections could not be synced. Check API scopes and logs.',
+                title='Bird Sync Incomplete', sticky=True, warning=True)
         self.connect_notify(
             'Bird account synced successfully', title='Sync Complete')
 
@@ -205,7 +214,7 @@ class Settings(models.Model):
         subset when the platform rejects event names it does not know.
         Returns the created endpoint object (with the one-time secret).
         """
-        res = self.bird_request('POST', '/webhooks', {
+        res = self._bird_request('POST', '/webhooks', {
             'url': url,
             'events': events,
         }, raise_exc=False)
@@ -213,7 +222,7 @@ class Settings(models.Model):
             logger.warning(
                 'Bird webhook registration with the full event list '
                 'failed; retrying with the known-safe SMS subset.')
-            res = self.bird_request('POST', '/webhooks', {
+            res = self._bird_request('POST', '/webhooks', {
                 'url': url,
                 'events': BIRD_WEBHOOK_EVENTS_SAFE,
             })
@@ -229,6 +238,7 @@ class Settings(models.Model):
         creation response — it is stored on connect.settings immediately.
         """
         self.ensure_one()
+        self._check_bird_admin()
         api_url = self.sudo().get_param('api_url')
         api_url_check = self.check_api_url()
         if api_url_check:
@@ -319,7 +329,7 @@ class Settings(models.Model):
             connect_user.bird_phone_number, from_number.number, number,
             connect_user.record_calls, notification_url)
         debug(self, 'Bird originate payload: {}'.format(payload))
-        res = self.bird_request('POST', '/voice/calls', payload)
+        res = self._bird_request('POST', '/voice/calls', payload)
         # Pre-create the agent leg so the voice webhooks update it instead
         # of creating a technical_direction-less duplicate. The destination
         # is stored at once: the bridged leg may arrive as a separate call
@@ -336,6 +346,8 @@ class Settings(models.Model):
         if partner_id and not ch.partner:
             ch.partner = partner_id
         self.env['connect.call'].sudo().process_call_event(ch)
+        if ch.call:
+            ch.call.bird_call_id = ch.sid
 
     def write(self, vals):
         if self.env.context.get('skip_protected_fields'):
@@ -343,11 +355,11 @@ class Settings(models.Model):
         res = super(Settings, self).write(vals)
         changed_fields = {}
         for field_name in BIRD_PROTECTED_FIELDS:
-            if vals.get(field_name):
+            if field_name in vals:
                 changed_fields.update(
                     {
                         field_name.replace('display_', ''): vals.get(field_name),
-                        field_name: '*' * len(vals.get(field_name)),
+                        field_name: '*' * len(vals[field_name] or '') or False,
                     }
                 )
         if changed_fields:

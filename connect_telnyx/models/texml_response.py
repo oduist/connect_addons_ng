@@ -7,6 +7,7 @@ covering only the verbs the module renders. The API mirrors
 ``twilio.twiml.voice_response`` closely enough that render code ported
 from connect_twilio reads the same.
 """
+import re
 from xml.etree import ElementTree as ET
 from xml.dom.minidom import parseString
 
@@ -97,6 +98,10 @@ class TeXML:
 class VoiceResponse(TeXML):
     tag = 'Response'
 
+    def append_response(self, result):
+        root = result.element if isinstance(result, VoiceResponse) else ET.fromstring(str(result))
+        self.element.extend(root)
+
 
 class Gather(TeXML):
     tag = 'Gather'
@@ -124,6 +129,11 @@ class Connect(TeXML):
 
 
 def pretty_xml(content):
+    # Keep custom connector parameters out of Connect debug, even on a
+    # malformed template where the pretty printer would echo the input.
+    if re.search(r'<\s*(?:[\w.-]+:)?Pay(?:[\s/>]|$)', str(content), re.IGNORECASE):
+        return '[payment instructions omitted]'
+    content = re.sub(r'media_sig=[a-f0-9]{64}', 'media_sig=REDACTED', str(content))
     try:
         dom = parseString(str(content))
         pretty_content = dom.toprettyxml()

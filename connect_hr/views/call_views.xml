@@ -21,11 +21,11 @@
                 <page name="hr" string="Employee">
                     <group>
                         <group>
-                            <field name="employee"/>
+                            <field name="employee" groups="connect.group_admin" options="{'no_create': True}"/>
+                            <field name="employee" groups="!connect.group_admin" readonly="1"/>
                         </group>
                         <group>
-                            <button name="unlink_employee" type="object" string="Unlink"
-                                    invisible="not employee"/>
+                            <button name="unlink_employee" groups="connect.group_admin" type="object" string="Unlink" attrs="{'invisible': [('employee', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

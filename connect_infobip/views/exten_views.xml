@@ -4,11 +4,11 @@
         <field name="name">connect.infobip.exten.tree</field>
         <field name="model">connect.infobip.exten</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="number"/>
                 <field name="dst"/>
                 <field name="model_friendly" string="Type"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -33,12 +33,8 @@
     <record id="action_infobip_exten" model="ir.actions.act_window">
         <field name="name">Extensions</field>
         <field name="res_model">connect.infobip.exten</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_infobip_extens"
-              name="Extensions"
-              parent="menu_connect_infobip"
-              action="action_infobip_exten"
-              sequence="20"/>
+    <menuitem id="menu_infobip_extens" name="Extensions" parent="menu_connect_infobip" action="action_infobip_exten" sequence="20"/>
 </odoo>

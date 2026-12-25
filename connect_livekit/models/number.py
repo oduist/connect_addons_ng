@@ -91,7 +91,7 @@ class LivekitNumber(models.Model):
             if not rec.dispatch_rule_sid:
                 continue
             try:
-                self.env['connect.settings'].livekit_api_call(
+                self.env['connect.settings']._livekit_api_call(
                     'sip.delete_dispatch_rule',
                     lk_api.DeleteSIPDispatchRuleRequest(
                         sip_dispatch_rule_id=rec.dispatch_rule_sid))
@@ -112,10 +112,12 @@ class LivekitNumber(models.Model):
             rule = lk_api.SIPDispatchRule(
                 dispatch_rule_individual=lk_api.SIPDispatchRuleIndividual(
                     room_prefix=self._room_prefix()))
-        request = lk_api.CreateSIPDispatchRuleRequest(
+        # LiveKit compares inbound_numbers to the caller. The nested
+        # rule's numbers field matches the dialed DID on a shared trunk.
+        dispatch = lk_api.SIPDispatchRuleInfo(
             rule=rule,
             trunk_ids=[self.trunk.inbound_trunk_sid],
-            inbound_numbers=[self.phone_number],
+            numbers=[self.phone_number],
             name='odoo-number-{}'.format(self.id),
             metadata=json.dumps({
                 'number_id': self.id,
@@ -123,26 +125,23 @@ class LivekitNumber(models.Model):
             }),
         )
         if self.destination == 'agent':
-            request.room_config.agents.append(lk_api.RoomAgentDispatch(
+            dispatch.room_config.agents.append(lk_api.RoomAgentDispatch(
                 agent_name=LIVEKIT_AGENT_NAME,
                 metadata=json.dumps({'agent_id': self.agent.id})))
-        return request
+        return lk_api.CreateSIPDispatchRuleRequest(dispatch_rule=dispatch)
 
     def _push_dispatch_rule(self):
         for rec in self:
             if not rec.trunk.inbound_trunk_sid:
                 rec.trunk._push_inbound()
+            request = rec._dispatch_rule_request()
             rec._delete_remote_rule()
-            resp = self.env['connect.settings'].livekit_api_call(
-                'sip.create_dispatch_rule', rec._dispatch_rule_request())
+            resp = self.env['connect.settings']._livekit_api_call(
+                'sip.create_dispatch_rule', request)
             rec.with_context(skip_livekit_sync=True).write(
                 {'dispatch_rule_sid': resp.sip_dispatch_rule_id})
             debug(self, 'LiveKit dispatch rule for {} pushed as {}.'.format(
                 rec.phone_number, resp.sip_dispatch_rule_id))
-
-    @api.model
-    def sync(self):
-        self.search([])._push_dispatch_rule()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -151,9 +150,7 @@ class LivekitNumber(models.Model):
         recs = super().create(vals_list)
         if (self.env['connect.settings'].sudo().get_param('livekit_auto_sync')
                 and not self.env.context.get('skip_livekit_sync')):
-            # The inbound trunk carries the number list — re-push first.
-            recs.mapped('trunk')._push_inbound()
-            recs._push_dispatch_rule()
+            recs.mapped('trunk')._sync_inbound()
         return recs
 
     def write(self, vals):
@@ -163,8 +160,10 @@ class LivekitNumber(models.Model):
         res = super().write(vals)
         if (self.env['connect.settings'].sudo().get_param('livekit_auto_sync')
                 and not self.env.context.get('skip_livekit_sync')):
-            (old_trunks | self.mapped('trunk'))._push_inbound()
-            self._push_dispatch_rule()
+            if 'trunk' in vals or 'phone_number' in vals:
+                (old_trunks | self.mapped('trunk'))._sync_inbound()
+            else:
+                self._push_dispatch_rule()
         return res
 
     @api.model
@@ -186,11 +185,11 @@ class LivekitNumber(models.Model):
         res = super().unlink()
         if (self.env['connect.settings'].sudo().get_param('livekit_auto_sync')
                 and not self.env.context.get('skip_livekit_sync')):
-            trunks._push_inbound()
+            trunks._sync_inbound()
         return res
 
     @api.model
-    def get_number_for_room(self, room_name):
+    def _get_number_for_room(self, room_name):
         """Resolve a did-<id>-... room back to its number record."""
         match = re.match(r'^did-(\d+)-', room_name or '')
         if not match:

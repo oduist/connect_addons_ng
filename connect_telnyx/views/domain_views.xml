@@ -7,11 +7,7 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_domains"
-              sequence="60"
-              parent="menu_connect_telnyx"
-              name="SIP Domains"
-              action="domain_action"/>
+    <menuitem id="menu_connect_domains" sequence="60" parent="menu_connect_telnyx" name="SIP Domains" action="domain_action"/>
 
     <record id="view_connect_telnyx_domain_tree" model="ir.ui.view">
         <field name="name">connect.telnyx.domain.tree</field>
@@ -44,8 +40,7 @@
                         </group>
                         <group>
                             <field name="delete_protection"/>
-                            <field name="domain_name" string="SIP Hostname"
-                                   help="Web phone calls are routed by Odoo through this SIP subdomain of the TeXML application."/>
+                            <field name="domain_name" string="SIP Hostname" help="Web phone calls are routed by Odoo through this SIP subdomain of the TeXML application."/>
                             <field name="connection_username"/>
                         </group>
                     </group>

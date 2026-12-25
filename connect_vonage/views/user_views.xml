@@ -8,10 +8,8 @@
         <field name="inherit_id" ref="connect.view_connect_user_tree"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='user']" position="after">
-                <field name="username"/>
-            </xpath>
-            <xpath expr="//field[@name='outgoing_callerid']" position="after">
-                <field name="client_enabled" string="Web"/>
+                <field name="vonage_username" optional="hide"/>
+                <field name="vonage_client_enabled" string="Vonage Web Phone" optional="hide"/>
             </xpath>
         </field>
     </record>
@@ -23,7 +21,7 @@
         <field name="inherit_id" ref="connect.view_connect_user_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='user']" position="after">
-                <field name="username"/>
+                <field name="vonage_username"/>
             </xpath>
 
             <xpath expr="//field[@name='active']" position="after">
@@ -32,12 +30,13 @@
 
             <!-- Add Phone tab with Web Phone settings to notebook -->
             <xpath expr="//page[@name='organization']" position="before">
-                <page name="phone" string="Phone">
+                <page name="vonage_phone" string="Vonage">
                     <group>
                         <group string="Web Phone">
-                            <field name="client_enabled" string="Enabled"/>
-                            <field name="client_ring_timeout" string="Ring Timeout"
-                                   invisible="client_enabled == False"/>
+                            <field name="vonage_exten"/>
+                            <field name="vonage_outgoing_callerid"/>
+                            <field name="vonage_client_enabled" string="Enabled"/>
+                            <field name="vonage_client_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('vonage_client_enabled', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

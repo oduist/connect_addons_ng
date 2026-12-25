@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, time
 import pytz
 from markupsafe import Markup, escape
 
-from odoo import _, api, fields, models, release
+from odoo import _ as translate
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -78,7 +79,7 @@ class Schedule(models.Model):
         self.ensure_one()
         tz = self._get_tz()
         start_dt = tz.localize(datetime.combine(date_start, time.min))
-        stop_dt = start_dt + timedelta(days=days)
+        stop_dt = tz.localize(datetime.combine(date_start + timedelta(days=days), time.min))
         calendar = self.calendar_id
         attendances = calendar._attendance_intervals_batch(
             start_dt, stop_dt)[False]
@@ -111,7 +112,7 @@ class Schedule(models.Model):
         for offset in range(days):
             day = date_start + timedelta(days=offset)
             day_start = tz.localize(datetime.combine(day, time.min))
-            day_stop = day_start + timedelta(days=1)
+            day_stop = float_to_local_datetime(day, 24.0, tz)
             day_att = [(s, e) for s, e, _r in attendances
                        if s < day_stop and e > day_start]
             day_leaves = [(max(s, day_start), min(e, day_stop), r)
@@ -242,7 +243,7 @@ class Schedule(models.Model):
                         '{:%H:%M} – {:%H:%M}'.format(s, e)
                         for s, e in day['windows'])
                 else:
-                    hours = _('Closed')
+                    hours = translate('Closed')
                 label = ' ({})'.format(escape(day['label'])) if day['label'] else ''
                 rows.append(
                     '<tr><td class="pe-3">{:%A, %d.%m.%Y}</td>'
@@ -278,13 +279,13 @@ class Schedule(models.Model):
             for day in rec.get_day_data(today, horizon):
                 day_start = tz.localize(
                     datetime.combine(day['date'], time.min))
-                day_stop = day_start + timedelta(days=1)
+                day_stop = float_to_local_datetime(day['date'], 24.0, tz)
                 for start, stop in day['windows']:
                     vals_list.append({
                         'schedule_id': rec.id,
                         'slot_type': 'available',
                         'name': '{}: {}'.format(
-                            rec.name, _('Available')),
+                            rec.name, translate('Available')),
                         'start': utc(start), 'stop': utc(stop),
                     })
                 for start, stop in day['attendances']:
@@ -292,7 +293,7 @@ class Schedule(models.Model):
                         'schedule_id': rec.id,
                         'slot_type': 'schedule',
                         'name': '{}: {}'.format(
-                            rec.name, _('Working Schedule')),
+                            rec.name, translate('Working Schedule')),
                         'start': utc(start), 'stop': utc(stop),
                     })
                 for start, stop, leave in day['leaves']:
@@ -302,7 +303,7 @@ class Schedule(models.Model):
                         'slot_type': 'holiday',
                         'name': '{}: {}'.format(
                             rec.name,
-                            leave.name or _('Public Holiday')),
+                            leave.name or translate('Public Holiday')),
                         'start': utc(start),
                         # All-day events ending exactly at next midnight
                         # would render on the next day too.
@@ -322,7 +323,7 @@ class Schedule(models.Model):
                         'schedule_id': rec.id,
                         'slot_type': 'closed',
                         'name': '{}: {}'.format(
-                            rec.name, _('Closed')),
+                            rec.name, translate('Closed')),
                         'start': utc(day_start),
                         'stop': utc(day_stop - timedelta(seconds=1)),
                         'allday': True,
@@ -352,9 +353,9 @@ class Schedule(models.Model):
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': _('Availability'),
+            'name': translate('Availability'),
             'res_model': 'connect.schedule.slot',
-            'view_mode': 'calendar,list' if release.version_info[0] >= 18 else 'calendar,tree',
+            'view_mode': 'calendar,tree',
             'domain': [('schedule_id', '=', self.id)],
             'context': {
                 'search_default_filter_available': 1,
@@ -377,10 +378,12 @@ class ScheduleSpecialDay(models.Model):
         'connect_schedule_special_day_rel', 'special_day_id', 'schedule_id',
         string='Working Schedules')
 
-    @api.depends('name', 'date')
-    def _compute_display_name(self):
+    def name_get(self):
+        names = []
         for rec in self:
-            rec.display_name = '{} ({})'.format(rec.name, rec.date or '')
+            label = '{} ({})'.format(rec.name, rec.date or '')
+            names.append((rec.id, label))
+        return names
 
     @api.constrains('work_from', 'work_to')
     def _check_times(self):

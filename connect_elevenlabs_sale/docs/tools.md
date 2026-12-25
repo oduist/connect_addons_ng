@@ -1,0 +1,51 @@
+# Sales tools and setup
+
+1. Open **Connect → ElevenLabs → Tools** and choose **Publish tool** for
+   each sales tool you intend to use. Check the HTTPS callback URL first.
+2. Add the published tools to the agent. Select **Review changes**, complete
+   the required tests and choose **Publish**. Review the agent's delivery
+   settings so that Odoo supplies the call context at initiation.
+3. On a test call, select a product variant and create a draft quotation.
+   Check its customer, company, quantity and price in **Sales → Quotations**.
+4. After upgrading, changing the public address or rotating the agent token,
+   publish the affected tools again. Review agent changes separately.
+
+## Caller verification
+
+The server accepts JSON POST requests under `/connect_elevenlabs_sale/` with
+the `x-elevenlabs-agent-token` header. Keep the token out of prompts and URLs.
+
+Order tools require `call_id` and `channel_sid` from the dynamic variables
+`sip_connect_call_ref` and `sip_connect_channel_sid`. Odoo checks the agent,
+the active call and its company. If supplied, `partner_id` must match the
+call's contact. The context ends on hangup, post-call processing or after
+24 hours. An anonymous caller has no order access. A catalog lookup without
+a call uses the public site's company.
+
+## Tool reference
+
+| Tool | Route suffix | Inputs and result |
+|---|---|---|
+| `get_products` | `get_products` | Omit `category_id` or send 0 for all published saleable variants. A positive public category ID includes its subcategories. |
+| `create_sale_order` | `create_order` | Supply a variant `product_id` and a positive `product_quantity` (default 1). The response contains the new draft's `order_name`. |
+| `get_sale_order_info` | `get_order` | Supply the exact `order_name` to see items, quantities, delivery date, weight when available, salesperson and published extension. |
+| `get_sale_orders` | `get_orders` | Returns references for the verified customer in the agent's company. |
+
+The catalog includes variant and template IDs, variant name, public
+categories, sales description and list price. The stock figure uses the
+variant's free quantity when Inventory supplies it. A null value means
+availability is unknown. A catalog lookup reserves no stock. Odoo calculates
+the quotation price from the customer's pricelist, currency and quantity.
+
+If a creation request times out, check existing quotations before repeating
+it. Each successful creation prepares a new quotation.
+
+## Prepare a Reception listing
+
+Connect administrators can open an active saleable product and choose
+**Actions → Prepare ElevenLabs Reception listing**. Select a specific
+variant if the template has several. Review the name, customer description
+and price. Internal notes, cost and Odoo inventory are excluded. The initial
+draft keeps the item inactive. Services use quote mode. Use the Reception
+product readback to check location stock separately. Sending a price
+requires matching company and Reception currencies.

@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import ast
 import logging
 from datetime import timedelta
 
 from markupsafe import Markup
 
-from odoo import models, fields, api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo import models, fields, api, SUPERUSER_ID, release
+from odoo.exceptions import AccessError, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -29,21 +30,37 @@ class ConnectMessage(models.Model):
     bird_number = fields.Many2one(
         'connect.bird.number', ondelete='set null', readonly=True)
 
-    @api.depends('status', 'sender_user')
+    bird_template_sid = fields.Char(copy=False, readonly=True)
+    bird_template_params = compat.Json(
+        copy=False, readonly=True, groups='connect.group_admin')
+    bird_status_only = fields.Boolean(
+        copy=False, readonly=True, index=True, groups='connect.group_admin')
+    bird_last_poll = fields.Datetime(copy=False, readonly=True)
+
+    @api.depends('status', 'sender_user', 'bird_message_id')
     def _compute_direction(self):
-        """Override: also check Bird sender numbers for direction."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
+        """A receipt can identify an outbound message even for a shared sender."""
+        bird = self.filtered('bird_message_id')
+        for rec in bird:
+            rec.direction = 'incoming' if rec.status == 'received' else 'outgoing'
+        if self - bird:
+            super(ConnectMessage, self - bird)._compute_direction()
+
+    @api.model
+    def _check_bird_send(self, res_model, res_id):
+        if not self.env.su and not self.env.user.has_group('connect.group_user'):
+            raise AccessError('Only Connect users can send Bird messages.')
+        if res_model and res_id:
+            target = self.env[res_model].browse(res_id).exists()
+            if not target:
+                raise ValidationError('The target record no longer exists.')
+            target.ensure_one()
+            operation = getattr(target, '_mail_post_access', 'write')
+            if release.version_info[0] >= 18:
+                compat.check_access(target, operation)
             else:
-                our_numbers = set(
-                    self.env['connect.bird.number'].search([]).mapped('number'))
-                if rec.from_number in our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    super(ConnectMessage, rec)._compute_direction()
+                target.check_access_rights(operation)
+                target.check_access_rule(operation)
 
     @api.model
     def _map_bird_message_status(self, status):
@@ -64,9 +81,10 @@ class ConnectMessage(models.Model):
         configured number is optional for sending.
         """
         Number = self.env['connect.bird.number']
+        # An empty recordset explicitly selects the workspace sender on retry.
+        if isinstance(outgoing_callerid, models.BaseModel):
+            return outgoing_callerid or None
         if outgoing_callerid:
-            if isinstance(outgoing_callerid, models.BaseModel):
-                return outgoing_callerid
             number = Number.search([
                 '|', ('number', '=', outgoing_callerid),
                 ('sid', '=', outgoing_callerid),
@@ -102,6 +120,7 @@ class ConnectMessage(models.Model):
         error is surfaced to the user as is; templates go through
         send_bird_template().
         """
+        self._check_bird_send(res_model, res_id)
         settings = self.env['connect.settings']
         number = self._get_bird_sender_number(outgoing_callerid)
         payload = {
@@ -112,7 +131,7 @@ class ConnectMessage(models.Model):
         }
         if number:
             payload['from'] = number.number
-        res = settings.bird_request('POST', '/sms/messages', payload)
+        res = settings._bird_request('POST', '/sms/messages', payload)
         if not res:
             raise ValidationError(
                 'Bird could not send the message, check the Odoo log.')
@@ -132,18 +151,23 @@ class ConnectMessage(models.Model):
         ``params`` a {key: value} dict for the template variables
         (positional '1', '2', ... keys for WhatsApp).
         """
+        self._check_bird_send(res_model, res_id)
         if not isinstance(template, models.BaseModel):
             template = self.env['connect.bird.message_template'].browse(template)
         template.ensure_one()
         settings = self.env['connect.settings']
         number = self._get_bird_sender_number(outgoing_callerid)
-        params = params or {}
+        params = {str(key): str(value) for key, value in (params or {}).items()}
         if template.product == 'whatsapp':
-            # Meta-style components: positional parameters ordered by key.
+            if number and not number.has_capability('whatsapp'):
+                if outgoing_callerid:
+                    raise ValidationError('Choose a WhatsApp-capable Bird number.')
+                number = None
+            if set(params) != {str(i + 1) for i in range(len(params))}:
+                raise ValidationError('WhatsApp variable positions must start at 1 without gaps.')
             parameters = [
-                {'type': 'text', 'text': str(value)}
-                for _key, value in sorted(
-                    params.items(), key=lambda kv: str(kv[0]))
+                {'type': 'text', 'text': params[str(i + 1)]}
+                for i in range(len(params))
             ]
             payload = {
                 'to': recipient,
@@ -155,13 +179,16 @@ class ConnectMessage(models.Model):
                     }] if parameters else [],
                 },
             }
+            if template.locale:
+                payload['template']['language'] = template.locale
+            if number:
+                payload['from'] = number.number
             path = '/whatsapp/messages'
         else:
             template_ref = ({'id': template.sid}
                             if (template.sid or '').startswith('smt_')
                             else {'name': template.name})
-            template_ref['parameters'] = {
-                str(key): str(value) for key, value in params.items()}
+            template_ref['parameters'] = params
             payload = {
                 'to': recipient,
                 'template': template_ref,
@@ -169,7 +196,7 @@ class ConnectMessage(models.Model):
             if number:
                 payload['from'] = number.number
             path = '/sms/messages'
-        res = settings.bird_request('POST', path, payload)
+        res = settings._bird_request('POST', path, payload)
         if not res:
             raise ValidationError(
                 'Bird could not send the template, check the Odoo log.')
@@ -177,19 +204,27 @@ class ConnectMessage(models.Model):
                 or 'Template: {}'.format(template.name))
         return self._register_bird_outgoing_message(
             res, number, template.product, recipient, body,
-            res_id, res_model)
+            res_id, res_model, template.sid, params)
 
     def _register_bird_outgoing_message(self, res, number, product,
                                         recipient, body, res_id=None,
-                                        res_model=None):
+                                        res_model=None, template_sid=None,
+                                        template_params=None):
         """Create the ledger record and post to the target chatter."""
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         from_number = (res.get('from')
                        or (res.get('business') or {}).get('phone_number')
                        or (number.number if number else ''))
-        message = self.env['connect.message'].sudo().create({
+        if product == 'whatsapp' and from_number and (
+                not number or number.number != from_number):
+            number = self.env['connect.bird.number'].search(
+                [('number', '=', from_number)], limit=1)
+        vals = {
             'bird_message_id': res.get('id'),
+            'bird_template_sid': template_sid,
+            'bird_template_params': template_params,
+            'bird_status_only': False,
             'bird_number': number.id if number else False,
             'message_type': 'WhatsApp' if product == 'whatsapp' else 'sms',
             'from_number': from_number,
@@ -200,11 +235,25 @@ class ConnectMessage(models.Model):
             'res_id': res_id,
             'res_model': res_model,
             'status': self._normalize_bird_status(res.get('status')),
-        })
+        }
+        ledger = self.env['connect.message'].sudo()
+        message = ledger.search([
+            ('bird_message_id', '=', res.get('id')),
+            ('bird_status_only', '=', True),
+        ], limit=1) if res.get('id') else ledger
+        if message:
+            # A receipt visible before registration takes precedence over acceptance.
+            vals['status'] = message.status
+        if vals['status'] in ('delivered', 'read'):
+            vals['bird_template_params'] = False
+        if message:
+            message.write(vals)
+        else:
+            message = ledger.create(vals)
         # Add message to chatter
         if res_model and res_id:
             mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].with_user(SUPERUSER_ID).browse(res_id)
+            obj = self.env[res_model].browse(res_id)
             if hasattr(obj, 'message_post'):
                 link = Markup(
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
@@ -219,7 +268,6 @@ class ConnectMessage(models.Model):
                 chatter = obj.with_context(
                     mail_create_nosubscribe=True).message_post(**kwargs)
                 mail_notification_values = [{
-                    'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,
                     'sms_number': from_number,
@@ -268,7 +316,7 @@ class ConnectMessage(models.Model):
                 media_url, media_content_type, error)
 
     @api.model
-    def receive_bird(self, data, event_type):
+    def _receive_bird(self, data, event_type):
         """Create a ledger record from an inbound Bird message event."""
         try:
             (bird_message_id, from_number, to_number, text,
@@ -281,7 +329,7 @@ class ConnectMessage(models.Model):
             if self.sudo().search(
                     [('bird_message_id', '=', bird_message_id)], limit=1):
                 return True
-            logger.info('Received Bird %s event data:\n%s', event_type, data)
+            logger.info('Received Bird %s event for %s.', event_type, bird_message_id)
             if not from_number:
                 logger.warning('Bird inbound message without sender, ignored.')
                 return True
@@ -310,10 +358,13 @@ class ConnectMessage(models.Model):
             # Thread into the latest conversation with this correspondent.
             last_message = self.env['connect.message'].sudo().search(
                 [
+                    ('bird_message_id', '!=', False),
+                    ('message_type', '=', values['message_type']),
+                    ('direction', '=', 'outgoing'),
                     ('from_number', '=', to_number),
                     ('to_number', '=', from_number),
                 ],
-                order='create_date desc', limit=1)
+                order='create_date desc, id desc', limit=1)
             target_msg = False
             valid_target = False
             if last_message and last_message.res_model and last_message.res_id:
@@ -358,10 +409,11 @@ class ConnectMessage(models.Model):
                             mail_create_nosubscribe=True
                         ).sudo().create_record_from_message(
                             message, default_values=defaults)
-                        target_msg.write({
-                            'res_model': dest_model,
-                            'res_id': new_rec.id,
-                        })
+                        target_values = {'res_model': dest_model, 'res_id': new_rec.id}
+                        if dest_model == 'res.partner':
+                            partner = new_rec
+                            target_values['partner'] = partner.id
+                        target_msg.write(target_values)
                     except Exception as e:
                         logger.warning(
                             'create_record_from_message failed for %s: %s',
@@ -405,7 +457,7 @@ class ConnectMessage(models.Model):
         return True
 
     @api.model
-    def update_bird_status(self, data, event_type):
+    def _update_bird_status(self, data, event_type):
         """Apply a message lifecycle event (sms.sent, sms.delivered,
         sms.failed, ...): the status is carried by the event name itself.
         Unknown message ids are upserted (sent outside Odoo, or the
@@ -426,6 +478,7 @@ class ConnectMessage(models.Model):
                     [('number', '=', from_number)], limit=1)
                 message = self.env['connect.message'].sudo().create({
                     'bird_message_id': bird_message_id,
+                    'bird_status_only': True,
                     'bird_number': number.id,
                     'from_number': from_number or '',
                     'to_number': to_number or '',
@@ -436,7 +489,12 @@ class ConnectMessage(models.Model):
                         else 'sms'),
                 })
             else:
-                message.write({'status': status})
+                if message.status in ('delivered', 'read', 'failed') and status == 'sent':
+                    return True
+                vals = {'status': status}
+                if status in ('delivered', 'read'):
+                    vals['bird_template_params'] = False
+                message.write(vals)
             if raw_status in BIRD_FAILED_STATUSES:
                 message.write({
                     'has_error': True,
@@ -462,6 +520,8 @@ class ConnectMessage(models.Model):
         vals = {}
         if status and status != message.status:
             vals['status'] = status
+            if status in ('delivered', 'read'):
+                vals['bird_template_params'] = False
         error = res.get('last_error') or {}
         if error and (raw_status in BIRD_FAILED_STATUSES
                       or status == 'failed'):
@@ -476,6 +536,31 @@ class ConnectMessage(models.Model):
         return bool(vals)
 
     @api.model
+    def _merge_bird_receipts(self, limit):
+        # Concurrent webhook and send transactions may not see each other's
+        # inserts. Only fold unlinked receipt placeholders into a real send.
+        self.flush(['bird_message_id', 'bird_status_only', 'sender_user', 'res_id'])
+        self.env.cr.execute('''
+            SELECT receipt.id, sent.id
+              FROM connect_message receipt
+              JOIN connect_message sent USING (bird_message_id)
+             WHERE receipt.bird_status_only AND receipt.sender_user IS NULL
+               AND COALESCE(receipt.res_id, 0) = 0 AND sent.sender_user IS NOT NULL
+             ORDER BY receipt.id LIMIT %s
+        ''', (limit,))
+        for receipt_id, sent_id in self.env.cr.fetchall():
+            receipt = self.sudo().browse(receipt_id).exists()
+            if not receipt:
+                continue
+            sent = self.sudo().browse(sent_id)
+            if sent.status in ('queued', 'sent', 'scheduled'):
+                self._apply_bird_message_object(sent, {
+                    'status': receipt.status,
+                    'last_error': {'code': receipt.error_code, 'message': receipt.error_message},
+                })
+            receipt.unlink()
+
+    @api.model
     def _cron_poll_bird_status(self, limit=50):
         """Poll delivery statuses of recent outgoing Bird messages.
 
@@ -484,19 +569,23 @@ class ConnectMessage(models.Model):
         against a live dashboard-registered endpoint), so message
         lifecycle updates are pulled until push events become available.
         """
-        messages = self.sudo().search([
+        self._merge_bird_receipts(limit)
+        messages = compat.oldest_unchecked(self.sudo(), [
             ('bird_message_id', '!=', False),
             ('status', 'in', ('sent', 'queued', 'scheduled')),
             ('direction', '=', 'outgoing'),
             ('create_date', '>', fields.Datetime.now() - timedelta(days=1)),
-        ], limit=limit)
+        ], 'bird_last_poll', 'id', limit)
         settings = self.env['connect.settings']
+        if not settings.sudo().get_param('bird_access_key'):
+            return True
         for message in messages:
             if message.bird_message_id.startswith('wam_'):
                 path = '/whatsapp/messages/{}'.format(message.bird_message_id)
             else:
                 path = '/sms/messages/{}'.format(message.bird_message_id)
-            res = settings.bird_request('GET', path, raise_exc=False)
+            res = settings._bird_request('GET', path, raise_exc=False)
+            message.bird_last_poll = fields.Datetime.now()
             if not res:
                 continue
             try:
@@ -507,20 +596,23 @@ class ConnectMessage(models.Model):
         return True
 
     def action_retry(self):
-        for rec in self:
-            if rec.status != 'failed':
-                continue
-            try:
-                self.env['connect.message'].send(
-                    recipient=rec.to_number,
-                    body=rec.body or '',
-                    res_id=rec.res_id or None,
-                    res_model=rec.res_model or None,
-                    outgoing_callerid=rec.from_number or None,
-                )
-            except ValidationError:
-                raise
-            except Exception as e:
-                logger.exception(
-                    'Retry send failed for message %s: %s', rec.id, e)
-        return True
+        bird = self.filtered('bird_message_id')
+        for rec in bird.filtered(lambda msg: msg.status == 'failed'):
+            kwargs = {
+                'res_id': rec.res_id or None,
+                'res_model': rec.res_model or None,
+                'outgoing_callerid': rec.bird_number,
+            }
+            if rec.bird_template_sid:
+                template = self.env['connect.bird.message_template'].search(
+                    [('sid', '=', rec.bird_template_sid)], limit=1)
+                if not template:
+                    raise ValidationError('This Bird template is no longer available.')
+                self.send_bird_template(
+                    rec.to_number, template, params=rec.sudo().bird_template_params,
+                    **kwargs)
+            elif rec.message_type == 'WhatsApp':
+                raise ValidationError('Select a WhatsApp template to resend this message.')
+            else:
+                self.send_bird(rec.to_number, rec.body or '', **kwargs)
+        return super(ConnectMessage, self - bird).action_retry() if self - bird else True

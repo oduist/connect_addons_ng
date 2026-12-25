@@ -1,4 +1,8 @@
-from odoo.addons.connect.models.compat import invalidate_records
+from odoo.addons.connect import compat
+from datetime import datetime
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -22,6 +26,32 @@ class TestCall(ConnectTestCommon):
         self.assertTrue(self.call.id)
         self.assertEqual(self.call.caller, '+15551111111')
         self.assertEqual(self.call.called, '+15552222222')
+        self.assertEqual(self.call.started_at, self.call.create_date)
+
+    def test_event_time_is_first_leg_only(self):
+        first = datetime(2025, 1, 25, 23, 59, 57)
+        later = datetime(2025, 1, 26, 0, 0, 1)
+        channel = self._create_channel('delayed-first')
+        child = self._create_channel('delayed-second', parent_channel=channel.id)
+        calls = self.env['connect.call']
+        calls.process_call_event(channel, started_at=first)
+        calls.process_call_event(child, started_at=later)
+        calls.process_call_event(channel, started_at=later)
+        self.assertEqual(channel.call, child.call)
+        self.assertEqual(channel.call.started_at, first)
+        self.assertNotEqual(channel.call.create_date, first)
+        self.assertIn('2025-01-26 00:59:57', channel.call.with_context(tz='Europe/Warsaw').name)
+        with self.assertRaises(AccessError):
+            channel.call.with_user(self.basic_user).write({'started_at': later})
+
+    def test_delayed_call_order_preserves_audit_time(self):
+        recent = self._create_call(started_at='2025-01-26 00:00:01')
+        late = self._create_call(started_at='2025-01-25 23:59:57')
+        result = recent.get_widget_calls([('id', 'in', (recent | late).ids)])
+        self.assertEqual([r['id'] for r in result], [recent.id, late.id])
+        self.assertIn('create_date', result[0])
+        self.assertIn('started_at', result[0])
+        self.assertNotEqual(result[0]['create_date'], result[0]['started_at'])
 
     def test_duration_human(self):
         """Test duration_human computes HH:MM from seconds."""
@@ -49,7 +79,7 @@ class TestCall(ConnectTestCommon):
     def test_ref_with_partner(self):
         """Test ref points to partner when set."""
         self.call.partner = self.partner
-        invalidate_records(self.call)
+        compat.invalidate_recordset(self.call)
         ref = self.call.ref
         self.assertTrue(ref)
         self.assertEqual(ref._name, 'res.partner')
@@ -62,7 +92,7 @@ class TestCall(ConnectTestCommon):
     def test_voicemail_icon_with_url(self):
         """Test voicemail icon shows when URL exists."""
         self.call.voicemail_url = 'https://example.com/vm.mp3'
-        invalidate_records(self.call)
+        compat.invalidate_recordset(self.call)
         self.assertIn('fa-envelope-o', self.call.voicemail_icon)
 
     def test_voicemail_widget_uses_internal_attachment_url_directly(self):
@@ -71,7 +101,7 @@ class TestCall(ConnectTestCommon):
         self.call.voicemail_url = (
             '/web/content?model=connect.recording&id=1'
             '&field=recording_attachment')
-        invalidate_records(self.call)
+        compat.invalidate_recordset(self.call)
         self.assertIn('/web/content?model=connect.recording', self.call.voicemail_widget)
         self.assertNotIn('/connect/voicemail/', self.call.voicemail_widget)
 
@@ -148,6 +178,23 @@ class TestCall(ConnectTestCommon):
             self.env['connect.call'].process_call_event(child)
         self.assertEqual(child.call.id, parent.call.id)
 
+    def test_incomplete_root_keeps_ledger_without_business_side_effects(self):
+        root = self._create_channel('incomplete-root', status='completed', duration=7)
+        child = self._create_channel('incomplete-child', status='busy', parent_channel=root.id)
+        calls = self.env['connect.call']
+        with self.mock_connect_reload_view(), \
+                patch.object(type(root), '_ready_for_registration', autospec=True,
+                             side_effect=lambda leg: leg != root), \
+                patch.object(type(calls), '_match_call_records') as match, \
+                patch.object(type(calls), 'register_call') as register:
+            calls.process_call_event(root)
+            calls.process_call_event(child)
+            self.assertTrue(root.call)
+            self.assertEqual(root.call, child.call)
+            self.assertEqual(root.call.duration, 7)
+            match.assert_not_called()
+            register.assert_not_called()
+
     def test_process_call_event_error_data(self):
         """Test error data is stored on the call."""
         channel = self._create_channel('err1', technical_direction='inbound', status='failed')
@@ -162,6 +209,16 @@ class TestCall(ConnectTestCommon):
         result = self.call.create_partner_button()
         self.assertEqual(result['type'], 'ir.actions.act_window')
         self.assertEqual(result['res_model'], 'res.partner')
+
+    def test_partner_action_uses_only_the_contact_number(self):
+        for direction, number in [('incoming', self.call.caller), ('outgoing', self.call.called)]:
+            self.call.direction = direction
+            self.assertEqual(self.call._get_contact_number(), number)
+            self.assertEqual(self.call.create_partner_button()['context']['default_phone'], number)
+        with patch.object(type(self.call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            self.assertNotIn('default_phone', self.call.create_partner_button()['context'])
+            lookup.assert_not_called()
 
     def test_transfer_button_action(self):
         """Test transfer_button returns an action window."""
@@ -182,3 +239,73 @@ class TestCall(ConnectTestCommon):
         self.assertFalse(self.call.recording)
         self.assertEqual(self.call.transcript, '')
         self.assertEqual(self.call.recording_widget, '')
+
+    def test_answered_leg_wins_over_canceled_sibling(self):
+        agent = self._create_connect_user('answered', self.admin_user)
+        parent = self._create_channel('ring-parent', status='completed')
+        child = self._create_channel('answered', status='completed',
+                                     parent_channel=parent.id, called_pbx_user=agent.id)
+        canceled = self._create_channel('canceled', status='canceled', parent_channel=parent.id)
+        with self.mock_connect_reload_view():
+            for leg in (parent, child, canceled):
+                self.env['connect.call'].process_call_event(leg)
+        self.assertEqual(parent.call.status, 'completed')
+        self.assertEqual(parent.call.answered_user, self.admin_user)
+
+    def test_live_device_wins_over_a_failed_sibling(self):
+        parent = self._create_channel('parallel-parent', status='in-progress')
+        phone = self._create_channel('parallel-phone', status='ringing', parent_channel=parent.id)
+        sibling = self._create_channel('parallel-sibling', status='busy', parent_channel=parent.id)
+        with self.mock_connect_reload_view():
+            for leg in (parent, phone, sibling):
+                self.env['connect.call'].process_call_event(leg)
+            self.assertEqual(parent.call.status, 'ringing')
+            phone.status = 'in-progress'
+            self.env['connect.call'].process_call_event(phone)
+            self.env['connect.call'].process_call_event(sibling)
+            self.assertEqual(parent.call.status, 'in-progress')
+            phone.status = 'completed'
+            self.env['connect.call'].process_call_event(phone)
+            self.assertEqual(parent.call.status, 'completed')
+
+    def test_parent_duration_and_late_child_after_disconnect(self):
+        phone = self._create_channel('early-child', status='in-progress', duration=1)
+        parent = self._create_channel('later-parent', status='completed', duration=32)
+        phone.parent_channel = parent
+        with self.mock_connect_reload_view():
+            calls = self.env['connect.call']
+            calls.process_call_event(parent)
+            for status in ('ringing', 'in-progress', 'completed'):
+                phone.status = status
+                calls.process_call_event(phone)
+                self.assertEqual(parent.call.status, 'completed')
+                self.assertEqual(parent.call.duration, 32)
+        self.assertEqual(phone.call, parent.call)
+
+    def test_widget_identifies_current_recipient(self):
+        self.call.called_users = self.admin_user | self.basic_user
+        result = self.call.with_user(self.basic_user).sudo().get_widget_calls(
+            [('id', '=', self.call.id)])
+        self.assertEqual(result[0]['called_users'][0], self.basic_user.id)
+        self.assertTrue(result[0]['has_contact_number'])
+
+    def test_analysis_uses_one_duration_per_call(self):
+        second = self._create_call(duration=20)
+        calls = self.call | second
+        self.env['connect.channel'].create([
+            {'call': second.id, 'sid': sid} for sid in ('parent-report', 'child-report')])
+        def totals():
+            return compat.read_group(calls, [('id', 'in', calls.ids)], [], [
+                '__count', 'duration:sum', 'average_seconds:avg'])
+        self.assertEqual(totals(), [(2, 145, 72.5)])
+        second.duration = 25
+        self.assertEqual(totals(), [(2, 150, 75.0)])
+
+    def test_analysis_recording_filter_and_contact_country(self):
+        self.partner.country_id = self.env.ref('base.pl')
+        self.call.partner = self.partner
+        self.assertEqual(self.call.contact_country, self.partner.country_id)
+        domain = [('id', '=', self.call.id), ('recording_ids', '!=', False)]
+        self.assertFalse(self.call.search(domain))
+        self.env['connect.recording'].create({'call': self.call.id})
+        self.assertEqual(self.call.search(domain), self.call)

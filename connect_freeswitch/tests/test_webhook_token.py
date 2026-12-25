@@ -6,6 +6,7 @@ HTTP endpoints (ADR-025): /freeswitch/xml, /freeswitch/webhook/cdr,
 
 Parking webhook auth is covered in test_parking.py.
 """
+from odoo.addons.connect import compat
 import base64
 from unittest.mock import patch
 
@@ -61,6 +62,21 @@ class WebhookTokenHttpCase(HttpCase):
         self.assertEqual(resp.status_code, 200)
         # Unknown section -> the controller answers with the not-found XML.
         self.assertIn('not found', resp.text)
+
+    def test_xml_debug_excludes_channel_variables_and_rendered_dialplan(self):
+        module = 'odoo.addons.connect_freeswitch.controllers.freeswitch_xml'
+        with patch(module + '.debug') as debug, patch(
+            module + '.FreeSwitchXMLController._route_internal',
+            return_value='<extension name="private-agent-url"/>',
+        ):
+            resp = self.url_open(
+                '/freeswitch/xml', data={
+                    'section': 'dialplan', 'Hunt-Destination-Number': '900',
+                    'variable_agent_token': 'private-channel-variable',
+                }, headers=self._basic(self._token()))
+        self.assertIn('private-agent-url', resp.text)
+        self.assertNotIn('private-agent-url', str(debug.call_args_list))
+        self.assertNotIn('private-channel-variable', str(debug.call_args_list))
 
     def test_xml_accepts_bearer_auth(self):
         resp = self.url_open(
@@ -148,7 +164,7 @@ class WebhookTokenHttpCase(HttpCase):
             ('source', '=', 'freeswitch_voicemail'),
         ], limit=1)
         self.assertTrue(recording)
-        call.invalidate_recordset()
+        compat.invalidate_recordset(call)
         self.assertEqual(call.voicemail_url, recording.get_attachment_media_url())
 
 
@@ -158,7 +174,7 @@ class RecordingUrlCase(TransactionCase):
     def test_recording_webhook_url_embeds_token(self):
         settings = self.env['connect.settings']
         token = settings.sudo().get_param('freeswitch_webhook_token')
-        url = settings.get_recording_webhook_url()
+        url = settings._get_recording_webhook_url()
         self.assertTrue(url.endswith('/freeswitch/webhook/recording/%s'
                                      % token))
 
@@ -166,12 +182,12 @@ class RecordingUrlCase(TransactionCase):
         self.env['connect.settings'].sudo().set_param(
             'freeswitch_webhook_token', False)
         self.assertEqual(
-            self.env['connect.settings'].get_recording_webhook_url(), '')
+            self.env['connect.settings']._get_recording_webhook_url(), '')
 
     def test_voicemail_webhook_url_embeds_token(self):
         settings = self.env['connect.settings']
         token = settings.sudo().get_param('freeswitch_webhook_token')
-        url = settings.get_voicemail_webhook_url()
+        url = settings._get_voicemail_webhook_url()
         self.assertTrue(url.endswith('/freeswitch/webhook/voicemail/%s'
                                      % token))
 
@@ -179,7 +195,7 @@ class RecordingUrlCase(TransactionCase):
         self.env['connect.settings'].sudo().set_param(
             'freeswitch_webhook_token', False)
         self.assertEqual(
-            self.env['connect.settings'].get_voicemail_webhook_url(), '')
+            self.env['connect.settings']._get_voicemail_webhook_url(), '')
 
     def test_orphan_voicemail_upload_is_linked_by_cdr(self):
         recording = self.env['connect.recording'].with_context(
@@ -203,7 +219,7 @@ class RecordingUrlCase(TransactionCase):
                 'duration': 7,
             })
 
-        recording.invalidate_recordset()
+        compat.invalidate_recordset(recording)
         self.assertTrue(recording.call)
         self.assertEqual(
             recording.call.voicemail_url,

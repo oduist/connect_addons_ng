@@ -1,14 +1,22 @@
 /** @odoo-module **/
 "use strict"
-import {loadJS} from "@web/core/assets"
+import {ConnectBrand} from "@connect/components/brand/brand"
+import {_t} from "@web/core/l10n/translation"
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 import {useService} from "@web/core/utils/hooks"
-import {Calls} from "@connect/components/calls/calls"
+import {Recents} from "@connect_asterisk/components/recents/recents"
 import {Favorites} from "@connect_asterisk/components/favorites/favorites"
 import {Contacts} from "@connect_asterisk/components/contacts/contacts"
-import {browser, dialTone, setFocus, maskNumber} from "@connect_asterisk/js/utils"
-import {Component, useState, useRef, onWillStart, onMounted, markup} from "@odoo/owl"
-import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
+import {contactInitial, contactTone, browser, dialTone, setFocus, maskNumber} from "@connect_asterisk/js/utils"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onWillStart } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { markup } = owl;
+import {debounce as useDebounced} from "@web/core/utils/timing"
+import {user} from "@connect/utils/client"
 
 const uid = user.userId
 
@@ -17,7 +25,7 @@ export class Phone extends Component {
     static props = {
         bus: Object,
     }
-    static components = {Calls, Favorites, Contacts}
+    static components = {Recents, Favorites, Contacts, ConnectBrand}
 
     constructor() {
         super(...arguments)
@@ -44,9 +52,12 @@ export class Phone extends Component {
             accepted: 'accepted',
             ended: 'ended'
         }
-        this.title = 'Phone'
+        this.initial = contactInitial
+        this.tone = contactTone
+        this.title = _t('Phone')
         this.state = useState({
             isActive: true,
+            registered: false,
             isDisplay: false,
             isDisplayLastState: false,
             isMicrophoneMute: false,
@@ -97,7 +108,6 @@ export class Phone extends Component {
             phone_realm: '',
             sip_auth_user: ''
         }
-        this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
         this.session = null
         this.userAgent = null
@@ -130,8 +140,10 @@ export class Phone extends Component {
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService("notification")
-        this.debounceEnterPhoneNumber = useDebounced(async (ev) => {
-            this._onEnterPhoneNumber(ev)
+        this.searchContacts = useDebounced((searchQuery) => {
+            if (this.state.inCall || this.state.phoneNumber !== searchQuery) return
+            this.bus.trigger('busContactSetState', {isContact: true})
+            this.bus.trigger('busContactSearchQuery', {searchQuery})
         }, 400)
 
         this.notify = (message, {title = 'Phone', sticky = null, type = 'info'}) => {
@@ -219,8 +231,8 @@ export class Phone extends Component {
         })
 
         onMounted(() => {
-            for (let key in this.phone_configs) {
-                if (key !== 'sip_auth_user' && !this.phone_configs[key]) {
+            for (const key in this.phone_configs) {
+                if (!['sip_auth_user', 'phone_stun_server'].includes(key) && !this.phone_configs[key]) {
                     console.error(`Missing config: "${key}" for Phone!`)
                     this.state.isActive = false
                 }
@@ -229,6 +241,7 @@ export class Phone extends Component {
 
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest("button")) return
                 self.isDown = true
                 self.offset = [
                     phoneRoot.offsetLeft - e.clientX,
@@ -252,11 +265,8 @@ export class Phone extends Component {
                     const cx = document.documentElement.clientWidth
                     const cy = document.documentElement.clientHeight
 
-                    let left = px < 10 ? 0 : px
-                    left = left + 310 > cx ? cx - 300 : left
-                    let top = py < 10 ? 0 : py
-                    top = top + 530 > cy ? cy - 520 : top
-
+                    const left = Math.max(0, Math.min(px, cx - phoneRoot.offsetWidth))
+                    const top = Math.max(0, Math.min(py, cy - phoneRoot.offsetHeight))
                     phoneRoot.style.left = left + "px"
                     phoneRoot.style.top = top + "px"
                 }
@@ -289,7 +299,7 @@ export class Phone extends Component {
                 } else if (event === 'bcAnswerCall') {
                     // console.log('bcAnswerCall', params)
                     if (self.session && params.id === self.id) {
-                        self.session.answer()
+                        self.session.answer({pcConfig: self.pcConfig})
                     }
                     localStartCall()
                     self.state.inIncoming = false
@@ -396,6 +406,65 @@ export class Phone extends Component {
         })
     }
 
+    get screen() {
+        const s = this.state
+        if (s.inIncoming) return 'incoming'
+        if (s.isForward) return 'forward'
+        if (s.inCall && s.isKeypad) return 'dtmf'
+        if (s.inCall) return 'incall'
+        if (s.isCalls) return 'recents'
+        if (s.isFavorites) return 'favorites'
+        if (s.isContactList) return 'contacts'
+        return 'keypad'
+    }
+
+    get showDialField() {
+        const screen = this.screen
+        return screen === 'keypad' || screen === 'contacts' || screen === 'dtmf'
+    }
+
+    get showDialActions() {
+        return this.screen === 'keypad' ||
+            (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
+    }
+
+    get showContacts() {
+        const screen = this.screen
+        return screen === 'contacts' || screen === 'forward'
+    }
+
+    get isCallScreen() {
+        return ['incoming', 'forward', 'dtmf', 'incall'].includes(this.screen)
+    }
+
+    get headerTitle() {
+        switch (this.screen) {
+            case 'incoming': return _t('Incoming')
+            case 'forward': return _t('Forward to')
+            case 'dtmf':
+            case 'incall': return _t('On a call')
+            default: return this.title
+        }
+    }
+
+    get headerSub() {
+        if (this.screen === 'incall' || this.screen === 'dtmf') {
+            return this.state.callDurationTime ? `· ${this.state.callDurationTime}` : ''
+        }
+        if (this.screen === 'incoming' || this.screen === 'forward') return ''
+        return this.state.registered ? this.phone_configs.sip_user : _t('Not registered')
+    }
+
+    get headerDotClass() {
+        if (this.screen === 'incoming') return 'o_csp_dot_ring'
+        if (this.isCallScreen) return 'o_csp_dot_on'
+        return this.state.registered ? 'o_csp_dot_on' : ''
+    }
+
+    get liveCallName() {
+        return this.state.callerId.partnerName || this.state.callerId.displayNumber || ''
+    }
+
     _busPhoneToggleDisplay() {
         this.state.isDisplayLastState = !this.state.isDisplay
         this.toggleDisplay()
@@ -433,7 +502,7 @@ export class Phone extends Component {
 
     async prepareCall(props) {
         if (!this.state.inCall) {
-            if (!this.sipRegistered) {
+            if (!this.state.registered) {
                 this.notify('Not registered to the SIP server!', {title: 'Phone', sticky: false})
                 return
             }
@@ -474,6 +543,11 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
+        const stun = (phone_stun_server || '').trim()
+        self.pcConfig = {iceServers: []}
+        if (stun) {
+            self.pcConfig.iceServers.push({urls: /^stuns?:/i.test(stun) ? stun : `stun:${stun}`})
+        }
         self.configuration = {
             sockets: [self.socket],
             ws_servers: phone_websocket,
@@ -483,7 +557,6 @@ export class Phone extends Component {
             password: sip_password,
             contact_uri: `sip:${sip_user}@${phone_sip_proxy}`,
             register: true,
-            stun_server: phone_stun_server,
             ...(this.phone_sip_auth_user_enabled && sip_auth_user ? { authorization_user: sip_auth_user } : {})
         }
 
@@ -501,12 +574,14 @@ export class Phone extends Component {
             JsSIP.debug.disable('JsSIP:*')
         }
 
-        self.userAgent.start()
-
+        for (const event of ['unregistered', 'registrationFailed', 'disconnected']) {
+            self.userAgent.on(event, () => { self.state.registered = false })
+        }
         self.userAgent.on('registered', function (e) {
-            self.sipRegistered = true
+            self.state.registered = true
             console.log('SIP Registered')
         })
+        self.userAgent.start()
 
         // HANDLE RTCSession
         self.userAgent.on("newRTCSession", async function ({session}) {
@@ -745,11 +820,14 @@ export class Phone extends Component {
                 await self.failProcessing(data.cause)
                 self.session = null
                 await self.endCall()
+                if (!self.supressBroadcastChannel) self.bc.postMessage({event: "bcEndCall"})
+                self.supressBroadcastChannel = false
             }
         }
 
         const options = {
             'eventHandlers': self.eventHandlers,
+            'pcConfig': self.pcConfig,
             'mediaConstraints': {'audio': true, 'video': false}
         }
 
@@ -872,12 +950,13 @@ export class Phone extends Component {
         const self = this
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
+        const startedAt = Date.now()
         self.callDurationTimerInstance = setInterval(() => {
-            self.callDuration += 1
+            self.callDuration = Math.floor((Date.now() - startedAt) / 1000)
             if (self.state.callerId.phoneNumber === phoneNumber) {
                 self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
             }
-        }, 2000)
+        }, 1000)
     }
 
     destroyCallCounter() {
@@ -914,7 +993,7 @@ export class Phone extends Component {
 
     _onClickMakeCall(ev) {
         if (this.state.phoneNumber) {
-            if (!this.sipRegistered) {
+            if (!this.state.registered) {
                 this.notify('Not registered to the SIP server!', {title: 'Phone', sticky: false})
                 return
             }
@@ -995,6 +1074,7 @@ export class Phone extends Component {
         this.state.isContacts = false
         this.state.isTransfer = false
         this.state.isForward = false
+        this.phoneInput.el.value = ""
         this.state.isCalls = false
         this.state.isKeypad = true
         this.state.isDialingPanel = false
@@ -1056,7 +1136,7 @@ export class Phone extends Component {
 
     _onClickAcceptIncoming() {
         if (this.session) {
-            this.session.answer()
+            this.session.answer({pcConfig: this.pcConfig})
         }
         const params = this.getJsonCallData()
         this.bc.postMessage({event: "bcAnswerCall", params})
@@ -1084,14 +1164,16 @@ export class Phone extends Component {
     }
 
     _onClickKeypadButton(ev) {
+        const key = ev.currentTarget.getAttribute('aria-label')
         if (this.state.inCall) {
+            this.phoneInput.el.value += key
             if (this.session) {
-                this.sendDTMF(ev.target.textContent)
+                this.sendDTMF(key)
             } else {
-                this.bc.postMessage({event: "bcDtmf", params: {key: ev.target.textContent}})
+                this.bc.postMessage({event: "bcDtmf", params: {key}})
             }
         } else {
-            this.state.phoneNumber += ev.target.textContent
+            this.state.phoneNumber += key
             this.phoneInput.el.value = this.state.phoneNumber
         }
         this.phoneInput.el.focus()
@@ -1117,16 +1199,18 @@ export class Phone extends Component {
 
     _onEnterPhoneNumber(ev) {
         if (this.state.inCall) {
-            this.sendDTMF(ev.key)
+            if (this.session) {
+                this.sendDTMF(ev.key)
+            } else {
+                this.bc.postMessage({event: "bcDtmf", params: {key: ev.key}})
+            }
         } else {
-            if (ev.key === "Enter") {
+            this.state.phoneNumber = this.phoneInput.el.value
+            if (ev.key === "Enter" && this.showDialActions) {
                 this._onClickMakeCall()
             } else {
-                // this.phoneInput.el.value = this.phoneInput.el.value.replace(/\(|\)|-| /gm, '')
-                this.state.phoneNumber = this.phoneInput.el.value
                 this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
+                this.searchContacts(this.state.phoneNumber)
             }
         }
     }

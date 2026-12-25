@@ -81,11 +81,14 @@ class InfobipWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._infobip_require_admin()
         # The senders listing endpoint shape must be confirmed live
         # (ADR-036); infobip_sync() treats a failure here as non-fatal.
-        response = self.env['connect.settings'].infobip_api_request(
+        response = self.env['connect.settings']._infobip_api_request(
             'GET', '/whatsapp/1/senders')
-        items = (response.get('senders') or response.get('results') or [])
+        items = response.get('senders', response.get('results'))
+        if not isinstance(items, list):
+            raise ValidationError('Infobip returned no WhatsApp sender list.')
         seen_numbers = set()
         for item in items:
             vals = self._prepare_vals_from_api(item)
@@ -103,9 +106,11 @@ class InfobipWhatsappSender(models.Model):
                 rec = self.create([vals])[0]
                 debug(self, 'Created a WhatsApp sender {}'.format(rec.number))
         # Remove local senders missing in Infobip
-        missing = self.search([('number', 'not in', list(seen_numbers))]) \
-            if seen_numbers else self.search([])
-        if missing:
+        missing = self.search([
+            ('no_sync', '=', False),
+            ('number', 'not in', list(seen_numbers)),
+        ])
+        if missing and len(seen_numbers) == len(items):
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(
                 ', '.join([k.number for k in missing])))
             missing.unlink()
@@ -148,6 +153,7 @@ class InfobipWhatsappSender(models.Model):
         last_incoming = self.env['connect.message'].sudo().search([
             ('message_type', '=', 'WhatsApp'),
             ('from_number', '=', recipient),
+            ('to_number', '=', self.number),
             ('direction', '=', 'incoming')
         ], order='create_date desc', limit=1)
         if not last_incoming:
@@ -182,6 +188,8 @@ class InfobipWhatsappSender(models.Model):
         self.ensure_one()
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
+        if template and (template.sender_id != self or template.status != 'APPROVED'):
+            raise ValidationError('Select an approved template for this sender.')
         if not template:
             self._check_conversation_window(recipient)
         Settings = self.env['connect.settings']
@@ -190,7 +198,7 @@ class InfobipWhatsappSender(models.Model):
         message_id = False
         try:
             if template:
-                response = Settings.infobip_api_request(
+                response = Settings._infobip_api_request(
                     'POST', '/whatsapp/1/message/template',
                     {
                         'messages': [{
@@ -204,7 +212,7 @@ class InfobipWhatsappSender(models.Model):
                 message_id = (messages[0].get('messageId')
                               if messages else False)
             else:
-                response = Settings.infobip_api_request(
+                response = Settings._infobip_api_request(
                     'POST', '/whatsapp/1/message/text',
                     {
                         'from': sender_msisdn,
@@ -261,7 +269,6 @@ class InfobipWhatsappSender(models.Model):
                     author_id=author,
                 )
                 self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,
                     'sms_number': self.number,

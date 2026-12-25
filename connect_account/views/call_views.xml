@@ -21,11 +21,10 @@
                 <page name="account" string="Invoice">
                     <group>
                         <group>
-                            <field name="invoice"/>
+                            <field name="invoice" options="{'no_create': True}" domain="[('move_type', '=', 'out_invoice'), ('state', '=', 'posted'), ('payment_state', 'not in', ['paid', 'reversed'])] + ([('partner_id', '=', partner)] if partner else [])"/>
                         </group>
                         <group>
-                            <button name="unlink_invoice" type="object" string="Unlink"
-                                    invisible="not invoice"/>
+                            <button name="unlink_invoice" type="object" string="Unlink" attrs="{'invisible': [('invoice', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

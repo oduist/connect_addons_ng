@@ -6,6 +6,8 @@ from odoo import http
 from odoo.addons.connect.controllers.main import ConnectController
 from odoo.addons.connect_twilio.models import s3_utils
 
+from .compat import content_disposition
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,13 +34,13 @@ class ConnectS3Controller(ConnectController):
         except s3.exceptions.NoSuchKey:
             # Safety net for a lifecycle deletion that recording_expired did
             # not predict, e.g. the retention window was shortened later.
-            logger.info('S3 object gone for key %s', key)
+            logger.info('Twilio recording no longer available in S3')
             return http.Response(status=410)
         data = obj['Body'].read()
         res = http.Response(
             data, content_type=obj.get('ContentType') or 'audio/mpeg'
         )
-        res.headers['Content-Disposition'] = http.content_disposition(
+        res.headers['Content-Disposition'] = content_disposition(
             key.split('/')[-1]
         )
         return res

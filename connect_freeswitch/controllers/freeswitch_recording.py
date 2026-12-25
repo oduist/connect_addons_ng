@@ -81,65 +81,68 @@ class FreeSwitchRecordingController(http.Controller):
             return Response('No file data', status=400)
 
         try:
-            env = request.env['connect.recording'].with_user(
-                request.env.ref('connect.user_connect_webhook').id
-            )
-
-            if is_voicemail:
-                # Voicemail is a single artifact for the call; both legs may
-                # attempt to upload the same recording. Voicemails are a
-                # separate source so they can coexist with call recordings.
-                existing = env.sudo().search([
-                    ('call_sid', '=', uuid),
-                    ('source', '=', source),
-                ], limit=1)
-            else:
-                # Runtime controls can create multiple recording segments for
-                # one call UUID; only skip the same segment id.
-                existing = env.sudo().search([
-                    ('sid', '=', recording_sid),
-                    ('source', '=', source),
-                ], limit=1)
-            if existing:
-                logger.info(
-                    'Recording %s for UUID %s already exists (id=%s), skipping',
-                    source, uuid, existing.id)
-                if is_voicemail:
-                    self._sync_voicemail_url(existing)
-                return Response('OK', status=200)
-
-            # Try to find the channel, but don't fail if not found yet —
-            # the CDR handler will link the recording later.
-            channel = request.env['connect.channel'].sudo().search(
-                [('sid', '=', uuid)], limit=1)
-
-            vals = {
-                'sid': recording_sid,
-                'call_sid': uuid,
-                'status': 'completed',
-                'source': source,
-                'recording_attachment': base64.b64encode(file_data),
-                'recording_filename': filename,
-            }
-            if channel:
-                vals['call'] = channel.call.id if channel.call else False
-                vals['channel'] = channel.id
-                vals['partner'] = channel.partner.id if channel.partner else False
-                vals['duration'] = channel.duration
-                vals['caller_number'] = channel.caller_number
-                vals['called_number'] = channel.called_number
-
-            recording = env.sudo().create(vals)
-            if is_voicemail:
-                self._sync_voicemail_url(recording)
-
-            logger.info('Recording created: id=%s, uuid=%s, channel=%s, size=%d bytes',
-                recording.id, uuid, channel.id if channel else 'pending', len(file_data))
-
+            with request.env['connect.call']._freeswitch_event_locks(uuid):
+                return self._store_audio(
+                    uuid, recording_sid, filename, file_data, source, is_voicemail)
         except Exception as e:
             logger.exception('Failed to process recording for %s: %s', uuid, e)
             return Response('Processing error', status=500)
 
+    def _store_audio(self, uuid, recording_sid, filename, file_data, source, is_voicemail):
+        env = request.env['connect.recording'].with_user(
+            request.env.ref('connect.user_connect_webhook').id
+        )
+
+        if is_voicemail:
+            # Voicemail is a single artifact for the call; both legs may
+            # attempt to upload the same recording. Voicemails are a
+            # separate source so they can coexist with call recordings.
+            existing = env.sudo().search([
+                ('call_sid', '=', uuid),
+                ('source', '=', source),
+            ], limit=1)
+        else:
+            # Runtime controls can create multiple recording segments for
+            # one call UUID; only skip the same segment id.
+            existing = env.sudo().search([
+                ('sid', '=', recording_sid),
+                ('source', '=', source),
+            ], limit=1)
+        if existing:
+            logger.info(
+                'Recording %s for UUID %s already exists (id=%s), skipping',
+                source, uuid, existing.id)
+            if is_voicemail:
+                self._sync_voicemail_url(existing)
+            return Response('OK', status=200)
+
+        # Try to find the channel, but don't fail if not found yet —
+        # the CDR handler will link the recording later.
+        channel = request.env['connect.channel'].sudo().search(
+            [('sid', '=', uuid)], limit=1)
+
+        vals = {
+            'sid': recording_sid,
+            'call_sid': uuid,
+            'status': 'completed',
+            'source': source,
+            'recording_attachment': base64.b64encode(file_data),
+            'recording_filename': filename,
+        }
+        if channel:
+            vals['call'] = channel.call.id if channel.call else False
+            vals['channel'] = channel.id
+            vals['partner'] = channel.partner.id if channel.partner else False
+            vals['duration'] = channel.duration
+            vals['caller_number'] = channel.caller_number
+            vals['called_number'] = channel.called_number
+
+        recording = env.sudo().create(vals)
+        if is_voicemail:
+            self._sync_voicemail_url(recording)
+
+        logger.info('Recording created: id=%s, uuid=%s, channel=%s, size=%d bytes',
+            recording.id, uuid, channel.id if channel else 'pending', len(file_data))
         return Response('OK', status=200)
 
     def _sync_voicemail_url(self, recording):

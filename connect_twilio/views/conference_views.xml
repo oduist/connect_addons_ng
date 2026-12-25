@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_conference_list" model="ir.ui.view">
+        <field name="name">connect.twilio.conference.list</field>
+        <field name="model">connect.twilio.conference</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0" delete="0" decoration-muted="ended_at" decoration-warning="state in ('held', 'dialing', 'consulting')">
+                <field name="call_id"/>
+                <field name="state"/>
+                <field name="operator_user"/>
+                <field name="consult_user"/>
+                <field name="supervision"/>
+                <field name="connected_at"/>
+                <field name="ended_at"/>
+                <field name="recording_status" optional="show"/>
+                <field name="issue" optional="show"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_twilio_conference_form" model="ir.ui.view">
+        <field name="name">connect.twilio.conference.form</field>
+        <field name="model">connect.twilio.conference</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0" duplicate="0">
+                <header>
+                    <field name="is_operator" invisible="1"/>
+                    <field name="is_supervisor" invisible="1" groups="connect.group_admin"/>
+                    <field name="can_supervise" invisible="1" groups="connect.group_admin"/>
+                    <field name="can_mute" invisible="1"/>
+                    <field name="is_muted" invisible="1"/>
+                    <field name="is_closing" invisible="1"/>
+                    <field name="has_consult" invisible="1"/>
+                    <field name="has_supervisor" invisible="1"/>
+                    <button name="action_hold" type="object" string="Hold Customer" class="btn-primary" attrs="{'invisible': ['|', ('is_operator', '=', False), ('state', '!=', 'live')]}"/>
+                    <button name="action_resume" type="object" string="Resume Customer" class="btn-primary" attrs="{'invisible': ['|', ('is_operator', '=', False), ('state', '!=', 'held')]}"/>
+                    <button name="action_transfer" type="object" string="Complete Transfer" class="btn-primary" confirm="Leave the call and connect this colleague to the customer?" attrs="{'invisible': ['|', ('is_operator', '=', False), ('state', '!=', 'consulting')]}"/>
+                    <button name="action_cancel_consult" type="object" string="Return to Customer" attrs="{'invisible': ['|', ('is_operator', '=', False), ('has_consult', '=', False)]}"/>
+                    <button name="action_mute" type="object" string="Mute Me" attrs="{'invisible': ['|', ('can_mute', '=', False), ('is_muted', '!=', False)]}"/>
+                    <button name="action_unmute" type="object" string="Unmute Me" attrs="{'invisible': ['|', ('can_mute', '=', False), ('is_muted', '=', False)]}"/>
+                    <button name="action_refresh" type="object" string="Refresh" attrs="{'invisible': [('ended_at', '!=', False)]}"/>
+                    <button name="action_end" type="object" class="btn-outline-danger" string="End Conference" confirm="End this conference for everyone?" attrs="{'invisible': ['|', ('is_operator', '=', False), ('ended_at', '!=', False)]}"/>
+                    <button name="action_end" type="object" class="btn-outline-danger" string="End Conference" groups="connect.group_admin" confirm="End this conference for everyone?" attrs="{'invisible': ['|', ('is_operator', '!=', False), ('ended_at', '!=', False)]}"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': [('issue', '=', False)]}">
+                        <field name="issue" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('is_closing', '=', False)]}">
+                        Waiting for Twilio to confirm the end of the conference.
+                    </div>
+                    <group>
+                        <group string="Conference">
+                            <field name="call_id"/>
+                            <field name="state"/>
+                            <field name="operator_user"/>
+                            <field name="consult_user" attrs="{'invisible': [('has_consult', '=', False)]}"/>
+                            <field name="supervisor_user" attrs="{'invisible': [('has_supervisor', '=', False)]}"/>
+                            <field name="supervision" attrs="{'invisible': [('has_supervisor', '=', False)]}"/>
+                        </group>
+                        <group string="Session">
+                            <field name="connected_at"/>
+                            <field name="ended_at" attrs="{'invisible': [('ended_at', '=', False)]}"/>
+                            <field name="record"/>
+                            <field name="recording_status" attrs="{'invisible': [('record', '=', False)]}"/>
+                            <field name="last_check" groups="connect.group_admin" attrs="{'invisible': [('last_check', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': ['|', '|', ('record', '=', False), ('ended_at', '!=', False), ('recording_status', 'in', ['paused', 'absent', 'deleted'])]}">
+                        The recording may include the consultation. Ask an administrator to pause it first if necessary.
+                    </div>
+                    <group string="Consult a colleague" attrs="{'invisible': ['|', '|', '|', ('is_operator', '=', False), ('has_consult', '!=', False), ('has_supervisor', '!=', False), ('state', 'not in', ['live', 'held'])]}">
+                        <div class="text-muted" colspan="2">
+                            The customer will be on hold until you return or complete the transfer.
+                        </div>
+                        <field name="is_operator" widget="twilio_consult" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Supervision" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('can_supervise', '=', False), ('is_supervisor', '=', False)]}">
+                        <div class="d-flex flex-wrap gap-2" colspan="2">
+                            <button name="action_listen" type="object" string="Listen" class="btn-secondary" attrs="{'invisible': ['|', ('can_supervise', '=', False), ('supervision', '=', 'listen')]}"/>
+                            <button name="action_coach" type="object" string="Coach Operator" class="btn-secondary" attrs="{'invisible': ['|', ('can_supervise', '=', False), ('supervision', '=', 'coach')]}"/>
+                            <button name="action_barge" type="object" string="Join Conversation" class="btn-secondary" confirm="Join the conversation so the customer and the operator can hear you?" attrs="{'invisible': ['|', ('can_supervise', '=', False), ('supervision', '=', 'barge')]}"/>
+                            <button name="action_leave_supervision" type="object" string="Leave Supervision" class="btn-secondary" attrs="{'invisible': [('is_supervisor', '=', False)]}"/>
+                        </div>
+                    </group>
+                    <notebook groups="connect.group_admin">
+                        <page string="Participants">
+                            <group><field name="sid"/></group>
+                            <field name="leg_ids" readonly="1">
+                                <tree create="0" delete="0">
+                                    <field name="twilio_role"/>
+                                    <field name="twilio_member_user"/>
+                                    <field name="status"/>
+                                    <field name="twilio_hold"/>
+                                    <field name="twilio_mute"/>
+                                    <field name="twilio_joined_at"/>
+                                    <field name="twilio_left_at"/>
+                                    <field name="sid" optional="hide"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page string="Voice Insights" attrs="{'invisible': ['&amp;', ('twilio_iv_available', '=', False), ('twilio_iv_room', '=', False)]}">
+                            <field name="twilio_iv_available" invisible="1"/>
+                            <button name="action_twilio_conference_quality" type="object" string="Refresh conference and match participants" class="btn-primary my-3" attrs="{'invisible': [('twilio_iv_available', '=', False)]}"/>
+                            <group>
+                                <field name="twilio_iv_checked"/>
+                                <field name="twilio_iv_room"/>
+                                <field name="twilio_iv_count"/>
+                            </group>
+                        </page>
+                        <page string="Recording" attrs="{'invisible': [('record', '=', False)]}">
+                            <field name="can_remove_recording" invisible="1"/>
+                            <group>
+                                <field name="recording_sid"/>
+                                <field name="recording_id" attrs="{'invisible': [('recording_id', '=', False)]}"/>
+                                <field name="recording_deleted_at" attrs="{'invisible': [('recording_deleted_at', '=', False)]}"/>
+                            </group>
+                            <div class="d-flex flex-wrap gap-2" attrs="{'invisible': ['|', ('sid', '=', False), ('recording_deleted_at', '!=', False)]}">
+                                <button name="action_refresh_recording" type="object" string="Refresh Recording" class="btn-secondary"/>
+                                <button name="action_pause_recording" type="object" string="Pause Recording" class="btn-secondary" attrs="{'invisible': ['|', ('ended_at', '!=', False), ('recording_status', 'not in', ['in-progress', 'processing'])]}"/>
+                                <button name="action_resume_recording" type="object" string="Resume Recording" class="btn-secondary" attrs="{'invisible': ['|', ('ended_at', '!=', False), ('recording_status', '!=', 'paused')]}"/>
+                                <button name="action_remove_recording" type="object" string="Delete Twilio Recording" class="btn-outline-danger" confirm="Permanently remove this recording from Twilio? External storage is managed separately." attrs="{'invisible': ['|', '|', ('ended_at', '=', False), ('can_remove_recording', '=', False), ('recording_id', '=', False)]}"/>
+                            </div>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_twilio_conference" model="ir.actions.act_window">
+        <field name="name">Conferences</field>
+        <field name="res_model">connect.twilio.conference</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_twilio_conference" name="Conferences" parent="menu_connect_twilio" action="action_twilio_conference" sequence="46" groups="connect.group_user"/>
+</odoo>

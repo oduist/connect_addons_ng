@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.Participants" owl="1">
+        <Dialog title="title" size="'md'">
+            <p class="text-muted">When you or the caller hang up, the conference ends for everyone.</p>
+            <div t-if="state.error" role="alert" class="alert alert-warning" t-out="state.error"/>
+            <div t-if="state.notice" role="status" class="alert alert-info" t-out="state.notice"/>
+            <t t-if="state.roster">
+                <p t-if="state.roster.unidentified" class="alert alert-warning" role="alert">
+                    Unidentified participants · <t t-out="state.roster.unidentified"/>. Refresh before making changes.
+                </p>
+                <ul class="list-unstyled mb-3">
+                    <li t-foreach="state.roster.participants" t-as="party" t-key="party.key"
+                        class="border-bottom d-flex align-items-center gap-3 py-2">
+                        <i t-attf-class="fa fa-fw {{ party.muted ? 'fa-microphone-slash text-warning' : 'fa-user text-secondary' }}" aria-hidden="true"/>
+                        <div class="flex-grow-1">
+                            <strong t-if="party.key === 'host'">You · Host</strong>
+                            <strong t-elif="party.key === 'caller'">Caller</strong>
+                            <strong t-else="">Guest · •••• <t t-out="party.suffix"/></strong>
+                            <small class="d-block text-muted"><t t-out="labels[party.status]"/><t t-if="party.muted"> · Muted</t></small>
+                        </div>
+                        <button t-if="party.key !== 'host' and party.status === 'connected'" type="button"
+                                class="btn btn-sm btn-outline-secondary" t-att-disabled="state.busy or state.roster.unidentified or state.confirm"
+                                t-on-click="() => this.run('mute', party.key, !party.muted)">
+                            <t t-if="party.muted">Unmute</t><t t-else="">Mute</t>
+                        </button>
+                    </li>
+                </ul>
+                <t t-if="state.roster.canInvite">
+                    <div t-if="state.confirm" class="alert alert-warning">
+                        <p>Call <strong t-out="state.confirm"/> now? This guest will hear the conversation. Telnyx charges may apply.</p>
+                        <button class="btn btn-primary me-2" t-on-click="() => this.run('invite')" t-att-disabled="state.busy">Call guest</button>
+                        <button class="btn btn-secondary" t-on-click="() => this.state.confirm = ''">Cancel</button>
+                    </div>
+                    <div t-else="">
+                        <label for="tnx_guest_phone" class="form-label fw-bold">Invite a guest</label>
+                        <div class="input-group">
+                            <input id="tnx_guest_phone" type="tel" class="form-control" autocomplete="off"
+                                   t-model="state.number" placeholder="+ and country code" t-att-disabled="state.busy"/>
+                            <button type="button" class="btn btn-primary" t-on-click="review"
+                                    t-att-disabled="state.busy or !state.number">Invite</button>
+                        </div>
+                    </div>
+                </t>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-secondary" t-on-click="() => this.run()" t-att-disabled="state.busy or state.confirm">
+                    <i t-if="state.busy" class="fa fa-spinner fa-spin me-1"/>Refresh
+                </button>
+                <button class="btn btn-secondary" t-on-click="props.close">Close</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

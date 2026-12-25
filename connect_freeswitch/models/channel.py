@@ -22,13 +22,13 @@ class Channel(models.Model):
 
     @api.model
     def _freeswitch_getvar(self, call_id, name):
-        result = self.env['connect.settings'].sudo().freeswitch_api(
+        result = self.env['connect.settings'].sudo()._freeswitch_api(
             'uuid_getvar', '{} {}'.format(call_id, name))
         return self._freeswitch_clean_var(result)
 
     @api.model
     def _freeswitch_setvar(self, call_id, name, value):
-        return self.env['connect.settings'].sudo().freeswitch_api(
+        return self.env['connect.settings'].sudo()._freeswitch_api(
             'uuid_setvar', '{} {} {}'.format(call_id, name, value or ''))
 
     @api.model
@@ -77,7 +77,7 @@ class Channel(models.Model):
 
     @api.model
     def _freeswitch_default_recording_path(self, call_id):
-        base_url = self.env['connect.settings'].sudo().get_recording_webhook_url()
+        base_url = self.env['connect.settings'].sudo()._get_recording_webhook_url()
         if not base_url:
             return ''
         return '{}/{}.wav'.format(base_url, call_id)
@@ -94,7 +94,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_error', str(error))
 
     @api.model
-    def _freeswitch_recording_payload(self, call_id, state=None, path=None, error=''):
+    def _freeswitch_recording_payload(self, call_id, state=None, error=''):
         if state is None:
             live_state = self._freeswitch_getvar(
                 call_id, 'odoo_recording_state')
@@ -105,17 +105,14 @@ class Channel(models.Model):
                 and self._freeswitch_has_default_recording(call_id)
             ):
                 state = 'on'
-        if path is None:
-            path = self._freeswitch_getvar(
-                call_id, 'odoo_recording_path')
-            if not path and state == 'on':
-                path = self._freeswitch_default_recording_path(call_id)
+        # Upload URLs contain the shared webhook credential. Only the
+        # FreeSWITCH channel needs the URL, never the browser.
         return {
             'supported': True,
             'state': state,
             'recording_ref': self._freeswitch_getvar(
                 call_id, 'odoo_recording_ref'),
-            'recording_path': path or '',
+            'recording_path': '',
             'error': error or self._freeswitch_getvar(
                 call_id, 'odoo_recording_error'),
             'channel_sid': call_id,
@@ -131,7 +128,7 @@ class Channel(models.Model):
     def _softphone_recording_start_freeswitch(self, payload):
         call_id = self._freeswitch_call_id(payload)
         self._freeswitch_check_access(call_id)
-        base_url = self.env['connect.settings'].sudo().get_recording_webhook_url()
+        base_url = self.env['connect.settings'].sudo()._get_recording_webhook_url()
         if not base_url:
             raise UserError('FreeSWITCH recording webhook URL is not configured.')
         recording_ref = uuid.uuid4().hex
@@ -139,7 +136,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_state', 'starting')
         self._freeswitch_setvar(call_id, 'odoo_recording_error', '')
         try:
-            result = self.env['connect.settings'].sudo().freeswitch_api(
+            result = self.env['connect.settings'].sudo()._freeswitch_api(
                 'uuid_record', '{} start {}'.format(call_id, path))
             self._freeswitch_check_result(result, 'start')
         except Exception as e:
@@ -149,7 +146,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_ref', recording_ref)
         self._freeswitch_setvar(call_id, 'odoo_recording_path', path)
         return self._freeswitch_recording_payload(
-            call_id, state='on', path=path)
+            call_id, state='on')
 
     @api.model
     def _softphone_recording_stop_freeswitch(self, payload):
@@ -157,7 +154,6 @@ class Channel(models.Model):
         self._freeswitch_check_access(call_id)
         path = (
             self._freeswitch_getvar(call_id, 'odoo_recording_path')
-            or (payload or {}).get('recording_path')
             or (
                 self._freeswitch_default_recording_path(call_id)
                 if self._freeswitch_has_default_recording(call_id) else ''
@@ -168,7 +164,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_state', 'stopping')
         self._freeswitch_setvar(call_id, 'odoo_recording_error', '')
         try:
-            result = self.env['connect.settings'].sudo().freeswitch_api(
+            result = self.env['connect.settings'].sudo()._freeswitch_api(
                 'uuid_record', '{} stop {}'.format(call_id, path))
             self._freeswitch_check_result(result, 'stop')
         except Exception as e:
@@ -178,4 +174,4 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_ref', '')
         self._freeswitch_setvar(call_id, 'odoo_recording_path', '')
         return self._freeswitch_recording_payload(
-            call_id, state='off', path='')
+            call_id, state='off')

@@ -19,8 +19,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
-                <button string="Task" name="create_task_button" type="object"
-                        class="oe_stat_button" icon="fa-tasks"/>
+                <button string="Task" name="create_task_button" type="object" class="oe_stat_button" icon="fa-tasks"/>
             </button>
             <notebook position="inside">
                 <page name="project" string="Project">
@@ -30,8 +29,7 @@
                             <field name="project"/>
                         </group>
                         <group>
-                            <button name="unlink_task" type="object" string="Unlink"
-                                    invisible="not task and not project"/>
+                            <button name="unlink_task" type="object" string="Unlink" attrs="{'invisible': ['&amp;', ('task', '=', False), ('project', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

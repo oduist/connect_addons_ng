@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="script_action" model="ir.actions.act_window">
+        <field name="name">Callflow Scripts</field>
+        <field name="res_model">connect.8x8.script</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_connect_8x8_script" sequence="50" parent="menu_connect_8x8" name="Callflow Scripts" action="script_action"/>
+
+    <record id="view_connect_8x8_script_tree" model="ir.ui.view">
+        <field name="name">connect.8x8.script.tree</field>
+        <field name="model">connect.8x8.script</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="exten"/>
+                <field name="description"/>
+                <field name="code_type"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_connect_8x8_script_form" model="ir.ui.view">
+        <field name="name">connect.8x8.script.form</field>
+        <field name="model">connect.8x8.script</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <label class="oe_edit_only" for="name"/>
+                            <field name="name" placeholder="Script name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="description"/>
+                            <field name="code_type"/>
+                        </group>
+                        <group>
+                            <field name="exten_number"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="python_code" widget="ace" options="{'mode': 'python'}" attrs="{'invisible': [('code_type', '!=', 'python')], 'required': [('code_type', '=', 'python')]}"/>
+                        <field name="model" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="method" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="callflow_json" widget="ace" options="{'mode': 'json'}" attrs="{'invisible': [('code_type', '!=', 'json')], 'required': [('code_type', '=', 'json')]}"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_connect_8x8_script_search" model="ir.ui.view">
+        <field name="name">connect.8x8.script.search</field>
+        <field name="model">connect.8x8.script</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="exten_number"/>
+                <field name="callflow_json"/>
+                <field name="python_code"/>
+            </search>
+        </field>
+    </record>
+
+</odoo>

@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import {Component} from "@odoo/owl"
+const { Component } = owl;
 
 export class ConnectActiveCallsTray extends Component {
     static template = 'connect_vonage.active_calls_tray'

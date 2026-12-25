@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_8x8_number_tree" model="ir.ui.view">
+        <field name="name">connect.8x8.number.tree</field>
+        <field name="model">connect.8x8.number</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="phone_number"/>
+                <field name="friendly_name"/>
+                <field name="capabilities"/>
+                <field name="destination"/>
+                <field name="user"/>
+                <field name="callflow"/>
+                <field name="script"/>
+                <field name="is_ignored"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_8x8_number_form" model="ir.ui.view">
+        <field name="name">connect.8x8.number.form</field>
+        <field name="model">connect.8x8.number</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <group string="Number">
+                            <field name="phone_number"/>
+                            <field name="friendly_name"/>
+                            <field name="capabilities"/>
+                            <field name="sid" groups="base.group_no_one"/>
+                            <field name="is_ignored"/>
+                        </group>
+                        <group string="Routing">
+                            <field name="destination"/>
+                            <field name="user" attrs="{'invisible': [('destination', '!=', 'user')], 'required': [('destination', '=', 'user')]}"/>
+                            <field name="callflow" attrs="{'invisible': [('destination', '!=', 'callflow')], 'required': [('destination', '=', 'callflow')]}"/>
+                            <field name="script" attrs="{'invisible': [('destination', '!=', 'script')], 'required': [('destination', '=', 'script')]}"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_8x8_number" model="ir.actions.act_window">
+        <field name="name">Numbers</field>
+        <field name="res_model">connect.8x8.number</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_8x8_numbers" name="Numbers" parent="menu_connect_8x8" action="action_8x8_number" sequence="10"/>
+</odoo>

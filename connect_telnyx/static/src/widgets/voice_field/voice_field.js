@@ -150,7 +150,13 @@ const TelnyxVoiceField = AbstractField.extend({
             .appendTo(this.$el)
     },
 
+    _sampleParams() {
+        return [this.value, this.speedField ? this.recordData[this.speedField] : 1,
+            this.textField ? this.recordData[this.textField] || false : false]
+    },
+
     _stopSample() {
+        this.pendingSample = null
         if (this.audio) {
             this.audio.pause()
             this.audio = null
@@ -169,23 +175,26 @@ const TelnyxVoiceField = AbstractField.extend({
             return
         }
         this._stopSample()
+        const params = this._sampleParams()
+        if (!Number.isFinite(params[1]) || params[1] < 0.5 || params[1] > 1.5) {
+            this.displayNotification({message: _t("Voice speed must be between 0.5 and 1.5."), type: "warning"})
+            return
+        }
         this.playing = true
-        const speed = this.speedField
-            ? this.recordData[this.speedField] || 1.0
-            : 1.0
-        const text = this.textField
-            ? this.recordData[this.textField] || false
-            : false
+        this.pendingSample = params
         let result
         try {
-            result = await this._rpc({
-                model: this.model,
-                method: 'telnyx_preview_voice',
-                args: [this.value, speed, text],
-            })
+            result = await this._rpc({model: this.model, method: 'telnyx_preview_voice', args: params})
         } catch (error) {
-            this.playing = false
+            if (this.pendingSample !== params) return
+            this._stopSample()
             throw error
+        }
+        if (this.pendingSample !== params) return
+        this.pendingSample = null
+        if (this._sampleParams().some((value, i) => value !== params[i])) {
+            this._stopSample()
+            return
         }
         this.audio = new Audio(`data:audio/mpeg;base64,${result.audio}`)
         this.audio.addEventListener('ended', () => this._stopSample())

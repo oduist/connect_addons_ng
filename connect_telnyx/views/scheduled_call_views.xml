@@ -1,0 +1,131 @@
+<odoo>
+    <record id="view_telnyx_scheduled_call_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.scheduled_call.list</field>
+        <field name="model">connect.telnyx.scheduled_call</field>
+        <field name="arch" type="xml">
+            <tree decoration-muted="state == 'canceled'">
+                <field name="scheduled_at"/>
+                <field name="channel"/>
+                <field name="name"/>
+                <field name="to_number"/>
+                <field name="assistant_id"/>
+                <field name="user_id"/>
+                <field name="next_attempt_at"/>
+                <field name="sms_revoked" optional="hide"/>
+                <field name="attempt_count" optional="show"/>
+                <field name="retry_conflict" optional="hide"/>
+                <field name="budget_amount" optional="hide" groups="connect.group_admin"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'completed'" decoration-warning="state == 'review'" decoration-danger="state == 'failed'"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_scheduled_call_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.scheduled_call.form</field>
+        <field name="model">connect.telnyx.scheduled_call</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="sms_revoked" invisible="1"/>
+                <header>
+                    <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary" groups="!connect.group_admin" confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False)]}"/>
+                    <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary" groups="connect.group_admin" confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', '|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False), ('budget_blocked', '!=', False)]}"/>
+                    <button name="action_refresh" type="object" string="Refresh Status" attrs="{'invisible': [('state', 'not in', ['pending', 'in_progress', 'completed', 'failed'])]}"/>
+                    <button name="action_prepare_move" type="object" string="Reschedule" confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately." attrs="{'invisible': ['|', '|', '|', ('state', '!=', 'pending'), ('attempt_count', '&gt;', 0), ('sms_revoked', '!=', False), ('retry_conflict', '!=', False)]}"/>
+                    <button name="action_cancel" type="object" string="Cancel Event" confirm="Cancel the pending Telnyx event and stop any remaining retries?" attrs="{'invisible': [('state', '!=', 'pending')]}"/>
+                    <button name="action_reconcile" type="object" string="Check Provider Event" groups="connect.group_admin" attrs="{'invisible': [('state', '!=', 'review')]}"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,in_progress,completed"/>
+                </header>
+                <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'review')]}">
+                    The provider did not confirm the change. Ask an administrator to check the event in Telnyx.
+                    Do not submit a second request.
+                </div>
+                <sheet>
+                    <field name="retry_conflict" invisible="1"/>
+                    <field name="budget_blocked" invisible="1" groups="connect.group_admin"/>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('retry_conflict', '=', False)]}">
+                        Telnyx reported a different retry policy or extra attempts. Check the event with an
+                        administrator. If it is pending, use Cancel Event to stop future attempts.
+                    </div>
+                    <div class="alert alert-warning" role="alert" groups="connect.group_admin" attrs="{'invisible': [('budget_blocked', '=', False)]}">
+                        <strong class="d-block">This draft cannot be scheduled.</strong>
+                        <field name="budget_preview" nolabel="1" class="mb-0"/>
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('sms_revoked', '=', False)]}">
+                        The recipient opted out. Check the cancellation status before taking any action.
+                    </div>
+                    <field name="can_configure" invisible="1"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Workshop reminder" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/></h1>
+                    </div>
+                    <group>
+                        <group string="Assistant outreach">
+                            <field name="channel" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="assistant_id" groups="!connect.group_admin" readonly="1" options="{'no_open': True}"/>
+                            <field name="assistant_id" groups="connect.group_admin" domain="[('sid','!=',False),('receptionist_mode','!=','employee')]" options="{'no_create':True}" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="caller_id" options="{'no_create':True}" attrs="{'invisible': [('state', '!=', 'draft')], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="sender" attrs="{'invisible': [('state', '=', 'draft')]}"/>
+                            <field name="to_number" placeholder="+12025550123" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="permission_confirmed" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group string="Schedule">
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="user_id" domain="[('share','=',False)]" options="{'no_create':True}" attrs="{'readonly': [('can_configure', '=', False)]}"/>
+                            <field name="scheduled_at" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="retries" attrs="{'invisible': [('channel', '!=', 'phone_call')], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="retry_seconds" attrs="{'invisible': ['|', ('channel', '!=', 'phone_call'), ('retries', '=', 0)], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="next_attempt_at" attrs="{'invisible': [('next_attempt_at', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="text" attrs="{'invisible': [('channel', '!=', 'sms_chat')], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')], 'required': [('channel', '=', 'sms_chat')]}"/>
+                        <field name="note"/>
+                    </group>
+                    <group string="Outreach budget" groups="connect.group_admin" attrs="{'invisible': ['|', ('budget_blocked', '!=', False), '&amp;', ('budget_month', '=', False), ('budget_preview', '=', False)]}">
+                        <field name="budget_preview" colspan="2" attrs="{'invisible': [('budget_preview', '=', False)]}"/>
+                        <field name="budget_month" attrs="{'invisible': [('budget_month', '=', False)]}"/>
+                        <field name="budget_amount" attrs="{'invisible': [('budget_month', '=', False)]}"/>
+                        <div class="text-muted" colspan="2">
+                            This estimate includes all allowed attempts. Actual Telnyx charges may differ.
+                        </div>
+                    </group>
+                    <group string="Dispatch history" attrs="{'invisible': [('state', '=', 'draft')]}">
+                        <field name="checked_at"/>
+                        <field name="attempt_count" attrs="{'invisible': [('channel', '!=', 'phone_call')]}"/>
+                        <field name="history" attrs="{'invisible': [('history', '=', False)]}"/>
+                    </group>
+                    <group string="Linked calls · local time" groups="connect.group_admin" attrs="{'invisible': [('call_ids', '=', False)]}">
+                        <field name="call_ids" nolabel="1" colspan="2">
+                            <tree create="0" delete="0" edit="0" default_order="telnyx_attempt_at asc,id asc">
+                                <field name="telnyx_attempt_at"/>
+                                <field name="status" widget="badge" decoration-success="status == 'completed'" decoration-warning="status in ('busy','no-answer')" decoration-danger="status == 'failed'"/>
+                                <field name="duration" string="Seconds"/>
+                            </tree>
+                        </field>
+                    </group>
+                    <group string="Telnyx references" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('state', '=', 'draft'), ('prior_sid', '=', False)]}">
+                        <field name="event_sid" attrs="{'invisible': [('event_sid', '=', False)]}"/>
+                        <field name="prior_sid" attrs="{'invisible': [('prior_sid', '=', False)]}"/>
+                        <field name="conversation_sid" attrs="{'invisible': [('conversation_sid', '=', False)]}"/>
+                        <field name="request_key" attrs="{'invisible': [('state', '!=', 'review')]}"/>
+                        <field name="reconcile_sid" placeholder="Leave empty to search by request key" attrs="{'invisible': ['|', ('state', '!=', 'review'), ('event_sid', '!=', False)]}"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_scheduled_call" model="ir.actions.act_window">
+        <field name="name">Schedule Assistant</field>
+        <field name="res_model">connect.telnyx.scheduled_call</field>
+        <field name="view_mode">form</field>
+    </record>
+    <record id="action_telnyx_scheduled_calls" model="ir.actions.act_window">
+        <field name="name">Scheduled Calls &amp; SMS</field>
+        <field name="res_model">connect.telnyx.scheduled_call</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No scheduled assistant events</p>
+            <p>Use Callback Requests for calls that a human has promised to make.</p>
+        </field>
+    </record>
+    <menuitem id="menu_telnyx_scheduled_calls" name="Scheduled Calls &amp; SMS" parent="menu_connect_telnyx" action="action_telnyx_scheduled_calls" sequence="13" groups="connect.group_user,connect.group_admin"/>
+</odoo>

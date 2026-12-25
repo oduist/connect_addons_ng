@@ -3,6 +3,7 @@ import logging
 
 from odoo import api, models
 
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     @api.model
-    def livekit_process_event(self, event):
+    def _livekit_process_event(self, event):
         """Map a LiveKit participant event to process_channel_event().
 
         One LiveKit participant is one channel. SIP participants join on
@@ -37,9 +38,20 @@ class Channel(models.Model):
         if not sid:
             debug(self, 'LiveKit participant event without sid, skipped.')
             return False
+        # A terminal event is final for this participant SID. Replaying a
+        # departure would register the same call in chatter twice.
+        existing = self.sudo().search([('sid', '=', sid)], limit=1, order='id')
+        if existing and existing.status in CALL_END_STATUSES:
+            return False
         is_sip = bool(attrs.get('sip.callID')) or (
             participant.get('kind') == 'SIP')
         inbound = room_name.startswith('did-')
+        call = self.env['connect.call'].sudo().search(
+            [('livekit_room_name', '=', room_name)], limit=1)
+        if (call and call.status in CALL_END_STATUSES
+                and room_name.startswith(('did-', 'out-'))
+                and all(ch.status in CALL_END_STATUSES for ch in call.channels)):
+            return False
 
         params = {
             'sid': sid,
@@ -49,8 +61,10 @@ class Channel(models.Model):
         if is_sip:
             # sip.phoneNumber is the remote party, sip.trunkPhoneNumber is
             # the DID/caller ID on our side of the trunk.
-            phone = attrs.get('sip.phoneNumber') or ''
-            trunk_phone = attrs.get('sip.trunkPhoneNumber') or ''
+            phone = attrs.get('sip.phoneNumber') or (
+                existing.caller if inbound else existing.called) or ''
+            trunk_phone = attrs.get('sip.trunkPhoneNumber') or (
+                existing.called if inbound else existing.caller) or ''
             if inbound:
                 params.update({
                     'technical_direction': 'inbound',
@@ -58,6 +72,19 @@ class Channel(models.Model):
                     'called': trunk_phone,
                     'to': trunk_phone,
                 })
+                number = self.env['connect.livekit.number']._get_number_for_room(
+                    room_name)
+                if number.destination == 'user' and number.user:
+                    params['called_pbx_user_id'] = number.user.id
+                    answered = any(
+                        ch.sid != sid and ch.called_pbx_user == number.user
+                        and ch.status in ('in-progress', 'completed')
+                        for ch in call.channels)
+                    if not answered:
+                        if etype == 'participant_joined':
+                            params['status'] = 'ringing'
+                        elif etype == 'participant_left':
+                            params['status'] = 'no-answer'
             else:
                 # Outbound legs (out-/ai-out- rooms): keep the same values
                 # originate_call() wrote so the upsert does not blank them.
@@ -70,10 +97,14 @@ class Channel(models.Model):
         else:
             # Browser/web participant: identity is user-<connect_user_id>
             # or guest-<random> (meet page).
+            # An inbound browser leg answers the SIP caller. Representing
+            # it as another PBX caller would turn this into an internal call.
+            # Core copies the destination of outbound child legs to the call.
             params.update({
-                'technical_direction': 'inbound',
-                'caller': identity,
-                'called': '',
+                'technical_direction': 'outbound-dial' if inbound else 'inbound',
+                'caller': '' if inbound else identity,
+                'called': identity if inbound else (
+                    call.called if room_name.startswith(('out-', 'ai-out-')) else ''),
                 'to': room_name,
             })
             if identity.startswith('user-'):
@@ -83,12 +114,11 @@ class Channel(models.Model):
                     pbx_user_id = False
                 if pbx_user_id and self.env['connect.user'].sudo().browse(
                         pbx_user_id).exists():
-                    params['caller_pbx_user_id'] = pbx_user_id
+                    key = 'called_pbx_user_id' if inbound else 'caller_pbx_user_id'
+                    params[key] = pbx_user_id
 
         # Parent linking: the first channel of the room is the parent of
         # every later participant so all legs roll up into one call.
-        call = self.env['connect.call'].sudo().search(
-            [('livekit_room_name', '=', room_name)], limit=1)
         if call and call.channels:
             first_sid = call.channels.sorted(key='id')[0].sid
             if first_sid and first_sid != sid:
@@ -99,7 +129,11 @@ class Channel(models.Model):
             if duration is not None:
                 params['duration'] = duration
 
-        return self.process_channel_event(params)
+        channel = self.process_channel_event(params)
+        if call and not call.channels:
+            # An originate result without a SIP ID still pre-creates the call.
+            channel.call = call
+        return channel
 
     @api.model
     def _livekit_participant_duration(self, event, participant):

@@ -33,7 +33,7 @@ class Number(models.Model):
              "passthrough entitlement on the Infobip account.")
     is_ignored = fields.Boolean('Ignored')
 
-    def update_infobip_number(self):
+    def _update_infobip_number(self):
         """Push per-number config to Infobip: SMS forward-to-HTTP to our
         inbound webhook and the voice forward-to-application action.
 
@@ -79,9 +79,9 @@ class Number(models.Model):
         """Set the number's catch-all SMS action to POST to our webhook."""
         self.ensure_one()
         Settings = self.env['connect.settings']
-        url = Settings.get_infobip_webhook_url('message')
+        url = Settings._get_infobip_webhook_url('message')
         base = '/numbers/1/numbers/{}/sms'.format(self.number_key)
-        existing = Settings.infobip_api_request('GET', base)
+        existing = Settings._infobip_api_request('GET', base)
         configs = (existing.get('configurations') or existing.get('results')
                    or [])
         payload = {
@@ -98,10 +98,10 @@ class Number(models.Model):
                 current = config
                 break
         if current and current.get('key'):
-            Settings.infobip_api_request(
+            Settings._infobip_api_request(
                 'PUT', '{}/{}'.format(base, current['key']), payload)
         else:
-            Settings.infobip_api_request('POST', base, payload)
+            Settings._infobip_api_request('POST', base, payload)
         debug(self, 'SMS forwarding for {} set to the Odoo webhook.'.format(
             self.phone_number))
 
@@ -122,7 +122,7 @@ class Number(models.Model):
                 'callsConfigurationId': cfg,
             },
         }
-        Settings.infobip_api_request('POST', base, payload)
+        Settings._infobip_api_request('POST', base, payload)
         debug(self, 'Voice action for {} set to the Calls configuration.'.format(
             self.phone_number))
 
@@ -138,13 +138,14 @@ class Number(models.Model):
             return res
         for rec in self:
             if not self.env.context.get('skip_infobip_sync'):
-                rec.update_infobip_number()
+                rec._update_infobip_number()
         return res
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._infobip_require_admin()
         Settings = self.env['connect.settings']
-        numbers = Settings.infobip_list_numbers()
+        numbers = Settings._infobip_list_numbers()
         seen_keys = []
         for number in numbers:
             number_key = number.get('numberKey') or number.get('key') or ''
@@ -167,14 +168,14 @@ class Number(models.Model):
             if not rec:
                 vals['friendly_name'] = number.get('friendlyName') or ''
                 rec = self.with_context(skip_infobip_sync=True).create(vals)
-                rec.update_infobip_number()
+                rec._update_infobip_number()
                 Settings.connect_notify(
                     title='Infobip Sync',
                     message='Number {} added'.format(phone),
                 )
             else:
                 rec.with_context(skip_infobip_sync=True).write(vals)
-                rec.update_infobip_number()
+                rec._update_infobip_number()
         # Remove numbers that exist only in Odoo
         numbers_to_remove = self.search(
             [
@@ -197,9 +198,9 @@ class Number(models.Model):
             )
 
     @api.model
-    def route_call(self, event):
+    def _route_call(self, event):
         """Route an inbound PSTN call (CALL_RECEIVED) by the called DID."""
-        channel = self.env['connect.channel'].on_infobip_event(event)
+        channel = self.env['connect.channel']._on_infobip_event(event)
         if not channel:
             return
         self.env['connect.call'].process_call_event(channel)
@@ -211,7 +212,7 @@ class Number(models.Model):
         if not number or number.is_ignored or not number.destination:
             debug(self, 'Inbound number {} not configured.'.format(called),
                   level='warning')
-            channel.infobip_answer_say_hangup(
+            channel._infobip_answer_say_hangup(
                 'This number is not configured. Goodbye!')
             return
         channel.infobip_route_number = number
@@ -220,5 +221,5 @@ class Number(models.Model):
         elif number.destination == 'user' and number.user:
             channel._infobip_start_user_ring(number.user)
         else:
-            channel.infobip_answer_say_hangup(
+            channel._infobip_answer_say_hangup(
                 'This number is not configured. Goodbye!')

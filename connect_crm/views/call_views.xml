@@ -21,8 +21,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
-                <button string="Lead" name="create_lead_button" type="object"
-                        class="oe_stat_button" icon="fa-money"/>
+                <button string="Lead" name="create_lead_button" type="object" class="oe_stat_button" icon="fa-money"/>
             </button>
             <notebook position="inside">
                 <page name="crm" string="CRM">
@@ -32,8 +31,7 @@
                             <field name="source"/>
                         </group>
                         <group>
-                            <button name="unlink_crm_lead" type="object" string="Unlink"
-                                    invisible="not lead"/>
+                            <button name="unlink_crm_lead" type="object" string="Unlink" attrs="{'invisible': [('lead', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

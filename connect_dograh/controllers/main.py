@@ -7,8 +7,10 @@ public POST JSON endpoints authenticated by the shared
 ``dograh_service_token`` (Bearer), executed as the special webhook user,
 and declared readonly=False explicitly.
 """
+from odoo.addons.connect import compat
 import json
 import logging
+import re
 import secrets
 
 from odoo.http import Controller, Response, request, route
@@ -43,7 +45,8 @@ class ConnectDograhController(Controller):
 
     def _parse_body(self):
         try:
-            return json.loads(request.httprequest.get_data() or b'{}')
+            body = json.loads(request.httprequest.get_data() or b'{}')
+            return body if isinstance(body, dict) else None
         except ValueError:
             logger.error('Dograh API: invalid JSON body.')
             return None
@@ -59,17 +62,35 @@ class ConnectDograhController(Controller):
             return unauthorized_response()
         body = self._parse_body()
         if body is None:
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'invalid JSON body'}, status=400)
         if not body.get('to_number') or not body.get('websocket_url'):
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'to_number and websocket_url are required'},
                 status=400)
-        result, status = self._settings().dograh_originate(
+        result, status = self._settings()._dograh_originate(
             body['to_number'], body['websocket_url'],
             from_number=body.get('from_number'),
-            run_id=body.get('workflow_run_id'))
-        return request.make_json_response(result, status=status or 200)
+            run_id=body.get('workflow_run_id'),
+            media_watchdog=body.get('media_watchdog') is True)
+        return compat.json_response(result, status=status or 200)
+
+    @route('/dograh/api/connected', methods=['POST'], type='http',
+           auth='public', csrf=False, readonly=False)
+    def connected(self, **kw):
+        """Cancel only this channel's media startup timeout."""
+        if not check_dograh_auth():
+            return unauthorized_response()
+        body = self._parse_body()
+        call_uuid = (body or {}).get('call_uuid')
+        if not isinstance(call_uuid, str) or not re.fullmatch(
+                r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', call_uuid):
+            return compat.json_response({'error': 'invalid call_uuid'}, status=400)
+        result = self._settings()._freeswitch_api('sched_del', 'dograh_' + call_uuid)
+        if not result or result.startswith('-ERR'):
+            return compat.json_response({'error': 'watchdog cancellation failed'},
+                                              status=502)
+        return compat.json_response({'result': result.strip()})
 
     @route('/dograh/api/hangup', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
@@ -78,17 +99,17 @@ class ConnectDograhController(Controller):
             return unauthorized_response()
         body = self._parse_body()
         if body is None or not body.get('call_uuid'):
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'call_uuid is required'}, status=400)
         call_uuid = body['call_uuid']
-        result = self._settings().freeswitch_api('uuid_kill', call_uuid)
+        result = self._settings()._freeswitch_api('uuid_kill', call_uuid)
         if result is False:
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'freeswitch unreachable'}, status=502)
         if '-ERR No such channel' in result:
             # Already hung up: the Dograh hangup strategy treats 404 as
             # success (caller ended the call first).
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'no such channel'}, status=404)
         logger.info('Dograh hangup of %s: %s', call_uuid, result.strip())
-        return request.make_json_response({'result': result.strip()})
+        return compat.json_response({'result': result.strip()})

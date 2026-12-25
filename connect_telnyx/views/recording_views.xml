@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="telnyx_recording_form_archive" model="ir.ui.view">
+        <field name="name">connect.recording.form.telnyx.archive</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_form"/>
+        <field name="arch" type="xml">
+            <button name="get_transcript" position="attributes">
+                <attribute name="attrs">{'invisible': [('telnyx_analysis_state', '!=', False)]}</attribute>
+            </button>
+            <button name="get_transcript" position="after">
+                <button name="action_telnyx_request_analysis" type="object" string="Queue transcription" groups="connect.group_admin" class="btn-primary" confirm="Send the audio to OpenAI for transcription and, if long enough, a summary? Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'transcribe')]}"/>
+                <button name="action_telnyx_request_analysis" type="object" string="Queue summary" groups="connect.group_admin" class="btn-primary" confirm="Send the existing transcript to OpenAI for a summary? Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'summarize')]}"/>
+                <button name="action_telnyx_request_analysis" type="object" string="Retry analysis" groups="connect.group_admin" class="btn-primary" confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply." attrs="{'invisible': [('telnyx_analysis_state', '!=', 'retry')]}"/>
+            </button>
+            <xpath expr="//group[@name='summary']" position="before">
+                <group string="Protected recording" attrs="{'invisible': [('telnyx_redaction_scope', '=', False)]}">
+                    <field name="telnyx_redaction_scope"/>
+                    <div colspan="2">This policy requests filtering from Telnyx. Audio can still contain
+                        sensitive speech. There is no transcription, summary or archive copy in Odoo.</div>
+                </group>
+                <group string="AI intake" attrs="{'invisible': [('telnyx_topic', '=', False)]}">
+                    <field name="telnyx_topic"/>
+                    <field name="telnyx_product" attrs="{'invisible': [('telnyx_product', '=', False)]}"/>
+                    <field name="telnyx_quantity" attrs="{'invisible': [('telnyx_quantity', '=', False)]}"/>
+                    <field name="telnyx_requested_date" attrs="{'invisible': [('telnyx_requested_date', '=', False)]}"/>
+                    <field name="telnyx_outcome" attrs="{'invisible': [('telnyx_outcome', '=', False)]}"/>
+                    <field name="telnyx_next_step" attrs="{'invisible': [('telnyx_next_step', '=', False)]}"/>
+                </group>
+                <field name="telnyx_analysis_restricted" invisible="1"/>
+                <field name="telnyx_media_purged" invisible="1"/>
+                <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('telnyx_analysis_restricted', '=', False), ('telnyx_redaction_scope', '!=', False)]}">
+                    Private results. The transcript and summary stay on this recording.
+                    <span attrs="{'invisible': [('telnyx_media_purged', '=', False)]}">The audio was removed from Odoo after processing.</span>
+                </div>
+            </xpath>
+            <field name="transcription_error" position="before">
+                <field name="telnyx_analysis_state" groups="connect.group_admin" attrs="{'invisible': [('telnyx_analysis_state', '=', False)]}"/>
+            </field>
+            <xpath expr="//group[@name='call_status']" position="after">
+                <group groups="connect.group_admin" string="Private archive" attrs="{'invisible': [('telnyx_archive_state', '=', False)]}">
+                    <field name="telnyx_archive_state"/>
+                    <field name="telnyx_archive_error" attrs="{'invisible': [('telnyx_archive_error', '=', False)]}"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry copy" attrs="{'invisible': [('telnyx_archive_state', '!=', 'failed')]}"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary" string="Retry removal" confirm="Retry removal of this exact Google Cloud Storage copy?" attrs="{'invisible': [('telnyx_archive_state', '!=', 'blocked')]}"/>
+                    <button name="action_telnyx_remove_archive" type="object" class="btn-outline-danger" string="Remove cloud copy" confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained." attrs="{'invisible': [('telnyx_archive_state', '!=', 'stored')]}"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="telnyx_recording_list_archive" model="ir.ui.view">
+        <field name="name">connect.recording.list.telnyx.archive</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_tree"/>
+        <field name="arch" type="xml">
+            <field name="duration_human" position="after">
+                <field name="telnyx_archive_state" optional="hide" groups="connect.group_admin" decoration-danger="telnyx_archive_state in ('failed','blocked')" decoration-success="telnyx_archive_state == 'stored'"/>
+            </field>
+        </field>
+    </record>
+</odoo>

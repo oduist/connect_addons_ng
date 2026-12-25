@@ -79,7 +79,7 @@ class FreeSwitchParkingSlot(models.Model):
 
         settings = self.env['connect.settings']
         args = "{uuid} {slot} XML default".format(uuid=uuid, slot=self.exten)
-        result = settings.freeswitch_api('uuid_transfer', args)
+        result = settings._freeswitch_api('uuid_transfer', args)
         if not result or str(result).startswith('-ERR'):
             raise UserError(
                 _("FreeSWITCH rejected the park: %s", result or 'no response'))
@@ -121,7 +121,7 @@ class FreeSwitchParkingSlot(models.Model):
 
         args = "{uuid} {slot} XML default".format(
             uuid=remote_uuid, slot=self.exten)
-        result = settings.freeswitch_api('uuid_transfer', args)
+        result = settings._freeswitch_api('uuid_transfer', args)
         if not result or str(result).startswith('-ERR'):
             raise UserError(
                 _("FreeSWITCH rejected the park: %s", result or 'no response'))
@@ -223,11 +223,6 @@ class FreeSwitchParkingSlot(models.Model):
         if not domain:
             raise UserError(_("FreeSWITCH domain is not configured."))
 
-        endpoint_parts = self.env['connect.call']._build_user_bridge(
-            connect_user, domain)
-        if not endpoint_parts:
-            raise UserError(_("You don't have any ringable endpoints."))
-
         # parked_caller_name / parked_caller_number originate from the
         # parking webhook (the inbound caller's SIP caller-id) and are
         # interpolated into the FreeSWITCH originate dialstring, so strip
@@ -238,19 +233,13 @@ class FreeSwitchParkingSlot(models.Model):
         cid_name = re.sub(r"""[{}\[\]<>,&|'"\\]""", '', raw_name)
         cid_num = re.sub(r'[^0-9+*#]', '', self.parked_caller_number or '') \
             or self.exten
-        variables = [
-            "origination_caller_id_name='{}'".format(cid_name),
-            "origination_caller_id_number={}".format(cid_num),
-            'ignore_early_media=true',
-        ]
-        if connect_user.webrtc_enabled:
-            variables.append('verto_h_auto_answer=true')
-        cmd = "{{{}}}{} '&valet_park({} {})'".format(
-            ','.join(variables), endpoint_parts,
-            PARKING_LOT_NAME, self.exten)
+        endpoints, _devices = self.env['connect.call']._fs_callback_legs(
+            connect_user, domain, cid_name, cid_num)
+        cmd = "{{ignore_early_media=true}}{} '&valet_park({} {})'".format(
+            endpoints, PARKING_LOT_NAME, self.exten)
         logger.info("Unpark slot %s: originate %s", self.exten, cmd)
 
-        result = settings.freeswitch_api('originate', cmd)
+        result = settings._freeswitch_api('originate', cmd)
         logger.info("Unpark slot %s: FS result: %r", self.exten, result)
         if not result or str(result).startswith('-ERR'):
             raise UserError(
@@ -297,12 +286,12 @@ class FreeSwitchParkingSlot(models.Model):
         return True
 
     @api.model
-    def on_parking_released(self, exten):
+    def on_parking_released(self, exten, uuid=None):
         """A parked channel left the lot (retrieved or hung up)."""
         slot = self.sudo().search([('exten', '=', exten)], limit=1)
         if not slot:
             return False
-        if not slot.parked_uuid:
+        if not slot.parked_uuid or (uuid and uuid != slot.parked_uuid):
             return True
         slot.write({
             'parked_uuid': False,
@@ -335,7 +324,7 @@ class FreeSwitchParkingSlot(models.Model):
         — but action_sync_from_fs intentionally treats empty as "clear",
         matching what operators expect when FS has been restarted).
         """
-        raw = settings.freeswitch_api('valet_info', PARKING_LOT_NAME)
+        raw = settings._freeswitch_api('valet_info', PARKING_LOT_NAME)
         if not raw:
             return set()
         return set(re.findall(r'uuid="([^"]+)"', str(raw)))
@@ -347,7 +336,7 @@ class FreeSwitchParkingSlot(models.Model):
         (the common case: park the far side, not the widget's own leg).
         Returns False if the channel has no bridge or FS is unreachable.
         """
-        bridge = settings.freeswitch_api(
+        bridge = settings._freeswitch_api(
             'uuid_getvar', '%s bridge_uuid' % uuid)
         if not bridge:
             return False
@@ -358,7 +347,7 @@ class FreeSwitchParkingSlot(models.Model):
 
     def _get_channel_var(self, uuid, var, settings):
         """Read a channel variable via FS API; empty string on failure."""
-        val = settings.freeswitch_api('uuid_getvar', '%s %s' % (uuid, var))
+        val = settings._freeswitch_api('uuid_getvar', '%s %s' % (uuid, var))
         if not val:
             return ''
         val = str(val).strip()

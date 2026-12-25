@@ -14,7 +14,7 @@ import asyncio
 import logging
 import signal
 import time
-from contextlib import suppress
+from contextlib import nullcontext
 
 import click
 import uvicorn
@@ -71,9 +71,25 @@ async def http_loop(settings: AgentSettings, app) -> None:
         port=settings.http_bind_port,
         log_level=settings.log_level.lower(),
         access_log=False,
+        timeout_graceful_shutdown=5,
     )
     server = uvicorn.Server(config)
-    await server.serve()
+    # Keep one signal handler across Uvicorn versions. Replaying SIGTERM
+    # after serve() returns could stop the agent before its clients close.
+    server.install_signal_handlers = lambda: None
+    server.capture_signals = nullcontext
+
+    def request_shutdown() -> None:
+        server.should_exit = True
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, request_shutdown)
+    try:
+        await server.serve()
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.remove_signal_handler(sig)
 
 
 async def run(settings: AgentSettings) -> None:
@@ -126,27 +142,21 @@ async def run(settings: AgentSettings) -> None:
             heartbeat_loop(settings, odoo, ws, tcx, started_at),
             name="heartbeat"),
         asyncio.create_task(reconciler.run(), name="reconciler"),
-        asyncio.create_task(http_loop(settings, app), name="http"),
         asyncio.create_task(recordings.worker(), name="recordings"),
     ]
     for task in tasks:
         task.add_done_callback(_log_task_exception)
 
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
-    logger.info("running — waiting for signal")
-    await stop.wait()
-
-    logger.info("shutting down")
-    for task in tasks:
-        task.cancel()
-    for task in tasks:
-        with suppress(asyncio.CancelledError, Exception):
-            await task
-    await odoo.close()
-    await tcx.close()
+    try:
+        # Drain HTTP requests while the PBX and Odoo clients are still open.
+        await http_loop(settings, app)
+    finally:
+        logger.info("shutting down")
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await odoo.close()
+        await tcx.close()
 
 
 @click.command()

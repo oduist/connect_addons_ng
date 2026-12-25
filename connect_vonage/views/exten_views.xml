@@ -1,15 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="view_connect_exten_form_vonage" model="ir.ui.view">
-        <field name="name">connect.exten.form.vonage</field>
-        <field name="model">connect.exten</field>
-        <field name="inherit_id" ref="connect.view_connect_exten_form"/>
+    <record id="view_vonage_exten_tree" model="ir.ui.view">
+        <field name="name">connect.vonage.exten.tree</field>
+        <field name="model">connect.vonage.exten</field>
         <field name="arch" type="xml">
-            <xpath expr="//sheet" position="inside">
-                <group string="Dialplan Preview" invisible="not dialplan">
-                    <field name="dialplan" nolabel="1" colspan="2" readonly="1"/>
-                </group>
-            </xpath>
+            <tree>
+                <field name="number"/>
+                <field name="dst"/>
+                <field name="model_friendly" string="Type"/>
+            </tree>
         </field>
     </record>
+
+    <record id="view_vonage_exten_form" model="ir.ui.view">
+        <field name="name">connect.vonage.exten.form</field>
+        <field name="model">connect.vonage.exten</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="number"/>
+                            <field name="dst"/>
+                            <field name="model_friendly" string="Type" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Dialplan Preview" attrs="{'invisible': [('dialplan', '=', False)]}">
+                        <field name="dialplan" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_vonage_exten" model="ir.actions.act_window">
+        <field name="name">Extensions</field>
+        <field name="res_model">connect.vonage.exten</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_vonage_extens" name="Extensions" parent="menu_connect_vonage" action="action_vonage_exten" sequence="20"/>
 </odoo>

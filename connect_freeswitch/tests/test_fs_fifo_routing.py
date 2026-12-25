@@ -15,6 +15,7 @@ Two bugs made the "Fallback Queue" of a callflow useless (issue #117):
 The queue is now routed by the internal ``fs_fifo_<id>`` handle, and member
 changes schedule a post-commit reload.
 """
+from odoo.addons.connect import compat
 import base64
 from unittest import mock
 
@@ -46,7 +47,7 @@ class FsFifoCommon(FsTestCommon):
                 'res_id': fifo.id,
             })
             fifo.exten = exten
-            fifo.invalidate_recordset()
+            compat.invalidate_recordset(fifo)
         return fifo
 
     def _create_user_exten(self, login, number):
@@ -57,7 +58,7 @@ class FsFifoCommon(FsTestCommon):
             'res_id': user.id,
         })
         user.freeswitch_exten = exten
-        user.invalidate_recordset()
+        compat.invalidate_recordset(user)
         return user
 
 
@@ -77,12 +78,12 @@ class TestFsQueueDialplanTarget(FsFifoCommon):
     def test_queue_dialplan_self_names_by_handle(self):
         """The rendered condition must match the handle it is transferred to."""
         fifo = self._create_fifo('Handle Queue')
-        xml = fifo.generate_dialplan({})
+        xml = fifo._generate_dialplan({})
         self.assertIn('expression="^fs_fifo_%d$"' % fifo.id, xml)
 
     def test_queue_dialplan_uses_extension_when_assigned(self):
         fifo = self._create_fifo('Numbered Queue', number='764')
-        xml = fifo.generate_dialplan({})
+        xml = fifo._generate_dialplan({})
         self.assertIn('expression="^764$"', xml)
         self.assertNotIn('fs_fifo_%d$' % fifo.id, xml)
 
@@ -104,7 +105,7 @@ class TestFsQueueCallflowFallback(FsFifoCommon):
             'fs_fifo_id': fifo.id,
         })
 
-        xml = callflow.generate_dialplan({}, exten=None)
+        xml = callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('application="bridge"', xml)
         self.assertIn(self._expected_transfer(fifo), xml)
@@ -123,7 +124,7 @@ class TestFsQueueCallflowFallback(FsFifoCommon):
             'fs_fifo_id': fifo.id,
         })
 
-        xml = callflow.generate_dialplan({}, exten=None)
+        xml = callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('bind_digit_action', xml)
         self.assertIn(self._expected_transfer(fifo), xml)
@@ -136,7 +137,7 @@ class TestFsQueueCallflowFallback(FsFifoCommon):
             'fs_fifo_id': fifo.id,
         })
 
-        xml = callflow.generate_dialplan({}, exten=None)
+        xml = callflow._generate_dialplan({}, exten=None)
 
         self.assertIn(self._expected_transfer(fifo), xml)
         self.assertNotIn('data="%d XML default"' % fifo.id, xml)
@@ -150,7 +151,7 @@ class TestFsQueueCallflowFallback(FsFifoCommon):
             'fs_fifo_id': fifo.id,
         })
 
-        xml = callflow.generate_dialplan({}, exten=None)
+        xml = callflow._generate_dialplan({}, exten=None)
 
         self.assertIn('transfer" data="765 XML default"', xml)
         self.assertNotIn('fs_fifo_%d' % fifo.id, xml)
@@ -171,7 +172,7 @@ class TestFsQueueHandleRouting(HttpCase):
         # Queue writes schedule a post-commit reload (ADR-049); keep every
         # FreeSWITCH call in this class in-process.
         patcher = mock.patch.object(
-            type(cls.Settings), 'freeswitch_api', return_value='OK')
+            type(cls.Settings), '_freeswitch_api', return_value='OK')
         patcher.start()
         cls.addClassCleanup(patcher.stop)
         cls.fifo = cls.env['connect.fs_fifo'].create({'name': 'Routed Queue'})
@@ -200,6 +201,15 @@ class TestFsQueueHandleRouting(HttpCase):
         self.assertIn('expression="^fs_fifo_%d$"' % self.fifo.id, body)
         self.assertIn('application="fifo"', body)
 
+    def test_handle_routes_to_extensionless_callflow(self):
+        flow = self.env['connect.freeswitch.callflow'].create({
+            'name': 'Fallback callflow', 'fs_fifo_id': self.fifo.id,
+        })
+        self.env.flush_all()
+        body = self._lookup_dialplan(flow._dialplan_target())
+        self.assertIn('expression="^fs_callflow_%d$"' % flow.id, body)
+        self.assertIn('data="fs_fifo_%d XML default"' % self.fifo.id, body)
+
     def test_unknown_handle_does_not_route_to_a_queue(self):
         """A stale handle must fall through the normal lookup, not crash."""
         missing = self.env['connect.fs_fifo'].search(
@@ -223,7 +233,7 @@ class TestFsQueueModFifoReload(FsFifoCommon):
             return 'OK'
 
         patcher = mock.patch.object(
-            type(self.env['connect.settings']), 'freeswitch_api',
+            type(self.env['connect.settings']), '_freeswitch_api',
             side_effect=fake_api)
         return calls, patcher
 
@@ -249,6 +259,50 @@ class TestFsQueueModFifoReload(FsFifoCommon):
             self.assertEqual(calls, [])
             self.env.cr.postcommit.run()
             self.assertIn(('reload', 'mod_fifo'), calls)
+
+    def test_member_renumbering_and_removal_refresh_consumers(self):
+        user = self._create_user_exten('fs_fifo_renumber', '8761')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Queue desk', 'auth_user': 'desk_one',
+        })
+        calls, patcher = self._patch_api()
+        with patcher:
+            self.Fifo.create({
+                'name': 'Member addresses',
+                'member_user_ids': [Command.link(user.id)],
+                'member_endpoint_ids': [Command.link(endpoint.id)],
+            })
+            self.env.cr.postcommit.run()
+            calls.clear()
+
+            user.freeswitch_exten.number = '8762'
+            self.assertEqual(calls, [])
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+            calls.clear()
+
+            endpoint.auth_user = 'desk_two'
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+            calls.clear()
+
+            endpoint.unlink()
+            user.freeswitch_exten.unlink()
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+
+    def test_nonmember_edits_skip_reload(self):
+        user = self._create_user_exten('fs_fifo_unrelated', '8763')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({'name': 'Unrelated'})
+        calls, patcher = self._patch_api()
+        with patcher:
+            self._create_fifo('No members')
+            self.env.cr.postcommit.run()
+            calls.clear()
+            endpoint.auth_user = 'unrelated'
+            user.freeswitch_exten.number = '8764'
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [])
 
     def test_max_wait_time_change_reloads(self):
         calls, patcher = self._patch_api()

@@ -1,79 +1,269 @@
-<div style="font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:#2B2130;line-height:1.5;padding:0 16px 8px;">
-  <div style="position:relative;overflow:hidden;border-radius:24px;margin:8px auto 0;max-width:1080px;padding:56px 48px;display:flex;align-items:center;gap:36px;flex-wrap:wrap;box-sizing:border-box;color:#fff;background:radial-gradient(130% 150% at 82% 18%,#5C3B58 0%,#301E35 56%,#211029 100%);">
-    <div style="position:absolute;right:-140px;top:50%;transform:translateY(-50%);width:660px;height:660px;border-radius:50%;pointer-events:none;z-index:1;background:repeating-radial-gradient(circle at center,rgba(255,255,255,.07) 0 1.5px,transparent 1.5px 42px),radial-gradient(circle at center,rgba(242,183,5,.16) 0,transparent 46%);-webkit-mask:radial-gradient(circle at center,#000 38%,transparent 72%);mask:radial-gradient(circle at center,#000 38%,transparent 72%);" aria-hidden="true"></div>
-    <div style="position:relative;z-index:2;flex:1 1 320px;">
-      <span style="display:inline-block;font-size:12px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#F2B705;margin:0 0 16px;">Telnyx integration</span>
-      <h1 style="font-size:40px;line-height:1.08;font-weight:800;letter-spacing:-.02em;margin:0 0 14px;color:#fff;">Telnyx-power your Odoo voice and messaging!</h1>
-      <p style="font-size:18px;line-height:1.5;color:#E7DCEA;margin:0;max-width:38ch;">A full softphone, programmable PBX and rich messaging via Telnyx.</p>
+<div style="max-width:1120px;margin:0 auto;font-size:16px;line-height:1.55;font-weight:400;word-wrap:break-word;color:#34486d;">
+  <div class="row align-items-center mx-0" style="padding:clamp(20px,4.6vw,52px);">
+    <div class="col-12 col-md-8 px-0 pe-md-4" style="min-width:0;">
+      <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Oduist Connect &nbsp; / &nbsp; Odoo 19</div>
+      <h1 style="font-size:clamp(30px,4.8vw,60px);font-weight:750;letter-spacing:-.05em;line-height:1.04;margin:14px 0;color:#112044;word-wrap:break-word;">Telnyx for Odoo</h1>
+      <p style="font-size:clamp(19px,2.2vw,25px);line-height:1.3;letter-spacing:-.02em;color:#112044;margin:0 0 16px;font-weight:600;">Let callers explain the problem once.</p>
+      <p style="font-size:17px;color:#34486d;margin:0;">Answer calls in your browser or let an AI receptionist greet callers. Brief a colleague in private, transfer the call or arrange a callback. Keep SMS, WhatsApp and RCS conversations in Odoo.</p>
     </div>
-    <div style="position:relative;z-index:2;flex:0 0 auto;">
-      <div style="width:132px;height:132px;border-radius:30px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 22px 54px rgba(0,0,0,.38);"><img src="icon.png" alt="Oduist Connect Telnyx icon" style="width:92px;height:92px;object-fit:contain;"/></div>
+    <div class="col-12 col-md-4 px-0 mt-4 mt-md-0" style="min-width:0;">
+      <img src="alchemy.png" alt="Telnyx provider Tx. 67,151 lines of code in 185 Python, 75 XML and 60 JavaScript files." style="display:block;width:100%;height:auto;max-width:300px;margin:0 auto;border-radius:12px;"/>
     </div>
   </div>
-  <div style="max-width:1080px;margin:56px auto 0;box-sizing:border-box;">
-    <span style="display:inline-block;font-size:12px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#714B67;margin:0 0 6px;">What's inside</span>
-    <h2 style="font-size:27px;font-weight:800;letter-spacing:-.01em;margin:6px 0 28px;color:#241826;">Everything you get</h2>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-plug" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">Built for Connect</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">An extension of the Connect communication platform.</p>
-        </div>
+  <div style="padding:clamp(20px,4.6vw,52px);color:#112044;border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Example call &nbsp; / &nbsp; Northwind Bikes</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">&#8220;Can you fix my brakes before Friday?&#8221;</h2>
+    <div class="row" style="margin-top:26px;">
+      <div class="col-12 col-md-4 mb-3">
+        <h3 style="margin:0 0 7px;font-size:18px;font-weight:700;color:#112044;">Aria answers</h3>
+        <p style="margin:0;color:#34486d;">Sam calls about a cargo bike. Aria, the shop&#8217;s AI receptionist, asks what happened and confirms a callback number.</p>
       </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-headphones" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">WebRTC softphone</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">Call and answer in the browser with the Telnyx web phone.</p>
-        </div>
+      <div class="col-12 col-md-4 mb-3">
+        <h3 style="margin:0 0 7px;font-size:18px;font-weight:700;color:#112044;">If a mechanic answers</h3>
+        <p style="margin:0;color:#34486d;">Aria explains the brake problem and Friday deadline in private. The mechanic can take the call without asking Sam to start again.</p>
       </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-sitemap" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">Programmable PBX</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">TeXML apps, SIP domains and call flows.</p>
-        </div>
-      </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-user" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">Per-user credentials</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">Telephony credentials provisioned for each user.</p>
-        </div>
-      </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-comments" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">SMS, WhatsApp &amp; RCS</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">Reach customers on every messaging channel from Odoo.</p>
-        </div>
-      </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;background:#fff;border:1px solid #ECE4EE;box-shadow:0 1px 2px rgba(40,20,45,.04);box-sizing:border-box;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#714B67;background:linear-gradient(145deg,#F3EBF4,#E7DBEA);"><i class="fa fa-microphone" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">Call recording</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">Every call recorded and stored.</p>
-        </div>
-      </div>
-      <div style="display:flex;gap:16px;padding:22px;border-radius:18px;box-sizing:border-box;background:linear-gradient(180deg,#FFFDF6,#FFF8E7);border:1px dashed #EBC94E;">
-        <span style="flex:0 0 auto;width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#8A6A00;background:linear-gradient(145deg,#FBEBB6,#F6D96B);"><i class="fa fa-paper-plane-o" aria-hidden="true"></i></span>
-        <div>
-          <h3 style="font-size:16px;font-weight:700;margin:2px 0 6px;color:#241826;">More Telnyx features coming</h3>
-          <p style="font-size:14.5px;line-height:1.5;color:#7A6C7E;margin:0;">Send us your request.</p>
-        </div>
+      <div class="col-12 col-md-4 mb-3">
+        <h3 style="margin:0 0 7px;font-size:18px;font-weight:700;color:#112044;">If the team is busy</h3>
+        <p style="margin:0;color:#34486d;">Aria asks permission to arrange a callback. The workshop receives the request in Odoo and confirms a repair time with Sam.</p>
       </div>
     </div>
   </div>
-  <div style="max-width:1080px;margin:44px auto 0;padding:32px 36px;border-radius:20px;display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-sizing:border-box;background:linear-gradient(135deg,#F6F1F7,#EFE6F1);border:1px solid #ECE4EE;">
-    <div>
-      <h2 style="font-size:22px;font-weight:800;margin:0 0 6px;color:#241826;">Docs &amp; support</h2>
-      <p style="margin:0;color:#7A6C7E;font-size:15px;">Setup guides, admin docs and help from the team behind Connect.</p>
-    </div>
-    <a href="https://oduist.com" style="display:inline-flex;align-items:center;gap:8px;padding:13px 26px;border-radius:999px;background:#714B67;color:#fff;font-weight:700;text-decoration:none;font-size:15px;box-shadow:0 10px 24px rgba(113,75,103,.30);">Visit oduist.com</a>
+  <div style="padding:clamp(20px,4.6vw,52px);border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Screenshots &nbsp; / &nbsp; Inside Odoo</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Decide who answers</h2>
+    <p style="color:#34486d;max-width:760px;margin:0 0 24px;">The shop checks its opening hours first. Press 1 to reach the workshop queue or 2 to leave a message. Preview both routes before publishing the diagram.</p>
+    <img src="flow.png" alt="Flow Designer with shop hours, a two-choice voice menu, a workshop queue and a shared mailbox" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
   </div>
-  <div style="max-width:1080px;margin:48px auto 24px;text-align:center;">
-    <div style="font-size:34px;font-weight:800;letter-spacing:-.01em;color:#714B67;">Oduist</div>
-    <div style="display:inline-block;margin-top:10px;font-size:15px;color:#7A6C7E;padding-bottom:8px;border-bottom:2px solid #F2B705;">Connecting Odoo to Everything</div>
+  <div class="row align-items-center mx-0" style="padding:clamp(20px,4.6vw,52px);border-top:1px solid #c7d8f1;">
+    <div class="col-12 col-md-4 px-0 mb-4 mb-md-0" style="min-width:0;"><img src="phone.png" alt="Telnyx web phone in practice mode with keypad, contacts, agenda, favorites and history" style="display:block;width:100%;height:auto;max-width:264px;margin:0 auto;border-radius:12px;"/></div>
+    <div class="col-12 col-md-8 px-0 ps-md-4" style="min-width:0;">
+      <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Web phone</div>
+      <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Make the callback</h2>
+      <p style="color:#34486d;">Open a scheduled call in Agenda, look up the customer and call from Odoo. Put the caller on hold while you check with a colleague, then return to the call or complete the transfer.</p>
+      <p style="color:#34486d;margin:0;">The practice phone shown here lets new team members try the controls without placing a carrier call.</p>
+    </div>
+  </div>
+  <div style="padding:clamp(20px,4.6vw,52px);color:#34486d;border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">AI voice assistant</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Set up your AI receptionist</h2>
+    <div class="row align-items-center" style="padding:26px 0;border-top:1px solid #c7d8f1;">
+      <div class="col-12 col-md-4 mb-3 mb-md-0" style="min-width:0;">
+        <h3 style="font-size:22px;color:#112044;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;">Choose the first question</h3>
+        <p style="margin:0;color:#34486d;">Tell Aria which details the workshop needs and when to offer a transfer.</p>
+      </div>
+      <div class="col-12 col-md-8" style="min-width:0;padding:14px;border:1px solid #d5e0f0;border-radius:14px;">
+        <img src="ai-agent.png" alt="Northwind Bikes greeting and service instructions" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+      </div>
+    </div>
+    <div class="row align-items-center" style="padding:26px 0;border-top:1px solid #c7d8f1;">
+      <div class="col-12 col-md-4 mb-3 mb-md-0" style="min-width:0;">
+        <h3 style="font-size:22px;color:#112044;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;">Brief the person answering</h3>
+        <p style="margin:0;color:#34486d;">Select a department and ask Aria to check phone availability before introducing the caller.</p>
+      </div>
+      <div class="col-12 col-md-8" style="min-width:0;padding:14px;border:1px solid #d5e0f0;border-radius:14px;">
+        <img src="ai-transfer.png" alt="Company receptionist with transfer instructions and a registration check" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+      </div>
+    </div>
+    <div class="row align-items-center" style="padding:26px 0;border-top:1px solid #c7d8f1;">
+      <div class="col-12 col-md-4 mb-3 mb-md-0" style="min-width:0;">
+        <h3 style="font-size:22px;color:#112044;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;">Listen before going live</h3>
+        <p style="margin:0;color:#34486d;">Preview the voice and adjust its speed. With a compatible voice, start in the contact&#8217;s preferred language.</p>
+      </div>
+      <div class="col-12 col-md-8" style="min-width:0;padding:14px;border:1px solid #d5e0f0;border-radius:14px;">
+        <img src="ai-voice.png" alt="Voice preview, speed, language and speech recognition settings" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+      </div>
+    </div>
+    <div class="row align-items-center" style="padding:26px 0;border-top:1px solid #c7d8f1;">
+      <div class="col-12 col-md-4 mb-3 mb-md-0" style="min-width:0;">
+        <h3 style="font-size:22px;color:#112044;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;">Give callers time to finish</h3>
+        <p style="margin:0;color:#34486d;">A pause after a few digits may mean the caller is still reading a number. Set a longer delay for digits.</p>
+      </div>
+      <div class="col-12 col-md-8" style="min-width:0;padding:14px;border:1px solid #d5e0f0;border-radius:14px;">
+        <img src="ai-timing.png" alt="Turn-taking settings for speech, punctuation and numbers" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+      </div>
+    </div>
+    <div class="row align-items-center" style="padding:26px 0;border-top:1px solid #c7d8f1;">
+      <div class="col-12 col-md-4 mb-3 mb-md-0" style="min-width:0;">
+        <h3 style="font-size:22px;color:#112044;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;">Choose what Aria can do</h3>
+        <p style="margin:0;color:#34486d;">Allow contact lookup and notes. CRM and Helpdesk actions require their respective Odoo apps and Connect integrations.</p>
+      </div>
+      <div class="col-12 col-md-8" style="min-width:0;padding:14px;border:1px solid #d5e0f0;border-radius:14px;">
+        <img src="ai-tools.png" alt="Contact, CRM and Helpdesk tools on the assistant form" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+      </div>
+    </div>
+  </div>
+  <div style="padding:clamp(20px,4.6vw,52px);border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Call dashboard</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Where did callers have to wait?</h2>
+    <p style="color:#34486d;max-width:760px;margin:0 0 24px;">Compare this week with the previous one, then open a day to see the calls behind the totals. In this example, 79 of 96 callers reached the workshop and 17 timed out.</p>
+    <img src="dashboard.png" alt="Sample call dashboard with weekly trends, duration, queue outcomes and average waiting time" style="display:block;width:100%;height:auto;max-width:1440px;margin:0 auto;border-radius:12px;border:1px solid #d5e0f0;"/>
+  </div>
+  <div style="padding:clamp(20px,4.6vw,52px);border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Feature list &nbsp; / &nbsp; 84 features</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">What you can do with Telnyx</h2>
+    <div class="row" style="margin-top:30px;">
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">01 &nbsp;</span>Browser phone</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Call from a contact or type a name, extension or phone number.</li>
+          <li style="margin-bottom:8px;">Search the directory by name or use the keypad for T9 lookup.</li>
+          <li style="margin-bottom:8px;">Save frequently dialed numbers from call history as favorites.</li>
+          <li style="margin-bottom:8px;">Mute the ringer, mute your microphone or put a caller on hold.</li>
+          <li style="margin-bottom:8px;">Send keypad tones during a call to navigate a phone menu.</li>
+          <li style="margin-bottom:8px;">Practice with a simulated phone before connecting a live account.</li>
+          <li style="margin-bottom:8px;">Open scheduled calls in Agenda and save a follow-up activity.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">02 &nbsp;</span>Transfers and conferences</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Answer a waiting call and switch between two lines.</li>
+          <li style="margin-bottom:8px;">Transfer an incoming call directly to an employee&#8217;s extension.</li>
+          <li style="margin-bottom:8px;">Speak privately to a colleague before connecting the caller.</li>
+          <li style="margin-bottom:8px;">Return to the original caller if the consultation falls through.</li>
+          <li style="margin-bottom:8px;">Allow selected operators to transfer calls to external numbers.</li>
+          <li style="margin-bottom:8px;">Host a conference and mute or unmute individual guests.</li>
+          <li style="margin-bottom:8px;">Offer live captions on eligible inbound calls with caller consent.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">03 &nbsp;</span>Call flows and menus</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Route a number by company, schedule and time of year.</li>
+          <li style="margin-bottom:8px;">Combine speech and keypad choices in the same menu.</li>
+          <li style="margin-bottom:8px;">Set separate routes for silence, invalid answers and exhausted retries.</li>
+          <li style="margin-bottom:8px;">Play recorded prompts or generate speech from text.</li>
+          <li style="margin-bottom:8px;">Trace a route with a simulated date, menu choice and queue outcome.</li>
+          <li style="margin-bottom:8px;">Publish a validated draft or restore an earlier flow version.</li>
+          <li style="margin-bottom:8px;">Collect up to eight answers with AI Gather and route by an answer.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">04 &nbsp;</span>Queues and callbacks</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Ring everyone, follow a fixed order or rotate offers between agents.</li>
+          <li style="margin-bottom:8px;">Route randomly, by longest idle time or by fewest calls answered.</li>
+          <li style="margin-bottom:8px;">Skip paused agents and employees using Do Not Disturb.</li>
+          <li style="margin-bottom:8px;">Set separate destinations for a full queue and an expired wait.</li>
+          <li style="margin-bottom:8px;">Offer a waiting call to a specific available team member.</li>
+          <li style="margin-bottom:8px;">Let callers press 1 to request a callback with an owner and deadline.</li>
+          <li style="margin-bottom:8px;">Track overdue callback requests and record the outcome of each call.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">05 &nbsp;</span>AI receptionists</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Assign an assistant to a number or a step in a call flow.</li>
+          <li style="margin-bottom:8px;">Write a greeting and define the information the assistant should collect.</li>
+          <li style="margin-bottom:8px;">Preview a voice, adjust its speed and choose the initial language.</li>
+          <li style="margin-bottom:8px;">Allow interruptions or protect the opening greeting.</li>
+          <li style="margin-bottom:8px;">Give callers extra time after digits to finish a phone number.</li>
+          <li style="margin-bottom:8px;">Test a specific assistant version before changing the live one.</li>
+          <li style="margin-bottom:8px;">Set up a separate inbound assistant for verified employees.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">06 &nbsp;</span>AI tools and handoffs</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Publish approved answers by company, language and expiry date.</li>
+          <li style="margin-bottom:8px;">Pass a conversation to an authorized AI specialist.</li>
+          <li style="margin-bottom:8px;">Check availability and brief an employee before a transfer.</li>
+          <li style="margin-bottom:8px;">Invite a colleague to accept or decline a call by keypad.</li>
+          <li style="margin-bottom:8px;">Record confirmed facts such as a product, quantity or requested date.</li>
+          <li style="margin-bottom:8px;">Schedule an assistant call or text with the required consent.</li>
+          <li style="margin-bottom:8px;">Start an outbound assistant call from Odoo using an approved caller ID.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">07 &nbsp;</span>SMS and MMS</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Send individual texts or queue messages for a group of contacts.</li>
+          <li style="margin-bottom:8px;">Choose a messaging profile and configure a sender pool.</li>
+          <li style="margin-bottom:8px;">Attach multiple files to an MMS where the carrier supports it.</li>
+          <li style="margin-bottom:8px;">Process opt-outs and check consent again before queued delivery.</li>
+          <li style="margin-bottom:8px;">Track delivery receipts and investigate an unconfirmed submission.</li>
+          <li style="margin-bottom:8px;">Review US business messaging registration for 10DLC campaigns.</li>
+          <li style="margin-bottom:8px;">Look up a contact&#8217;s carrier within a daily company limit.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">08 &nbsp;</span>WhatsApp and RCS</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Sync approved WhatsApp senders and message templates.</li>
+          <li style="margin-bottom:8px;">Preview template values before sending a WhatsApp message.</li>
+          <li style="margin-bottom:8px;">Reply from an Odoo document using the original messaging channel.</li>
+          <li style="margin-bottom:8px;">Check whether a recipient&#8217;s device supports RCS.</li>
+          <li style="margin-bottom:8px;">Offer SMS fallback for eligible RCS messages.</li>
+          <li style="margin-bottom:8px;">Take over an assigned chat and return it to the assistant.</li>
+          <li style="margin-bottom:8px;">Choose the correct sender for a reply when a company has several lines.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">09 &nbsp;</span>Voicemail and recordings</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Set up individual mailboxes or share an inbox with a team.</li>
+          <li style="margin-bottom:8px;">Save, archive or return voicemail to the inbox.</li>
+          <li style="margin-bottom:8px;">Retrieve messages by phone with a mailbox extension and PIN.</li>
+          <li style="margin-bottom:8px;">Choose recording by route, require it, disable it or let operators decide.</li>
+          <li style="margin-bottom:8px;">Set transcription rules by company and restrict access to results.</li>
+          <li style="margin-bottom:8px;">Keep an optional private copy in Google Cloud Storage.</li>
+          <li style="margin-bottom:8px;">Optionally filter sensitive details from eligible English recordings.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">10 &nbsp;</span>Numbers and devices</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Search by country, area, digits and calling or messaging capability.</li>
+          <li style="margin-bottom:8px;">Review setup fees and recurring charges before ordering numbers.</li>
+          <li style="margin-bottom:8px;">Request a temporary reservation where the account permits it.</li>
+          <li style="margin-bottom:8px;">Track number porting and verification documents.</li>
+          <li style="margin-bottom:8px;">Ring a browser and SIP phone together or in a preferred order.</li>
+          <li style="margin-bottom:8px;">Pair Linphone with a single-use QR code and revoke individual devices.</li>
+          <li style="margin-bottom:8px;">Set individual ring timeouts for the web phone and desk phone.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">11 &nbsp;</span>Reporting and supervision</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Compare call volume, handled calls and duration across periods.</li>
+          <li style="margin-bottom:8px;">Open the records behind a day on the dashboard.</li>
+          <li style="margin-bottom:8px;">Review waiting time, timeouts, overflow and callback requests.</li>
+          <li style="margin-bottom:8px;">Group calls by transfer outcome or the reason a fallback ran.</li>
+          <li style="margin-bottom:8px;">Review AI response times, loops and task outcomes by version.</li>
+          <li style="margin-bottom:8px;">Pilot listening, coaching or joining with the employee&#8217;s approval.</li>
+          <li style="margin-bottom:8px;">Compare an AI task assessment with the current callback status.</li>
+        </ul>
+      </div>
+      <div class="col-12 col-md-6 mb-4">
+        <h3 style="margin:0 0 14px;font-size:20px;line-height:1.25;color:#112044;font-weight:650;"><span style="font-size:14px;font-weight:600;color:#2359aa;">12 &nbsp;</span>Administration and diagnostics</h3>
+        <ul style="padding-left:19px;margin:0;color:#34486d;font-size:15px;line-height:1.48;">
+          <li style="margin-bottom:8px;">Review the account and webhook addresses before synchronization.</li>
+          <li style="margin-bottom:8px;">Verify signed Telnyx webhooks and trace delivery failures.</li>
+          <li style="margin-bottom:8px;">Assign a routing application to each SIP domain.</li>
+          <li style="margin-bottom:8px;">Inspect call costs across the individual legs of a conversation.</li>
+          <li style="margin-bottom:8px;">Save optional browser audio quality metrics for troubleshooting.</li>
+          <li style="margin-bottom:8px;">Read existing reputation reports for enrolled US caller IDs.</li>
+          <li style="margin-bottom:8px;">Check phone registration and sound permissions before calling.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div style="padding:clamp(20px,4.6vw,52px);color:#34486d;border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Optional integrations</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Connect calls to the rest of Odoo</h2>
+    <p>With the corresponding Odoo apps and Connect modules installed, your assistant can book Calendar appointments, update CRM leads or create Helpdesk tickets. Sales and Inventory integrations let it answer questions about products and availability.</p>
+    <p style="margin:0;">Add Telnyx Website to let visitors call your team directly from a website button.</p>
+  </div>
+  <div style="padding:clamp(20px,4.6vw,52px);color:#34486d;border-top:1px solid #c7d8f1;">
+    <div style="font-size:12px;line-height:1.5;font-weight:700;text-transform:uppercase;letter-spacing:1.55px;color:#2359aa;">Setup and costs</div>
+    <h2 style="margin:12px 0 16px;font-size:clamp(26px,3.8vw,40px);font-weight:700;line-height:1.12;letter-spacing:-.035em;color:#112044;">Before you install</h2>
+    <p><strong style="color:#112044;">Odoo.</strong> Install Oduist Connect and its dependencies, plus the telnyx and PyNaCl Python packages. Telnyx must be able to reach your Odoo instance over public HTTPS for signed webhooks.</p>
+    <p><strong style="color:#112044;">Telnyx.</strong> Connect your account with an API key and a public key. For live calls, configure a number and voice service. Outbound calls need an outbound voice profile. Consultation transfers require a verified SIP domain.</p>
+    <p><strong style="color:#112044;">Service fees.</strong> Telnyx bills separately for numbers, calls, messaging, AI and other paid services. Availability varies by country, sender approval and account settings. Review consent and recording requirements before enabling live features.</p>
+    <p style="font-size:14px;color:#34486d;">Production use under the BSL 1.1 grant requires visible original Oduist Connect branding and accurate attribution. You may add your own branding alongside it. Other production use requires a separate commercial license from Oduist O&#220;. See the included LICENSE for the full terms.</p>
+    <div style="margin-top:30px;padding-top:20px;border-top:1px solid #c7d8f1;">
+      <strong style="color:#112044;">Oduist Connect Alchemy</strong>
+      <span style="display:block;margin-top:6px;word-wrap:break-word;font-size:14px;font-weight:600;color:#2359aa;">connect_telnyx &nbsp; / &nbsp; BSL 1.1</span>
+    </div>
   </div>
 </div>

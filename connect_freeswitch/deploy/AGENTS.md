@@ -59,5 +59,6 @@ fs_cli -p "$FS_ESL_PASSWORD" -x "show calls"
 
 Check both logs, firewall `esl_connected`, and Odoo **Check Status** over HTTPS.
 Verify host listeners for XML-RPC, ESL and firewall HTTP are loopback-only
-on ports 8080, 8021 and 8081 respectively. For a live call, first identify a registered
+on ports 8080, 8021 and 8081 respectively. Check the Verto WebSocket upgrade
+through Traefik for proxy changes. For a live call, first identify a registered
 test endpoint in this environment and verify the resulting CDR and hangup.

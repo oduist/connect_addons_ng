@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_telnyx_order_setup" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.line.form</field>
+        <field name="model">connect.telnyx.number.order.line</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0" edit="0">
+                <sheet>
+                    <h1><field name="phone"/></h1>
+                    <field name="connect_matches_voice_target" invisible="1"/>
+                    <field name="connect_matches_profile_target" invisible="1"/>
+                    <group>
+                        <group string="Assignment">
+                            <field name="order_id"/>
+                            <field name="number_id" string="Open routing"/>
+                            <div colspan="2" class="text-muted">Open the number to choose an inbound destination and working hours.</div>
+                            <button type="object" name="action_default_caller" string="Set as default caller ID" confirm="Replace the default outgoing caller ID for Telnyx in this database?" attrs="{'invisible': [('number_id', '=', False)]}"/>
+                        </group>
+                        <group string="Carrier configuration">
+                            <button type="object" name="action_preview" string="Preview routing" attrs="{'invisible': [('number_id', '=', False)]}"/>
+                            <field name="preview_at" attrs="{'invisible': [('preview_at', '=', False)]}"/>
+                            <field name="voice_before" attrs="{'invisible': [('preview_at', '=', False)]}"/>
+                            <field name="voice_target" attrs="{'invisible': [('preview_at', '=', False)]}"/>
+                            <button type="object" name="action_apply_voice" string="Apply voice app" confirm="Move incoming calls for this number to the displayed application?" attrs="{'invisible': ['|', '|', ('preview_at', '=', False), ('voice_target', '=', False), ('connect_matches_voice_target', '=', True)]}"/>
+                            <field name="profile_before" attrs="{'invisible': [('preview_at', '=', False)]}"/>
+                            <field name="profile_target" attrs="{'invisible': [('preview_at', '=', False)]}"/>
+                            <button type="object" name="action_apply_profile" string="Apply messaging profile" confirm="Move messaging for this number to the displayed profile?" attrs="{'invisible': ['|', '|', ('preview_at', '=', False), ('profile_target', '=', False), ('connect_matches_profile_target', '=', True)]}"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_telnyx_order_requirement" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.requirement.form</field>
+        <field name="model">connect.telnyx.number.order.requirement</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0">
+                <header>
+                    <button name="action_register" type="object" string="Upload document" class="btn-primary" confirm="Send the document to Telnyx and erase the local file?" attrs="{'invisible': ['|', '|', '|', ('can_edit', '=', False), ('operations_enabled', '=', False), ('kind', '!=', 'document'), ('item_ref', '!=', False)]}"/>
+                    <button name="action_register" type="object" string="Validate and register address" class="btn-primary" confirm="Send this address and contact information to Telnyx for validation and registration?" attrs="{'invisible': ['|', '|', '|', ('can_edit', '=', False), ('operations_enabled', '=', False), ('kind', '!=', 'address'), ('item_ref', '!=', False)]}"/>
+                    <button name="action_verification" type="object" string="Open verification" class="btn-primary" confirm="Retrieve the verification link and send the name to the verification provider if a new link is needed?" attrs="{'invisible': ['|', '|', ('can_edit', '=', False), ('operations_enabled', '=', False), ('kind', '!=', 'action')]}"/>
+                </header>
+                <sheet>
+                    <field name="can_edit" invisible="1"/>
+                    <field name="operations_enabled" invisible="1"/>
+                    <h2><field name="name"/></h2>
+                    <field name="description" nolabel="1"/>
+                    <div class="alert alert-info mt-2" role="status" attrs="{'invisible': [('can_edit', '=', False)]}">
+                        Only administrators in this company can read these answers. Local inputs expire after seven days.
+                        Sending data to Telnyx can create a separate copy under its retention policy.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('review', 'not in', ['declined', 'expired'])]}">
+                        Check the rejection details in the carrier portal, update this response and send the group again.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="order_id" options="{'no_create':True}"/>
+                            <field name="country"/>
+                            <field name="kind"/>
+                        </group>
+                        <group>
+                            <field name="review"/>
+                            <field name="item_ref" attrs="{'invisible': [('item_ref', '=', False)]}"/>
+                            <field name="expires_at" attrs="{'invisible': [('expires_at', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <group string="Response">
+                        <field name="answer" attrs="{'invisible': [('kind', '!=', 'textual')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="date_value" attrs="{'invisible': [('kind', '!=', 'datetime')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="filename" invisible="1"/>
+                        <field name="document" filename="filename" options="{'accepted_file_extensions': '.pdf,.jpg,.jpeg,.png'}" attrs="{'invisible': [('kind', '!=', 'document')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('kind', '!=', 'document')]}">PDF, JPEG or PNG up to 8 MB. Replace the file to correct a registered item.</div>
+                        <field name="first_name" attrs="{'invisible': [('kind', 'not in', ['address', 'action'])], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="last_name" attrs="{'invisible': [('kind', 'not in', ['address', 'action'])], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="business_name" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="street_address" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="extended_address" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="locality" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="administrative_area" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <field name="postal_code" attrs="{'invisible': [('kind', '!=', 'address')], 'readonly': [('can_edit', '=', False)]}"/>
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('kind', '!=', 'action')]}">Available after submission for a single pending suborder. The verification link is retrieved on demand.</div>
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('kind', '!=', 'other')]}">Complete this requirement in the Telnyx portal.</div>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_telnyx_order_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.list</field>
+        <field name="model">connect.telnyx.number.order</field>
+        <field name="arch" type="xml">
+            <tree create="0" delete="0" default_order="id desc">
+                <field name="create_date"/>
+                <field name="reference"/>
+                <field name="mode"/>
+                <field name="country"/>
+                <field name="kind"/>
+                <field name="quantity"/>
+                <field name="upfront"/>
+                <field name="monthly"/>
+                <field name="currency"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'succeeded'" decoration-warning="state in ('review','changed','partial','requirements')" decoration-danger="state == 'failed'"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_telnyx_order_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.form</field>
+        <field name="model">connect.telnyx.number.order</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0">
+                <header>
+                    <button name="action_refresh_quote" type="object" string="Refresh quote" attrs="{'invisible': ['|', ('mode', '=', 'release'), ('state', 'not in', ['quoted', 'changed'])]}"/>
+                    <button name="action_confirm" type="object" string="Release number" class="btn-danger" confirm="Permanently release this number at Telnyx? You may lose the number. Charges already incurred still apply." attrs="{'invisible': ['|', '|', ('mode', '!=', 'release'), ('state', '!=', 'quoted'), ('operations_enabled', '=', False)]}"/>
+                    <button name="action_collect_special" type="object" string="Check linked orders" attrs="{'invisible': ['|', '|', '|', ('mode', '!=', 'special'), ('carrier_status', '!=', 'ordered'), ('child_refs', '=', False), ('state', 'not in', ['submitted', 'partial', 'requirements', 'review'])]}"/>
+                    <button name="action_confirm" type="object" string="Confirm purchase" class="btn-primary" confirm="Submit this order to Telnyx? One-time and recurring charges apply." attrs="{'invisible': ['|', '|', '|', ('mode', '!=', 'purchase'), ('state', '!=', 'quoted'), ('operations_enabled', '=', False), '&amp;', ('reservation_ref', '!=', False), ('reservation_state', '!=', 'active')]}"/>
+                    <button name="action_confirm" type="object" string="Submit special request" class="btn-primary" confirm="Submit this request to Telnyx? Additional fees and recurring charges may apply." attrs="{'invisible': ['|', '|', ('mode', '!=', 'special'), ('state', '!=', 'quoted'), ('operations_enabled', '=', False)]}"/>
+                    <button name="action_reconcile" type="object" string="Check carrier status" attrs="{'invisible': ['|', ('state', 'not in', ['sending', 'review', 'submitted', 'requirements', 'partial']), '&amp;', '&amp;', ('mode', '=', 'special'), ('carrier_status', '=', 'ordered'), ('child_refs', '!=', False)]}"/>
+                    <button name="action_resume_checks" type="object" string="Resume status checks" attrs="{'invisible': [('checks_paused', '=', False)]}"/>
+                    <button name="action_cancel" type="object" string="Cancel request" confirm="Cancel this request before submission? The history will remain available." attrs="{'invisible': [('state', 'not in', ['quoted', 'changed', 'confirmed'])]}"/>
+                    <field name="state" widget="statusbar" statusbar_visible="quoted,confirmed,submitted,succeeded"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="reference"/></h1>
+                        <field name="mode" widget="badge"/>
+                    </div>
+                    <field name="checks_paused" invisible="1"/>
+                    <field name="reservation_enabled" invisible="1"/>
+                    <field name="reservation_token" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('checks_paused', '=', False)]}">
+                        Scheduled checks have paused after 72 attempts. Check the carrier status manually or resume checks.
+                        Neither action submits the order again.
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('operations_enabled', '!=', False), ('state', 'not in', ['quoted', 'changed'])]}">
+                        Paid operations are disabled. You can check availability, prices and requirements without placing an order.
+                    </div>
+                    <div class="alert alert-danger" role="alert" attrs="{'invisible': ['|', ('mode', '!=', 'release'), ('state', 'in', ['canceled', 'succeeded'])]}">
+                        Release is permanent. Odoo will return this number to Telnyx and keep its history. Charges already incurred still apply.
+                        If this request expires, cancel it and review the number again.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('state', '!=', 'changed'), ('mode', '=', 'release')]}">
+                        The price, availability, balance or installation changed. Refresh the quote before confirming again.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', 'not in', ['sending', 'review'])]}">
+                        Submission may already have reached Telnyx. Check carrier status using this reference before taking further action.
+                    </div>
+                    <group string="Temporary reservation" attrs="{'invisible': ['|', ('mode', '!=', 'purchase'), '&amp;', ('reservation_ref', '=', False), '|', ('reservation_enabled', '=', False), ('state', '!=', 'quoted')]}">
+                        <group>
+                            <field name="reservation_ref" attrs="{'invisible': [('reservation_ref', '=', False)]}"/>
+                            <field name="reservation_sid" attrs="{'invisible': [('reservation_sid', '=', False)]}"/>
+                            <field name="reservation_state" widget="badge" decoration-success="reservation_state == 'active'" decoration-warning="reservation_state in ('review', 'pending', 'partial')" decoration-danger="reservation_state in ('expired', 'failed')" attrs="{'invisible': [('reservation_ref', '=', False)]}"/>
+                            <field name="reservation_until" attrs="{'invisible': [('reservation_until', '=', False)]}"/>
+                            <field name="reservation_checked" attrs="{'invisible': [('reservation_checked', '=', False)]}"/>
+                            <field name="reservation_requested" attrs="{'invisible': [('reservation_requested', '=', False)]}"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="mb-2">
+                                A reservation holds inventory for about 30 minutes. Prices expire separately.
+                                Canceling the quote leaves any accepted hold to expire at Telnyx.
+                            </div>
+                            <button name="action_reserve_numbers" type="object" string="Reserve numbers" class="btn-secondary" colspan="2" context="{'reservation_token': reservation_token}" confirm="Request a temporary hold on all numbers in this quote? No purchase will be submitted." attrs="{'invisible': ['|', '|', ('reservation_ref', '!=', False), ('reservation_enabled', '=', False), ('state', '!=', 'quoted')]}"/>
+                            <button name="action_check_reservation" type="object" string="Check reservation" class="btn-secondary" attrs="{'invisible': [('reservation_ref', '=', False)]}"/>
+                            <button name="action_extend_reservation" type="object" string="Extend reservation" class="btn-secondary" context="{'reservation_token': reservation_token}" confirm="Ask Telnyx for another 30 minutes? This does not extend the quoted price." attrs="{'invisible': ['|', '|', ('reservation_state', '!=', 'active'), ('reservation_enabled', '=', False), ('state', 'not in', ['quoted', 'changed'])]}"/>
+                        </group>
+                        <div class="alert alert-warning" role="alert" colspan="2" attrs="{'invisible': ['|', ('reservation_state', 'not in', ['review', 'pending', 'partial', 'expired', 'failed']), ('state', 'not in', ['quoted', 'changed'])]}">
+                            Purchase requires a confirmed hold on every number. Use Check reservation to read the
+                            latest result without resubmitting. For expired or failed holds, start a new quote.
+                        </div>
+                    </group>
+                    <field name="child_refs" invisible="1"/>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('mode', '!=', 'special'), ('carrier_status', '!=', 'hold')]}">
+                        Telnyx is waiting for more numbers. Odoo will check again. Keep this request open.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('mode', '!=', 'special'), ('carrier_status', '!=', 'exception')]}">
+                        Telnyx needs a correction. Review the carrier comment in History, the documents and the request in Mission Control.
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', '|', '|', ('mode', '!=', 'special'), ('carrier_status', '!=', 'ordered'), ('state', 'in', ['succeeded', 'failed']), ('child_refs', '=', False)]}">
+                        Telnyx has placed the number orders. Check each number below for its own status and document requirements.
+                        Only successful numbers are ready for setup.
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', '|', ('mode', '!=', 'special'), ('carrier_status', '!=', 'ordered'), ('child_refs', '!=', False)]}">
+                        Telnyx has accepted the request. Odoo is waiting for linked order IDs. Use Check carrier status to refresh.
+                    </div>
+                    <group>
+                        <group string="Request">
+                            <field name="company_id"/>
+                            <field name="country"/>
+                            <field name="kind"/>
+                            <field name="quantity"/>
+                            <field name="area" attrs="{'invisible': [('mode', '!=', 'special')]}"/>
+                            <field name="requested_features" attrs="{'invisible': [('mode', '!=', 'special')]}"/>
+                            <field name="comments" attrs="{'invisible': [('mode', '!=', 'special')]}"/>
+                        </group>
+                        <group string="Quote" attrs="{'invisible': ['&amp;', ('mode', '!=', 'purchase'), ('state', 'not in', ['quoted', 'changed'])]}">
+                            <field name="operations_enabled" invisible="1"/>
+                            <field name="upfront" attrs="{'invisible': [('mode', '!=', 'purchase')]}"/>
+                            <field name="monthly" attrs="{'invisible': [('mode', '!=', 'purchase')]}"/>
+                            <field name="currency" attrs="{'invisible': [('mode', '!=', 'purchase')]}"/>
+                            <div colspan="2" class="text-warning" attrs="{'invisible': [('mode', '!=', 'special')]}">
+                                Special requests do not have a guaranteed price. Review terms with Telnyx before confirming.
+                            </div>
+                            <field name="quoted_until" attrs="{'invisible': [('state', 'not in', ['quoted', 'changed'])]}"/>
+                            <field name="challenge" attrs="{'invisible': ['|', ('state', '!=', 'quoted'), ('operations_enabled', '=', False)]}"/>
+                            <field name="confirmation" placeholder="Enter the exact text above" attrs="{'invisible': ['|', ('state', '!=', 'quoted'), ('operations_enabled', '=', False)], 'readonly': ['|', ('state', '!=', 'quoted'), ('operations_enabled', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="numbers" string="Numbers" attrs="{'invisible': ['&amp;', ('mode', '=', 'special'), ('line_ids', '=', False)]}">
+                            <field name="line_ids">
+                                <tree create="0" delete="0" edit="0">
+                                    <field name="phone"/>
+                                    <field name="reservation_status" attrs="{'column_invisible': [('parent.reservation_ref', '=', False)]}"/>
+                                    <field name="reserved_until" attrs="{'column_invisible': [('parent.reservation_ref', '=', False)]}"/>
+                                    <field name="features" attrs="{'column_invisible': [('parent.mode', '!=', 'purchase')]}"/>
+                                    <field name="upfront" attrs="{'column_invisible': [('parent.mode', '!=', 'purchase')]}"/>
+                                    <field name="monthly" attrs="{'column_invisible': [('parent.mode', '!=', 'purchase')]}"/>
+                                    <field name="currency" attrs="{'column_invisible': [('parent.mode', '!=', 'purchase')]}"/>
+                                    <field name="carrier_status"/>
+                                    <field name="linked_order_id" attrs="{'column_invisible': [('parent.mode', '!=', 'special')]}"/>
+                                    <field name="requirement_status"/>
+                                    <field name="number_id"/>
+                                    <button name="action_setup" type="object" string="Set up" attrs="{'invisible': ['|', ('carrier_status', '!=', 'success'), ('parent.mode', '=', 'release')]}"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page name="requirements" string="Documents" attrs="{'invisible': [('mode', '=', 'release')]}">
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                <button name="action_load_requirements" string="Check requirements" type="object" class="btn-secondary" attrs="{'invisible': [('state', 'not in', ['quoted', 'changed', 'submitted', 'requirements', 'partial'])]}"/>
+                                <button name="action_send_group" string="Send responses" type="object" class="btn-primary" confirm="Send the completed responses to Telnyx and erase the local inputs it accepts?" attrs="{'invisible': ['|', '|', ('operations_enabled', '=', False), ('requirement_ids', '=', False), ('state', 'not in', ['quoted', 'changed', 'submitted', 'requirements', 'partial'])]}"/>
+                                <button name="action_preapprove_group" string="Request pre-approval" type="object" confirm="Submit these requirements for pre-approval by Telnyx? This may be unavailable in some countries." attrs="{'invisible': ['|', '|', '|', ('operations_enabled', '=', False), ('group_ref', '=', False), ('group_review', '!=', 'unapproved'), ('state', 'not in', ['quoted', 'changed', 'submitted', 'requirements', 'partial'])]}"/>
+                                <button name="action_review_group" string="Check group status" type="object" attrs="{'invisible': [('group_ref', '=', False)]}"/>
+                                <button name="action_link_group" string="Apply to pending order" type="object" confirm="Apply the current group to pending numbers in this order?" attrs="{'invisible': ['|', '|', ('operations_enabled', '=', False), ('group_ref', '=', False), ('state', 'not in', ['submitted', 'requirements', 'partial'])]}"/>
+                                <button name="action_erase_inputs" string="Erase local inputs" type="object" confirm="Erase the local responses and files? This leaves copies already sent to Telnyx in place." attrs="{'invisible': [('requirement_ids', '=', False)]}"/>
+                            </div>
+                            <div class="text-muted mb-3" attrs="{'invisible': [('requirements_checked', '!=', False)]}">Check the requirements for this country and number type before purchase.</div>
+                            <div class="text-muted mb-3" attrs="{'invisible': ['|', ('requirements_checked', '=', False), ('requirement_ids', '!=', False)]}">No requirements returned for this country and number type.</div>
+                            <group attrs="{'invisible': [('requirements_checked', '=', False)]}">
+                                <field name="requirements_checked"/>
+                                <field name="group_ref" attrs="{'invisible': [('group_ref', '=', False)]}"/>
+                                <field name="group_review" attrs="{'invisible': [('group_ref', '=', False)]}"/>
+                            </group>
+                            <field name="requirement_ids">
+                                <tree create="0" edit="0" delete="0" decoration-muted="obsolete" decoration-danger="review in ('declined','expired')">
+                                    <field name="name"/>
+                                    <field name="kind"/>
+                                    <field name="dirty"/>
+                                    <field name="review"/>
+                                    <field name="expires_at" optional="show"/>
+                                    <field name="obsolete" invisible="1"/>
+                                    <button name="action_open" type="object" string="Open" attrs="{'invisible': [('obsolete', '!=', False)]}"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page name="history" string="History">
+                            <group string="Special request" attrs="{'invisible': [('mode', '!=', 'special')]}">
+                                <button name="action_carrier_comments" type="object" string="Telnyx correspondence" class="btn btn-secondary" colspan="2" attrs="{'invisible': ['|', ('carrier_id', '=', False), ('state', 'not in', ['submitted', 'requirements', 'partial', 'review', 'succeeded', 'failed'])]}"/>
+                                <div class="alert alert-warning" role="alert" colspan="2" attrs="{'invisible': [('reply_pending_at', '=', False)]}">
+                                    Check the last reply in Mission Control before sending another one.
+                                </div>
+                                <field name="reply_pending_at" attrs="{'invisible': [('reply_pending_at', '=', False)]}"/>
+                                <field name="case_note" placeholder="Local follow-up only. Do not include personal data or document contents."/>
+                                <button name="action_add_note" type="object" string="Save local note"/>
+                            </group>
+                            <group>
+                                <group>
+                                    <field name="carrier_id"/>
+                                    <field name="carrier_status"/>
+                                    <field name="checks"/>
+                                    <field name="next_check" attrs="{'invisible': ['|', ('checks_paused', '!=', False), ('next_check', '=', False)]}"/>
+                                </group>
+                                <group>
+                                    <field name="confirmed_at"/>
+                                    <field name="confirmed_by"/>
+                                </group>
+                            </group>
+                            <field name="event_ids">
+                                <tree create="0" delete="0" edit="0">
+                                    <field name="create_date" string="Time"/>
+                                    <field name="kind" string="Event"/>
+                                    <field name="user_id"/>
+                                    <field name="note" attrs="{'column_invisible': [('parent.mode', '!=', 'special')]}"/>
+                                    <field name="provider_event" optional="hide"/>
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_number_catalog" model="ir.actions.client">
+        <field name="name">Number Catalog</field>
+        <field name="tag">connect_telnyx.number_catalog</field>
+    </record>
+    <record id="action_number_orders" model="ir.actions.act_window">
+        <field name="name">Number Orders</field>
+        <field name="res_model">connect.telnyx.number.order</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_number_catalog" name="Number Catalog" parent="menu_telnyx_config" groups="connect.group_admin" sequence="22" action="action_number_catalog"/>
+    <menuitem id="menu_number_orders" name="Number Orders" parent="menu_telnyx_config" groups="connect.group_admin" sequence="23" action="action_number_orders"/>
+</odoo>

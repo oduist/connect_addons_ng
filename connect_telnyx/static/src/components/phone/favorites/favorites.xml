@@ -4,7 +4,12 @@
     <!-- Favorites -->
     <t t-name="connect_telnyx.favorites" owl="1">
         <div class="o_favorites_list">
-            <t t-if="state.favorites">
+            <div t-if="state.favorites and !state.favorites.length" class="o_tnx_empty">
+                <i class="fa fa-star-o" aria-hidden="true"/>
+                <strong>No favorites yet</strong>
+                <span>Star a number in History to find it here.</span>
+            </div>
+            <t t-elif="state.favorites">
                 <table class="o_favorites_table">
                     <t t-foreach="state.favorites" t-as="favorite" t-key="favorite.id">
                         <t t-if="favorite.partner">
@@ -21,7 +26,7 @@
                             <t t-set="avatar" t-value="'/connect/static/src/images/default_contact.jpg'"/>
                             <t t-set="caller_id" t-value="favorite.name"/>
                         </t>
-                        <tr class="d-flex" t-on-click="_onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{favorite.phone_number}}">
+                        <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{favorite.phone_number}}">
                             <td class="o_partner_icon">
                                 <div class="partner-icon">
                                     <img class="rounded-circle o_user_avatar" alt="User" t-att-src="avatar"/>
@@ -31,15 +36,15 @@
                                 <div class="d-flex flex-column justify-content-center info-card">
                                     <div>
                                         <div class="card-identifier">
-                                            <t t-esc="caller_id"/>
+                                            <t t-out="caller_id"/>
                                         </div>
                                         <div t-if="!favorite.name">
-                                            <span class="icon-phone o_contact_phone"><t t-esc="favorite.phone_number"/></span>
+                                            <span class="icon-phone o_contact_phone"><t t-out="favorite.phone_number"/></span>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="o_favorite">
-                                    <button aria-label="Remove from Favorite" title="Remove from Favorite" t-on-click="_onClickRemoveFavorite(favorite.id)">
+                                    <button aria-label="Remove from Favorite" title="Remove from Favorite" t-on-click="(ev) => this._onClickRemoveFavorite(ev, favorite.id)">
                                         <i class="fa fa-trash-o"/>
                                     </button>
                                 </div>

@@ -1,13 +1,20 @@
 /** @odoo-module **/
 "use strict"
-import {Component, useState, useRef, onMounted, onWillUnmount} from "@odoo/owl"
+import {ConnectBrand} from "@connect/components/brand/brand"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { useRef } = owl.hooks;
+const { onMounted } = owl.hooks;
+const { onWillUnmount } = owl.hooks;
 import {useService} from "@web/core/utils/hooks"
-import {loadJS} from "@web/core/assets"
+import { loadAssets } from "@web/core/assets";
+const loadJS = url => loadAssets({jsLibs: [url]});
 
 const LIB_URL = '/connect_livekit/static/lib/livekit-client.umd.min.js'
 
 export class LivekitPhone extends Component {
     static template = 'connect_livekit.phone'
+    static components = {ConnectBrand}
     static props = {
         bus: Object,
         config: Object,
@@ -15,7 +22,8 @@ export class LivekitPhone extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.busService = useService("bus_service")
+        this.action = useService("action")
+        this.busService = useService("connect.bus")
         this.notification = useService("notification")
         this.audioRef = useRef("lkAudio")
         this.state = useState({
@@ -28,6 +36,7 @@ export class LivekitPhone extends Component {
             muted: false,
         })
         this.room = null
+        this.dialAttempt = null
         this.ringtone = new Audio('/connect_livekit/static/src/sounds/incoming-call.mp3')
         this.ringtone.loop = true
         this.ringback = new Audio('/connect_livekit/static/src/sounds/outgoing-call.mp3')
@@ -99,16 +108,49 @@ export class LivekitPhone extends Component {
     }
 
     async joinRoom(roomName, status) {
-        const lk = await this.ensureLib()
-        const data = await this.orm.call(
-            'connect.user', 'get_livekit_room_token', [roomName])
-        if (this.room) {
-            await this.room.disconnect()
+        this.state.roomName = roomName
+        this.state.status = status
+        this.setTrayState()
+        try {
+            const lk = await this.ensureLib()
+            if (this.state.roomName !== roomName) {
+                return
+            }
+            const data = await this.orm.call(
+                'connect.user', 'get_livekit_room_token', [roomName])
+            if (this.state.roomName !== roomName) {
+                return
+            }
+            const room = new lk.Room()
+            const previous = this.room
+            this.room = room
+            this.listenToRoom(lk, room)
+            if (previous) {
+                await previous.disconnect()
+            }
+            if (this.room !== room) {
+                return
+            }
+            await room.connect(data.ws_url, data.token)
+            if (this.room !== room) {
+                await room.disconnect()
+                return
+            }
+            await room.localParticipant.setMicrophoneEnabled(true)
+            this.state.muted = false
+        } catch (e) {
+            if (this.state.roomName === roomName) {
+                this.notification.add(String(e.message || e), {
+                    title: 'LiveKit Phone', type: 'warning'})
+                await this.hangup()
+            }
         }
-        this.room = new lk.Room()
-        this.room
+    }
+
+    listenToRoom(lk, room) {
+        room
             .on(lk.RoomEvent.TrackSubscribed, (track) => {
-                if (track.kind === 'audio') {
+                if (this.room === room && track.kind === 'audio') {
                     // The remote party answered.
                     this.stopSounds()
                     this.state.status = 'in-call'
@@ -123,20 +165,17 @@ export class LivekitPhone extends Component {
                 track.detach().forEach((m) => m.remove())
             })
             .on(lk.RoomEvent.Disconnected, () => {
-                this.reset()
+                if (this.room === room) {
+                    this.room = null
+                    this.reset()
+                }
             })
             .on(lk.RoomEvent.ParticipantDisconnected, () => {
                 // 1:1 call: the far end left, terminate.
-                if (this.room && this.room.remoteParticipants.size === 0) {
+                if (this.room === room && room.remoteParticipants.size === 0) {
                     this.hangup()
                 }
             })
-        this.state.roomName = roomName
-        this.state.status = status || 'in-call'
-        this.setTrayState()
-        await this.room.connect(this.props.config.ws_url, data.token)
-        await this.room.localParticipant.setMicrophoneEnabled(true)
-        this.state.muted = false
     }
 
     onNumberKeydown(ev) {
@@ -152,35 +191,42 @@ export class LivekitPhone extends Component {
         }
         this.state.status = 'dialing'
         this.state.peer = number
+        const attempt = Symbol()
+        this.dialAttempt = attempt
         this.setTrayState()
         try {
-            // The backend creates the room, dials the SIP leg and pushes
-            // the 'join' bus action back to this user.
-            await this.orm.call('connect.settings', 'originate_call', [number])
+            const result = await this.orm.call(
+                'connect.settings', 'originate_call', [number], {livekit_web_phone: true})
+            if (this.dialAttempt !== attempt) {
+                // Cancel was pressed before the carrier returned a room.
+                if (result?.room_name) {
+                    await this.endRoom(result.room_name)
+                }
+                return
+            }
+            if (result?.action === 'join') {
+                await this.onBusCall(result)
+            } else {
+                this.reset()
+                if (result?.type) {
+                    await this.action.doAction(result)
+                }
+            }
         } catch (e) {
-            this.reset()
+            if (this.dialAttempt === attempt) {
+                this.reset()
+            }
             throw e
         }
     }
 
     async accept() {
         this.stopSounds()
-        try {
-            await this.joinRoom(this.state.roomName, 'in-call')
-        } catch (e) {
-            this.notification.add(String(e.message || e), {
-                title: 'LiveKit Phone', type: 'warning'})
-            this.reset()
-        }
+        await this.joinRoom(this.state.roomName, 'in-call')
     }
 
     async decline() {
-        const roomName = this.state.roomName
-        this.reset()
-        if (roomName) {
-            await this.orm.call(
-                'connect.user', 'livekit_hangup_room', [roomName])
-        }
+        await this.hangup()
     }
 
     async hangup() {
@@ -188,9 +234,16 @@ export class LivekitPhone extends Component {
         const room = this.room
         this.room = null
         this.reset()
-        if (room) {
-            await room.disconnect()
+        try {
+            if (room) {
+                await room.disconnect()
+            }
+        } finally {
+            await this.endRoom(roomName)
         }
+    }
+
+    async endRoom(roomName) {
         if (roomName) {
             try {
                 await this.orm.call(
@@ -211,6 +264,7 @@ export class LivekitPhone extends Component {
     }
 
     reset() {
+        this.dialAttempt = null
         this.stopSounds()
         this.state.status = 'idle'
         this.state.peer = ''

@@ -1,0 +1,12 @@
+<odoo>
+    <record id="settings_twilio_form" model="ir.ui.view">
+        <field name="name">connect.settings.elevenlabs.twilio</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_elevenlabs.connect_elevenlabs_settings_form"/>
+        <field name="arch" type="xml">
+            <field name="elevenlabs_voice" position="after">
+                <button name="elevenlabs_regenerate_prompts" type="object" string="Regenerate Twilio prompts" groups="connect.group_admin" confirm="Queue changed call flow and user voicemail prompts using ElevenLabs credits?" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
+            </field>
+        </field>
+    </record>
+</odoo>
