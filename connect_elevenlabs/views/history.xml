@@ -33,6 +33,7 @@
                             confirm="Permanently clear this local transcript, summary, audio, analysis and conversation files?"/>
                 </header>
                 <sheet>
+                    <field name="purged" invisible="1"/>
                     <div class="alert alert-info" role="alert" attrs="{'invisible': [('purged', '=', False)]}">Local content has expired.</div>
                     <div class="oe_title">
                         <h2><field name="uid"/></h2>

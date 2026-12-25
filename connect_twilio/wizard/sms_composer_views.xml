@@ -86,7 +86,7 @@
                 <div class="d-inline-block" attrs="{'invisible': ['|', ('twilio_use_rcs', '!=', False), '&amp;', ('twilio_can_send_sms', '!=', False), '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', False)]}">$0</div>
             </xpath>
 
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
+            <xpath expr="//field[@name='mass_keep_log']" position="before">
                 <field name="body"
                        placeholder="Write the RCS message and SMS fallback text…" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_rcs_template_id', '!=', False)]}"/>
                 <field name="body"
