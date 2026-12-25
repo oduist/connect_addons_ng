@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 18.0.2.2.0
+- **Version:** 18.0.2.2.6
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -37,7 +37,10 @@ Major features:
 - mod_fifo-backed call queues with static dialplan consumers (ADR-013), reachable as a callflow/IVR fallback without a dedicated extension via the `fs_fifo_<id>` handle (ADR-048) and auto-refreshed in FreeSWITCH on change (ADR-049);
 - call parking with BLF subscriptions (ADR-012);
 - gateway / outgoing route management;
-- piper TTS module embedded in the image;
+- Piper TTS module embedded in the image. The image applies
+  `deploy/patches/mod_piper_tts-language-cache.patch` to cache each prompt
+  as `v2-<md5(language|text)>.wav`. The prefix prevents reuse of legacy
+  text-only files even if an old prompt contained the language and separator.
 - vendored `mod_audio_fork` for bidirectional 16 kHz L16 WebSocket media
   used by `connect_pipecat` (ADR-035);
 - SIP brute-force firewall integration (see below, ADR-014).
@@ -478,15 +481,18 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
 ## Deploy
 
 `deploy/docker-compose.yml` is the default production FreeSWITCH host
-stack. It starts only Traefik, `oduist/freeswitch:2.1.2` and
+stack. It starts only Traefik, `oduist/freeswitch:2.2.6` and
 `oduist/freeswitch-firewall:2.1.7`; Odoo and Postgres are deliberately
 not part of that file. `deploy/docker-compose.full.yml` is the
 standalone local all-in-one variant that also starts Odoo 19 and
 Postgres.
 
 Traefik runs with `network_mode: host` and is the public TLS edge for
-both XML-RPC (`/RPC2` → `127.0.0.1:8080`) and the firewall
-dashboard/API (`/firewall` → `127.0.0.1:8081`). The firewall service
+Verto WebSocket upgrades (`/verto` → `127.0.0.1:48081`), XML-RPC
+(`/RPC2` → `127.0.0.1:8080`) and the firewall dashboard/API
+(`/firewall` → `127.0.0.1:8081`). Verto requires GET and both WebSocket
+upgrade headers. Direct WSS on 48082 supports migration of existing
+WebSocket URLs (ADR-044). The firewall service
 also runs on the host network but binds HTTP to loopback; SIP/RTP and
 kernel firewall handling stay on the host network.
 
