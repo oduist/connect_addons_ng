@@ -3,6 +3,13 @@
 Module-specific guidance. The repository-wide rules in the root `AGENTS.md`
 still apply.
 
+Read the [spec](../specs/connect_telnyx.md) and the bridge guide for the
+affected Odoo app. Preserve the signed raw body, timestamp and Ed25519
+validation in `controllers/telnyx_webhooks.py`. Check retries, consent and
+account changes before sending messages or repeating a tool action.
+For employee calls, preserve [identity checks](../specs/decisions/130-telnyx-employee-assistant.md).
+Run affected Node suites for changes to web phone behavior.
+
 ## Debugging a call
 
 A Telnyx call leaves three independent trails: the Odoo ledger, the Odoo debug
@@ -22,7 +29,7 @@ print(call.status, call.duration, call.has_error, call.error_code,
       call.error_message, call.telnyx_ai_conversation_id)
 for record in env['connect.debug'].search(
         [('create_date', '>=', '2026-08-17 18:28:00')], order='id asc'):
-    print(record.id, record.create_date, record.message[:200])
+    print(record.id, record.create_date)
 ```
 
 A call that is short and unremarkable in the ledger is the usual sign that the
@@ -67,7 +74,7 @@ message list with a populated `error` means the assistant never spoke.
 
 **`GET /v2/ai/assistants/<sid>/versions`** — every published assistant
 version. When calls that used to work start failing, diff the current version
-against the last good one; the field that changed is the cause. Flattening
+against the last good one to identify candidate causes. Flattening
 both versions and comparing key by key is faster than reading the JSON.
 
 ### 3. Reproducing a synthesis failure without a call

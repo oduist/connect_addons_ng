@@ -23,7 +23,7 @@ Accepted
 The market (MuK, Serpent, Softhealer, …) ships Odoo connectors built on
 surface 1 only. Deep integration (live channel events via a sidecar
 holding the Call Control WSS, XAPI recording pulls) is architecturally
-close to `connect_asterisk` (ADR-026) but addresses only AI-edition
+close to `connect_asterisk` ([ADR-026](026-asterisk-sidecar-agent.md)) but addresses only AI-edition
 customers; it is deferred to a phase-2 ADR.
 
 ## Decision

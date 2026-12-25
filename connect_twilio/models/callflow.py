@@ -63,10 +63,9 @@ class CallFlow(models.Model):
     def _get_language_selection(self):
         """Languages supported by Twilio Say (Polly).
 
-        Codes are BCP-47 and are passed verbatim to Twilio Say. Duplicated
-        by design (ADR-031/ADR-037) in connect_freeswitch and
-        connect_telnyx callflows and in core connect.user — keep all four
-        lists in sync when editing.
+        Codes are BCP-47 and are passed verbatim to Twilio Say.
+        Keep this list in sync with all provider callflows and core
+        connect.user (ADR-031 and ADR-037).
         """
         return [
             ('ca-ES', 'Catalan (Spain)'),

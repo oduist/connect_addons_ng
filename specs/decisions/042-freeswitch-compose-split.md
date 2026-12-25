@@ -56,4 +56,4 @@ defaults.
 
 - ADR-014 — FreeSWITCH firewall service.
 - ADR-030 — TLS for FreeSWITCH XML-RPC via Traefik.
-- ADR-037 — IPv6 support in the FreeSWITCH firewall service.
+- [ADR-151](151-firewall-ipv6-support.md) — IPv6 support in the FreeSWITCH firewall service.
