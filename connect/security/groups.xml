@@ -5,6 +5,16 @@
         <field name="sequence">10</field>
     </record>
 
+    <!-- Odoo 17 groups roles directly under a category. Keep the 19.0 XML ID
+         as another reference to the same role selector. -->
+    <function model="ir.model.data" name="_update_xmlids">
+        <value model="base" eval="[{
+            'xml_id': 'connect.module_connect_privilege',
+            'record': obj().env.ref('connect.module_category_connect'),
+            'noupdate': True,
+        }]"/>
+    </function>
+
     <record id="group_user" model="res.groups">
         <field name="name">User</field>
         <field name="category_id" ref="module_category_connect"/>
