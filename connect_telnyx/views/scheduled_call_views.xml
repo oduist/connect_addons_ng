@@ -3,7 +3,7 @@
         <field name="name">connect.telnyx.scheduled_call.list</field>
         <field name="model">connect.telnyx.scheduled_call</field>
         <field name="arch" type="xml">
-            <list decoration-muted="state == 'canceled'">
+            <tree decoration-muted="state == 'canceled'">
                 <field name="scheduled_at"/>
                 <field name="channel"/>
                 <field name="name"/>
@@ -18,7 +18,7 @@
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'completed'"
                        decoration-warning="state == 'review'" decoration-danger="state == 'failed'"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_scheduled_call_form" model="ir.ui.view">
@@ -29,108 +29,99 @@
                 <header>
                     <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary"
                             groups="!connect.group_admin"
-                            invisible="state != 'draft' or not permission_confirmed"
-                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
+                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False)]}"/>
                     <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary"
                             groups="connect.group_admin"
-                            invisible="state != 'draft' or not permission_confirmed or budget_blocked"
-                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
-                    <button name="action_refresh" type="object" string="Refresh Status"
-                            invisible="state not in ['pending','in_progress','completed','failed']"/>
+                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?" attrs="{'invisible': ['|', '|', ('state', '!=', 'draft'), ('permission_confirmed', '=', False), ('budget_blocked', '!=', False)]}"/>
+                    <button name="action_refresh" type="object" string="Refresh Status" attrs="{'invisible': [('state', 'not in', ['pending', 'in_progress', 'completed', 'failed'])]}"/>
                     <button name="action_prepare_move" type="object" string="Reschedule"
-                            invisible="state != 'pending' or attempt_count &gt; 0 or sms_revoked or retry_conflict"
-                            confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately."/>
-                    <button name="action_cancel" type="object" string="Cancel Event" invisible="state != 'pending'"
-                            confirm="Cancel the pending Telnyx event and stop any remaining retries?"/>
+                            confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately." attrs="{'invisible': ['|', '|', '|', ('state', '!=', 'pending'), ('attempt_count', '&gt;', 0), ('sms_revoked', '!=', False), ('retry_conflict', '!=', False)]}"/>
+                    <button name="action_cancel" type="object" string="Cancel Event"
+                            confirm="Cancel the pending Telnyx event and stop any remaining retries?" attrs="{'invisible': [('state', '!=', 'pending')]}"/>
                     <button name="action_reconcile" type="object" string="Check Provider Event"
-                            groups="connect.group_admin" invisible="state != 'review'"/>
+                            groups="connect.group_admin" attrs="{'invisible': [('state', '!=', 'review')]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,pending,in_progress,completed"/>
                 </header>
-                <div class="alert alert-warning" role="alert" invisible="state != 'review'">
+                <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'review')]}">
                     The provider did not confirm the change. Ask an administrator to check the event in Telnyx.
                     Do not submit a second request.
                 </div>
                 <sheet>
                     <field name="retry_conflict" invisible="1"/>
                     <field name="budget_blocked" invisible="1" groups="connect.group_admin"/>
-                    <div class="alert alert-warning" role="alert" invisible="not retry_conflict">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('retry_conflict', '=', False)]}">
                         Telnyx reported a different retry policy or extra attempts. Check the event with an
                         administrator. If it is pending, use Cancel Event to stop future attempts.
                     </div>
-                    <div class="alert alert-warning" role="alert" groups="connect.group_admin"
-                         invisible="not budget_blocked">
+                    <div class="alert alert-warning" role="alert" groups="connect.group_admin" attrs="{'invisible': [('budget_blocked', '=', False)]}">
                         <strong class="d-block">This draft cannot be scheduled.</strong>
                         <field name="budget_preview" nolabel="1" class="mb-0"/>
                     </div>
-                    <div class="alert alert-warning" role="alert" invisible="not sms_revoked">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('sms_revoked', '=', False)]}">
                         The recipient opted out. Check the cancellation status before taking any action.
                     </div>
                     <field name="can_configure" invisible="1"/>
                     <div class="oe_title">
-                        <h1><field name="name" placeholder="Workshop reminder"
-                                   readonly="not can_configure or state != 'draft'"/></h1>
+                        <h1><field name="name" placeholder="Workshop reminder" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/></h1>
                     </div>
                     <group>
                         <group string="Assistant outreach">
-                            <field name="channel" readonly="not can_configure or state != 'draft'"/>
+                            <field name="channel" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
                             <field name="assistant_id" groups="!connect.group_admin" readonly="1"
                                    options="{'no_open': True}"/>
-                            <field name="assistant_id" groups="connect.group_admin" readonly="not can_configure or state != 'draft'"
-                                   domain="[('sid','!=',False),('receptionist_mode','!=','employee')]" options="{'no_create':True}"/>
-                            <field name="caller_id" readonly="not can_configure or state != 'draft'"
-                                   options="{'no_create':True}" invisible="state != 'draft'"/>
-                            <field name="sender" invisible="state == 'draft'"/>
-                            <field name="to_number" placeholder="+12025550123" readonly="not can_configure or state != 'draft'"/>
-                            <field name="permission_confirmed" readonly="not can_configure or state != 'draft'"/>
+                            <field name="assistant_id" groups="connect.group_admin"
+                                   domain="[('sid','!=',False),('receptionist_mode','!=','employee')]" options="{'no_create':True}" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="caller_id"
+                                   options="{'no_create':True}" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')], 'invisible': [('state', '!=', 'draft')]}"/>
+                            <field name="sender" attrs="{'invisible': [('state', '=', 'draft')]}"/>
+                            <field name="to_number" placeholder="+12025550123" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="permission_confirmed" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
                         </group>
                         <group string="Schedule">
-                            <field name="company_id" groups="base.group_multi_company" readonly="not can_configure or state != 'draft'"/>
-                            <field name="user_id" readonly="not can_configure" domain="[('share','=',False)]"
-                                   options="{'no_create':True}"/>
-                            <field name="scheduled_at" readonly="state != 'draft'"/>
-                            <field name="retries" invisible="channel != 'phone_call'" readonly="not can_configure or state != 'draft'"/>
-                            <field name="retry_seconds" invisible="channel != 'phone_call' or retries == 0"
-                                   readonly="not can_configure or state != 'draft'"/>
-                            <field name="next_attempt_at" invisible="not next_attempt_at"/>
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="user_id" domain="[('share','=',False)]"
+                                   options="{'no_create':True}" attrs="{'readonly': [('can_configure', '=', False)]}"/>
+                            <field name="scheduled_at" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="retries" attrs="{'invisible': [('channel', '!=', 'phone_call')], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="retry_seconds" attrs="{'invisible': ['|', ('channel', '!=', 'phone_call'), ('retries', '=', 0)], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
+                            <field name="next_attempt_at" attrs="{'invisible': [('next_attempt_at', '=', False)]}"/>
                         </group>
                     </group>
                     <group>
-                        <field name="text" invisible="channel != 'sms_chat'" required="channel == 'sms_chat'"
-                               readonly="not can_configure or state != 'draft'"/>
+                        <field name="text" attrs="{'invisible': [('channel', '!=', 'sms_chat')], 'required': [('channel', '=', 'sms_chat')], 'readonly': ['|', ('can_configure', '=', False), ('state', '!=', 'draft')]}"/>
                         <field name="note"/>
                     </group>
-                    <group string="Outreach budget" groups="connect.group_admin"
-                           invisible="budget_blocked or (not budget_month and not budget_preview)">
-                        <field name="budget_preview" invisible="not budget_preview" colspan="2"/>
-                        <field name="budget_month" invisible="not budget_month"/>
-                        <field name="budget_amount" invisible="not budget_month"/>
+                    <group string="Outreach budget" groups="connect.group_admin" attrs="{'invisible': ['|', ('budget_blocked', '!=', False), '&amp;', ('budget_month', '=', False), ('budget_preview', '=', False)]}">
+                        <field name="budget_preview" colspan="2" attrs="{'invisible': [('budget_preview', '=', False)]}"/>
+                        <field name="budget_month" attrs="{'invisible': [('budget_month', '=', False)]}"/>
+                        <field name="budget_amount" attrs="{'invisible': [('budget_month', '=', False)]}"/>
                         <div class="text-muted" colspan="2">
                             This estimate includes all allowed attempts. Actual Telnyx charges may differ.
                         </div>
                     </group>
-                    <group string="Dispatch history" invisible="state == 'draft'">
+                    <group string="Dispatch history" attrs="{'invisible': [('state', '=', 'draft')]}">
                         <field name="checked_at"/>
-                        <field name="attempt_count" invisible="channel != 'phone_call'"/>
-                        <field name="history" invisible="not history"/>
+                        <field name="attempt_count" attrs="{'invisible': [('channel', '!=', 'phone_call')]}"/>
+                        <field name="history" attrs="{'invisible': [('history', '=', False)]}"/>
                     </group>
-                    <group string="Linked calls · local time" groups="connect.group_admin" invisible="not call_ids">
+                    <group string="Linked calls · local time" groups="connect.group_admin" attrs="{'invisible': [('call_ids', '=', False)]}">
                         <field name="call_ids" nolabel="1" colspan="2">
-                            <list create="0" delete="0" edit="0" default_order="telnyx_attempt_at asc,id asc">
+                            <tree create="0" delete="0" edit="0" default_order="telnyx_attempt_at asc,id asc">
                                 <field name="telnyx_attempt_at"/>
                                 <field name="status" widget="badge" decoration-success="status == 'completed'"
                                        decoration-warning="status in ('busy','no-answer')"
                                        decoration-danger="status == 'failed'"/>
                                 <field name="duration" string="Seconds"/>
-                            </list>
+                            </tree>
                         </field>
                     </group>
-                    <group string="Telnyx references" groups="connect.group_admin" invisible="state == 'draft' and not prior_sid">
-                        <field name="event_sid" invisible="not event_sid"/>
-                        <field name="prior_sid" invisible="not prior_sid"/>
-                        <field name="conversation_sid" invisible="not conversation_sid"/>
-                        <field name="request_key" invisible="state != 'review'"/>
-                        <field name="reconcile_sid" invisible="state != 'review' or event_sid"
-                               placeholder="Leave empty to search by request key"/>
+                    <group string="Telnyx references" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('state', '=', 'draft'), ('prior_sid', '=', False)]}">
+                        <field name="event_sid" attrs="{'invisible': [('event_sid', '=', False)]}"/>
+                        <field name="prior_sid" attrs="{'invisible': [('prior_sid', '=', False)]}"/>
+                        <field name="conversation_sid" attrs="{'invisible': [('conversation_sid', '=', False)]}"/>
+                        <field name="request_key" attrs="{'invisible': [('state', '!=', 'review')]}"/>
+                        <field name="reconcile_sid"
+                               placeholder="Leave empty to search by request key" attrs="{'invisible': ['|', ('state', '!=', 'review'), ('event_sid', '!=', False)]}"/>
                     </group>
                 </sheet>
             </form>
@@ -144,7 +135,7 @@
     <record id="action_telnyx_scheduled_calls" model="ir.actions.act_window">
         <field name="name">Scheduled Calls &amp; SMS</field>
         <field name="res_model">connect.telnyx.scheduled_call</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No scheduled assistant events</p>
             <p>Use Callback Requests for calls that a human has promised to make.</p>

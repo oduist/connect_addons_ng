@@ -1,5 +1,6 @@
 """Per-leg Voice diagnostics and deliberate remote log removal (ADR-107)."""
 
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
@@ -86,7 +87,7 @@ class Channel(models.Model):
         require_admin(self)
         if not self.call or self.twilio_account_sid != account_sid(self.env) or not valid_sid(self.sid, 'CA'):
             raise AccessError('Select a channel belonging to the configured Twilio account.')
-        self.call.check_access('read')
+        check_access(self.call, 'read')
         if ended and self.status not in CALL_END_STATUSES:
             raise UserError('Wait until the call has ended.')
         return self.env['connect.settings']

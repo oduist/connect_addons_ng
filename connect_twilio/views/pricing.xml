@@ -8,7 +8,7 @@
             <form create="0" delete="0" duplicate="0">
                 <header>
                     <button name="action_twilio_rates" type="object" string="Get current rates"
-                            class="btn-primary" invisible="twilio_region != 'us1'"/>
+                            class="btn-primary" attrs="{'invisible': [('twilio_region', '!=', 'us1')]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title"><h1>Account rates</h1></div>
@@ -20,23 +20,23 @@
                         <group>
                             <field name="twilio_rate_product"/>
                             <field name="twilio_rate_mode"/>
-                            <field name="twilio_rate_iso" invisible="twilio_rate_mode != 'country'" placeholder="US"/>
-                            <field name="twilio_rate_number" invisible="twilio_rate_mode != 'number'" placeholder="+12025550144"/>
-                            <field name="twilio_rate_origin" invisible="twilio_rate_mode != 'number' or twilio_rate_product == 'legacy'"
-                                   placeholder="Optional E.164 caller"/>
+                            <field name="twilio_rate_iso" placeholder="US" attrs="{'invisible': [('twilio_rate_mode', '!=', 'country')]}"/>
+                            <field name="twilio_rate_number" placeholder="+12025550144" attrs="{'invisible': [('twilio_rate_mode', '!=', 'number')]}"/>
+                            <field name="twilio_rate_origin"
+                                   placeholder="Optional E.164 caller" attrs="{'invisible': ['|', ('twilio_rate_mode', '!=', 'number'), ('twilio_rate_product', '=', 'legacy')]}"/>
                         </group>
                         <group>
                             <field name="account_sid" readonly="1"/>
                             <field name="twilio_region" readonly="1"/>
-                            <div colspan="2" class="text-muted" invisible="twilio_rate_mode != 'number'">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('twilio_rate_mode', '!=', 'number')]}">
                                 Administrators share draft numbers. A successful lookup clears them.
                             </div>
-                            <div colspan="2" class="text-muted" invisible="twilio_region == 'us1'">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('twilio_region', '=', 'us1')]}">
                                 Pricing lookups are available in US1 only.
                             </div>
                         </group>
                     </group>
-                    <group string="Last lookup" invisible="not twilio_rate_result">
+                    <group string="Last lookup" attrs="{'invisible': [('twilio_rate_result', '=', False)]}">
                         <field name="twilio_rate_result" colspan="2" nolabel="1"/>
                     </group>
                 </sheet>

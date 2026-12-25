@@ -2,6 +2,6 @@ from . import models
 from . import controllers
 
 
-def pre_init_hook(env):
+def pre_init_hook(cr):
     from odoo.addons.connect.upgrade_bridges import adopt
-    adopt(env.cr, 'connect_sale_telnyx', 'connect_telnyx_sale')
+    adopt(cr, 'connect_sale_telnyx', 'connect_telnyx_sale')

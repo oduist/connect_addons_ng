@@ -3,13 +3,13 @@
         <field name="name">connect.telnyx.ai.specialist.list</field>
         <field name="model">connect.telnyx.ai.specialist</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="sid"/>
                 <field name="version_id"/>
                 <field name="verified_at"/>
                 <field name="verified_by"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_specialist_form" model="ir.ui.view">
@@ -46,7 +46,7 @@
     <record id="action_telnyx_specialists" model="ir.actions.act_window">
         <field name="name">AI Specialists</field>
         <field name="res_model">connect.telnyx.ai.specialist</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_specialists" name="AI Specialists" parent="menu_connect_telnyx"
               groups="connect.group_admin" sequence="23" action="action_telnyx_specialists"/>
@@ -60,52 +60,50 @@
                     <group>
                         <group string="Specialist handoff">
                             <field name="dialogue_policy"/>
-                            <field name="handoff_voice_mode" invisible="receptionist_mode != 'company'"/>
+                            <field name="handoff_voice_mode" attrs="{'invisible': [('receptionist_mode', '!=', 'company')]}"/>
                             <field name="specialist_ids" widget="many2many_tags"
-                                   domain="[('version_id','!=',False)]" options="{'no_create':True}"
-                                   invisible="dialogue_policy == 'steps' or receptionist_mode != 'company'"/>
+                                   domain="[('version_id','!=',False)]" options="{'no_create':True}" attrs="{'invisible': ['|', ('dialogue_policy', '=', 'steps'), ('receptionist_mode', '!=', 'company')]}"/>
                             <button name="%(action_telnyx_specialists)d" type="action"
-                                    string="Review Specialists" invisible="receptionist_mode != 'company'"/>
-                            <div colspan="2" class="text-muted" invisible="receptionist_mode == 'company'">
+                                    string="Review Specialists" attrs="{'invisible': [('receptionist_mode', '!=', 'company')]}"/>
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('receptionist_mode', '=', 'company')]}">
                                 Select Company Receptionist on the Calling tab to offer specialist handoffs.
                             </div>
                         </group>
                         <group string="Background work">
                             <field name="delegation_policy"/>
-                            <field name="delegation_model" invisible="delegation_policy != 'enabled'"
-                                   required="delegation_policy == 'enabled'" placeholder="openai/gpt-4o"/>
-                            <field name="speak_delegation" invisible="delegation_policy != 'enabled'"/>
-                            <field name="delegation_instructions" invisible="delegation_policy != 'enabled'"/>
+                            <field name="delegation_model" placeholder="openai/gpt-4o" attrs="{'invisible': [('delegation_policy', '!=', 'enabled')], 'required': [('delegation_policy', '=', 'enabled')]}"/>
+                            <field name="speak_delegation" attrs="{'invisible': [('delegation_policy', '!=', 'enabled')]}"/>
+                            <field name="delegation_instructions" attrs="{'invisible': [('delegation_policy', '!=', 'enabled')]}"/>
                         </group>
                     </group>
-                    <div class="alert alert-warning" role="alert" invisible="dialogue_policy != 'clear'">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('dialogue_policy', '!=', 'clear')]}">
                         Saving with automatic sync enabled or pushing the assistant will clear the current Telnyx conversation workflow.
                     </div>
-                    <div invisible="dialogue_policy != 'steps'">
+                    <div attrs="{'invisible': [('dialogue_policy', '!=', 'steps')]}">
                         <separator string="Conversation steps"/>
                         <p>Leave the first step’s “From step” and condition empty. For other steps enter the parent key.
                             Prompts branch on a condition. A scripted message always has one unconditional next step.
                             Specialist steps end a branch.</p>
                         <field name="dialogue_step_ids" nolabel="1">
-                            <list editable="bottom" open_form_view="1">
+                            <tree editable="bottom" open_form_view="1">
                                 <field name="sequence" widget="handle"/>
                                 <field name="key"/>
                                 <field name="parent_key"/>
                                 <field name="condition"/>
                                 <field name="kind"/>
-                                <field name="instructions" required="kind != 'specialist'" invisible="kind == 'specialist'"/>
-                                <field name="specialist_id" invisible="kind != 'specialist'" required="kind == 'specialist'"
-                                       domain="[('version_id','!=',False)]" options="{'no_create':True}"/>
-                            </list>
+                                <field name="instructions" attrs="{'required': [('kind', '!=', 'specialist')], 'invisible': [('kind', '=', 'specialist')]}"/>
+                                <field name="specialist_id"
+                                       domain="[('version_id','!=',False)]" options="{'no_create':True}" attrs="{'invisible': [('kind', '!=', 'specialist')], 'required': [('kind', '=', 'specialist')]}"/>
+                            </tree>
                             <form>
                                 <group>
                                     <field name="key"/>
                                     <field name="parent_key"/>
                                     <field name="condition"/>
                                     <field name="kind"/>
-                                    <field name="instructions" invisible="kind == 'specialist'" required="kind != 'specialist'"/>
-                                    <field name="specialist_id" invisible="kind != 'specialist'" required="kind == 'specialist'"
-                                           domain="[('version_id','!=',False)]" options="{'no_create':True}"/>
+                                    <field name="instructions" attrs="{'invisible': [('kind', '=', 'specialist')], 'required': [('kind', '!=', 'specialist')]}"/>
+                                    <field name="specialist_id"
+                                           domain="[('version_id','!=',False)]" options="{'no_create':True}" attrs="{'invisible': [('kind', '!=', 'specialist')], 'required': [('kind', '=', 'specialist')]}"/>
                                 </group>
                             </form>
                         </field>

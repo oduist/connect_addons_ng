@@ -11,11 +11,9 @@
                         <group string="Browser access">
                             <field name="telnyx_website_connection" placeholder="Create a dedicated connection below"/>
                             <button type="object" name="action_setup_website_calls" colspan="2"
-                                    string="Create guest connection" class="btn-primary"
-                                    invisible="telnyx_website_connection"/>
+                                    string="Create guest connection" class="btn-primary" attrs="{'invisible': [('telnyx_website_connection', '!=', False)]}"/>
                             <button type="object" name="action_setup_website_calls" colspan="2"
-                                    string="Verify connection" class="btn-secondary"
-                                    invisible="not telnyx_website_connection"/>
+                                    string="Verify connection" class="btn-secondary" attrs="{'invisible': [('telnyx_website_connection', '=', False)]}"/>
                         </group>
                         <group string="Publish a call button">
                             <div colspan="2">
@@ -36,12 +34,11 @@
         <field name="arch" type="xml">
             <field name="routing_company_id" position="after">
                 <field name="website_ids" widget="many2many_tags" groups="connect.group_admin"
-                       readonly="released_at or not routing_company_id"
                        domain="[('company_id', '=', routing_company_id)]"
-                       options="{'no_create': True, 'no_open': True}"/>
-                <field name="desk_assistant_id" groups="connect.group_admin" invisible="not website_ids"
+                       options="{'no_create': True, 'no_open': True}" attrs="{'readonly': ['|', ('released_at', '!=', False), ('routing_company_id', '=', False)]}"/>
+                <field name="desk_assistant_id" groups="connect.group_admin"
                        domain="[('receptionist_mode', '=', 'employee'), ('employee_login', '=', 'website'), ('employee_company_id', '=', routing_company_id)]"
-                       options="{'no_create': True}"/>
+                       options="{'no_create': True}" attrs="{'invisible': [('website_ids', '=', False)]}"/>
             </field>
         </field>
     </record>
@@ -55,7 +52,7 @@
                 <attribute name="invisible">0</attribute>
             </field>
             <field name="employee_ids" position="after">
-                <p colspan="2" invisible="employee_login != 'website'">Issue personal PINs on Connect Users.
+                <p colspan="2" attrs="{'invisible': [('employee_login', '!=', 'website')]}">Issue personal PINs on Connect Users.
                     Select this assistant as Sales Desk assistant on the website number.
                     Managers use /telnyx/sales-desk without signing in to Odoo.</p>
             </field>
@@ -71,11 +68,11 @@
                 <label for="desk_enabled" string="Sales Desk" groups="connect.group_admin"/>
                 <div groups="connect.group_admin">
                     <field name="desk_enabled" invisible="1"/>
-                    <button name="action_issue_desk_pin" string="Issue PIN" type="object" invisible="desk_enabled"/>
-                    <button name="action_issue_desk_pin" string="Replace PIN" type="object" invisible="not desk_enabled"
-                            confirm="Invalidate the old PIN and display the replacement once?"/>
-                    <button name="action_revoke_desk_pin" string="Revoke PIN" type="object" invisible="not desk_enabled"
-                            confirm="Disable this employee's Sales Desk PIN?"/>
+                    <button name="action_issue_desk_pin" string="Issue PIN" type="object" attrs="{'invisible': [('desk_enabled', '!=', False)]}"/>
+                    <button name="action_issue_desk_pin" string="Replace PIN" type="object"
+                            confirm="Invalidate the old PIN and display the replacement once?" attrs="{'invisible': [('desk_enabled', '=', False)]}"/>
+                    <button name="action_revoke_desk_pin" string="Revoke PIN" type="object"
+                            confirm="Disable this employee's Sales Desk PIN?" attrs="{'invisible': [('desk_enabled', '=', False)]}"/>
                 </div>
             </field>
         </field>

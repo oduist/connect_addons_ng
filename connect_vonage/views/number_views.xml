@@ -4,7 +4,7 @@
         <field name="name">connect.vonage.number.tree</field>
         <field name="model">connect.vonage.number</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
                 <field name="destination"/>
@@ -12,7 +12,7 @@
                 <field name="callflow"/>
                 <field name="ncco"/>
                 <field name="country"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -30,11 +30,9 @@
                         </group>
                         <group string="Routing">
                             <field name="destination"/>
-                            <field name="user" invisible="destination != 'user'"/>
-                            <field name="callflow" invisible="destination != 'callflow'"/>
-                            <field name="ncco"
-                                   invisible="destination != 'ncco'"
-                                   required="destination == 'ncco'"/>
+                            <field name="user" attrs="{'invisible': [('destination', '!=', 'user')]}"/>
+                            <field name="callflow" attrs="{'invisible': [('destination', '!=', 'callflow')]}"/>
+                            <field name="ncco" attrs="{'invisible': [('destination', '!=', 'ncco')], 'required': [('destination', '=', 'ncco')]}"/>
                         </group>
                     </group>
                 </sheet>
@@ -45,7 +43,7 @@
     <record id="action_vonage_number" model="ir.actions.act_window">
         <field name="name">Numbers</field>
         <field name="res_model">connect.vonage.number</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_vonage_numbers"

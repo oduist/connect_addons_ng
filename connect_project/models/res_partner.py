@@ -1,3 +1,5 @@
+from odoo import _ as translate
+from odoo.addons.connect.compat import has_access
 from odoo import models
 
 
@@ -8,13 +10,13 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['projects'] = {
             'model': 'project.project', 'sequence': 50,
-            'label': self.env._('Projects'), 'create': self.env._('New project'),
+            'label': translate('Projects'), 'create': translate('New project'),
         }
         types['tasks'] = {
             'model': 'project.task', 'sequence': 60,
-            'label': self.env._('Tasks'), 'create': self.env._('New task'),
+            'label': translate('Tasks'), 'create': translate('New task'),
         }
         # The standard task form writes role_ids even when the field is hidden.
-        if 'project.role' in self.env and not self.env['project.role'].has_access('read'):
+        if 'project.role' in self.env and not has_access(self.env['project.role'], 'read'):
             types['tasks']['create'] = False
         return types

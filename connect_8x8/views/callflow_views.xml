@@ -4,10 +4,10 @@
         <field name="name">connect.8x8.callflow.tree</field>
         <field name="model">connect.8x8.callflow</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -38,13 +38,13 @@
                             </div>
                         </group>
                     </group>
-                    <group string="Gather Settings" invisible="not gather_input">
+                    <group string="Gather Settings" attrs="{'invisible': [('gather_input', '=', False)]}">
                         <group>
                             <field name="gather_timeout"/>
                             <field name="gather_digits"/>
                         </group>
                     </group>
-                    <group invisible="not gather_input">
+                    <group attrs="{'invisible': [('gather_input', '=', False)]}">
                         <group string="Prompt Message">
                             <field name="prompt_message" nolabel="1" colspan="2"/>
                         </group>
@@ -52,16 +52,16 @@
                             <field name="invalid_input_message" nolabel="1" colspan="2"/>
                         </group>
                     </group>
-                    <group string="Prompt Message" invisible="gather_input">
+                    <group string="Prompt Message" attrs="{'invisible': [('gather_input', '!=', False)]}">
                         <field name="prompt_message" nolabel="1" colspan="2"/>
                     </group>
                     <notebook>
-                        <page name="choices" string="Choices" invisible="not gather_input">
+                        <page name="choices" string="Choices" attrs="{'invisible': [('gather_input', '=', False)]}">
                             <field name="choices">
-                                <list editable="bottom">
+                                <tree editable="bottom">
                                     <field name="choice_digits"/>
                                     <field name="exten"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page name="ring_users" string="Ring Users">
@@ -70,11 +70,11 @@
                                 in the order listed. The ring time per user is fixed by 8x8.
                             </div>
                             <field name="ring_users">
-                                <list>
+                                <tree>
                                     <field name="user"/>
                                     <field name="eightx8_exten"/>
                                     <field name="eightx8_phone_number"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>
@@ -86,7 +86,7 @@
     <record id="action_8x8_callflow" model="ir.actions.act_window">
         <field name="name">Call Flows</field>
         <field name="res_model">connect.8x8.callflow</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_8x8_callflows"

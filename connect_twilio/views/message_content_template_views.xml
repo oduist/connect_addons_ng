@@ -4,7 +4,7 @@
     <record id="action_connect_message_content_template" model="ir.actions.act_window">
         <field name="name">Content Templates</field>
         <field name="res_model">connect.message_content_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_message_content_template"
@@ -48,7 +48,7 @@
         <field name="name">connect.message_content_template.tree</field>
         <field name="model">connect.message_content_template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="friendly_name"/>
                 <field name="model_id" string="Model"/>
                 <field name="sender_id"/>
@@ -58,7 +58,7 @@
                 <field name="display_status" string="Status"/>
                 <field name="date_created"/>
                 <field name="date_updated"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -71,44 +71,40 @@
                     <field name="is_call_request" invisible="1"/>
                     <field name="is_contact_request" invisible="1"/>
                     <button name="create_in_twilio" type="object" string="Create in Twilio" class="btn-primary"
-                            confirm="Create this Content template in the current Twilio account?" invisible="sid"/>
-                    <button name="action_approve" type="object" string="Submit for approval" class="btn-primary"
-                            invisible="not sid or is_call_request or is_contact_request or status != 'unsubmitted'"/>
-                    <button name="action_fetch_approval_status" type="object" string="Fetch approval status"
-                            invisible="not sid or is_call_request or is_contact_request"/>
+                            confirm="Create this Content template in the current Twilio account?" attrs="{'invisible': [('sid', '!=', False)]}"/>
+                    <button name="action_approve" type="object" string="Submit for approval" class="btn-primary" attrs="{'invisible': ['|', '|', '|', ('sid', '=', False), ('is_call_request', '!=', False), ('is_contact_request', '!=', False), ('status', '!=', 'unsubmitted')]}"/>
+                    <button name="action_fetch_approval_status" type="object" string="Fetch approval status" attrs="{'invisible': ['|', '|', ('sid', '=', False), ('is_call_request', '!=', False), ('is_contact_request', '!=', False)]}"/>
                     <field name="twilio_can_remove" invisible="1"/>
-                    <button name="delete_in_twilio" type="object" string="Delete in Twilio" invisible="not twilio_can_remove"
-                            confirm="Permanently remove this Content template from Twilio? The local draft will stay."/>
+                    <button name="delete_in_twilio" type="object" string="Delete in Twilio"
+                            confirm="Permanently remove this Content template from Twilio? The local draft will stay." attrs="{'invisible': [('twilio_can_remove', '=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <h1>
-                            <field name="friendly_name" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
+                            <field name="friendly_name" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
                         </h1>
                     </div>
                     <group>
                         <group>
                             <field name="model_id" string="Model"/>
                             <field name="sender_id"/>
-                            <field name="twilio_for_rcs" groups="connect.group_admin"
-                                   invisible="not twilio_for_rcs and (not sid or sender_id or content_type not in ['twilio/card','twilio/carousel','twilio/media','twilio/text'])"/>
-                            <field name="language" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
-                            <field name="twilio_language_tag" placeholder="Use the language default"
-                                   readonly="status not in ['unsubmitted','rejected']"/>
-                            <field name="content_type" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
-                            <field name="category" readonly="not ((status == 'unsubmitted' or status == 'rejected') or (status == 'approved' and allow_category_change))"/>
-                            <field name="variables" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
-                            <field name="body" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
-                            <field name="actions" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
+                            <field name="twilio_for_rcs" groups="connect.group_admin" attrs="{'invisible': ['&amp;', ('twilio_for_rcs', '=', False), '|', '|', ('sid', '=', False), ('sender_id', '!=', False), ('content_type', 'not in', ['twilio/card', 'twilio/carousel', 'twilio/media', 'twilio/text'])]}"/>
+                            <field name="language" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
+                            <field name="twilio_language_tag" placeholder="Use the language default" attrs="{'readonly': [('status', 'not in', ['unsubmitted', 'rejected'])]}"/>
+                            <field name="content_type" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
+                            <field name="category" attrs="{'readonly': ['!', '|', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected'), '&amp;', ('status', '=', 'approved'), ('allow_category_change', '!=', False)]}"/>
+                            <field name="variables" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
+                            <field name="body" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
+                            <field name="actions" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>
                         </group>
                         <group>
-                            <field name="sid" string="Content SID" invisible="not sid"/>
+                            <field name="sid" string="Content SID" attrs="{'invisible': [('sid', '=', False)]}"/>
                             <field name="status"/>
-                            <div colspan="2" class="text-muted" invisible="not (is_call_request or is_contact_request)">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': ['!', '|', ('is_call_request', '!=', False), ('is_contact_request', '!=', False)]}">
                                 Use this button within the WhatsApp service window. A Content SID is sufficient.
                                 No approval is required.
                             </div>
-                            <field name="rejection_reason" invisible="not rejection_reason"/>
+                            <field name="rejection_reason" attrs="{'invisible': [('rejection_reason', '=', False)]}"/>
                             <field name="allow_category_change"/>
                             <field name="date_created"/>
                             <field name="date_updated"/>
@@ -116,23 +112,20 @@
                     </group>
                     <group string="Rich content" groups="connect.group_admin">
                         <group>
-                            <field name="twilio_details" placeholder='{"title": "Order ready"}'
-                                   readonly="status not in ['unsubmitted','rejected']"/>
+                            <field name="twilio_details" placeholder='{"title": "Order ready"}' attrs="{'readonly': [('status', 'not in', ['unsubmitted', 'rejected'])]}"/>
                             <div colspan="2" class="text-muted">
                                 Use Body and Actions above. Enter the other properties of the selected type here.
                             </div>
                         </group>
                         <group>
-                            <field name="twilio_alternatives" placeholder='{"twilio/text": {"body": "Order ready"}}'
-                                   readonly="status not in ['unsubmitted','rejected']"/>
+                            <field name="twilio_alternatives" placeholder='{"twilio/text": {"body": "Order ready"}}' attrs="{'readonly': [('status', 'not in', ['unsubmitted', 'rejected'])]}"/>
                             <div colspan="2" class="text-muted">
                                 Enter additional representations for the same Content SID, including the fallback
                                 text for an RCS card. They share the language and variables.
                             </div>
                         </group>
                     </group>
-                    <group string="Update the original draft" groups="connect.group_admin"
-                           invisible="sid or not twilio_previous_sid">
+                    <group string="Update the original draft" groups="connect.group_admin" attrs="{'invisible': ['|', ('sid', '!=', False), ('twilio_previous_sid', '=', False)]}">
                         <field name="twilio_previous_sid"/>
                         <div colspan="2" class="text-muted">
                             Create in Twilio makes a new template. To replace the existing unsubmitted
@@ -141,22 +134,21 @@
                         <button name="action_twilio_review_content" type="object" string="Review Replacement"
                                 class="btn-secondary" colspan="2"/>
                     </group>
-                    <group string="WhatsApp Max Pricing" groups="connect.group_admin"
-                           invisible="not sid or category != 'MARKETING' or status not in ['received','pending','approved']">
+                    <group string="WhatsApp Max Pricing" groups="connect.group_admin" attrs="{'invisible': ['|', '|', ('sid', '=', False), ('category', '!=', 'MARKETING'), ('status', 'not in', ['received', 'pending', 'approved'])]}">
                         <field name="twilio_bid_amount"/>
                         <div colspan="2" class="text-muted">
                             Enter the smallest unit of your WhatsApp Business Account currency per 1,000 deliveries.
                         </div>
                         <button name="action_twilio_review_content" type="object" string="Review Bid"
-                                class="btn-secondary" colspan="2" invisible="not twilio_bid_amount"/>
+                                class="btn-secondary" colspan="2" attrs="{'invisible': [('twilio_bid_amount', '=', False)]}"/>
                     </group>
                     <group groups="connect.group_admin">
                         <field name="twilio_content_revision" invisible="1"/>
-                        <field name="twilio_content_preview" nolabel="1" colspan="2" invisible="not twilio_content_preview"/>
+                        <field name="twilio_content_preview" nolabel="1" colspan="2" attrs="{'invisible': [('twilio_content_preview', '=', False)]}"/>
                         <button name="action_twilio_apply_content" type="object" string="Apply Reviewed Change"
-                                class="btn-primary" invisible="not twilio_content_revision"
+                                class="btn-primary"
                                 context="{'twilio_review_revision': twilio_content_revision}"
-                                confirm="Apply this change in Twilio for all applications using this Content SID?"/>
+                                confirm="Apply this change in Twilio for all applications using this Content SID?" attrs="{'invisible': [('twilio_content_revision', '=', False)]}"/>
                     </group>
                 </sheet>
             </form>

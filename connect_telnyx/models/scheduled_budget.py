@@ -1,4 +1,5 @@
 """Local planning allowances for new scheduled assistant outreach, ADR-084."""
+from odoo import _ as translate
 from decimal import Decimal
 
 from odoo import api, fields, models
@@ -102,9 +103,9 @@ class ScheduledBudget(models.Model):
                 month, amount, left = plan
                 row.budget_blocked = amount <= 0 or amount > left
                 if amount <= 0:
-                    row.budget_preview = self.env._('This channel is paused.')
+                    row.budget_preview = translate('This channel is paused.')
                 else:
-                    row.budget_preview = self.env._(
+                    row.budget_preview = translate(
                         '%(month)s UTC · %(amount)s USD planned · %(left)s USD available',
                         month=month.strftime('%Y-%m'), amount=str(amount), left=format(left, '.4f'))
 

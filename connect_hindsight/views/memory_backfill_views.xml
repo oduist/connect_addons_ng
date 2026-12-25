@@ -15,8 +15,7 @@
                     <field name="date_from"/>
                     <field name="date_to"/>
                     <field name="batch_size"/>
-                    <field name="estimate"
-                           invisible="estimate == 0"/>
+                    <field name="estimate" attrs="{'invisible': [('estimate', '=', 0)]}"/>
                 </group>
                 <footer>
                     <button name="action_preview" type="object"
@@ -41,7 +40,7 @@
         <field name="name">connect.hindsight.backfill.tree</field>
         <field name="model">connect.hindsight.backfill</field>
         <field name="arch" type="xml">
-            <list string="Backfill jobs">
+            <tree string="Backfill jobs">
                 <field name="create_date"/>
                 <field name="date_from"/>
                 <field name="date_to"/>
@@ -54,7 +53,7 @@
                        decoration-info="state == 'running'"
                        decoration-success="state == 'done'"
                        decoration-muted="state == 'cancelled'"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -65,12 +64,11 @@
             <form string="Backfill job">
                 <header>
                     <button name="action_run_now" type="object"
-                            string="Run a batch now" class="btn-primary"
-                            invisible="state != 'running'"/>
+                            string="Run a batch now" class="btn-primary" attrs="{'invisible': [('state', '!=', 'running')]}"/>
                     <button name="action_cancel" type="object"
-                            string="Cancel" invisible="state != 'running'"/>
+                            string="Cancel" attrs="{'invisible': [('state', '!=', 'running')]}"/>
                     <button name="action_resume" type="object"
-                            string="Resume" invisible="state != 'cancelled'"/>
+                            string="Resume" attrs="{'invisible': [('state', '!=', 'cancelled')]}"/>
                     <field name="state" widget="statusbar"
                            statusbar_visible="running,done"/>
                 </header>
@@ -97,7 +95,7 @@
     <record id="action_memory_backfill_jobs" model="ir.actions.act_window">
         <field name="name">Backfill</field>
         <field name="res_model">connect.hindsight.backfill</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_memory_backfill" name="Backfill"

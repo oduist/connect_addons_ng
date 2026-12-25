@@ -4,7 +4,7 @@ import logging
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import SQL
+from psycopg2 import sql
 
 from .catalog import ADMIN, REVIEW_LIFETIME, check_review, review_values
 from .number_address import ADDRESS_ACTIONS, AddressPlan, address_result, address_unchanged, addresses
@@ -319,7 +319,8 @@ class NumberOrder(models.Model):
     def _lock(self):
         self.ensure_one()
         require_admin(self)
-        self.env.cr.execute(SQL('SELECT id FROM %s WHERE id = %s FOR UPDATE', SQL.identifier(self._table), self.id))
+        self.env.cr.execute(
+            sql.SQL('SELECT id FROM {} WHERE id = %s FOR UPDATE').format(sql.Identifier(self._table)), (self.id,))
         if not self.env.cr.fetchone():
             raise UserError('The order no longer exists.')
         self.invalidate_recordset()

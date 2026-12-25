@@ -5,30 +5,29 @@
         <field name="inherit_id" ref="crm.crm_lead_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet/notebook" position="inside">
-                <page name="telnyx_intake" string="AI intake" groups="connect.group_user,connect.group_admin"
-                      invisible="not telnyx_intake_recording">
+                <page name="telnyx_intake" string="AI intake" groups="connect.group_user,connect.group_admin" attrs="{'invisible': [('telnyx_intake_recording', '=', False)]}">
                     <group>
                         <group string="Customer request">
                             <field name="telnyx_topic"/>
-                            <field name="telnyx_product" invisible="not telnyx_product"/>
-                            <field name="telnyx_quantity" invisible="not telnyx_quantity"/>
-                            <field name="telnyx_requested_date" invisible="not telnyx_requested_date"/>
+                            <field name="telnyx_product" attrs="{'invisible': [('telnyx_product', '=', False)]}"/>
+                            <field name="telnyx_quantity" attrs="{'invisible': [('telnyx_quantity', '=', False)]}"/>
+                            <field name="telnyx_requested_date" attrs="{'invisible': [('telnyx_requested_date', '=', False)]}"/>
                         </group>
                         <group string="Follow-up">
-                            <field name="telnyx_outcome" invisible="not telnyx_outcome"/>
-                            <field name="telnyx_next_step" invisible="not telnyx_next_step"/>
+                            <field name="telnyx_outcome" attrs="{'invisible': [('telnyx_outcome', '=', False)]}"/>
+                            <field name="telnyx_next_step" attrs="{'invisible': [('telnyx_next_step', '=', False)]}"/>
                             <field name="telnyx_intake_recording"/>
                         </group>
                     </group>
-                    <group string="Recorded in Odoo" invisible="not telnyx_intake_callback and not telnyx_intake_booking">
-                        <group invisible="not telnyx_intake_callback">
+                    <group string="Recorded in Odoo" attrs="{'invisible': ['&amp;', ('telnyx_intake_callback', '=', False), ('telnyx_intake_booking', '=', False)]}">
+                        <group attrs="{'invisible': [('telnyx_intake_callback', '=', False)]}">
                             <label for="telnyx_intake_callback"/>
                             <div class="d-flex flex-wrap gap-2 align-items-center">
                                 <field name="telnyx_intake_callback" class="w-auto" widget="badge"/>
                                 <button name="action_telnyx_intake_callback" type="object" string="View callback" class="btn-link"/>
                             </div>
                         </group>
-                        <group invisible="not telnyx_intake_booking">
+                        <group attrs="{'invisible': [('telnyx_intake_booking', '=', False)]}">
                             <label for="telnyx_intake_booking"/>
                             <div class="d-flex flex-wrap gap-2 align-items-center">
                                 <field name="telnyx_intake_booking" class="w-auto" widget="badge"/>

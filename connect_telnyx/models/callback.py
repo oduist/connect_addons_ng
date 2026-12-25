@@ -1,4 +1,6 @@
 """One assigned phone activity for a caller's confirmed request."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timedelta, timezone
 import re
 
@@ -130,7 +132,7 @@ class Callback(models.Model):
 
     def action_finish(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         activities = self._phone_activities()
         if len(activities) != 1 or not (self.resolution or '').strip():
             raise ValidationError('Enter the result of the call before closing one active request.')
@@ -148,8 +150,8 @@ class Callback(models.Model):
 
     @api.model
     def _from_queue(self, queue, call):
-        title = self.env._('Callback from %s', queue.name)
-        details = self.env._('The caller left the queue and requested a return call within %s minutes.',
+        title = translate('Callback from %s', queue.name)
+        details = translate('The caller left the queue and requested a return call within %s minutes.',
                               queue.callback_minutes)
         return self._assign_callback(call, queue.callback_employee, title, details, False, queue=queue)
 

@@ -3,7 +3,7 @@
         <field name="name">connect.elevenlabs_conversation.list</field>
         <field name="model">connect.elevenlabs_conversation</field>
         <field name="arch" type="xml">
-            <list create="0" duplicate="0" decoration-muted="purged">
+            <tree create="0" duplicate="0" decoration-muted="purged">
                 <field name="started_at"/>
                 <field name="agent"/>
                 <field name="partner"/>
@@ -16,8 +16,8 @@
                 <field name="has_audio" optional="show"/>
                 <field name="uid" optional="hide"/>
                 <field name="company_id" groups="base.group_multi_company"/>
-                <field name="purged" column_invisible="1"/>
-            </list>
+                <field name="purged" invisible="1"/>
+            </tree>
         </field>
     </record>
 
@@ -26,14 +26,14 @@
         <field name="model">connect.elevenlabs_conversation</field>
         <field name="arch" type="xml">
             <form create="0" duplicate="0">
-                <header groups="connect.group_admin" invisible="purged">
+                <header groups="connect.group_admin" attrs="{'invisible': [('purged', '!=', False)]}">
                     <button type="object" name="action_refresh" string="Recover details" class="btn-primary"/>
-                    <button type="object" name="action_fetch_files" string="Download private files" invisible="not file_metadata"/>
+                    <button type="object" name="action_fetch_files" string="Download private files" attrs="{'invisible': [('file_metadata', '=', False)]}"/>
                     <button type="object" name="action_purge" string="Clear local content"
                             confirm="Permanently clear this local transcript, summary, audio, analysis and conversation files?"/>
                 </header>
                 <sheet>
-                    <div class="alert alert-info" role="alert" invisible="not purged">Local content has expired.</div>
+                    <div class="alert alert-info" role="alert" attrs="{'invisible': [('purged', '=', False)]}">Local content has expired.</div>
                     <div class="oe_title">
                         <h2><field name="uid"/></h2>
                     </div>
@@ -42,16 +42,16 @@
                             <field name="agent"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="partner"/>
-                            <field name="call" invisible="not call"/>
-                            <field name="message" invisible="call" options="{'no_create':True}"/>
+                            <field name="call" attrs="{'invisible': [('call', '=', False)]}"/>
+                            <field name="message" options="{'no_create':True}" attrs="{'invisible': [('call', '!=', False)]}"/>
                             <field name="channel"/>
-                            <field name="direction" invisible="not direction"/>
+                            <field name="direction" attrs="{'invisible': [('direction', '=', False)]}"/>
                         </group>
                         <group>
                             <field name="started_at"/>
                             <field name="status"/>
-                            <field name="outcome" invisible="not outcome"/>
-                            <field name="failure" invisible="not failure"/>
+                            <field name="outcome" attrs="{'invisible': [('outcome', '=', False)]}"/>
+                            <field name="failure" attrs="{'invisible': [('failure', '=', False)]}"/>
                             <field name="result"/>
                             <field name="duration"/>
                             <field name="cost"/>
@@ -59,13 +59,13 @@
                             <field name="expires_at"/>
                         </group>
                     </group>
-                    <notebook invisible="purged">
+                    <notebook attrs="{'invisible': [('purged', '!=', False)]}">
                         <page string="Conversation" name="conversation">
                             <group>
                                 <field name="summary"/>
                                 <field name="audio_name" invisible="1"/>
-                                <field name="audio" filename="audio_name" invisible="not audio"/>
-                                <field name="attachment_ids" widget="many2many_binary" invisible="not attachment_ids"/>
+                                <field name="audio" filename="audio_name" attrs="{'invisible': [('audio', '=', False)]}"/>
+                                <field name="attachment_ids" widget="many2many_binary" attrs="{'invisible': [('attachment_ids', '=', False)]}"/>
                                 <field name="transcript"/>
                             </group>
                         </page>
@@ -125,7 +125,7 @@
     <record id="conversation_action" model="ir.actions.act_window">
         <field name="name">Conversations</field>
         <field name="res_model">connect.elevenlabs_conversation</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="conversation_search"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No conversations yet</p>
@@ -138,7 +138,7 @@
         <field name="name">connect.elevenlabs_event.list</field>
         <field name="model">connect.elevenlabs_event</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" decoration-danger="state == 'error'" decoration-warning="state in ['retry','unknown']">
+            <tree create="0" edit="0" decoration-danger="state == 'error'" decoration-warning="state in ['retry','unknown']">
                 <field name="create_date"/>
                 <field name="event_type"/>
                 <field name="operation"/>
@@ -147,18 +147,18 @@
                 <field name="conversation_uid"/>
                 <field name="attempts"/>
                 <field name="state"/>
-                <field name="due" invisible="state in ['done','ignored']"/>
+                <field name="due" attrs="{'invisible': [('state', 'in', ['done', 'ignored'])]}"/>
                 <field name="error"/>
-                <button type="object" name="action_reconciled" string="Close after review" invisible="state != 'unknown'"
-                        confirm="I checked the provider result. Allow a new request with these parameters?"/>
-                <button type="object" name="action_retry" string="Retry" invisible="state not in ['retry','error']"/>
-            </list>
+                <button type="object" name="action_reconciled" string="Close after review"
+                        confirm="I checked the provider result. Allow a new request with these parameters?" attrs="{'invisible': [('state', '!=', 'unknown')]}"/>
+                <button type="object" name="action_retry" string="Retry" attrs="{'invisible': [('state', 'not in', ['retry', 'error'])]}"/>
+            </tree>
         </field>
     </record>
     <record id="event_action" model="ir.actions.act_window">
         <field name="name">Delivery log</field>
         <field name="res_model">connect.elevenlabs_event</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">tree</field>
     </record>
     <menuitem id="event_menu" parent="menu_connect_elevenlabs_config" sequence="20" action="event_action" groups="connect.group_admin"/>
 </odoo>

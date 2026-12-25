@@ -1,4 +1,5 @@
 """One administrator-managed, company-scoped non-cancelled Telnyx port-in per phone number."""
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -201,7 +202,7 @@ class Port(models.Model):
     def _lock(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_port WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():

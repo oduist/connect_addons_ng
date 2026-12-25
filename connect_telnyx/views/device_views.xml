@@ -3,7 +3,7 @@
         <field name="name">connect.telnyx.device.list</field>
         <field name="model">connect.telnyx.device</field>
         <field name="arch" type="xml">
-            <list string="SIP Devices" duplicate="0" import="0">
+            <tree string="SIP Devices" duplicate="0" import="0">
                 <field name="name"/>
                 <field name="employee_id"/>
                 <field name="company_id" groups="base.group_multi_company"/>
@@ -12,7 +12,7 @@
                 <field name="state" widget="badge" decoration-success="state == 'active'"
                        decoration-warning="state in ('pending', 'review')" decoration-info="state == 'invited'"
                        decoration-muted="state == 'revoked'"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -23,47 +23,45 @@
             <form string="SIP Device" duplicate="0">
                 <header>
                     <button type="object" name="action_invite" string="Set up Linphone"
-                            class="btn-primary" invisible="state != 'draft'" groups="connect.group_admin"
-                            confirm="Use an empty Linphone profile. Scanning this code will configure its first SIP account. Continue?"/>
-                    <button type="object" name="action_invite" string="Replace QR code"
-                            invisible="state != 'invited'" groups="connect.group_admin"
-                            confirm="Invalidate the previous invitation and start another five minutes?"/>
-                    <button type="object" name="action_revoke" string="Revoke"
-                            invisible="state in ('draft', 'revoked')" groups="connect.group_admin"
-                            confirm="Cancel setup and remove this phone’s access at Telnyx? All other phones will keep working."/>
+                            class="btn-primary" groups="connect.group_admin"
+                            confirm="Use an empty Linphone profile. Scanning this code will configure its first SIP account. Continue?" attrs="{'invisible': [('state', '!=', 'draft')]}"/>
+                    <button type="object" name="action_invite" string="Replace QR code" groups="connect.group_admin"
+                            confirm="Invalidate the previous invitation and start another five minutes?" attrs="{'invisible': [('state', '!=', 'invited')]}"/>
+                    <button type="object" name="action_revoke" string="Revoke" groups="connect.group_admin"
+                            confirm="Cancel setup and remove this phone’s access at Telnyx? All other phones will keep working." attrs="{'invisible': [('state', 'in', ['draft', 'revoked'])]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,invited,active,revoked"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <label for="name" string="Device name"/>
-                        <h1><field name="name" placeholder="e.g. Office mobile" readonly="state != 'draft'"/></h1>
+                        <h1><field name="name" placeholder="e.g. Office mobile" attrs="{'readonly': [('state', '!=', 'draft')]}"/></h1>
                     </div>
                     <group>
                         <group>
-                            <field name="employee_id" readonly="state != 'draft'" options="{'no_create':True}"
-                                   domain="[('telnyx_domain.sid', '!=', False)]"/>
-                            <field name="company_id" readonly="state != 'draft'" groups="base.group_multi_company"/>
-                            <field name="reference" invisible="state not in ('pending', 'review', 'active')" groups="connect.group_admin"/>
+                            <field name="employee_id" options="{'no_create':True}"
+                                   domain="[('telnyx_domain.sid', '!=', False)]" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="reference" groups="connect.group_admin" attrs="{'invisible': [('state', 'not in', ['pending', 'review', 'active'])]}"/>
                         </group>
                         <group>
-                            <field name="authorized_by" invisible="not authorized_by"/>
-                            <field name="expires_at" invisible="state != 'invited'"/>
-                            <field name="enrolled_at" invisible="not enrolled_at"/>
-                            <field name="revoked_by" invisible="not revoked_by"/>
-                            <field name="revoked_at" invisible="state != 'revoked'"/>
+                            <field name="authorized_by" attrs="{'invisible': [('authorized_by', '=', False)]}"/>
+                            <field name="expires_at" attrs="{'invisible': [('state', '!=', 'invited')]}"/>
+                            <field name="enrolled_at" attrs="{'invisible': [('enrolled_at', '=', False)]}"/>
+                            <field name="revoked_by" attrs="{'invisible': [('revoked_by', '=', False)]}"/>
+                            <field name="revoked_at" attrs="{'invisible': [('state', '!=', 'revoked')]}"/>
                         </group>
                     </group>
-                    <div groups="connect.group_admin" invisible="state != 'draft'" class="text-muted">
+                    <div groups="connect.group_admin" class="text-muted" attrs="{'invisible': [('state', '!=', 'draft')]}">
                         Give this phone its own login. It will ring together with the employee’s other SIP phones.
                     </div>
-                    <div groups="connect.group_admin" invisible="state not in ('invited', 'pending')">
+                    <div groups="connect.group_admin" attrs="{'invisible': [('state', 'not in', ['invited', 'pending'])]}">
                         <field name="qr_code" widget="telnyx_device_qr" nolabel="1"/>
                     </div>
-                    <div class="alert alert-warning" role="alert" invisible="state != 'review'" groups="connect.group_admin">
+                    <div class="alert alert-warning" role="alert" groups="connect.group_admin" attrs="{'invisible': [('state', '!=', 'review')]}">
                         Setup could not be confirmed. Check the reference in Telnyx. After one minute, revoke this
                         setup before creating a new one. The code cannot be used again.
                     </div>
-                    <div class="alert alert-success" role="status" invisible="state != 'active'">
+                    <div class="alert alert-success" role="status" attrs="{'invisible': [('state', '!=', 'active')]}">
                         This phone has its own SIP login. Check the registration indicator in Linphone.
                     </div>
                     <div class="text-muted" groups="!connect.group_admin">
@@ -77,7 +75,7 @@
     <record id="action_telnyx_devices" model="ir.actions.act_window">
         <field name="name">SIP Devices</field>
         <field name="res_model">connect.telnyx.device</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Additional SIP phones will appear here</p>
             <p>Ask a Connect administrator to pair a phone with Linphone.</p>

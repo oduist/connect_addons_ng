@@ -1,4 +1,5 @@
 """Opt-in WhatsApp Business Calling on a Telnyx-owned TeXML line."""
+from odoo.addons.connect.compat import check_access
 import re
 import time
 from urllib.parse import quote
@@ -76,7 +77,7 @@ class Sender(models.Model):
 
     def action_check_voice(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.env.user.has_group(ADMIN):
             raise AccessError('Only a Connect administrator can review a voice sender.')
         enabled = self._calling_status()
@@ -144,7 +145,7 @@ class Partner(models.Model):
 
     def _wa_number(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         phone = self._normalize_phone(self.phone) if self.phone else ''
         if (not self.active or (self.company_id and self.company_id != self.env.company)
                 or not E164.fullmatch(phone or '') or not country(phone)):

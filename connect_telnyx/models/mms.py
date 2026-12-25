@@ -1,4 +1,5 @@
 """One ordinary MMS, with scoped provider fetches and message-authorized downloads."""
+from odoo.addons.connect.compat import check_access
 import base64
 import logging
 import time
@@ -214,7 +215,7 @@ class Message(models.Model):
 
     @api.model
     def _mms_route(self, recipient, sender, pooled):
-        self.check_access('create')
+        check_access(self, 'create')
         settings = self.env['connect.settings'].sudo()
         profile = self.env['connect.telnyx.sms.profile']._current()
         if (not profile or not profile.enabled or profile.uncertain
@@ -273,7 +274,7 @@ class Message(models.Model):
 
     def _submit_mms(self, recipient, text, base):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         row = self.sudo()
         if (row.sender_user.id != self.env.uid or row.status != 'unconfirmed' or row.message_sid
                 or row.telnyx_mms_until <= int(time.time()) or row.telnyx_mms_state not in ('temporary', 'saved')):

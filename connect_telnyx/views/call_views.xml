@@ -6,41 +6,39 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='channels']" position="after">
-                <page string="Employee Actions" name="employee_actions" groups="connect.group_admin"
-                      invisible="not telnyx_employee_audit">
+                <page string="Employee Actions" name="employee_actions" groups="connect.group_admin" attrs="{'invisible': [('telnyx_employee_audit', '=', False)]}">
                     <field name="telnyx_employee_audit" nolabel="1"/>
                 </page>
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
-                        <field name="telnyx_wa_kind" invisible="not telnyx_wa_kind"/>
-                        <field name="telnyx_hours_state" invisible="not telnyx_hours_state"/>
-                        <field name="telnyx_hours_point" invisible="not telnyx_hours_state"/>
-                        <field name="telnyx_hours_at" invisible="not telnyx_hours_state"/>
-                        <field name="telnyx_manual" invisible="not telnyx_manual"/>
-                        <field name="telnyx_flow_version" invisible="not telnyx_flow_version"/>
-                        <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
-                        <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id or telnyx_consultation_ids"/>
-                        <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>
-                        <field name="telnyx_queue_state" invisible="not telnyx_queue_id"/>
-                        <field name="telnyx_queue_agent" invisible="not telnyx_queue_id"/>
-                        <field name="telnyx_queue_seconds" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_wa_kind" attrs="{'invisible': [('telnyx_wa_kind', '=', False)]}"/>
+                        <field name="telnyx_hours_state" attrs="{'invisible': [('telnyx_hours_state', '=', False)]}"/>
+                        <field name="telnyx_hours_point" attrs="{'invisible': [('telnyx_hours_state', '=', False)]}"/>
+                        <field name="telnyx_hours_at" attrs="{'invisible': [('telnyx_hours_state', '=', False)]}"/>
+                        <field name="telnyx_manual" attrs="{'invisible': [('telnyx_manual', '=', False)]}"/>
+                        <field name="telnyx_flow_version" attrs="{'invisible': [('telnyx_flow_version', '=', False)]}"/>
+                        <field name="telnyx_consult_source" attrs="{'invisible': [('telnyx_consult_source', '=', False)]}"/>
+                        <field name="telnyx_consultation_id" attrs="{'invisible': ['|', ('telnyx_consultation_id', '=', False), ('telnyx_consultation_ids', '!=', False)]}"/>
+                        <field name="telnyx_queue_id" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
+                        <field name="telnyx_queue_state" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
+                        <field name="telnyx_queue_agent" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
+                        <field name="telnyx_queue_seconds" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                     </group>
-                    <group string="Web phone quality" invisible="not telnyx_network_summary"
-                           groups="connect.group_user,connect.group_admin">
+                    <group string="Web phone quality"
+                           groups="connect.group_user,connect.group_admin" attrs="{'invisible': [('telnyx_network_summary', '=', False)]}">
                         <field name="telnyx_network_summary" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Call instructions" groups="connect.group_admin"
-                           invisible="not telnyx_result or telnyx_result == 'active' or telnyx_manual or not telnyx_call_sid">
+                    <group string="Call instructions" groups="connect.group_admin" attrs="{'invisible': ['|', '|', '|', ('telnyx_result', '=', False), ('telnyx_result', '=', 'active'), ('telnyx_manual', '!=', False), ('telnyx_call_sid', '=', False)]}">
                         <group>
-                            <field name="telnyx_delivery_state" invisible="not telnyx_delivery_state"/>
-                            <field name="telnyx_delivery_code" invisible="not telnyx_delivery_code"/>
-                            <field name="telnyx_delivery_count" invisible="not telnyx_delivery_checked"/>
-                            <field name="telnyx_delivery_failures" invisible="not telnyx_delivery_checked"/>
-                            <field name="telnyx_delivery_seconds" invisible="not telnyx_delivery_checked"/>
-                            <field name="telnyx_delivery_checked" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_state" attrs="{'invisible': [('telnyx_delivery_state', '=', False)]}"/>
+                            <field name="telnyx_delivery_code" attrs="{'invisible': [('telnyx_delivery_code', '=', False)]}"/>
+                            <field name="telnyx_delivery_count" attrs="{'invisible': [('telnyx_delivery_checked', '=', False)]}"/>
+                            <field name="telnyx_delivery_failures" attrs="{'invisible': [('telnyx_delivery_checked', '=', False)]}"/>
+                            <field name="telnyx_delivery_seconds" attrs="{'invisible': [('telnyx_delivery_checked', '=', False)]}"/>
+                            <field name="telnyx_delivery_checked" attrs="{'invisible': [('telnyx_delivery_checked', '=', False)]}"/>
                         </group>
                         <group>
                             <button name="action_check_telnyx_delivery" string="Check delivery" icon="fa-search"
@@ -51,10 +49,10 @@
                             </div>
                         </group>
                     </group>
-                    <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result or telnyx_manual">
+                    <group string="Voice charges" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_result', '=', False), ('telnyx_manual', '!=', False)]}">
                         <group>
                             <field name="telnyx_charge_state"/>
-                            <field name="telnyx_charge_summary" invisible="not telnyx_charge_summary"/>
+                            <field name="telnyx_charge_summary" attrs="{'invisible': [('telnyx_charge_summary', '=', False)]}"/>
                         </group>
                         <group>
                             <button name="action_refresh_voice_charges" string="Refresh voice charges"
@@ -66,7 +64,7 @@
                             </div>
                         </group>
                         <field name="telnyx_charge_lines" nolabel="1" colspan="2" readonly="1">
-                            <list create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
+                            <tree create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
                                 <field name="call"/>
                                 <field name="status"/>
                                 <field name="telnyx_progress" optional="hide"/>
@@ -78,41 +76,37 @@
                                 <field name="telnyx_fee_conference" width="102px" class="text-wrap"/>
                                 <field name="telnyx_fee_complete" string="Complete" width="79px"/>
                                 <field name="telnyx_fee_checked" optional="hide"/>
-                            </list>
+                            </tree>
                         </field>
-                        <field name="telnyx_conference_breakdown" nolabel="1" colspan="2"
-                               invisible="not telnyx_conference_breakdown"/>
+                        <field name="telnyx_conference_breakdown" nolabel="1" colspan="2" attrs="{'invisible': [('telnyx_conference_breakdown', '=', False)]}"/>
                     </group>
-                    <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
+                    <group string="Consultation attempts" groups="connect.group_admin" attrs="{'invisible': [('telnyx_consultation_ids', '=', False)]}">
                         <field name="telnyx_consultation_ids" nolabel="1" colspan="2">
-                            <list create="0" delete="0" edit="0" default_order="id asc">
+                            <tree create="0" delete="0" edit="0" default_order="id asc">
                                 <field name="create_date"/>
                                 <field name="called"/>
                                 <field name="telnyx_result"/>
                                 <field name="duration"/>
-                            </list>
+                            </tree>
                         </field>
                     </group>
-                    <group string="Service images" invisible="not telnyx_photo_status">
+                    <group string="Service images" attrs="{'invisible': [('telnyx_photo_status', '=', False)]}">
                         <field name="telnyx_photo_status" widget="badge"/>
-                        <field name="telnyx_service_photos" widget="many2many_binary"
-                               invisible="telnyx_photo_status != 'saved'" readonly="1"/>
+                        <field name="telnyx_service_photos" widget="many2many_binary" readonly="1" attrs="{'invisible': [('telnyx_photo_status', '!=', 'saved')]}"/>
                     </group>
-                    <field name="telnyx_diagrams_sid" invisible="not telnyx_diagrams_sid" groups="connect.group_admin"/>
-                    <group string="AI Gather" groups="connect.group_admin" invisible="not telnyx_gather_summary">
+                    <field name="telnyx_diagrams_sid" groups="connect.group_admin" attrs="{'invisible': [('telnyx_diagrams_sid', '=', False)]}"/>
+                    <group string="AI Gather" groups="connect.group_admin" attrs="{'invisible': [('telnyx_gather_summary', '=', False)]}">
                         <field name="telnyx_gather_summary" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="AI Assistant" invisible="not telnyx_ai_assistant and not telnyx_ai_conversation_id">
-                        <field name="telnyx_ai_assistant" invisible="not telnyx_ai_assistant"/>
-                        <field name="telnyx_attempt_at" invisible="not telnyx_attempt_at"/>
+                    <group string="AI Assistant" attrs="{'invisible': ['&amp;', ('telnyx_ai_assistant', '=', False), ('telnyx_ai_conversation_id', '=', False)]}">
+                        <field name="telnyx_ai_assistant" attrs="{'invisible': [('telnyx_ai_assistant', '=', False)]}"/>
+                        <field name="telnyx_attempt_at" attrs="{'invisible': [('telnyx_attempt_at', '=', False)]}"/>
                         <field name="telnyx_ai_conversation_id"/>
                         <field name="telnyx_ai_last_sync_at"/>
-                        <field name="telnyx_keypad_state" groups="connect.group_admin"
-                               invisible="not telnyx_keypad_state"/>
-                        <field name="telnyx_keypad_employee_id" groups="connect.group_admin"
-                               invisible="not telnyx_keypad_employee_id"/>
+                        <field name="telnyx_keypad_state" groups="connect.group_admin" attrs="{'invisible': [('telnyx_keypad_state', '=', False)]}"/>
+                        <field name="telnyx_keypad_employee_id" groups="connect.group_admin" attrs="{'invisible': [('telnyx_keypad_employee_id', '=', False)]}"/>
                     </group>
-                    <group string="AI Transcript" invisible="not telnyx_ai_conversation_id or not transcript">
+                    <group string="AI Transcript" attrs="{'invisible': ['|', ('telnyx_ai_conversation_id', '=', False), ('transcript', '=', False)]}">
                         <field name="transcript" nolabel="1" colspan="2"/>
                     </group>
                 </page>
@@ -151,7 +145,7 @@
     <record id="action_telnyx_report" model="ir.actions.act_window">
         <field name="name">Telnyx Call Analysis</field>
         <field name="res_model">connect.call</field>
-        <field name="view_mode">pivot,graph,calendar,list,form</field>
+        <field name="view_mode">pivot,graph,calendar,tree,form</field>
         <field name="search_view_id" ref="connect.view_call_report_search"/>
         <field name="domain">[('telnyx_result','!=',False), '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
         <field name="context">{'pivot_row_groupby': ['direction','telnyx_result']}</field>

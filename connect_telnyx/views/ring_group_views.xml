@@ -3,13 +3,13 @@
         <field name="name">connect.telnyx.ring_group.list</field>
         <field name="model">connect.telnyx.ring_group</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten"/>
                 <field name="strategy"/>
                 <field name="timeout"/>
                 <field name="schedule_id"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_group_form" model="ir.ui.view">
@@ -28,7 +28,7 @@
                             <field name="exten"/>
                             <field name="strategy"/>
                             <field name="timeout"/>
-                            <field name="my_timeout" invisible="strategy != 'ordered' or not my_timeout"/>
+                            <field name="my_timeout" attrs="{'invisible': ['|', ('strategy', '!=', 'ordered'), ('my_timeout', '=', False)]}"/>
                             <field name="record_calls"/>
                             <field name="supervisors" widget="many2many_tags" groups="connect.group_admin"
                                    options="{'no_create':True,'no_open':True}"
@@ -38,21 +38,20 @@
                         </group>
                         <group string="Working Hours">
                             <field name="schedule_id" placeholder="Always open"/>
-                            <field name="month_from" invisible="not schedule_id"/>
-                            <field name="month_to" invisible="not schedule_id"/>
-                            <field name="day_from" invisible="not schedule_id"/>
-                            <field name="day_to" invisible="not schedule_id"/>
-                            <field name="closed_exten" invisible="not schedule_id"/>
-                            <field name="closed_message" groups="connect.group_admin"
-                                   invisible="not schedule_id or closed_exten"/>
+                            <field name="month_from" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="month_to" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="day_from" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="day_to" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="closed_exten" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="closed_message" groups="connect.group_admin" attrs="{'invisible': ['|', ('schedule_id', '=', False), ('closed_exten', '!=', False)]}"/>
                         </group>
                     </group>
                     <field name="members">
-                        <list editable="bottom">
+                        <tree editable="bottom">
                             <field name="sequence" widget="handle"/>
                             <field name="employee" options="{'no_create': True}"/>
-                            <field name="timeout" column_invisible="parent.strategy != 'ordered'"/>
-                        </list>
+                            <field name="timeout" attrs="{'column_invisible': [('parent.strategy', '!=', 'ordered')]}"/>
+                        </tree>
                     </field>
                 </sheet>
             </form>
@@ -61,7 +60,7 @@
     <record id="action_telnyx_group" model="ir.actions.act_window">
         <field name="name">Ring Groups</field>
         <field name="res_model">connect.telnyx.ring_group</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_ring_groups" name="Ring Groups" parent="menu_connect_telnyx"
               action="action_telnyx_group" sequence="31" groups="connect.group_user,connect.group_admin"/>

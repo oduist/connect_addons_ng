@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import base64
 import binascii
 import hmac
@@ -71,7 +72,7 @@ class Message(models.Model):
         return super().write(vals)
 
     def copy_data(self, default=None):
-        self.check_access('read')
+        check_access(self, 'read')
         if self.filtered('telnyx_offer_mode'):
             raise ValidationError('Product offer receipts cannot be duplicated. Prepare a new offer in CRM.')
         return super().copy_data(default=default)

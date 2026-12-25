@@ -1,4 +1,5 @@
 """Pair a verified call with one authenticated portal decision."""
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 import hmac
 import re
@@ -174,7 +175,7 @@ class SaleOrder(models.Model):
         user = self.env.user
         try:
             return bool(not self.env.su and user.active and user.has_group('base.group_portal')
-                        and self.exists() and self.has_access('read') and self.state in STATES
+                        and self.exists() and has_access(self, 'read') and self.state in STATES
                         and self.partner_id == user.partner_id and self.company_id in self.env.companies)
         except (AccessError, MissingError):
             return False

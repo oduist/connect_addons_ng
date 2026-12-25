@@ -1,4 +1,6 @@
 """Administrator-driven version selection, web-chat tests and traffic changes."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import json
 import logging
 import uuid
@@ -42,7 +44,7 @@ def admin(record):
     record.ensure_one()
     if not record.env.su and not record.env.user.has_group(ADMIN):
         raise AccessError('Only Connect administrators manage assistant tests.')
-    record.check_access('write')
+    check_access(record, 'write')
     settings = record.env['connect.settings']
     settings._telnyx_check_binding()
     return settings
@@ -123,7 +125,7 @@ class Assistant(models.Model):
 
     def _lock_release(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_ai_assistant WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
@@ -160,7 +162,7 @@ class Assistant(models.Model):
             versions.create(dict(values, assistant_id=self.id, assistant_sid=self.sid, sid=key))
         return {
             'type': 'ir.actions.act_window', 'name': 'Assistant Versions',
-            'res_model': VERSION, 'view_mode': 'list,form',
+            'res_model': VERSION, 'view_mode': 'tree,form',
             'domain': [('assistant_id', '=', self.id)],
         }
 
@@ -209,7 +211,7 @@ class AIVersion(models.Model):
 
     def action_compare_quality(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if not self.env.su and not self.env.user.has_group(ADMIN):
             raise AccessError('Only Connect administrators compare assistant versions.')
         main = self.search([('assistant_id', '=', self.assistant_id.id),
@@ -219,7 +221,7 @@ class AIVersion(models.Model):
             raise UserError('Refresh the version catalog before comparing quality.')
         action = self.env['ir.actions.actions']._for_xml_id('connect_telnyx.action_telnyx_quality')
         action.update({
-            'name': self.env._('Call quality · %s', self.assistant_id.name),
+            'name': translate('Call quality · %s', self.assistant_id.name),
             'domain': [('telnyx_quality_at', '!=', False), ('telnyx_ai_assistant', '=', self.assistant_id.id),
                        ('telnyx_ai_handoff', '=', False),
                        ('telnyx_ai_version', 'in', (main | self).mapped('sid'))],
@@ -442,7 +444,7 @@ class AITest(models.Model):
 
     def action_compare_quality(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         return self.version_id.action_compare_quality()
 
     def _traffic_path(self):

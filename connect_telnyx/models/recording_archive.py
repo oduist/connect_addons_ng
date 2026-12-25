@@ -1,4 +1,5 @@
 """One optional, verified recording archive per company."""
+from odoo.addons.connect.compat import check_access
 import json
 import logging
 import secrets
@@ -68,7 +69,7 @@ class ArchiveSettings(models.Model):
     def action_telnyx_verify_archive(self):
         self.ensure_one()
         self._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self._telnyx_check_binding()
         project, bucket = self.telnyx_archive_project, self.telnyx_archive_bucket
         gcs.validate(project, bucket)
@@ -234,7 +235,7 @@ class ArchiveRecording(models.Model):
     def _archive_admin(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_recording WHERE id = %s FOR UPDATE', [self.id])
         self.invalidate_recordset()
@@ -255,7 +256,7 @@ class ArchiveRecording(models.Model):
 
     def _archive_audio(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         rec = self.sudo()
         if rec.telnyx_archive_state not in ('stored', 'removing', 'blocked'):
             return None
@@ -296,7 +297,7 @@ class ArchiveRecording(models.Model):
         return super()._delete_after_successful_transcription()
 
     def unlink(self):
-        self.check_access('unlink')
+        check_access(self, 'unlink')
         if any(rec.telnyx_archive_state not in (False, 'removed') for rec in self.sudo()):
             raise UserError('Finish or remove the Google Cloud copy before deleting this recording.')
         return super().unlink()

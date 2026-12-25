@@ -20,26 +20,25 @@
                         <group><field name="last_seen"/></group>
                         <group><field name="total"/></group>
                     </group>
-                    <div class="alert alert-warning" role="alert" invisible="state != 'offline'">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'offline')]}">
                         No recent report from the firewall. The information below may be stale.
                     </div>
-                    <div class="alert alert-info" role="alert" invisible="state != 'pending'">
+                    <div class="alert alert-info" role="alert" attrs="{'invisible': [('state', '!=', 'pending')]}">
                         Waiting for the firewall to confirm the saved policy.
                     </div>
                     <notebook>
                         <page string="Active bans" name="active_bans">
                             <div class="text-muted mb-2">Automatic bans on IPv4 SIP ports 5060 (UDP and TCP) and 5061 (TLS). Use Policy to manage manual blocks.</div>
-                            <div class="alert alert-warning" role="alert" invisible="total &lt;= 512">The worker reports up to 512 IPs per poll.</div>
+                            <div class="alert alert-warning" role="alert" attrs="{'invisible': [('total', '&lt;=', 512)]}">The worker reports up to 512 IPs per poll.</div>
                             <field name="ban_ids" nolabel="1">
-                                <list create="0" delete="0" edit="0">
+                                <tree create="0" delete="0" edit="0">
                                     <field name="address"/>
                                     <field name="reason"/>
                                     <field name="create_date" string="First seen"/>
                                     <field name="expires"/>
                                     <field name="pending" string="Pending"/>
-                                    <button name="action_release" type="object" string="Unblock" icon="fa-unlock"
-                                        invisible="pending" confirm="Request early release of this IP address?"/>
-                                </list>
+                                    <button name="action_release" type="object" string="Unblock" icon="fa-unlock" confirm="Request early release of this IP address?" attrs="{'invisible': [('pending', '!=', False)]}"/>
+                                </tree>
                             </field>
                         </page>
                         <page string="Policy" name="policy">
@@ -66,18 +65,14 @@
                             <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
                                 <field name="acl_state" widget="badge" decoration-success="acl_state == 'ready'"
                                     decoration-danger="acl_state in ('offline', 'failed')" decoration-warning="acl_state == 'trial'"/>
-                                <button name="action_acl_preview" type="object" string="Preview changes" class="btn-primary" invisible="acl_trial"/>
+                                <button name="action_acl_preview" type="object" string="Preview changes" class="btn-primary" attrs="{'invisible': [('acl_trial', '!=', False)]}"/>
                                 <button name="action_acl_try" type="object" string="Try for 120 seconds" class="btn-secondary"
-                                    invisible="not acl_preview or acl_state != 'ready' or state != 'active'"
-                                    confirm="Start a temporary trial? Check all affected services before keeping it. Unconfirmed rules expire automatically."/>
-                                <button name="action_acl_keep" type="object" string="Keep rules" class="btn-primary"
-                                    invisible="acl_state != 'trial' or state != 'active'" confirm="Keep the tested rules after the deadline?"/>
-                                <button name="action_acl_cancel" type="object" string="Roll back now" class="btn-secondary"
-                                    invisible="not acl_trial or acl_commit"/>
-                                <button name="action_acl_previous" type="object" string="Load previous as draft"
-                                    invisible="not acl_previous or acl_trial" confirm="Replace this draft with the previous confirmed rules?"/>
+                                    confirm="Start a temporary trial? Check all affected services before keeping it. Unconfirmed rules expire automatically." attrs="{'invisible': ['|', '|', ('acl_preview', '=', False), ('acl_state', '!=', 'ready'), ('state', '!=', 'active')]}"/>
+                                <button name="action_acl_keep" type="object" string="Keep rules" class="btn-primary" confirm="Keep the tested rules after the deadline?" attrs="{'invisible': ['|', ('acl_state', '!=', 'trial'), ('state', '!=', 'active')]}"/>
+                                <button name="action_acl_cancel" type="object" string="Roll back now" class="btn-secondary" attrs="{'invisible': ['|', ('acl_trial', '=', False), ('acl_commit', '!=', False)]}"/>
+                                <button name="action_acl_previous" type="object" string="Load previous as draft" confirm="Replace this draft with the previous confirmed rules?" attrs="{'invisible': ['|', ('acl_previous', '=', False), ('acl_trial', '!=', False)]}"/>
                             </div>
-                            <div class="alert alert-warning" role="alert" invisible="not acl_trial">
+                            <div class="alert alert-warning" role="alert" attrs="{'invisible': [('acl_trial', '=', False)]}">
                                 <strong>Automatic rollback at <field name="acl_until" class="oe_inline"/></strong>
                                 <div>Refresh after the next poll. Keep the trial only after testing every affected service.</div>
                             </div>
@@ -88,28 +83,28 @@
                             </div>
                             <group>
                                 <group>
-                                    <field name="acl_sip" readonly="acl_trial" placeholder="Carrier and office networks"/>
-                                    <field name="acl_tls" readonly="acl_trial" placeholder="Encrypted SIP clients"/>
-                                    <field name="acl_rtp" readonly="acl_trial" placeholder="Media networks"/>
-                                    <field name="acl_agent" readonly="acl_trial" placeholder="Odoo or proxy addresses"/>
+                                    <field name="acl_sip" placeholder="Carrier and office networks" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
+                                    <field name="acl_tls" placeholder="Encrypted SIP clients" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
+                                    <field name="acl_rtp" placeholder="Media networks" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
+                                    <field name="acl_agent" placeholder="Odoo or proxy addresses" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
                                 </group>
                                 <group>
-                                    <field name="acl_ws" readonly="acl_trial" placeholder="Reverse proxy addresses"/>
-                                    <field name="acl_wss" readonly="acl_trial" placeholder="Direct WSS clients"/>
-                                    <field name="acl_probe" readonly="acl_trial" placeholder="Optional address to evaluate"/>
+                                    <field name="acl_ws" placeholder="Reverse proxy addresses" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
+                                    <field name="acl_wss" placeholder="Direct WSS clients" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
+                                    <field name="acl_probe" placeholder="Optional address to evaluate" attrs="{'readonly': [('acl_trial', '!=', False)]}"/>
                                 </group>
                             </group>
-                            <separator string="Confirmed rules → draft" invisible="not acl_preview"/>
-                            <field name="acl_preview" nolabel="1" invisible="not acl_preview"/>
+                            <separator string="Confirmed rules → draft" attrs="{'invisible': [('acl_preview', '=', False)]}"/>
+                            <field name="acl_preview" nolabel="1" attrs="{'invisible': [('acl_preview', '=', False)]}"/>
                         </page>
                         <page string="Event log" name="event_log">
                             <field name="log_ids" nolabel="1">
-                                <list create="0" edit="0" delete="0" limit="20">
+                                <tree create="0" edit="0" delete="0" limit="20">
                                     <field name="create_date" string="Time"/>
                                     <field name="action"/>
                                     <field name="detail"/>
                                     <field name="actor_id"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>

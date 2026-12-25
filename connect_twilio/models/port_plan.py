@@ -1,5 +1,6 @@
 """Review and reconcile US port-in instructions without storing carrier secrets."""
 
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timedelta, timezone
 
 from odoo.exceptions import UserError, ValidationError
@@ -17,7 +18,7 @@ def subscriber(order):
     signer = order.port_signer_id
     if not signer or not signer.active or not signer.name or order.end_user_type not in ('individual', 'business'):
         raise ValidationError('Select the subscriber type and a contact authorized to sign the transfer letter.')
-    signer.check_access('read')
+    check_access(signer, 'read')
     email = email_normalize(signer.email or '')
     if not email or email.casefold() != signer.email.strip().casefold() or data['iso_country'] != 'US':
         raise ValidationError('Check the US billing address and the single email address of the authorized signer.')

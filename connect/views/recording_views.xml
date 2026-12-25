@@ -4,7 +4,7 @@
         <field name="name">connect.recording.tree</field>
         <field name="model">connect.recording</field>
         <field name="arch" type="xml">
-            <list default_order="id desc">
+            <tree default_order="id desc">
                 <field name="call"/>
                 <field name="caller_number"/>
                 <field name="called_number"/>
@@ -13,7 +13,7 @@
                 <field name="duration_human" string="Duration"/>
                 <field name="list_view_summary" string="Summary"/>
                 <field name="create_date" string="Date"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -27,7 +27,7 @@
                             class="btn-primary" icon="fa-microphone"/>
                 </header>
                 <sheet>
-                    <group name="summary" string="Summary" invisible="not summary">
+                    <group name="summary" string="Summary" attrs="{'invisible': [('summary', '=', False)]}">
                         <field name="summary" nolabel="1" colspan="2"/>
                     </group>
                     <notebook>
@@ -45,8 +45,7 @@
                                     <field name="start_time"/>
                                     <field name="duration_human" string="Duration"/>
                                     <field name="status"/>
-                                    <field name="transcription_error"
-                                           invisible="not transcription_error"/>
+                                    <field name="transcription_error" attrs="{'invisible': [('transcription_error', '=', False)]}"/>
                                 </group>
                             </group>
                         </page>
@@ -54,7 +53,7 @@
                             <group name="recording" string="Recording">
                                 <field name="recording_widget" nolabel="1" colspan="2"/>
                             </group>
-                            <group name="transcript" string="Transcript" invisible="not transcript">
+                            <group name="transcript" string="Transcript" attrs="{'invisible': [('transcript', '=', False)]}">
                                 <field name="transcript" nolabel="1" colspan="2"/>
                             </group>
                             <group>
@@ -74,7 +73,11 @@
                         </page>
                     </notebook>
                 </sheet>
-                <chatter/>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="activity_ids" widget="mail_activity"/>
+                    <field name="message_ids" widget="mail_thread"/>
+                </div>
             </form>
         </field>
     </record>
@@ -82,7 +85,7 @@
     <record id="action_connect_recording" model="ir.actions.act_window">
         <field name="name">Recordings</field>
         <field name="res_model">connect.recording</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_recordings"

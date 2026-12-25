@@ -1,4 +1,6 @@
 """Reusable, validated audio for TeXML Play."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import base64
 import hashlib
 import io
@@ -51,7 +53,7 @@ class Sound(models.Model):
         'telnyx_system_voice', TELNYX_SYSTEM_VOICE_DEFAULT))
     audio = fields.Binary(attachment=True)
     filename = fields.Char()
-    wav_seconds = fields.Float(compute='_compute_file', store=True, aggregator=False)
+    wav_seconds = fields.Float(compute='_compute_file', store=True, group_operator=False)
     checksum = fields.Char(compute='_compute_file', store=True)
     extension = fields.Char(compute='_compute_file', store=True)
     preview = fields.Html(compute='_compute_preview', sanitize=False)
@@ -84,7 +86,7 @@ class Sound(models.Model):
                 raise ValidationError('Upload a WAV file.')
             if rec.source == 'tts' and (
                     not rec.voice or not (rec.text or '').strip() or len(rec.text) > MAX_VOICE_SAMPLE_CHARS):
-                raise ValidationError(self.env._(
+                raise ValidationError(translate(
                     'Choose a voice and enter up to %s characters.', MAX_VOICE_SAMPLE_CHARS))
             if not rec.audio and rec._in_use():
                 raise ValidationError('A sound in use must keep its audio.')
@@ -109,7 +111,7 @@ class Sound(models.Model):
         self.ensure_one()
         if not self.env.su and not self.env.user.has_group('connect.group_admin'):
             raise AccessError('Only Connect administrators can generate speech.')
-        self.check_access('write')
+        check_access(self, 'write')
         if self.source != 'tts':
             raise ValidationError('Choose Text to speech first.')
         sample = self.env['connect.settings']._telnyx_voice_sample(self.voice, self.text)

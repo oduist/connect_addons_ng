@@ -30,8 +30,7 @@
                             <field name="project"/>
                         </group>
                         <group>
-                            <button name="unlink_task" type="object" string="Unlink"
-                                    invisible="not task and not project"/>
+                            <button name="unlink_task" type="object" string="Unlink" attrs="{'invisible': ['&amp;', ('task', '=', False), ('project', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

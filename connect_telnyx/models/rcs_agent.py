@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 import logging
 import re
 from urllib.parse import quote
@@ -93,8 +94,8 @@ class TelnyxRcsAgent(models.Model):
 
     def _checked_route(self, recipient):
         self.ensure_one()
-        self.check_access('read')
-        self.env['connect.message'].check_access('create')
+        check_access(self, 'read')
+        check_access(self.env['connect.message'], 'create')
         if (not self.enabled or not isinstance(recipient, str) or not E164.fullmatch(recipient)
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9@._-]{0,255}', self.agent_id or '')):
             raise ValidationError('Choose an active RCS agent and a full international number.')

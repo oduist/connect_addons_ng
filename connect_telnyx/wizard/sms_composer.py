@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access, has_access
 import re
 
 from odoo import SUPERUSER_ID, api, models, fields
@@ -96,7 +97,7 @@ class SendSMS(models.TransientModel):
             if wizard.res_model != 'res.partner' or not self.env.user.has_group(USER):
                 continue
             contact = self.env['res.partner'].browse(wizard.res_id).exists()
-            if (not contact or not contact.has_access('read') or not contact.active
+            if (not contact or not has_access(contact, 'read') or not contact.active
                     or contact.company_id and contact.company_id != self.env.company):
                 continue
             recipient = composer_recipient(wizard)
@@ -151,7 +152,7 @@ class SendSMS(models.TransientModel):
 
     def _send_telnyx_attachments(self, recipient):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM sms_composer WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
@@ -162,7 +163,7 @@ class SendSMS(models.TransientModel):
             raise UserError('Open a new message to send another MMS.')
         if not 1 <= len(attachments) <= MAX_FILES:
             raise UserError(LIMIT)
-        attachments.check_access('read')
+        check_access(attachments, 'read')
         for file in attachments:
             if (file.type != 'binary' or file.public or file.create_uid != self.env.user
                     or file.res_field or file.res_model != self._name or file.res_id not in (False, self.id)):
@@ -196,7 +197,7 @@ class SendSMS(models.TransientModel):
                     if not owner.active or owner.id == SUPERUSER_ID:
                         raise UserError('Assign the campaign to an active employee before sending.')
                     self = self.with_user(owner).with_context(allowed_company_ids=[owner.company_id.id])
-                    campaign.with_env(self.env).check_access('read')
+                    check_access(campaign.with_env(self.env), 'read')
         return super().create(vals_list)
 
     def _prepare_mass_sms_values(self, records):
@@ -217,7 +218,7 @@ class SendSMS(models.TransientModel):
                 item.update(state='canceled', failure_type='sms_optout')
             # Native Retry only changes the state. Keep exclusions on this route.
             item['telnyx_route'] = {
-                'use_exclusion_list': self.use_exclusion_list,
+                'use_exclusion_list': self.mass_use_blacklist,
                 'lists': self.mailing_id.contact_list_ids.ids if 'mailing_id' in self._fields else [],
                 'composer': self.id,
                 'mailing': self.mailing_id.id if 'mailing_id' in self._fields else False,
@@ -241,7 +242,7 @@ class SendSMS(models.TransientModel):
         if self.composition_mode == 'mass' or comment_batch:
             if self.telnyx_uploads:
                 raise UserError('Send MMS attachments to one contact at a time.')
-            self.env['connect.message'].check_access('create')
+            check_access(self.env['connect.message'], 'create')
             batch = self.with_context(telnyx_batch=MASS_SMS)
             if comment_batch:
                 # Server actions pass res_ids and request a note even when mass_keep_log is off.

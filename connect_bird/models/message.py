@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 import ast
 import logging
 from datetime import timedelta
@@ -56,7 +57,7 @@ class ConnectMessage(models.Model):
             target.ensure_one()
             operation = getattr(target, '_mail_post_access', 'write')
             if release.version_info[0] >= 18:
-                target.check_access(operation)
+                check_access(target, operation)
             else:
                 target.check_access_rights(operation)
                 target.check_access_rule(operation)

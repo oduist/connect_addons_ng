@@ -1,4 +1,5 @@
 """A dedicated TeXML application for external WhatsApp Calling numbers."""
+from odoo.addons.connect.compat import check_access
 import re
 from urllib.parse import quote, urlsplit
 
@@ -118,7 +119,7 @@ class Sender(models.Model):
 
     def _byon_admin(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env['connect.settings']._telnyx_require_admin()
         company = self.sudo().byon_flow_id.designer_company_id
         if not company or company != self.env.company:

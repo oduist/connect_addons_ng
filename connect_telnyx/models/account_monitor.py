@@ -1,4 +1,6 @@
 """Read-only account checks. Resource changes always require separate review."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 from decimal import Decimal
 import math
 from urllib.parse import urlsplit
@@ -82,7 +84,7 @@ class AccountMonitor(models.Model):
     def action_telnyx_check_order_notifications(self):
         self.ensure_one()
         self._telnyx_require_admin()
-        self.check_access('read')
+        check_access(self, 'read')
         self._telnyx_check_binding()
         if not self.telnyx_order_webhook or not self.telnyx_public_key or not self.telnyx_verify_requests:
             raise UserError('Set a public HTTPS URL and enable Telnyx signature verification first.')
@@ -95,14 +97,14 @@ class AccountMonitor(models.Model):
             raise UserError('Cannot verify all notification settings. Review them in Mission Control.') from None
         missing = sorted({topic for topics in ORDER_CONDITIONS.values() for topic in topics} - covered)
         if missing:
-            message = self.env._(
+            message = translate(
                 'No enabled webhook confirmed for %(topics)s. Review Notification Settings in Mission Control. '
                 'Scheduled status checks still work.', topics=', '.join(missing))
         else:
-            message = self.env._('Webhooks are configured for orders, special requests and comments. '
+            message = translate('Webhooks are configured for orders, special requests and comments. '
                                  'This check does not send a test event.')
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
-            'title': self.env._('Order notifications'), 'message': message,
+            'title': translate('Order notifications'), 'message': message,
             'type': 'warning' if missing else 'success', 'sticky': True}}
 
     @api.constrains('telnyx_minimum_credit')
@@ -162,7 +164,7 @@ class AccountMonitor(models.Model):
             if any(row.get('messaging') == 'unknown' and not row['ignored'] for row in plan['rows']):
                 issues['messaging'] = 'Some messaging capabilities could not be verified. Profiles will be preserved.'
             if numbers or services:
-                issues['routes'] = self.env._(
+                issues['routes'] = translate(
                     'Review route differences for %(numbers)s numbers and %(services)s services.',
                     numbers=numbers, services=services)
         except (UserError, KeyError, TypeError, ValueError):
@@ -176,7 +178,7 @@ class AccountMonitor(models.Model):
 
     def action_telnyx_check_account(self):
         self._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self._check_telnyx_account()
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
@@ -184,7 +186,7 @@ class AccountMonitor(models.Model):
         """Check existence only. Connector settings never enter fields or notifications."""
         self.ensure_one()
         self._telnyx_require_admin()
-        self.check_access('read')
+        check_access(self, 'read')
         self._telnyx_check_binding()
         found = {}
         for mode in ('test', 'live'):
@@ -206,11 +208,11 @@ class AccountMonitor(models.Model):
             except (UserError, ValueError, TypeError):
                 raise UserError('Could not confirm payment connector availability. '
                                 'Check the account and API permissions in Telnyx.') from None
-        test = self.env._('Test connector found.') if found['test'] else self.env._('No test connector found.')
-        live = self.env._('A live connector exists.') if found['live'] else self.env._('No live connector found.')
+        test = translate('Test connector found.') if found['test'] else translate('No test connector found.')
+        live = translate('A live connector exists.') if found['live'] else translate('No live connector found.')
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
-            'title': self.env._('Telnyx Pay connectors'),
-            'message': ' '.join((test, live, self.env._('Inventory only. Connect does not collect payments.'))),
+            'title': translate('Telnyx Pay connectors'),
+            'message': ' '.join((test, live, translate('Inventory only. Connect does not collect payments.'))),
             'sticky': True, 'type': 'warning' if found['live'] or not found['test'] else 'info',
         }}
 

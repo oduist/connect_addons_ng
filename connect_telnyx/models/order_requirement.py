@@ -1,4 +1,5 @@
 """Country-specific, short-lived responses to Telnyx number requirements."""
+from odoo.addons.connect.compat import check_access
 import base64
 import binascii
 from datetime import datetime, timedelta
@@ -126,7 +127,7 @@ class Requirement(models.Model):
 
     def _lock_input(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.order_id._lock()
         self.invalidate_recordset()
         if not self.can_edit:
@@ -223,7 +224,7 @@ class Requirement(models.Model):
 
     def action_open(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         return self._open()
 
     def _verification_suborder(self, settings):

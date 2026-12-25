@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo import _ as translate
 import base64
 import logging
 import os
@@ -119,7 +120,7 @@ class ConnectBook(models.AbstractModel):
         """
         if not self.env.user.has_group(USER_GROUP):
             raise AccessError(
-                self.env._("A Connect role is required to read the User Guide.")
+                translate("A Connect role is required to read the User Guide.")
             )
         return {"modules": self._collect_modules(AUDIENCE_USER, self._doc_lang())}
 
@@ -136,7 +137,7 @@ class ConnectBook(models.AbstractModel):
         """
         if not self.env.user.has_group(ADMIN_GROUP):
             raise AccessError(
-                self.env._(
+                translate(
                     "Connect administrator access is required to read the Admin Guide."
                 )
             )

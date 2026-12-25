@@ -1,4 +1,5 @@
 """Delegate one live Telnyx conversation without granting profile access."""
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -110,7 +111,7 @@ class ChatAssignment(models.Model):
         return self._create_assignments(vals_list)
 
     def _create_assignments(self, vals_list, *, revision=None):
-        self.browse().check_access('create')
+        check_access(self.browse(), 'create')
         prepared = []
         for vals in vals_list:
             if (set(vals) != {'profile_id', 'conversation_sid', 'user_id'}
@@ -130,7 +131,7 @@ class ChatAssignment(models.Model):
                                          {'id': rec.id, 'removed': removed})
 
     def unlink(self):
-        self.check_access('unlink')
+        check_access(self, 'unlink')
         self._notify_change(removed=True)
         return super().unlink()
 
@@ -138,7 +139,7 @@ class ChatAssignment(models.Model):
         return self._change_operator(vals)
 
     def _change_operator(self, vals, *, revision=None):
-        self.check_access('write')
+        check_access(self, 'write')
         if set(vals) != {'user_id'} or type(vals['user_id']) is not int:
             raise ValidationError('Only the assigned employee can be changed.')
         for record in self:
@@ -163,7 +164,7 @@ class ChatAssignment(models.Model):
             raise AccessError(DENIED)
         if self and self.exists() != self:
             raise AccessError(DENIED)
-        self.check_access('read')
+        check_access(self, 'read')
         if any(r.user_id != actor or r.company_id not in self.env.companies for r in self):
             raise AccessError(DENIED)
 

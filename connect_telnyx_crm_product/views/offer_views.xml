@@ -11,7 +11,7 @@
                     <p class="text-muted">See the first button reply to each card here. Check unconfirmed submissions
                         in Telnyx before preparing another message.</p>
                     <field name="telnyx_offers" readonly="1" nolabel="1" mode="list,kanban">
-                        <list create="0" delete="0" edit="0">
+                        <tree create="0" delete="0" edit="0">
                             <field name="create_date" string="Submitted"/>
                             <field name="telnyx_offer_breakdown" widget="html" width="370px"/>
                             <field name="telnyx_offer_mode"/>
@@ -21,7 +21,7 @@
                                    decoration-success="telnyx_offer_reply == 'yes'"
                                    decoration-info="telnyx_offer_reply == 'details'"/>
                             <field name="telnyx_offer_at" string="First reply at" optional="show"/>
-                        </list>
+                        </tree>
                         <kanban create="0" delete="0" edit="0" class="o_kanban_mobile">
                             <templates>
                                 <t t-name="card">
@@ -50,30 +50,29 @@
         <field name="inherit_id" ref="connect_telnyx.view_telnyx_rcs_composer_form"/>
         <field name="arch" type="xml">
             <field name="phone" position="attributes">
-                <attribute name="invisible">telnyx_offer</attribute>
+                <attribute name="attrs">{'invisible': [('telnyx_offer', '!=', False)]}</attribute>
             </field>
             <field name="phone" position="after">
-                <field name="phone" readonly="1" invisible="not telnyx_offer" force_save="1"/>
+                <field name="phone" readonly="1" force_save="1" attrs="{'invisible': [('telnyx_offer', '=', False)]}"/>
             </field>
             <field name="body" position="before">
                 <field name="telnyx_offer" invisible="1"/>
-                <field name="product_id" invisible="not telnyx_offer" required="telnyx_offer"
-                       options="{'no_create':True,'no_open':True}"/>
-                <field name="additional_product_ids" widget="many2many_tags" invisible="not telnyx_offer or not product_id"
+                <field name="product_id"
+                       options="{'no_create':True,'no_open':True}" attrs="{'invisible': [('telnyx_offer', '=', False)], 'required': [('telnyx_offer', '!=', False)]}"/>
+                <field name="additional_product_ids" widget="many2many_tags"
                        options="{'no_create': True, 'no_open': True}"
-                       domain="[('sale_ok', '=', True), ('id', '!=', product_id)]" placeholder="Add up to nine more"/>
+                       domain="[('sale_ok', '=', True), ('id', '!=', product_id)]" placeholder="Add up to nine more" attrs="{'invisible': ['|', ('telnyx_offer', '=', False), ('product_id', '=', False)]}"/>
             </field>
             <xpath expr="//form/group" position="after">
-                <div invisible="not telnyx_offer">
-                    <field name="preview_cards" widget="html" nolabel="1" readonly="1"
-                           invisible="not product_id or not additional_product_ids or capability in ['sms', 'text']"/>
-                    <div class="d-flex gap-3 p-3 border rounded mb-2 align-items-center" invisible="not product_id">
+                <div attrs="{'invisible': [('telnyx_offer', '=', False)]}">
+                    <field name="preview_cards" widget="html" nolabel="1" readonly="1" attrs="{'invisible': ['|', '|', ('product_id', '=', False), ('additional_product_ids', '=', False), ('capability', 'in', ['sms', 'text'])]}"/>
+                    <div class="d-flex gap-3 p-3 border rounded mb-2 align-items-center" attrs="{'invisible': [('product_id', '=', False)]}">
                         <field name="preview_image" widget="image" options="{'size': [100, 100]}"
-                               nolabel="1" class="mb-0" invisible="additional_product_ids or capability in ['sms', 'text']"/>
+                               nolabel="1" class="mb-0" attrs="{'invisible': ['|', ('additional_product_ids', '!=', False), ('capability', 'in', ['sms', 'text'])]}"/>
                         <div>
-                            <div class="fw-bold" invisible="not additional_product_ids">Text version</div>
+                            <div class="fw-bold" attrs="{'invisible': [('additional_product_ids', '=', False)]}">Text version</div>
                             <field name="preview_text" nolabel="1" class="mb-1"/>
-                            <div class="d-flex flex-wrap gap-2" invisible="capability in ['sms', 'text', 'unknown']">
+                            <div class="d-flex flex-wrap gap-2" attrs="{'invisible': [('capability', 'in', ['sms', 'text', 'unknown'])]}">
                                 <span class="badge rounded-pill text-bg-light border">Interested</span>
                                 <span class="badge rounded-pill text-bg-light border">Need details</span>
                                 <span class="badge rounded-pill text-bg-light border">Not now</span>
@@ -81,22 +80,22 @@
                             <small class="text-muted">Catalog price only. Text delivery omits the image and buttons.</small>
                         </div>
                     </div>
-                    <div invisible="capability" class="text-muted">Check the device to review the delivery channel.</div>
-                    <div invisible="capability != 'unknown'" class="text-danger">No verified result. Sending is blocked.</div>
-                    <div invisible="capability != 'text' or not additional_product_ids" class="text-warning">
+                    <div class="text-muted" attrs="{'invisible': [('capability', '!=', False)]}">Check the device to review the delivery channel.</div>
+                    <div class="text-danger" attrs="{'invisible': [('capability', '!=', 'unknown')]}">No verified result. Sending is blocked.</div>
+                    <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'text'), ('additional_product_ids', '=', False)]}">
                         This device cannot show a carousel. Review the single text message above.
                     </div>
-                    <div invisible="capability != 'sms' or sms_fallback" class="text-warning">
+                    <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'sms'), ('sms_fallback', '!=', False)]}">
                         To send by SMS, enable fallback, enter a sender and check again.</div>
-                    <div invisible="capability != 'sms' or not sms_fallback" class="text-warning">This will send an SMS only.</div>
-                    <div invisible="capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback)">
+                    <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'sms'), ('sms_fallback', '=', False)]}">This will send an SMS only.</div>
+                    <div attrs="{'invisible': ['|', ('capability', 'not in', ['card', 'carousel', 'text', 'sms']), '&amp;', ('capability', '=', 'sms'), ('sms_fallback', '=', False)]}">
                         <field name="offer_consent" class="oe_inline"/>
                         <label for="offer_consent" class="ms-1"/>
                     </div>
                 </div>
             </xpath>
             <button name="action_send_rcs" position="attributes">
-                <attribute name="invisible">telnyx_offer and (not offer_consent or capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback))</attribute>
+                <attribute name="attrs">{'invisible': ['&amp;', ('telnyx_offer', '!=', False), '|', '|', ('offer_consent', '=', False), ('capability', 'not in', ['card', 'carousel', 'text', 'sms']), '&amp;', ('capability', '=', 'sms'), ('sms_fallback', '=', False)]}</attribute>
             </button>
         </field>
     </record>

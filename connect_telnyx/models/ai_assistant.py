@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import logging
 import re
 import secrets
@@ -448,7 +450,7 @@ class TelnyxAIAssistant(models.Model):
             if rec.receptionist_mode == "personal":
                 domain.append(("id", "!=", rec.manager.id))
             if self.env["connect.user"].sudo().search(domain, limit=1):
-                raise ValidationError(self.env._(
+                raise ValidationError(translate(
                     "Change the affected users' call settings first. "
                     "They still use this assistant for missed calls."
                 ))
@@ -918,7 +920,7 @@ class TelnyxAIAssistant(models.Model):
     def _require_ai_admin(self):
         if not (self.env.su or self.env.user.has_group("connect.group_admin")):
             raise AccessError("Only Connect administrators can manage AI assistants.")
-        self.check_access("write")
+        check_access(self, "write")
 
     @staticmethod
     def _acceptance_collision(tool):
@@ -1237,7 +1239,7 @@ class TelnyxAIAssistant(models.Model):
         # outbound voice profile and hit the account limit (10039).
         app = self.env["connect.telnyx.number"].get_number_app(create_if_missing=False)
         if not app.sid:
-            raise ValidationError(self.env._(
+            raise ValidationError(translate(
                 "Review and sync the Telnyx account to set up the Number Calls "
                 "application before publishing an AI assistant."))
         self._ensure_summary_group()
@@ -1569,12 +1571,12 @@ class TelnyxAIAssistant(models.Model):
         localized_env = self.with_context(lang=language_code).env
         if fallback_user:
             if partner:
-                return localized_env._(
+                return translate(
                     "Hello, %(customer_name)s. I'm %(user_name)s's personal AI assistant. "
                     "What are you calling about today?",
                     customer_name=partner.display_name, user_name=fallback_user.name,
                 )
-            return localized_env._(
+            return translate(
                 "Hello, I'm %(user_name)s's personal AI assistant. "
                 "What are you calling about today?",
                 user_name=fallback_user.name,
@@ -1582,7 +1584,7 @@ class TelnyxAIAssistant(models.Model):
         language_base = language_code.replace("-", "_").split("_", 1)[0]
         if partner:
             # Keep translatable strings literal so Odoo's extractor catalogs them.
-            localized = localized_env._(
+            localized = translate(
                 "Hello, %(customer_name)s. Am I speaking with "
                 "%(customer_name)s? I can register your request or connect "
                 "you with a colleague. Before I do, could you briefly tell "
@@ -1595,7 +1597,7 @@ class TelnyxAIAssistant(models.Model):
             if language_base != "en" and localized == source:
                 return self.greeting or DEFAULT_GREETING
             return localized
-        localized = localized_env._(
+        localized = translate(
             "Hello! I can register your request or connect you with a "
             "colleague. Before I do, could you briefly tell me what you are "
             "calling about?"

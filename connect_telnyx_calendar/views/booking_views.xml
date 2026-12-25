@@ -7,19 +7,19 @@
             <xpath expr="//page[@name='odoo_tools']" position="after">
                 <page name="calendar_tools" string="Appointments" groups="connect.group_admin">
                     <group>
-                        <div class="alert alert-info" role="status" invisible="receptionist_mode != 'employee'">
+                        <div class="alert alert-info" role="status" attrs="{'invisible': [('receptionist_mode', '!=', 'employee')]}">
                             Employee assistants cannot offer appointments.
                         </div>
-                        <field name="booking_enabled" readonly="receptionist_mode == 'employee' and not booking_enabled"/>
-                        <field name="booking_company" invisible="not booking_enabled" required="booking_enabled"/>
-                        <field name="booking_employee" invisible="not booking_enabled" required="booking_enabled"/>
-                        <field name="booking_schedule" invisible="not booking_enabled" required="booking_enabled"/>
-                        <field name="booking_minutes" invisible="not booking_enabled"/>
+                        <field name="booking_enabled" attrs="{'readonly': ['&amp;', ('receptionist_mode', '=', 'employee'), ('booking_enabled', '=', False)]}"/>
+                        <field name="booking_company" attrs="{'invisible': [('booking_enabled', '=', False)], 'required': [('booking_enabled', '!=', False)]}"/>
+                        <field name="booking_employee" attrs="{'invisible': [('booking_enabled', '=', False)], 'required': [('booking_enabled', '!=', False)]}"/>
+                        <field name="booking_schedule" attrs="{'invisible': [('booking_enabled', '=', False)], 'required': [('booking_enabled', '!=', False)]}"/>
+                        <field name="booking_minutes" attrs="{'invisible': [('booking_enabled', '=', False)]}"/>
                     </group>
-                    <group string="One SMS reminder" invisible="not booking_enabled">
+                    <group string="One SMS reminder" attrs="{'invisible': [('booking_enabled', '=', False)]}">
                         <field name="booking_sms_sender" domain="[('routing_company_id','=',booking_company),('is_ignored','=',False)]"
                                options="{'no_create':True}" placeholder="Off"/>
-                        <field name="booking_sms_minutes" invisible="not booking_sms_sender"/>
+                        <field name="booking_sms_minutes" attrs="{'invisible': [('booking_sms_sender', '=', False)]}"/>
                         <p colspan="2" class="text-muted">Use a number on your ordinary messaging profile.
                             Ask separately for permission to send a text. Telnyx messaging charges apply.</p>
                     </group>
@@ -49,8 +49,8 @@
         <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_form"/>
         <field name="arch" type="xml">
             <xpath expr="//div[@name='quality_callback']" position="after">
-                <label for="telnyx_quality_booking" groups="connect.group_user" invisible="not telnyx_quality_booking"/>
-                <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" invisible="not telnyx_quality_booking">
+                <label for="telnyx_quality_booking" groups="connect.group_user" attrs="{'invisible': [('telnyx_quality_booking', '=', False)]}"/>
+                <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" attrs="{'invisible': [('telnyx_quality_booking', '=', False)]}">
                     <field name="telnyx_quality_booking" class="w-auto" widget="badge" decoration-success="telnyx_quality_booking == 'done'"/>
                     <button name="action_telnyx_quality_booking" type="object" string="View appointment" class="btn-link"/>
                 </div>
@@ -61,7 +61,9 @@
         <field name="name">connect.telnyx.booking.list</field>
         <field name="model">connect.telnyx.booking</field>
         <field name="arch" type="xml">
-            <list default_order="start_at" decoration-muted="state == 'canceled'">
+            <tree default_order="start_at" decoration-muted="state == 'canceled'">
+                <field name="has_started" invisible="1"/>
+                <field name="before_end" invisible="1"/>
                 <field name="start_at"/>
                 <field name="service_start" optional="hide"/>
                 <field name="name"/>
@@ -74,7 +76,7 @@
                        decoration-danger="sms_state == 'failed'"/>
                 <field name="state" widget="badge" decoration-success="state == 'booked'"/>
                 <field name="company_id" groups="base.group_multi_company"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_booking_form" model="ir.ui.view">
@@ -84,69 +86,64 @@
             <form duplicate="0">
                 <header>
                     <button name="action_move" type="object" string="Move Appointment" class="btn-primary"
-                            invisible="not id or not proposed_at or state != 'booked' or start_at &lt;= now"
                             context="{'telnyx_proposed_at': proposed_at}"
-                            confirm="Move this appointment to the selected time after checking availability?"/>
-                    <button name="action_finish" type="object" string="Mark Completed"
-                            invisible="not id or state != 'booked' or stop_at &gt; now"/>
+                            confirm="Move this appointment to the selected time after checking availability?" attrs="{'invisible': ['|', '|', '|', ('id', '=', False), ('proposed_at', '=', False), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
+                    <button name="action_finish" type="object" string="Mark Completed" attrs="{'invisible': ['|', '|', ('id', '=', False), ('state', '!=', 'booked'), ('before_end', '=', True)]}"/>
                     <button name="action_cancel" type="object" string="Cancel Appointment"
-                            invisible="not id or state != 'booked' or start_at &lt;= now"
-                            confirm="Cancel this appointment and free the calendar slot?"/>
+                            confirm="Cancel this appointment and free the calendar slot?" attrs="{'invisible': ['|', '|', ('id', '=', False), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
-                        <h1><field name="name" readonly="id" placeholder="Service requested"/></h1>
+                        <h1><field name="name" placeholder="Service requested" attrs="{'readonly': [('id', '!=', False)]}"/></h1>
                     </div>
                     <group>
                         <group string="Customer appointment">
-                            <field name="reference" invisible="not id"/>
-                            <field name="phone" readonly="id" placeholder="+12025550123"/>
-                            <field name="assistant_id" readonly="id" options="{'no_create':True}"
-                                   domain="[('booking_enabled','=',True)]" groups="connect.group_admin"/>
-                            <field name="user_id" invisible="not id"/>
-                            <field name="company_id" groups="base.group_multi_company" invisible="not id"/>
+                            <field name="reference" attrs="{'invisible': [('id', '=', False)]}"/>
+                            <field name="phone" placeholder="+12025550123" attrs="{'readonly': [('id', '!=', False)]}"/>
+                            <field name="assistant_id" options="{'no_create':True}"
+                                   domain="[('booking_enabled','=',True)]" groups="connect.group_admin" attrs="{'readonly': [('id', '!=', False)]}"/>
+                            <field name="user_id" attrs="{'invisible': [('id', '=', False)]}"/>
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'invisible': [('id', '=', False)]}"/>
                         </group>
                         <group string="Calendar">
-                            <field name="start_at" readonly="id" invisible="clock_span"/>
-                            <field name="stop_at" invisible="not id or clock_span"/>
-                            <field name="clock_span" invisible="not clock_span"/>
-                            <field name="minutes" string="Duration (min)" invisible="not id"/>
-                            <field name="service_start" invisible="not service_start"/>
-                            <field name="schedule_id" groups="connect.group_admin" invisible="not id"/>
-                            <field name="event_id" invisible="state == 'canceled' or not id"/>
-                            <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
-                            <field name="service_proposal" invisible="not service_proposal or state != 'booked' or start_at &lt;= now"/>
+                            <field name="has_started" invisible="1"/>
+                            <field name="before_end" invisible="1"/>
+                            <field name="start_at" attrs="{'readonly': [('id', '!=', False)], 'invisible': [('clock_span', '!=', False)]}"/>
+                            <field name="stop_at" attrs="{'invisible': ['|', ('id', '=', False), ('clock_span', '!=', False)]}"/>
+                            <field name="clock_span" attrs="{'invisible': [('clock_span', '=', False)]}"/>
+                            <field name="minutes" string="Duration (min)" attrs="{'invisible': [('id', '=', False)]}"/>
+                            <field name="service_start" attrs="{'invisible': [('service_start', '=', False)]}"/>
+                            <field name="schedule_id" groups="connect.group_admin" attrs="{'invisible': [('id', '=', False)]}"/>
+                            <field name="event_id" attrs="{'invisible': ['|', ('state', '=', 'canceled'), ('id', '=', False)]}"/>
+                            <field name="proposed_at" attrs="{'invisible': ['|', '|', ('id', '=', False), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
+                            <field name="service_proposal" attrs="{'invisible': ['|', '|', ('service_proposal', '=', False), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
                             <field name="service_occurrence" invisible="1"/>
                             <button name="action_propose_before" type="object"
-                                    string="Propose time before clock change" class="btn-link" colspan="2"
-                                    invisible="service_occurrence != 'after' or state != 'booked' or start_at &lt;= now"/>
+                                    string="Propose time before clock change" class="btn-link" colspan="2" attrs="{'invisible': ['|', '|', ('service_occurrence', '!=', 'after'), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
                             <button name="action_propose_after" type="object"
-                                    string="Propose time after clock change" class="btn-link" colspan="2"
-                                    invisible="service_occurrence != 'before' or state != 'booked' or start_at &lt;= now"/>
+                                    string="Propose time after clock change" class="btn-link" colspan="2" attrs="{'invisible': ['|', '|', ('service_occurrence', '!=', 'before'), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
                         </group>
                     </group>
-                    <group string="Appointment reminder" invisible="not id">
+                    <group string="Appointment reminder" attrs="{'invisible': [('id', '=', False)]}">
                         <group>
                             <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
                                    decoration-warning="sms_state in ['blocked', 'missed', 'review', 'unconfirmed']"
                                    decoration-danger="sms_state == 'failed'"/>
-                            <field name="sms_source" invisible="not sms_source"/>
-                            <field name="sms_due" invisible="not sms_due"/>
-                            <field name="sms_for_start" invisible="not sms_for_start or sms_state in ('canceled','blocked','missed')"/>
+                            <field name="sms_source" attrs="{'invisible': [('sms_source', '=', False)]}"/>
+                            <field name="sms_due" attrs="{'invisible': [('sms_due', '=', False)]}"/>
+                            <field name="sms_for_start" attrs="{'invisible': ['|', ('sms_for_start', '=', False), ('sms_state', 'in', ['canceled', 'blocked', 'missed'])]}"/>
                         </group>
                         <group>
-                            <field name="sms_sender" groups="connect.group_admin" invisible="not sms_sender"/>
-                            <field name="sms_sid" groups="connect.group_admin" invisible="not sms_sid"/>
+                            <field name="sms_sender" groups="connect.group_admin" attrs="{'invisible': [('sms_sender', '=', False)]}"/>
+                            <field name="sms_sid" groups="connect.group_admin" attrs="{'invisible': [('sms_sid', '=', False)]}"/>
                             <button name="action_plan_sms" type="object" string="Schedule SMS Reminder" colspan="2"
                                     groups="connect.group_admin"
-                                    invisible="sms_state != 'off' or state != 'booked' or start_at &lt;= now"
-                                    confirm="Has this customer explicitly agreed to one SMS reminder? Telnyx charges may apply."/>
+                                    confirm="Has this customer explicitly agreed to one SMS reminder? Telnyx charges may apply." attrs="{'invisible': ['|', '|', ('sms_state', '!=', 'off'), ('state', '!=', 'booked'), ('has_started', '=', True)]}"/>
                             <button name="action_stop_sms" type="object" string="Stop SMS Reminder" colspan="2"
-                                    invisible="sms_state != 'scheduled'"
-                                    confirm="Cancel just the SMS reminder and keep the appointment?"/>
+                                    confirm="Cancel just the SMS reminder and keep the appointment?" attrs="{'invisible': [('sms_state', '!=', 'scheduled')]}"/>
                         </group>
-                        <div class="alert alert-warning" role="alert" colspan="2" invisible="sms_state not in ('review','unconfirmed')">
+                        <div class="alert alert-warning" role="alert" colspan="2" attrs="{'invisible': [('sms_state', 'not in', ['review', 'unconfirmed'])]}">
                             Delivery is unconfirmed. Check the Telnyx message log before contacting the customer.
                         </div>
                     </group>
@@ -187,7 +184,7 @@
     <record id="action_telnyx_bookings" model="ir.actions.act_window">
         <field name="name">Appointments</field>
         <field name="res_model">connect.telnyx.booking</field>
-        <field name="view_mode">list,calendar,form</field>
+        <field name="view_mode">tree,calendar,form</field>
         <field name="context">{'search_default_confirmed': 1}</field>
     </record>
     <menuitem id="menu_telnyx_bookings" parent="connect_telnyx.menu_connect_telnyx"

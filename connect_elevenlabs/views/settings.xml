@@ -20,27 +20,25 @@
     <field name="arch" type="xml">
       <form create="false" delete="false">
         <header>
-          <button name="elevenlabs_check" type="object" string="Test connection" class="btn-primary"
-                  invisible="not elevenlabs_enabled"/>
-          <button name="elevenlabs_sync" type="object" string="Import all" invisible="not elevenlabs_enabled"/>
+          <button name="elevenlabs_check" type="object" string="Test connection" class="btn-primary" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
+          <button name="elevenlabs_sync" type="object" string="Import all" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
         </header>
         <sheet>
           <div class="oe_title"><h1>ElevenLabs</h1></div>
           <group>
             <group string="Connection">
               <field name="elevenlabs_enabled"/>
-              <field name="display_elevenlabs_api_key" password="1" string="API key"
-                     invisible="not elevenlabs_enabled" required="elevenlabs_enabled"/>
-              <field name="elevenlabs_voice" invisible="not elevenlabs_enabled"
-                     options="{'no_create':True}" domain="[('available', '=', True)]"/>
+              <field name="display_elevenlabs_api_key" password="1" string="API key" attrs="{'invisible': [('elevenlabs_enabled', '=', False)], 'required': [('elevenlabs_enabled', '!=', False)]}"/>
+              <field name="elevenlabs_voice"
+                     options="{'no_create':True}" domain="[('available', '=', True)]" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
             </group>
-            <group string="Account" invisible="not elevenlabs_enabled">
+            <group string="Account" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}">
               <field name="elevenlabs_workspace" string="Workspace"/>
               <field name="elevenlabs_subscription" string="Plan and usage"/>
               <field name="elevenlabs_environments" string="Environments"/>
             </group>
           </group>
-          <notebook invisible="not elevenlabs_enabled">
+          <notebook attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}">
             <page name="elevenlabs_reception" string="Reception" groups="base.group_system">
               <p>Set the customer workspace for the current company. The reseller key identifies
                  your account. The customer workspace selects whose business data you manage.</p>
@@ -74,9 +72,9 @@
                   <field name="transcript_calls"/>
                   <field name="elevenlabs_stt_model"/>
                   <field name="elevenlabs_language" placeholder="Auto"/>
-                  <field name="elevenlabs_secondary_languages" placeholder="en, fr" invisible="elevenlabs_stt_model != 'scribe_v3' and not elevenlabs_secondary_languages"/>
+                  <field name="elevenlabs_secondary_languages" placeholder="en, fr" attrs="{'invisible': ['&amp;', ('elevenlabs_stt_model', '!=', 'scribe_v3'), ('elevenlabs_secondary_languages', '=', False)]}"/>
                   <field name="elevenlabs_diarize"/>
-                  <field name="elevenlabs_speakers" invisible="not elevenlabs_diarize"/>
+                  <field name="elevenlabs_speakers" attrs="{'invisible': [('elevenlabs_diarize', '=', False)]}"/>
                   <field name="elevenlabs_timestamps"/>
                   <field name="elevenlabs_tag_events"/>
                   <field name="elevenlabs_no_verbatim"/>
@@ -121,16 +119,14 @@
               <p>Register the endpoint once, then select delivery from each agent. Workspace defaults affect other agents too.</p>
               <button name="elevenlabs_prepare_webhook" type="object" string="Register or verify endpoint"
                       confirm="Register a signed endpoint if this URL is missing?"/>
-              <button name="elevenlabs_set_workspace_hooks" type="object" string="Replace workspace defaults"
-                      invisible="not elevenlabs_post_call_webhook_id" class="btn-warning"
-                      confirm="Change initiation and post-call delivery for all agents using workspace defaults?"/>
+              <button name="elevenlabs_set_workspace_hooks" type="object" string="Replace workspace defaults" class="btn-warning"
+                      confirm="Change initiation and post-call delivery for all agents using workspace defaults?" attrs="{'invisible': [('elevenlabs_post_call_webhook_id', '=', False)]}"/>
               <group string="Tool authentication">
-                <field name="elevenlabs_previous_until" string="Previous token expires" invisible="not elevenlabs_previous_until"/>
+                <field name="elevenlabs_previous_until" string="Previous token expires" attrs="{'invisible': [('elevenlabs_previous_until', '=', False)]}"/>
                 <div colspan="2">
                   <button name="elevenlabs_reset_token" type="object" string="Rotate token"
                           confirm="Issue a new token? Publish internal tools and update webhooks within 24 hours."/>
-                  <button name="elevenlabs_finish_rotation" type="object" string="Revoke previous token"
-                          invisible="not elevenlabs_previous_until" confirm="Reject the previous token immediately?"/>
+                  <button name="elevenlabs_finish_rotation" type="object" string="Revoke previous token" confirm="Reject the previous token immediately?" attrs="{'invisible': [('elevenlabs_previous_until', '=', False)]}"/>
                 </div>
               </group>
             </page>

@@ -1,4 +1,5 @@
 """Attended service announcements with a separate, permanent suppression register."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 import json
 import re
@@ -172,7 +173,7 @@ class Announcement(models.Model):
     def _check(self, allowed):
         self.ensure_one()
         require_admin(self.env)
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state not in allowed:
             raise ValidationError('Refresh the announcement and check its status.')
 

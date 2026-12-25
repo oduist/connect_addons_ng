@@ -16,11 +16,11 @@ _TABLE = 'connect_elevenlabs_agent_tool'
 def _env_from_args(args):
     """Resolve an Environment from hook arguments across Odoo versions.
 
-    Odoo 16+ passes a single ``env``; Odoo 15 passes ``(cr, registry)``.
+    Odoo 16 passes a cursor to pre-init and a cursor and registry to post-init.
     """
-    if len(args) == 1:
+    if isinstance(args[0], api.Environment):
         return args[0]
-    cr, _registry = args
+    cr = args[0]
     return api.Environment(cr, SUPERUSER_ID, {})
 
 

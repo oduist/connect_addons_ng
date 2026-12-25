@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 import re
 
 from odoo import fields, models
@@ -33,7 +34,7 @@ class TelnyxAICallWizard(models.TransientModel):
 
     def action_call(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         # Serialize submissions and remove the wizard on confirmed success.
         self.env.cr.execute('SELECT id FROM connect_telnyx_ai_call_wizard WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
@@ -50,7 +51,7 @@ class TelnyxAICallWizard(models.TransientModel):
         if not E164.fullmatch(number):
             raise ValidationError('Enter an international phone number including the country code.')
         if self.partner:
-            self.partner.check_access('read')
+            check_access(self.partner, 'read')
             if (not self.partner.active or self.partner.company_id and self.partner.company_id != self.env.company
                     or number not in (self.partner._lookup_number('phone'), self.partner._lookup_number('mobile'))):
                 raise ValidationError('Choose an active contact in this company with the dialed phone or mobile number.')

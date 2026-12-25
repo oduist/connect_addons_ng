@@ -1,4 +1,6 @@
 """PINs are checked before issuing a browser credential, never by the assistant."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import hashlib
 import re
 import secrets
@@ -34,9 +36,9 @@ class Employee(models.Model):
     def action_issue_desk_pin(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.sudo()._desk_eligible(self.env.company):
-            raise UserError(self.env._('Choose an active Connect employee in this company.'))
+            raise UserError(translate('Choose an active Connect employee in this company.'))
         while True:
             pin = f'{secrets.randbelow(10**8):08d}'
             digest = self._desk_digest(pin)
@@ -44,7 +46,7 @@ class Employee(models.Model):
                 break
         self.sudo().desk_digest = digest
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
-            'title': self.env._('Sales Desk PIN · shown once'),
+            'title': translate('Sales Desk PIN · shown once'),
             'message': pin, 'type': 'success', 'sticky': True,
             'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
         }}
@@ -52,7 +54,7 @@ class Employee(models.Model):
     def action_revoke_desk_pin(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.sudo().desk_digest = False
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 

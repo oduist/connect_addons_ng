@@ -1,4 +1,6 @@
 """Telnyx report adapter. No queue metadata is sent to ordinary employees."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import group_rows
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -72,12 +74,12 @@ class Dashboard(models.Model):
     @api.model
     def _queue_summary(self, domain, visible=None):
         by_queue = {}
-        for queue, state, volume, wait, longest in self._read_group(
+        for queue, state, volume, wait, longest in group_rows(self,
                 domain + [('telnyx_queue_id', '!=', False)], ['telnyx_queue_id', 'telnyx_queue_state'],
                 ['__count', 'telnyx_queue_seconds:sum', 'telnyx_queue_seconds:max']):
             key = queue.id if visible is None or queue.id in visible else 0
             row = by_queue.setdefault(key, {
-                'id': key, 'name': queue.name if key else self.env._('Other queues'),
+                'id': key, 'name': queue.name if key else translate('Other queues'),
                 'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0, 'callback': 0,
                 'overflow': 0, 'open': 0, 'lost': 0, 'wait': 0, 'finished': 0, 'longest': 0,
             })

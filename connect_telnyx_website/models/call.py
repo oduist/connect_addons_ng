@@ -1,3 +1,4 @@
+from odoo import _ as translate
 from urllib.parse import parse_qsl, quote, urlencode
 from xml.etree import ElementTree as ET
 
@@ -59,7 +60,7 @@ class Call(models.Model):
 
     def redial(self):
         if self.telnyx_website_visitor:
-            raise UserError(self.env._('A browser visitor has no return phone number.'))
+            raise UserError(translate('A browser visitor has no return phone number.'))
         return super().redial()
 
 

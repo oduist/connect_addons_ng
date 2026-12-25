@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access, has_access
 import base64
 import hashlib
 import json
@@ -1017,7 +1018,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('The source record no longer exists.')
             obj.ensure_one()
-            obj.check_access('read')
+            check_access(obj, 'read')
             if ('company_id' in obj._fields and obj._fields['company_id'].type == 'many2one'
                     and obj._fields['company_id'].comodel_name == 'res.company' and obj.company_id):
                 if company and company != obj.company_id:
@@ -1054,7 +1055,7 @@ class Settings(models.Model):
         if partner_id:
             contact = self.env['res.partner'].with_user(user).with_context(
                 allowed_company_ids=[(company or user.company_id).id]).browse(partner_id)
-            if not contact.has_access('read') or (company and contact.company_id and contact.company_id != company):
+            if not has_access(contact, 'read') or (company and contact.company_id and contact.company_id != company):
                 partner_id = False
                 caller_name = ''
         if method != 'client':

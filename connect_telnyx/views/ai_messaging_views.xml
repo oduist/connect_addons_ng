@@ -9,7 +9,7 @@
         <field name="name">connect.telnyx.ai.messaging.list</field>
         <field name="model">connect.telnyx.ai.messaging</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="assistant_id"/>
                 <field name="whatsapp_id"/>
@@ -19,7 +19,7 @@
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'active'"
                        decoration-info="state == 'prepared'"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -31,54 +31,49 @@
                 <header>
                     <button name="action_review" type="object" string="Review profile" class="btn-primary"/>
                     <button name="action_prepare" type="object" string="Prepare assistant"
-                            invisible="state != 'reviewed'"
-                            confirm="Enable messaging and update the default profile and chat timeout on this Telnyx assistant?"/>
+                            confirm="Enable messaging and update the default profile and chat timeout on this Telnyx assistant?" attrs="{'invisible': [('state', '!=', 'reviewed')]}"/>
                     <button name="action_connect" type="object" string="Connect profile"
-                            invisible="state != 'prepared'"
-                            confirm="Start AI replies on all senders of this dedicated profile? Telnyx usage charges may apply."/>
-                    <button name="action_open_chats" type="object" string="Active chats" class="btn-primary"
-                            invisible="state != 'active' or (not whatsapp_id and not rcs_id)"/>
-                    <button name="action_open_whatsapp" type="object" string="Start WhatsApp"
-                            invisible="state != 'active' or not whatsapp_id"/>
+                            confirm="Start AI replies on all senders of this dedicated profile? Telnyx usage charges may apply." attrs="{'invisible': [('state', '!=', 'prepared')]}"/>
+                    <button name="action_open_chats" type="object" string="Active chats" class="btn-primary" attrs="{'invisible': ['|', ('state', '!=', 'active'), '&amp;', ('whatsapp_id', '=', False), ('rcs_id', '=', False)]}"/>
+                    <button name="action_open_whatsapp" type="object" string="Start WhatsApp" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('whatsapp_id', '=', False)]}"/>
                     <button name="action_disconnect" type="object" string="Disconnect"
-                            invisible="state != 'active'"
-                            confirm="Stop routing messages from this profile to the assistant and remove its chat assignments?"/>
+                            confirm="Stop routing messages from this profile to the assistant and remove its chat assignments?" attrs="{'invisible': [('state', '!=', 'active')]}"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <h1><field name="name" placeholder="Customer service"/></h1>
                     </div>
-                    <div class="alert alert-info" role="status" invisible="state != 'draft'">
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('state', '!=', 'draft')]}">
                         Use a dedicated profile with only the senders selected here.
                         Review reads the Telnyx configuration. Connect starts replies for the whole profile.
                     </div>
-                    <div invisible="state != 'active' or not mms_number_id" class="mb-3">
+                    <div class="mb-3" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('mms_number_id', '=', False)]}">
                         <button name="action_import_optouts" string="Recover MMS opt-outs" type="object"
                                 class="btn-secondary me-2" icon="fa-refresh"
                                 confirm="Read the full Telnyx list of blocked recipients for this assistant profile? Missing blocks will be added to SMS Subscription History. This cannot opt anyone back in."/>
-                        <span invisible="not optout_checked_at" class="text-muted">
+                        <span class="text-muted" attrs="{'invisible': [('optout_checked_at', '=', False)]}">
                             Last checked <field name="optout_checked_at" class="oe_inline"/>
                         </span>
-                        <field name="optout_summary" readonly="1" nolabel="1" invisible="not optout_checked_at"/>
+                        <field name="optout_summary" readonly="1" nolabel="1" attrs="{'invisible': [('optout_checked_at', '=', False)]}"/>
                     </div>
                     <group>
                         <group string="Assistant">
-                            <field name="company_id" readonly="state == 'active'" groups="base.group_multi_company"/>
-                            <field name="assistant_id" readonly="state == 'active'" domain="[('sid', '!=', False)]"
-                                   options="{'no_create':True}"/>
-                            <field name="profile_sid" readonly="state == 'active'"/>
-                            <field name="idle_minutes" readonly="state == 'active'"/>
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="assistant_id" domain="[('sid', '!=', False)]"
+                                   options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="profile_sid" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="idle_minutes" attrs="{'readonly': [('state', '=', 'active')]}"/>
                         </group>
                         <group string="Channels">
-                            <field name="whatsapp_id" readonly="state == 'active'" options="{'no_create':True}"/>
-                            <field name="rcs_id" readonly="state == 'active'" options="{'no_create':True}"
-                                   domain="[('enabled', '=', True), ('profile_id', '=', profile_sid)]"/>
-                            <field name="mms_number_id" readonly="state == 'active'" options="{'no_create':True}"/>
-                            <field name="vision_confirmed" invisible="not mms_number_id" readonly="state == 'active'"/>
+                            <field name="whatsapp_id" options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="rcs_id" options="{'no_create':True}"
+                                   domain="[('enabled', '=', True), ('profile_id', '=', profile_sid)]" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="mms_number_id" options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="vision_confirmed" attrs="{'invisible': [('mms_number_id', '=', False)], 'readonly': [('state', '=', 'active')]}"/>
                         </group>
                     </group>
-                    <group invisible="not mms_number_id" string="Service photos during a voice call">
+                    <group string="Service photos during a voice call" attrs="{'invisible': [('mms_number_id', '=', False)]}">
                         <group>
                             <field name="keep_service_photos"/>
                             <div class="text-muted" colspan="2">
@@ -91,7 +86,7 @@
                             <field name="service_image_urls" placeholder="One public HTTPS image per line"/>
                         </group>
                     </group>
-                    <group invisible="not checked_at" string="Review">
+                    <group string="Review" attrs="{'invisible': [('checked_at', '=', False)]}">
                         <group>
                             <field name="overview" nolabel="1" colspan="2"/>
                         </group>
@@ -118,7 +113,7 @@
     <record id="action_telnyx_ai_messaging" model="ir.actions.act_window">
         <field name="name">Assistant Messaging</field>
         <field name="res_model">connect.telnyx.ai.messaging</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_ai_messaging" name="Assistant Messaging"
               parent="menu_telnyx_messages" action="action_telnyx_ai_messaging"
@@ -130,7 +125,7 @@
         <field name="arch" type="xml">
             <button name="action_refresh_versions" position="after">
                 <button name="action_messaging_profile" type="object" string="Messaging"
-                        groups="connect.group_admin" invisible="not sid"/>
+                        groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
             </button>
         </field>
     </record>

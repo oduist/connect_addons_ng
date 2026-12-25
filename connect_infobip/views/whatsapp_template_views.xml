@@ -4,13 +4,13 @@
         <field name="name">connect.infobip.whatsapp_template.tree</field>
         <field name="model">connect.infobip.whatsapp_template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="sender_id"/>
                 <field name="language"/>
                 <field name="category"/>
                 <field name="display_status" string="Status"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -21,7 +21,7 @@
             <form>
                 <header>
                     <button name="create_in_infobip" string="Submit for Approval" type="object"
-                            class="btn-primary" invisible="infobip_id != False"/>
+                            class="btn-primary" attrs="{'invisible': [('infobip_id', '!=', False)]}"/>
                     <button name="action_sync" string="Sync" type="object"/>
                 </header>
                 <sheet>
@@ -34,7 +34,7 @@
                             <field name="language"/>
                             <field name="category"/>
                             <field name="display_status" string="Status"/>
-                            <field name="rejection_reason" invisible="not rejection_reason"/>
+                            <field name="rejection_reason" attrs="{'invisible': [('rejection_reason', '=', False)]}"/>
                         </group>
                         <group string="Identifiers">
                             <field name="infobip_id"/>
@@ -48,7 +48,7 @@
                         <field name="variables" nolabel="1" colspan="2"
                                placeholder='{"1": "John", "2": "SO0042"}'/>
                     </group>
-                    <group string="Structure" invisible="not structure">
+                    <group string="Structure" attrs="{'invisible': [('structure', '=', False)]}">
                         <field name="structure" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                 </sheet>
@@ -59,7 +59,7 @@
     <record id="action_infobip_whatsapp_template" model="ir.actions.act_window">
         <field name="name">WhatsApp Templates</field>
         <field name="res_model">connect.infobip.whatsapp_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_infobip_whatsapp_templates"

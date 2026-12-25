@@ -1,3 +1,4 @@
+from odoo import _ as translate
 from odoo import models
 
 
@@ -8,6 +9,6 @@ class Partner(models.Model):
         types = super()._connect_document_types()
         types['tickets'] = {
             'model': 'helpdesk.ticket', 'sequence': 20,
-            'label': self.env._('Tickets'), 'create': self.env._('New ticket'),
+            'label': translate('Tickets'), 'create': translate('New ticket'),
         }
         return types

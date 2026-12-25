@@ -1,4 +1,5 @@
 """Short-lived correlation between a website, a browser and one TeXML leg."""
+from odoo import _ as translate
 from datetime import datetime, timedelta, timezone
 import logging
 import re
@@ -153,7 +154,7 @@ class GuestSession(models.Model):
         client = self.env['connect.settings'].get_telnyx_client()
         token = client.telephony_credentials.create_token(credential, timeout=6)
         if not isinstance(token, str) or not token:
-            raise UserError(self.env._('Telnyx could not register this browser.'))
+            raise UserError(translate('Telnyx could not register this browser.'))
         return {'token': token, 'ticket': ticket}
 
     def _issue(self):
@@ -168,7 +169,7 @@ class GuestSession(models.Model):
         data = result.get('data') or {}
         if (not GUEST_ID.fullmatch(data.get('id') or '') or not SIP_USER.fullmatch(data.get('sip_username') or '')
                 or data.get('resource_id') != 'connection:' + connection):
-            raise UserError(self.env._('Telnyx returned an invalid guest address.'))
+            raise UserError(translate('Telnyx returned an invalid guest address.'))
         self.write({'installation': settings._telnyx_installation_key(), 'connection': connection,
                     'credential_id': data['id'], 'sip_username': data['sip_username']})
         # Preserve the reference for cleanup even if no token can safely be issued.
@@ -351,7 +352,7 @@ class Website(models.Model):
     def _unlink_except_guest_credentials(self):
         if self.env['connect.telnyx.website.session'].sudo().search_count([
                 ('website_id', 'in', self.ids), ('credential_id', '!=', False)], limit=1):
-            raise UserError(self.env._('Wait for guest phone cleanup before deleting this website.'))
+            raise UserError(translate('Wait for guest phone cleanup before deleting this website.'))
 
 
 class Number(models.Model):
@@ -361,4 +362,4 @@ class Number(models.Model):
     def _unlink_except_guest_credentials(self):
         if self.env['connect.telnyx.website.session'].sudo().search_count([
                 ('number_id', 'in', self.ids), ('credential_id', '!=', False)], limit=1):
-            raise UserError(self.env._('Wait for guest phone cleanup before deleting this number.'))
+            raise UserError(translate('Wait for guest phone cleanup before deleting this number.'))

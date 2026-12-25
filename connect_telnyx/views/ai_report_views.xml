@@ -7,33 +7,39 @@
             <xpath expr="//group[field[@name='telnyx_ai_assistant']]" position="after">
                 <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality"
                         groups="connect.group_admin" class="btn btn-secondary" icon="fa-download"
-                        invisible="telnyx_quality_at or not telnyx_ai_conversation_id or status != 'completed'"
-                        confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported."/>
-                <group name="telnyx_quality_report" invisible="not telnyx_quality_at">
+                        confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported." attrs="{'invisible': ['|', '|', ('telnyx_quality_at', '!=', False), ('telnyx_ai_conversation_id', '=', False), ('status', '!=', 'completed')]}"/>
+                <group name="telnyx_quality_report" attrs="{'invisible': [('telnyx_quality_at', '=', False)]}">
                     <group string="AI voice quality">
                         <field name="telnyx_quality_assistant"/>
+                        <field name="telnyx_first_speech_ms_missing" invisible="1"/>
+                        <field name="telnyx_latency_p50_missing" invisible="1"/>
+                        <field name="telnyx_latency_p95_missing" invisible="1"/>
+                        <field name="telnyx_ai_errors_missing" invisible="1"/>
+                        <field name="telnyx_silence_timeouts_missing" invisible="1"/>
+                        <field name="telnyx_user_turns_missing" invisible="1"/>
+                        <field name="telnyx_assistant_turns_missing" invisible="1"/>
                         <field name="telnyx_quality_present" invisible="1"/>
                         <field name="telnyx_quality_at"/>
-                        <field name="telnyx_ai_version" invisible="not telnyx_ai_version"/>
+                        <field name="telnyx_ai_version" attrs="{'invisible': [('telnyx_ai_version', '=', False)]}"/>
                         <field name="telnyx_ai_task" string="Telnyx assessment"/>
-                        <label for="telnyx_quality_callback" groups="connect.group_user" invisible="not telnyx_quality_callback"/>
-                        <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" invisible="not telnyx_quality_callback" name="quality_callback">
+                        <label for="telnyx_quality_callback" groups="connect.group_user" attrs="{'invisible': [('telnyx_quality_callback', '=', False)]}"/>
+                        <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" name="quality_callback" attrs="{'invisible': [('telnyx_quality_callback', '=', False)]}">
                             <field name="telnyx_quality_callback" class="w-auto" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
                             <button name="action_telnyx_quality_callback" type="object" string="View callback" class="btn-link"/>
                         </div>
                         <field name="telnyx_quality_ending" decoration-warning="telnyx_quality_ending and telnyx_ai_end_reason == 'timeout'"/>
                         <field name="telnyx_ai_end_reason" invisible="1"/>
                         <field name="telnyx_ai_loop"/>
-                        <field name="telnyx_ai_failures" invisible="not telnyx_ai_failures"/>
+                        <field name="telnyx_ai_failures" attrs="{'invisible': [('telnyx_ai_failures', '=', False)]}"/>
                     </group>
                     <group string="Response times and turns">
-                        <field name="telnyx_first_speech_ms" invisible="'telnyx_first_speech_ms' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_latency_p50" invisible="'telnyx_latency_p50' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_latency_p95" invisible="'telnyx_latency_p95' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_ai_errors" invisible="'telnyx_ai_errors' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_silence_timeouts" invisible="'telnyx_silence_timeouts' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_user_turns" invisible="'telnyx_user_turns' not in (telnyx_quality_present or [])"/>
-                        <field name="telnyx_assistant_turns" invisible="'telnyx_assistant_turns' not in (telnyx_quality_present or [])"/>
+                        <field name="telnyx_first_speech_ms" attrs="{'invisible': [('telnyx_first_speech_ms_missing', '=', True)]}"/>
+                        <field name="telnyx_latency_p50" attrs="{'invisible': [('telnyx_latency_p50_missing', '=', True)]}"/>
+                        <field name="telnyx_latency_p95" attrs="{'invisible': [('telnyx_latency_p95_missing', '=', True)]}"/>
+                        <field name="telnyx_ai_errors" attrs="{'invisible': [('telnyx_ai_errors_missing', '=', True)]}"/>
+                        <field name="telnyx_silence_timeouts" attrs="{'invisible': [('telnyx_silence_timeouts_missing', '=', True)]}"/>
+                        <field name="telnyx_user_turns" attrs="{'invisible': [('telnyx_user_turns_missing', '=', True)]}"/>
+                        <field name="telnyx_assistant_turns" attrs="{'invisible': [('telnyx_assistant_turns_missing', '=', True)]}"/>
                     </group>
                 </group>
             </xpath>
@@ -59,7 +65,7 @@
         <field name="model">connect.call</field>
         <field name="priority">90</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0" default_order="create_date desc"
+            <tree create="0" edit="0" delete="0" default_order="create_date desc"
                   decoration-danger="telnyx_ai_errors or telnyx_ai_loop == 'yes'">
                 <field name="create_date" string="Call" width="166px"/>
                 <field name="telnyx_quality_assistant"/>
@@ -68,17 +74,23 @@
                        decoration-warning="telnyx_ai_task == 'failure'"/>
                 <field name="telnyx_quality_callback" optional="show" widget="badge"
                        decoration-warning="telnyx_quality_callback == 'open'"/>
-                <field name="telnyx_quality_present" column_invisible="1"/>
-                <field name="telnyx_first_speech_ms" string="First (ms)"
-                       invisible="'telnyx_first_speech_ms' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_latency_p50" string="P50 (ms)" invisible="'telnyx_latency_p50' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_latency_p95" string="P95 (ms)" invisible="'telnyx_latency_p95' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_ai_errors" string="Errors" invisible="'telnyx_ai_errors' not in (telnyx_quality_present or [])"/>
+                <field name="telnyx_first_speech_ms_missing" invisible="1"/>
+                <field name="telnyx_latency_p50_missing" invisible="1"/>
+                <field name="telnyx_latency_p95_missing" invisible="1"/>
+                <field name="telnyx_ai_errors_missing" invisible="1"/>
+                <field name="telnyx_silence_timeouts_missing" invisible="1"/>
+                <field name="telnyx_user_turns_missing" invisible="1"/>
+                <field name="telnyx_assistant_turns_missing" invisible="1"/>
+                <field name="telnyx_quality_present" invisible="1"/>
+                <field name="telnyx_first_speech_ms" string="First (ms)" attrs="{'invisible': [('telnyx_first_speech_ms_missing', '=', True)]}"/>
+                <field name="telnyx_latency_p50" string="P50 (ms)" attrs="{'invisible': [('telnyx_latency_p50_missing', '=', True)]}"/>
+                <field name="telnyx_latency_p95" string="P95 (ms)" attrs="{'invisible': [('telnyx_latency_p95_missing', '=', True)]}"/>
+                <field name="telnyx_ai_errors" string="Errors" attrs="{'invisible': [('telnyx_ai_errors_missing', '=', True)]}"/>
                 <field name="telnyx_ai_loop" string="Loop"/>
                 <field name="telnyx_ai_failures" optional="hide"/>
-                <field name="telnyx_ai_end_reason" column_invisible="1"/>
+                <field name="telnyx_ai_end_reason" invisible="1"/>
                 <field name="telnyx_quality_ending" width="155px" decoration-warning="telnyx_ai_end_reason == 'timeout'"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_quality_search" model="ir.ui.view">
@@ -111,7 +123,7 @@
     <record id="action_telnyx_quality" model="ir.actions.act_window">
         <field name="name">AI Call Quality</field>
         <field name="res_model">connect.call</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="view_id" ref="view_telnyx_quality_list"/>
         <field name="search_view_id" ref="view_telnyx_quality_search"/>
         <field name="domain">[('telnyx_quality_at','!=',False)]</field>
@@ -122,7 +134,7 @@
     </record>
     <record id="action_telnyx_quality_list" model="ir.actions.act_window.view">
         <field name="sequence">1</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">tree</field>
         <field name="view_id" ref="view_telnyx_quality_list"/>
         <field name="act_window_id" ref="action_telnyx_quality"/>
     </record>
