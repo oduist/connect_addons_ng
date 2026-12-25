@@ -222,6 +222,27 @@ class TestWebsiteCalls(TelnyxTestCommon):
             api.return_value = {'data': dict(valid, expires_at=expiry)}
             self.assertEqual(self.guest._issue(), 'guest-1')
 
+    def test_guest_missing_hangup_checks_line_then_missing_credential(self):
+        call = self.env['connect.call'].create({
+            'caller': self.number.phone_number, 'called': GUEST, 'status': 'in-progress',
+            'direction': 'incoming', 'telnyx_logged': True, 'telnyx_call_sid': 'guest-leg'})
+        self.env['connect.channel'].create({
+            'sid': 'guest-leg', 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'status': 'in-progress', 'technical_direction': 'outbound-api'})
+        self.guest.write({'credential_id': 'guest-123', 'connection': CONNECTION,
+                          'sid': 'guest-leg', 'call_id': call.id})
+        ended = {'sid': 'guest-leg', 'account_sid': ACCOUNT, 'status': 'completed'}
+        with patch.object(fields.Datetime, 'now', return_value=call.started_at + timedelta(days=1)), \
+                patch.object(type(self.settings), '_telnyx_api_request') as api:
+            api.side_effect = [dict(ended, status='in-progress'), None, ended, None]
+            for _ in range(2):
+                self.guest._remove_expired_credentials()
+                self.assertEqual(self.guest.credential_id, 'guest-123')
+            self.guest._remove_expired_credentials()
+            self.assertFalse(self.guest.credential_id)
+            self.assertEqual([c.args[0] for c in api.call_args_list], ['GET'] * 4)
+            api.assert_called_with('GET', 'telephony_credentials/guest-123', timeout=4, allow_missing=True)
+
     def test_expired_credential_cleanup_checks_ownership(self):
         guest = self.guest
         guest.write({'credential_id': 'case-123', 'connection': CONNECTION, 'sip_username': 'guest-A'})

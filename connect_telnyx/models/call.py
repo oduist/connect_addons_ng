@@ -325,7 +325,7 @@ class Call(models.Model):
         return scoped, channel
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon_company=None):
+    def _on_telnyx_call_status(self, params, *, byon_company=None, capture_parent=None):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
         error_data = None
@@ -339,7 +339,8 @@ class Call(models.Model):
                 params, error_data or self._telnyx_ai_conversation_error(params))
 
         # Channel processing via Telnyx adapter → core
-        channel = self.env['connect.channel']._on_telnyx_call_status(params, byon=bool(byon_company))
+        channel = self.env['connect.channel']._on_telnyx_call_status(
+            params, byon=bool(byon_company), capture_parent=capture_parent)
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False

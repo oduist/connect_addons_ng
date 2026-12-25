@@ -318,6 +318,21 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         self._check_document_number(employee, '0456998877', '+33456998877')
         self._check_document_number(employee, '+32456998877', '+32456998877')
 
+    def test_edited_employee_phone_uses_clicked_field(self):
+        if 'hr.employee' not in self.env:
+            self.skipTest('HR is optional')
+        self.env.company.country_id = self.env.ref('base.be')
+        employee = self.env['hr.employee'].create({
+            'name': 'Staff', 'private_country_id': self.env.ref('base.fr').id,
+            'private_phone': '0456998876'})
+        for field, value, expected in [('private_phone', '0456998877', '+33456998877'),
+                                       ('work_phone', '0456998876', '+32456998876'),
+                                       ('private_phone', '+32456998877', '+32456998877')]:
+            captured = {}
+            self._originate(captured, number=value, res_model=employee._name, res_id=employee.id,
+                            telnyx_phone_field=field)
+            self.assertIn(expected, str(captured))
+
     def test_queue_requires_live_call_sid(self):
         queue = self.env['connect.telnyx.queue'].create({'name': 'Support', 'direct_agents': [(4, self.caller.id)]})
         self.env['connect.telnyx.exten'].create({'number': '8454', 'dst': f'connect.telnyx.queue,{queue.id}'})

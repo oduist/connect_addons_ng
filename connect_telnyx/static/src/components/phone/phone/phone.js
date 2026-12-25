@@ -438,6 +438,7 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
+        if (this.peers?.moving) return
         if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
         if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
@@ -599,6 +600,7 @@ export class Phone extends Component {
     }
 
     async updateToken(force = false) {
+        if (this.peers?.moving) return
         if (this.practice || !this.peers?.owner || this.session || !navigator.onLine || this.state.health.retrying) return
         // TelnyxRTC has no in-place token update: fetch a fresh login
         // token and re-initialize the client.
@@ -1453,6 +1455,7 @@ export class Phone extends Component {
     }
 
     async _dialInput(choose) {
+        if (this.peers?.moving) return
         const {phoneNumber: input, country} = this.state
         if (this.state.pendingNumber || this.session) return
         if (!input || /[^+0-9*#().\s-]/.test(input)) {

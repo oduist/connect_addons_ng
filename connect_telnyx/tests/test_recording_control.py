@@ -172,6 +172,29 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.leg.invalidate_recordset(['telnyx_redaction_scope'])
         self.assertEqual(self.leg.telnyx_redaction_scope, 'pci,pii')
 
+    def test_late_manual_segment_keeps_its_own_redaction(self):
+        self.settings.set_param('telnyx_recording_redaction', 'off')
+        self.env.flush_all()
+        self.rpc.start_softphone_recording(self.payload)
+        self.assertNotIn('RecordingRedaction', self.send.call_args.kwargs['payload'])
+        self.send.return_value['status'] = 'stopped'
+        self.rpc.stop_softphone_recording(dict(self.payload, revision=1))
+        second = str(uuid4())
+        self.send.return_value.update(status='in-progress', sid=second)
+        self.settings.set_param('telnyx_recording_redaction', 'pci')
+        self.env.flush_all()
+        self.rpc.start_softphone_recording(dict(self.payload, revision=2))
+        self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pci')
+        self.leg.invalidate_recordset()
+        signed = self.env['connect.recording'].with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        for rid, scope, state in [(self.rid, False, 'on'), (second, 'pci', 'off')]:
+            signed._on_telnyx_recording_status({
+                'CallSid': self.leg.sid, 'RecordingSid': rid, 'RecordingStatus': 'completed'})
+            recording = self.env['connect.recording'].search([('telnyx_recording_id', '=', rid)]).ensure_one()
+            self.assertEqual(recording.telnyx_redaction_scope, scope)
+            self.assertEqual(self.leg.recording_state, state)
+
     def test_manual_start_preserves_parent_scope(self):
         self.parent.telnyx_redaction_scope = 'pii'
         self.env.flush_all()

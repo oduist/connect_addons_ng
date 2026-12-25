@@ -155,3 +155,6 @@ Use Check SMS to find reminders that missed the sending window, including those 
 
 Recording redaction and appointment tools are mutually exclusive. Reject both
 configuration orders and check again before publishing an existing configuration.
+
+The move button passes the displayed UTC proposal for comparison
+under the booking lock. Only future booked visits accept a new proposal.

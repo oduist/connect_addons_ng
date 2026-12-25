@@ -383,6 +383,18 @@ class TestNumberLifecycle(TelnyxTestCommon):
                                features={'mms': {'domestic_two_way': True}})]
         self.profiles[1]['ai_assistant_id'] = 'remote'
 
+    def test_changed_voice_dispatcher_after_claim_blocks_release(self):
+        app = self.number.get_number_app().with_context(skip_telnyx_sync=True)
+        app.write({'sid': 'number-app'})
+        self.remote['connection_id'] = app.sid
+        order = self.release()
+        self.assertTrue(order._claim())
+        app.write({'code_type': 'texml'})
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(self.number.active)
+        self.assertFalse(self.deleted)
+
     def test_messaging_only_assignment_after_claim_blocks_release(self):
         order = self.release()
         self.assertTrue(order._claim())

@@ -255,12 +255,18 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 self.test.action_refresh_run()
         for change in ({'destination_version_id': 'wrong'}, {'detail_status': {}}, {'errors': ['failed']},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'error': 'failed'}]},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'errors': ['failed']}]},
                        {'detail_status': [{'name': 'Expected outcome', 'status': 'failed'}]},
                        {'detail_status': [{'name': 'unrelated', 'status': 'passed'}]}):
             with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.run, status='passed', **change)):
                 with self.assertRaises(ValidationError):
                     self.test.action_refresh_run()
         self.assertFalse(self.test.rollout_eligible)
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaises(UserError):
+                self.test.action_start_rollout()
+            request.assert_not_called()
 
     def test_rollout_blocks_messaging_redaction_and_mandatory_transfer_acceptance(self):
         self._pass()

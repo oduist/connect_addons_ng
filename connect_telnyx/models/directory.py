@@ -106,7 +106,7 @@ class Directory(models.Model):
         return '+' + external
 
     @api.model
-    def _telnyx_document_country(self, record, phone):
+    def _telnyx_document_country(self, record, phone, phone_field=None):
         if not record or phone.strip().startswith('+'):
             return False
         if record._name == 'payment.transaction':
@@ -115,8 +115,9 @@ class Directory(models.Model):
             return record.country_id or record.partner_id.country_id or record.company_id.country_id
         if record._name == 'hr.employee':
             # country_id is nationality. Never use it to route a personal call.
-            if ('private_phone' in record.fields_get(['private_phone'], attributes=['type'])
-                    and _digits(record.private_phone or '') == _digits(phone)):
+            if (phone_field == 'private_phone' or (
+                    not phone_field and 'private_phone' in record.fields_get(['private_phone'], attributes=['type'])
+                    and _digits(record.private_phone or '') == _digits(phone))):
                 if not record.private_country_id:
                     raise ValidationError('Enter an international phone number starting with +.')
                 return record.private_country_id

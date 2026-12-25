@@ -51,6 +51,9 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             provider.return_value = 'telnyx'
             settings.telnyx_originate_selected(self.number, telnyx_method='sip')
             self.assertEqual(send.call_args.args[-1], {'telnyx_method': 'sip'})
+            settings.telnyx_originate_selected(
+                self.number, 'hr.employee', 1, telnyx_method='sip', telnyx_phone_field='private_phone')
+            self.assertEqual(send.call_args.args[-1], {'telnyx_method': 'sip', 'telnyx_phone_field': 'private_phone'})
 
     def test_only_own_phone_activities_and_search(self):
         agenda = self.agenda.telnyx_agenda()

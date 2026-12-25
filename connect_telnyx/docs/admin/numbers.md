@@ -328,3 +328,8 @@ order and enter its exact carrier ID. Only one non-cancelled case may hold a num
 Before releasing or reassigning a number, Connect checks the separate messaging
 inventory. Missing permissions can block that operation. Verify the assignment
 before retrying. Resolve any reservation errors before purchase.
+
+Before releasing a number, keep its original Number Calls method in
+place. Switching it to custom XML invalidates the release check.
+A new port can proceed past a previous cancellation when the operator
+and Connect agree on the account, number and canceled order.

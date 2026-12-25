@@ -59,6 +59,33 @@ class TestRingGroup(TelnyxTestCommon):
         self._grant_group(self.other.user, 'connect.group_admin')
         self.assertTrue(self.group.with_user(self.other.user).has_access('write'))
 
+    def _check_group_origin(self, strategy):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        self.group.strategy = strategy
+        self.first.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'origin-phone'})
+        request = dict(self.request, Caller='sip:origin-phone@example.test')
+        result = str(self.ext.render(request))
+        self.assertNotIn('origin-phone', result)
+        self.assertNotIn(self.first.telnyx_client_username, result)
+        self.assertIn(self.second.telnyx_client_username, result)
+        self.assertIn('callerId="+12025550158"', result)
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Backup', 'texml': '<Response><Say>Fallback</Say></Response>'})
+        target = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        solo = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Solo', 'strategy': strategy, 'members': [(0, 0, {'employee': self.first.id})],
+            'fallback_exten': target.id})
+        self.assertIn('Fallback', str(solo.render(request)))
+
+    def test_ordered_group_excludes_caller(self):
+        self._check_group_origin('ordered')
+
+    def test_parallel_group_excludes_caller(self):
+        self._check_group_origin('all')
+
     def test_order_and_duplicate(self):
         result = str(self.ext.render(self.request))
         self.assertIn(self.first.telnyx_client_username, result)

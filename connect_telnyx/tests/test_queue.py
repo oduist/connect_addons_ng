@@ -319,6 +319,28 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertIn('<Hangup', str(self.ext.render(dict(request, CallStatus='completed'))))
         self.assertEqual(call.telnyx_queue_state, 'overflow')
 
+    def test_timeout_replays_group_fallback_when_nobody_could_ring(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'texml': '<Response><Say>Outside</Say></Response>'})
+        group = self.queue.ring_group
+        group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        self.queue.timeout_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8767', 'dst': f'connect.telnyx.ring_group,{group.id}'})
+        users = self.first | self.second
+        users.write({'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        call, _xml = self.enter()
+        call.telnyx_queue_deadline = fields.Datetime.now()
+        request = {'CallSid': 'queue-a', 'From': call.caller, 'CallStatus': 'in-progress', 'step': '0'}
+        action = self.queue.with_user(self.webhook).on_call_action
+        result = str(action(self.queue.id, request))
+        self.assertIn('Outside', result)
+        users.write({'telnyx_dnd_until': False})
+        self.assertEqual(str(action(self.queue.id, request)), result)
+        self.assertFalse(users.mapped('telnyx_reserved_call'))
+        call.channels.status = 'completed'
+        self.assertIn('<Hangup', str(action(self.queue.id, request)))
+
     def test_music_and_deadline(self):
         sound = self.env['connect.telnyx.sound'].create({
             'name': 'Short', 'audio': base64.b64encode(wav_data())})

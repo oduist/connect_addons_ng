@@ -381,6 +381,11 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 self.phone.action_revoke()
             self.assertFalse(self.carrier.delete.called)
             row['resource_id'] = 'connection:' + self.domain.sid
+            for error in ({'error': 'partial'}, {'errors': ['partial']}):
+                with patch.dict(row, error), self.assertRaises(UserError):
+                    self.phone.action_revoke()
+                self.assertEqual(self.phone.state, 'review')
+                self.carrier.delete.assert_not_called()
             self.phone.action_revoke()
         self.carrier.delete.assert_called_once_with('recovered')
 

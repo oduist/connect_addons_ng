@@ -124,6 +124,38 @@ class TestNumberPort(TelnyxTestCommon):
         with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
             self.Phone.create({'phone': self.phone}).flush_recordset(['reserved_phone'])
 
+    def test_replacement_filters_only_confirmed_cancellations(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        previous = self.port
+        self.port = self.Phone.create({'phone': self.phone})
+        self.port.action_refresh()
+        self.assertFalse(self.port.carrier_id)
+        self.port.lookup_sid = previous.carrier_id
+        with self.assertRaisesRegex(UserError, 'already tracked'):
+            self.port.action_refresh()
+        self.port.lookup_sid = False
+        self.port.action_portability()
+        self.enable()
+        for status in ({'value': 'draft'}, {'value': 'cancel-pending'}, {'value': 'cancelled', 'error': 'stale'}):
+            with patch.dict(self.order, status=status), self.assertRaises(UserError):
+                self.reviewed().action_create_draft()
+        self.assertNotIn(('POST', 'porting_orders'), self.api)
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+
+        def provider(method, path, **params):
+            if (method, path) == ('POST', 'porting_orders'):
+                self.order.update(id='case-121', status={'value': 'draft'})
+            return self.provider(method, path, **params)
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=provider):
+            self.port._send_once(reference, 'draft', {'phone_numbers': [self.phone], 'customer_reference': reference})
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+        self.assertEqual(self.port.carrier_id, 'case-121')
+        self.assertEqual(previous.carrier_id, 'case-120')
+        self.assertEqual(previous.event_ids.state, 'cancelled')
+
     def test_status_issues_dates_and_replay(self):
         self.order['status'] = {'value': 'exception', 'details': [{
             'code': 'ENTITY_NAME_MISMATCH', 'description': 'private-code',

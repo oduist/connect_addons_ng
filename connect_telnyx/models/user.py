@@ -622,7 +622,8 @@ class User(models.Model):
                 uris.extend(self._telnyx_credential_uri(username) for username in phones)
         attrs = self.env['connect.settings']._telnyx_dial_recording(
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
-            parent=call._telnyx_prepare_offer(request.get('CallSid'), uris))
+            parent=call._telnyx_prepare_offer(
+                request.get('CallSid'), uris, sequential=params.get('sequential', False)))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or callback_url(
@@ -715,7 +716,7 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
-            **self.env['connect.settings']._record_attributes(),
+            **self.env['connect.settings']._record_attributes(request.get('CallSid')),
             recordingStatusCallback=voicemail_record_status_url,
         )
 
@@ -818,6 +819,7 @@ class User(models.Model):
                         return response.to_xml()
                     self._telnyx_dial_phones(response, request, params, devices, self.telnyx_parallel_timeout)
                 else:
+                    params['sequential'] = len(callflows) > 1 or bool(done - pending)
                     getattr(self, pending.callflow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()

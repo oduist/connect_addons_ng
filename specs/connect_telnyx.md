@@ -3100,3 +3100,24 @@ errors both prevent confirmation of messaging responses.
 Release the stored port reservation on cancellation before a replacement is flushed.
 When a dedicated sender receives a STOP, include older scheduled SMS captured under
 the ordinary profile without changing the historical route.
+
+## Event and routing consistency
+
+- Reserve the channel SID for every first TeXML status. Only outbound
+  API roots participate in origin binding. Preserve capture policy for
+  voicemail and consultations and track manual redaction by recording ID.
+- Recompute sequential device eligibility on replay. Defer missed-call
+  registration across steps, exclude group initiators, replay matching
+  queue exits and reject indirect queue nesting through group exits.
+- Release requires the Number Calls method dispatcher. Reconcile previous
+  port cancellations by account, number and carrier ID. Check account
+  ownership in conference recovery and reject device rows with errors.
+- Dedicated consent covers both lines after disconnect and revokes
+  earlier scheduled SMS. Keep retry reservations with the ledger entry,
+  and recheck campaign access at dispatch. Errors at response or item
+  level prevent opt-out import, operator chat delivery, report completion
+  and traffic promotion on failed evidence.
+- Use the lead company for native SMS fallback, distinguish employee
+  phone fields, require a replacement for unavailable reply senders and
+  suppress WhatsApp inside RCS. A disconnected tab releases its lock
+  even if a new dial action is pending.

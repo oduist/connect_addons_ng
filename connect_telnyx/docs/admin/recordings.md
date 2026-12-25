@@ -146,3 +146,8 @@ cannot be used as a recording.
 Changes to recording and redaction settings apply to new calls. Replaying an external
 dial uses the original policy. Enabling redaction later cannot give an earlier file
 a protected label. Playback requires a confirmed download link.
+
+Voicemail and consultation calls retain the original recording policy.
+Changes to the PCI setting affect new calls. For operator-controlled
+recording, the protection shown for each file follows its own start
+request, even if the file arrives after a later segment.

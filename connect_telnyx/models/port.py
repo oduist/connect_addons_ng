@@ -12,7 +12,7 @@ if release.version_info[0] >= 19:
 
 from .number_catalog import NUMBER
 from .order_requirement import _identifier, _request
-from .utils import has_errors
+from .utils import complete_page, has_errors
 
 PORT = 'connect.telnyx.port'
 EVENT = PORT + '.event'
@@ -250,7 +250,7 @@ class Port(models.Model):
                 or not isinstance(numbers, list) or len(numbers) != 1 or data.get('porting_phone_numbers_count', 1) != 1
                 or has_errors(numbers[0]) or not _matches(self.phone, numbers[0].get('phone_number'))
                 or numbers[0].get('porting_order_id', ident) != ident
-                or not isinstance(status, dict) or not isinstance(status.get('value'), str)
+                or has_errors(status) or not isinstance(status.get('value'), str)
                 or status['value'] not in dict(REMOTE_STATES)):
             raise UserError(INVALID)
         state = status['value']
@@ -285,12 +285,27 @@ class Port(models.Model):
             'include_phone_numbers': 'true', 'page[size]': 50}, envelope=True)
         rows = result.get('data') if isinstance(result, dict) else None
         meta = result.get('meta') if isinstance(result, dict) else None
-        if (not isinstance(rows, list) or not isinstance(meta, dict) or meta.get('total_pages') not in (0, 1)
-                or meta.get('total_results') != len(rows) or len(rows) > 1):
+        if (not isinstance(rows, list) or not isinstance(meta, dict) or 'total_pages' not in meta
+                or 'total_results' not in meta or not complete_page(result, rows)):
             raise UserError('Enter the exact order ID. The search did not return a single complete result.')
-        return self._validated(rows[0])['carrier_id'] if rows else False
+        # A replacement may see earlier orders in the same carrier search.
+        # Ignore only cancellations independently confirmed in both histories.
+        orders = [self._validated(row) for row in rows]
+        cancelled = {order['carrier_id'] for order in orders if order['state'] == 'cancelled'}
+        if cancelled:
+            history = self.sudo().search([
+                ('phone', '=', self.phone), ('account', '=', self.account),
+                ('state', '=', 'cancelled'), ('carrier_id', 'in', list(cancelled))])
+            archived = set(history.mapped('carrier_id'))
+            orders = [order for order in orders
+                      if order['state'] != 'cancelled' or order['carrier_id'] not in archived]
+        if len(orders) > 1:
+            raise UserError('Enter the exact order ID. The search returned several orders.')
+        return orders[0]['carrier_id'] if orders else False
 
     def _apply(self, values):
+        if not self.carrier_id and self.sudo().search_count([('carrier_id', '=', values['carrier_id'])], limit=1):
+            raise UserError('This port order is already tracked. Check the order ID.')
         changed = self.sudo().fingerprint != values['fingerprint']
         self._update(**values, refreshed=fields.Datetime.now(), lookup_sid=False)
         if changed:

@@ -104,8 +104,11 @@ class Channel(models.Model):
         ('answered', 'Answered'), ('ended', 'Ended'),
     ], string='Transfer Status', readonly=True, copy=False)
 
+    def _telnyx_api_origin(self):
+        return self.telnyx_api_sid and self.technical_direction == 'outbound-api' and not self.parent_sid
+
     def _telnyx_pending_callback(self):
-        return bool(self.telnyx_api_sid and not self.caller_pbx_user and '@' in (self.to or ''))
+        return bool(self._telnyx_api_origin() and not self.caller_pbx_user and '@' in (self.to or ''))
 
     def _ready_for_registration(self):
         return (super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
@@ -221,7 +224,7 @@ class Channel(models.Model):
         root.call.write({'telnyx_logged': True, 'telnyx_call_sid': root.sid})
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon=False):
+    def _on_telnyx_call_status(self, params, *, byon=False, capture_parent=None):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
         debug(
             self,
@@ -247,7 +250,9 @@ class Channel(models.Model):
             if not current.parent_channel and not current.parent_sid:
                 current.call.duration = current.duration
             replay = True
-        if not current and generic['technical_direction'] == 'outbound-api' and not generic['parent_sid']:
+        # Any first status can race its retry, including an incoming call
+        # or a Dial child. Reserve the SID before core creates a call.
+        if not current:
             with self._telnyx_api_creation():
                 leg = self.with_context(default_telnyx_api_sid=generic['sid']).process_channel_event(generic)
                 leg = leg.with_env(self.sudo().env)
@@ -260,7 +265,7 @@ class Channel(models.Model):
                 company = employee._telnyx_device_company(employee._telnyx_caller(params))
                 if company:
                     leg.sudo().telnyx_origin_company_id = company
-        leg.sudo()._telnyx_capture_leg(params)
+        leg.sudo()._telnyx_capture_leg(params, capture_parent=capture_parent)
         if status and status in (*CALL_END_STATUSES, *progress):
             event = {'status': status, 'seconds': generic['duration']}
             history = leg.sudo().telnyx_events or []

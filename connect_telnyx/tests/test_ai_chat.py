@@ -144,6 +144,28 @@ class TestTelnyxOperatorChat(MessagingCase):
             item.pop('errors')
         self.assertEqual(len(self.writes), 1)
 
+    def test_chat_search_errors_prevent_receipt_and_delivery_at_both_checks(self):
+        info = self.take()
+        self.writes.clear()
+
+        def carrier(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == 'ai/conversations' and next(fail):
+                (result['data'][0] if nested else result)[key] = ['unavailable']
+            return result
+
+        self.request.side_effect = carrier
+        messages = self.env['connect.message'].sudo()
+        for checks in ((True,), (False, True)):
+            for nested in (False, True):
+                for key in ('error', 'errors'):
+                    fail = iter(checks)
+                    with self.assertRaises(UserError):
+                        self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+                    self.assertFalse(list(fail))
+                    self.assertFalse(messages.search_count([('telnyx_operator_conversation', '=', info['id'])]))
+                    self.assertFalse(self.writes)
+
     def test_sender_errors_prevent_operator_delivery(self):
         chat = self.take()
         sender = 'whatsapp/phone_numbers/' + self.wa.number

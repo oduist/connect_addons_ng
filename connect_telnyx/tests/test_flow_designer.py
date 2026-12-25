@@ -281,6 +281,22 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                           self.menu(), dst, END)
             self.assertIn('only one queue', str(self.flow.designer_validate(graph, {})))
 
+    def test_group_cannot_forward_queue_exit_to_another_queue(self):
+        other = self.env['connect.telnyx.queue'].create({
+            'name': 'After sales', 'direct_agents': [(4, self.employee.id)]})
+        self.group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8350', 'dst': f'connect.telnyx.queue,{other.id}'})
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8351', 'dst': f'connect.telnyx.ring_group,{self.group.id}'})
+        for kind, resource in [('group', self.group), ('extension', ext)]:
+            dst = {'id': 'box', 'type': kind, 'ref': resource.id, 'exits': {}}
+            self.assertFalse(self.flow.designer_validate(route(dst), {}))
+            for port in ('overflow', 'timeout'):
+                exits = dict(timeout='end', overflow='end')
+                exits[port] = 'box'
+                graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id, 'exits': exits}, dst, END)
+                self.assertIn('only one queue', str(self.flow.designer_validate(graph, {})))
+
     def test_preview_separates_digit_and_spoken_number(self):
         choices = [{'key': '1', 'speech': '2'}, {'key': '2', 'speech': 'help'}]
         for order in (choices, choices[::-1]):
