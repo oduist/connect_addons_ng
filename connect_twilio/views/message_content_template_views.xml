@@ -68,8 +68,6 @@
         <field name="arch" type="xml">
             <form>
                 <header groups="connect.group_admin">
-                    <field name="is_call_request" invisible="1"/>
-                    <field name="is_contact_request" invisible="1"/>
                     <button name="create_in_twilio" type="object" string="Create in Twilio" class="btn-primary"
                             confirm="Create this Content template in the current Twilio account?" attrs="{'invisible': [('sid', '!=', False)]}"/>
                     <button name="action_approve" type="object" string="Submit for approval" class="btn-primary" attrs="{'invisible': ['|', '|', '|', ('sid', '=', False), ('is_call_request', '!=', False), ('is_contact_request', '!=', False), ('status', '!=', 'unsubmitted')]}"/>
@@ -79,6 +77,8 @@
                             confirm="Permanently remove this Content template from Twilio? The local draft will stay." attrs="{'invisible': [('twilio_can_remove', '=', False)]}"/>
                 </header>
                 <sheet>
+                    <field name="is_call_request" invisible="1"/>
+                    <field name="is_contact_request" invisible="1"/>
                     <div class="oe_title">
                         <h1>
                             <field name="friendly_name" attrs="{'readonly': ['!', '|', ('status', '=', 'unsubmitted'), ('status', '=', 'rejected')]}"/>

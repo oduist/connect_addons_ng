@@ -19,7 +19,7 @@
                         <field name="telnyx_manual" attrs="{'invisible': [('telnyx_manual', '=', False)]}"/>
                         <field name="telnyx_flow_version" attrs="{'invisible': [('telnyx_flow_version', '=', False)]}"/>
                         <field name="telnyx_consult_source" attrs="{'invisible': [('telnyx_consult_source', '=', False)]}"/>
-                        <field name="telnyx_consultation_id" attrs="{'invisible': ['|', ('telnyx_consultation_id', '=', False), ('telnyx_consultation_ids', '!=', False)]}"/>
+                        <field name="telnyx_consultation_id" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_consultation_id', '=', False), ('telnyx_consultation_ids', '!=', False)]}"/>
                         <field name="telnyx_queue_id" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
                         <field name="telnyx_queue_state" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
                         <field name="telnyx_queue_agent" attrs="{'invisible': [('telnyx_queue_id', '=', False)]}"/>
