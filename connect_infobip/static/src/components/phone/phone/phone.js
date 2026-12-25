@@ -9,9 +9,9 @@ import {Contacts} from "@connect_infobip/components/phone/contacts/contacts"
 import {dialTone, setFocus} from "@connect_infobip/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 // Thin adapter exposing a Twilio-Device-like session API on top of an
 // infobip-rtc Call (ApplicationCall / IncomingApplicationCall), so the

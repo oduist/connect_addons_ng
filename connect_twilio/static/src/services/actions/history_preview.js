@@ -67,4 +67,5 @@ class HistoryPreview extends Component {
     }
 }
 
-registry.category("fields").add("twilio_history_preview", { component: HistoryPreview, supportedTypes: ["text"] })
+HistoryPreview.supportedTypes = ["text"]
+registry.category("fields").add("twilio_history_preview", HistoryPreview)

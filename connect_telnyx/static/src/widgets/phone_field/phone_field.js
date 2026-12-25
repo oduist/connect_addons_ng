@@ -5,16 +5,17 @@ import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/
 import {_t} from "@web/core/l10n/translation"
 import {patch} from "@web/core/utils/patch"
 import {status} from "@odoo/owl"
-import {formPhoneField} from "@web/views/fields/phone/phone_field"
+import {registry} from "@web/core/registry"
+import "@web/views/fields/phone/phone_field"
 import {session} from "@web/session"
 import {useService} from "@web/core/utils/hooks"
 
 // Only web.FormPhoneField has these buttons. Other providers may patch the
 // base PhoneField later, but the form must still offer the selected device.
-patch(formPhoneField.component.prototype, {
+patch(registry.category("fields").get("form.phone").prototype, "connect_telnyx.phone", {
 
     setup() {
-        super.setup()
+        this._super(...arguments)
         this.action = useService("action")
         this.telnyxDialog = useService("dialog")
     },
@@ -70,7 +71,7 @@ patch(formPhoneField.component.prototype, {
         // user's click-to-call provider.
         const kwargs = resModel === "hr.employee" ? {telnyx_phone_field: name} : {}
         if (mobileDialer()) {
-            const methods = await this.env.model.orm.call("connect.user", "telnyx_call_methods", [true])
+            const methods = await this.env.services.orm.call("connect.user", "telnyx_call_methods", [true])
             if (!current()) return
             if (methods.length) {
                 const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods, this.env.model.orm)
@@ -79,7 +80,7 @@ patch(formPhoneField.component.prototype, {
             }
         }
         const rpc = kwargs.telnyx_method ? "telnyx_originate_selected" : "originate_call"
-        const action = await this.env.model.orm.call("connect.settings", rpc, args, kwargs)
+        const action = await this.env.services.orm.call("connect.settings", rpc, args, kwargs)
         if (action?.type) {
             return this.action.doAction(action)
         }

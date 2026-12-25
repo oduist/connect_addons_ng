@@ -1,11 +1,11 @@
 /** @odoo-module **/
 
 import {
-    Component, onPatched, onWillPatch, onWillUnmount, useExternalListener, useRef, useState,
+    App, Component, onPatched, onWillPatch, onWillUnmount, useExternalListener, useRef, useState,
 } from "@odoo/owl";
-import { loadJS } from "@web/core/assets";
+import { loadJS, templates } from "@web/core/assets";
 import { _t } from "@web/core/l10n/translation";
-import { registry } from "@web/core/registry";
+import publicWidget from "web.public.widget";
 import { GuestPhone } from "./guest_phone";
 
 function inkColor(hex) {
@@ -174,5 +174,20 @@ class CallPreview extends CallWidget {
     static preview = true;
 }
 
-registry.category("public_components").add("connect_telnyx_website.CallWidget", CallWidget);
-registry.category("public_components.edit").add("connect_telnyx_website.CallWidget", CallPreview);
+publicWidget.registry.ConnectTelnyxCall = publicWidget.Widget.extend({
+    selector: 'owl-component[name="connect_telnyx_website.CallWidget"]',
+    disabledInEditableMode: false,
+    async start() {
+        await this._super(...arguments);
+        if (this.isDestroyed()) return;
+        const props = JSON.parse(this.el.getAttribute("props") || "{}");
+        this.app = new App(this.editableMode ? CallPreview : CallWidget, {
+            templates, props, translateFn: _t,
+        });
+        await this.app.mount(this.el);
+    },
+    destroy() {
+        this.app?.destroy();
+        return this._super(...arguments);
+    },
+});

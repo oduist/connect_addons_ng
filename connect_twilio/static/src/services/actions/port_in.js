@@ -96,4 +96,5 @@ class PortIn extends Component {
     }
 }
 
-registry.category("fields").add("twilio_port_in", { component: PortIn, supportedTypes: ["boolean"] })
+PortIn.supportedTypes = ["boolean"]
+registry.category("fields").add("twilio_port_in", PortIn)

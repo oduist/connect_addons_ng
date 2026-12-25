@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.FlowMenu">
+    <t owl="1" t-name="connect_telnyx.FlowMenu">
         <t t-if="!n.ref">
             <label class="form-label mt-3" for="tnxPrompt">Spoken prompt</label>
             <textarea id="tnxPrompt" class="form-control" rows="3" maxlength="1200" t-att-value="n.prompt || ''"

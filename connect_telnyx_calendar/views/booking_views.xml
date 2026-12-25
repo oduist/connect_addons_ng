@@ -157,7 +157,7 @@
         <field name="model">connect.telnyx.booking</field>
         <field name="arch" type="xml">
             <calendar date_start="start_at" date_stop="stop_at" mode="week" color="user_id"
-                      create="0" edit="0" delete="0" event_open_popup="true" string="Appointments">
+                      create="0" delete="0" event_open_popup="true" string="Appointments">
                 <field name="name"/>
                 <field name="user_id"/>
                 <field name="state"/>

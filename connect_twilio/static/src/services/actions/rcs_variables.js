@@ -47,4 +47,5 @@ class RcsVariables extends Component {
     }
 }
 
-registry.category("fields").add("twilio_rcs_variables", { component: RcsVariables, supportedTypes: ["text"] })
+RcsVariables.supportedTypes = ["text"]
+registry.category("fields").add("twilio_rcs_variables", RcsVariables)

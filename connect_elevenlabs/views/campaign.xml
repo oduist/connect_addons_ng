@@ -23,7 +23,7 @@
         <field name="arch" type="xml">
             <tree decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'">
                 <header>
-                    <button type="object" name="action_import_batches" string="Import existing batches" display="always"/>
+                    <button type="object" name="action_import_batches" string="Import existing batches"/>
                 </header>
                 <field name="name"/>
                 <field name="agent"/>

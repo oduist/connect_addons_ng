@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_twilio.LiveVoice">
+    <t owl="1" t-name="connect_twilio.LiveVoice">
         <t t-set="info" t-value="state.info"/>
         <div t-if="info.label or state.busy or state.unavailable" class="border rounded p-3 mb-3 o_twilio_live">
             <div class="d-flex flex-wrap gap-2 align-items-center">

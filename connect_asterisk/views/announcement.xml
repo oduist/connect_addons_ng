@@ -112,7 +112,7 @@
                     </group>
                     <group string="Delivery log" attrs="{'invisible': [('state', '=', 'draft')]}">
                         <field name="attempt_ids" nolabel="1" colspan="2" readonly="1">
-                            <tree create="false" edit="false" delete="false" open_form_view="false">
+                            <tree create="false" edit="false" delete="false">
                                 <field name="contact_id"/><field name="target" optional="show"/>
                                 <field name="state" widget="badge" width="146px" decoration-danger="state in ('failed','refused','unknown')"
                                        decoration-success="state == 'confirmed'" decoration-info="state in ('calling','answered')"/>

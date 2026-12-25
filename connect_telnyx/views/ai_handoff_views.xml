@@ -85,7 +85,7 @@
                             Prompts branch on a condition. A scripted message always has one unconditional next step.
                             Specialist steps end a branch.</p>
                         <field name="dialogue_step_ids" nolabel="1">
-                            <tree editable="bottom" open_form_view="1">
+                            <tree editable="bottom">
                                 <field name="sequence" widget="handle"/>
                                 <field name="key"/>
                                 <field name="parent_key"/>

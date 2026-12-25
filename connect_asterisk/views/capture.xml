@@ -5,7 +5,7 @@
         <field name="arch" type="xml">
             <tree create="false" delete="false" edit="false">
                 <header>
-                    <button name="action_request" type="object" display="always" string="Capture SIP for 30 seconds"
+                    <button name="action_request" type="object" string="Capture SIP for 30 seconds"
                             class="btn-primary" groups="connect.group_admin"
                             confirm="Collect signaling metadata on the managed PBX for 30 seconds? All SIP dialogs are included. Network addresses and the sanitized PCAP expire in 24 hours."/>
                 </header>

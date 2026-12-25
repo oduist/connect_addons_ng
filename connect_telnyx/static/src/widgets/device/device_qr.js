@@ -65,4 +65,5 @@ class DeviceQR extends Component {
         }, () => [this.props.record.resId, this.props.record.data.state, this.props.record.data.expires_at?.ts])
     }
 }
-registry.category("fields").add("telnyx_device_qr", {component: DeviceQR, supportedTypes: ["char"]})
+DeviceQR.supportedTypes = ["char"]
+registry.category("fields").add("telnyx_device_qr", DeviceQR)

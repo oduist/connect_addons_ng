@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.DispatchBoard">
+    <t owl="1" t-name="connect_telnyx.DispatchBoard">
         <div class="o_action o_tnx_dispatch overflow-auto">
             <section class="container py-4">
                 <header class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-3">
