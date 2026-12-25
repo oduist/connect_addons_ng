@@ -95,7 +95,7 @@ class Settings(models.Model):
         to_number = re.sub(r'[\s()\-]', '', to_number)
         # Both values are interpolated into the FreeSWITCH originate
         # dialstring, so they must not carry originate metacharacters
-        # ({}[]<>,&'|" etc. — ADR-026).
+        # ({}[]<>,&'|" etc. — ADR-140).
         if not re.fullmatch(r'\+?[0-9*#]{1,20}', to_number):
             return {'error': 'invalid to_number'}, 400
         if not valid_media_url(websocket_url):
@@ -127,7 +127,7 @@ class Settings(models.Model):
             'origination_uuid={}'.format(call_uuid),
             'ignore_early_media=true',
             'originate_timeout=25',
-            # Never disclose a name on the PSTN leg (ADR-026).
+            # Never disclose a name on the PSTN leg (ADR-139).
             "origination_caller_id_name=''",
             'odoo_call_direction=outgoing',
             "absolute_codec_string='PCMU,PCMA'",

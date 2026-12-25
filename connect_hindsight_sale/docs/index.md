@@ -1,7 +1,7 @@
 # Oduist Connect Hindsight — Sale & Payment Behavior — Administrator Guide
 
 `connect_hindsight_sale` is a **domain module** on top of `connect_hindsight`
-(ADR-043). It feeds sales and finance activity into the same external-memory
+(ADR-156). It feeds sales and finance activity into the same external-memory
 pipeline: it captures sale-order lifecycle, posted invoices and refunds, customer
 and vendor payments, and an hourly per-customer payment-behavior digest.
 

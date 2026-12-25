@@ -21,7 +21,7 @@ Asterisk-specific functionality, ported from the legacy `asterisk_plus`
 product. The shared ledger models (`connect.channel`, `connect.user`,
 `connect.recording`, `connect.settings`) are extended via `_inherit`;
 since ADR-031 the module also **owns its PBX configuration models** as
-independent `connect.asterisk.*` models. See ADR-026 for the external
+independent `connect.asterisk.*` models. See [ADR-026](decisions/026-asterisk-sidecar-agent.md) for the external
 AMI sidecar and ADR-104 for managed mode.
 
 ## Managed Oduist PBX (ADR-104)
@@ -556,7 +556,7 @@ Connect > Asterisk (seq 50)
 | Inbound call routing | ✘ stays in the customer's dialplan; `connect.asterisk.number` DID-assist lookup provided instead |
 
 Deferred: voicemail (MiniVM), spy/whisper/barge, retention crons,
-multi-server, job-poll command channel for NATed agents (ADR-026 §6).
+multi-server, job-poll command channel for NATed agents ([ADR-026](decisions/026-asterisk-sidecar-agent.md) §6).
 
 ## Sidecar agent (`deploy/agent/`)
 

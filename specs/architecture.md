@@ -5,8 +5,9 @@
 1. **Core `connect` is technology-agnostic.** It holds the call/message ledger
    (call, channel, recording, message), the people directory (`connect.user`),
    transcription and common settings, provides UI, handles chatter integration,
-   and defines provider-neutral hooks. It never imports `twilio`, never references
-   Twilio-specific concepts (SIDs, TwiML, etc.), and never imports FreeSWITCH-specific code.
+   and defines provider-neutral hooks. Treat SID fields as opaque
+   provider identifiers. Keep provider SDKs, protocols and PBX configuration
+   outside core.
 
 2. **PBX configuration models are fully owned per provider (ADR-031).** Extensions,
    call flows, numbers, endpoints and outgoing caller IDs are **independent models in
@@ -15,8 +16,9 @@
    own numbering plan; there is no call path between providers. The shared code these
    models carry (exten dst-Reference mechanics, callflow language list, E.164
    caller-ID constraint) is **duplicated on purpose — no mixins** (owner decision):
-   fixes to those areas must be applied in `connect_twilio`,
-   `connect_freeswitch` AND `connect_telnyx`.
+   search for every implementation of the affected
+   algorithm and apply shared fixes to all relevant copies. The sets of
+   providers implementing these three algorithms differ.
 
    Each provider's computed extension destination (`dst` and `dst_name`) depends
    on both `model` and `res_id`. Writing either column must refresh the destination
@@ -30,7 +32,7 @@
    methods, and webhook handlers to the shared core models (`connect.call`,
    `connect.channel`, `connect.user`, `connect.settings`). They never redefine
    core models. A provider module may own **no** PBX configuration models at
-   all: `connect_3cx` (ADR-034) is settings + user + channel `_inherit` plus
+   all: `connect_3cx` ([ADR-034](decisions/034-connect-3cx-crm-template-integration.md)) is settings + user + channel `_inherit` plus
    webhook controllers only — 3CX owns its numbering, routing and devices.
 
 4. **OpenAI transcription is in core (not Twilio-specific).** Recording transcription via
@@ -42,7 +44,7 @@
 
 5. **SMS composers live in the messaging provider modules.** Both `connect_twilio`
    and `connect_bird` inherit `sms.composer`; sending goes through the core
-   `connect.message.send()` **dispatcher** (ADR-035): core resolves the messaging
+   `connect.message.send()` **dispatcher** ([messaging operations](decisions/031-provider-model-separation.md#shared-messaging-operations)). Core resolves the messaging
    provider per user via `connect.user.message_provider`
    (`connect.settings._get_message_provider()`, single-installed-provider
    fallback), each provider's `send()` override handles its own key and falls
@@ -138,7 +140,7 @@ chosen on the user (implicit when exactly one provider is installed).
 | OpenAI transcription | transcribe_recording(), make_summary(), get_openai_client() |
 | Provider-neutral hooks | connect.user._pbx_number_fields()/get_pbx_number(), originate_provider Selection, connect.settings.originate_call() dispatcher |
 | Recording proxy | _serve_media() controller (abstract auth) |
-| Security groups | group_user, group_admin, group_webhook |
+| Security groups | group_user, group_reporting, group_admin, group_webhook |
 | Webhook user | connect.user_connect_webhook |
 | UI views | Ledger views, Users, the **Connect** app menu |
 | Settings | Registration, usage tracking, OpenAI config; parametrized open_settings_form() |
@@ -147,7 +149,7 @@ chosen on the user (implicit when exactly one provider is installed).
 
 | Category | Examples |
 |----------|---------|
-| PBX configuration models | connect.twilio.{exten,callflow,number,outgoing_callerid,user_callflow,message_configuration}, connect.freeswitch.{exten,callflow,number,endpoint,outgoing_callerid}, connect.asterisk.{endpoint,number}, connect.telnyx.{exten,callflow,number,outgoing_callerid,user_callflow,message_configuration}, connect.bird.{number,message_template,message_configuration,webhook} — independent per-provider models, code duplicated on purpose (no mixins, ADR-031). `connect_3cx` owns none (ADR-034) |
+| PBX configuration models | connect.twilio.{exten,callflow,number,outgoing_callerid,user_callflow,message_configuration}, connect.freeswitch.{exten,callflow,number,endpoint,outgoing_callerid}, connect.asterisk.{endpoint,number}, connect.telnyx.{exten,callflow,number,outgoing_callerid,user_callflow,message_configuration}, connect.bird.{number,message_template,message_configuration,webhook} — independent per-provider models, code duplicated on purpose (no mixins, ADR-031). `connect_3cx` owns none ([ADR-034](decisions/034-connect-3cx-crm-template-integration.md)) |
 | API client | get_client() for Twilio REST / freeswitch_api() for FreeSWITCH XML-RPC / asterisk_ami_action() via the sidecar agent / bird_request() raw HTTP helper / threecx_agent_request() via the 3CX sidecar agent |
 | Webhook handlers | on_call_status(), receive(), on_recording_status(), on_ami_* adapters, receive_bird()/on_bird_call_event(), /3cx/webhook/* CRM-template handlers (lookup, report_call, create_contact) + on_threecx_participant_event agent events |
 | Protocol rendering | TwiML generation, FreeSWITCH XML dialplan, Asterisk pjsip/manager.conf snippets, TeXML generation (connect_telnyx own builder) |
@@ -155,8 +157,8 @@ chosen on the user (implicit when exactly one provider is installed).
 | Credential management | SIP accounts, API keys, JWT tokens |
 | Provider-specific models | connect.twilio.twiml, connect.twilio.domain, connect.whatsapp_sender, connect.firewall.{whitelist,blacklist,event,agent}, connect.asterisk.template, connect.telnyx.texml, connect.telnyx.domain |
 | SMS composition | The provider modules extend sms.composer. Telnyx and Twilio resolve sender choices, submit and retry by message_provider, validate receipt restrictions across both adapters and chain their direction fallback addresses (ADR-031). |
-| Frontend SDK | Twilio Voice SDK phone widget, Verto WebRTC client, JsSIP web phone, Telnyx WebRTC phone widget. `connect_3cx` ships no phone: 3CX exposes no third-party WebRTC/WSS access — click-to-call opens the 3CX Web Client dial URL or originates via the sidecar agent (ADR-034/035) |
-| Auxiliary services | `connect_freeswitch` ships a paired SIP-firewall service (own Docker image, talks ESL + iptables on the host kernel, see ADR-014). The service authenticates to Odoo via dedicated `/freeswitch/firewall/api/*` HTTP controllers carrying the shared `firewall_service_token` as `Authorization: Bearer …` — no dedicated Odoo user (ADR-015). `connect_asterisk` ships a thin sidecar agent (`oduist/asterisk-agent`) holding the persistent AMI connection to the customer's existing Asterisk; events flow to `/asterisk/webhook/*` and actions flow back over the agent HTTP API, both directions carrying the shared `asterisk_agent_token` as Bearer (ADR-026). |
+| Frontend SDK | Twilio Voice SDK phone widget, Verto WebRTC client, JsSIP web phone, Telnyx WebRTC phone widget. `connect_3cx` ships no phone: 3CX exposes no third-party WebRTC/WSS access — click-to-call opens the 3CX Web Client dial URL or originates via the sidecar agent ([ADR-034](decisions/034-connect-3cx-crm-template-integration.md) and [ADR-035](decisions/035-connect-3cx-callcontrol-agent.md)) |
+| Auxiliary services | `connect_freeswitch` ships a paired SIP-firewall service (own Docker image, talks ESL + iptables on the host kernel, see ADR-014). The service authenticates to Odoo via dedicated `/freeswitch/firewall/api/*` HTTP controllers carrying the shared `firewall_service_token` as `Authorization: Bearer …` — no dedicated Odoo user (ADR-015). `connect_asterisk` ships a thin sidecar agent (`oduist/asterisk-agent`) holding the persistent AMI connection to the customer's existing Asterisk; events flow to `/asterisk/webhook/*` and actions flow back over the agent HTTP API, both directions carrying the shared `asterisk_agent_token` as Bearer ([ADR-026](decisions/026-asterisk-sidecar-agent.md)). |
 | Message sending | send() implementation via provider API |
 | Provider-specific fields | SIDs, webhook URLs, provider-specific status codes |
 
@@ -208,7 +210,7 @@ connect.settings (singleton — one model, per-provider settings form views)
     |
     +-- connect.favorite
     |
-    +-- connect.schedule (working hours on resource.calendar, ADR-037)
+    +-- connect.schedule (working hours on resource.calendar, ADR-153)
             |
             +-- connect.schedule.special_day (M2M)
             |
@@ -257,7 +259,7 @@ connect.user gains: freeswitch_exten, freeswitch_exten_number,
 freeswitch_outgoing_callerid, freeswitch_endpoint_ids, webrtc fields;
 originate_provider += 'freeswitch'
 
-connect.freeswitch.number gains (ADR-037): schedule_enabled, schedule_id
+connect.freeswitch.number gains (ADR-153): schedule_enabled, schedule_id
 (→ connect.schedule), closed_* after-hours destination fields,
 schedule_prompt_language. connect_freeswitch_website (separate module,
 depends website) adds the public snippets/endpoints on top.

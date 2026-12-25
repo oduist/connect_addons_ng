@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Phase 1 (ADR-034) integrates 3CX through the server-side CRM template:
+Phase 1 ([ADR-034](034-connect-3cx-crm-template-integration.md)) integrates 3CX through the server-side CRM template:
 calls reach the ledger only after hangup, click-to-call is a browser
 URL, recording audio never leaves the PBX. The 3CX **AI edition (8SC+)**
 additionally licenses two web APIs on V20:
@@ -23,7 +23,7 @@ Both authenticate with OAuth2 client_credentials against
 application** — a client's token is invalidated by the next issue).
 Odoo workers cannot hold a persistent WebSocket, and the polling the
 XAPI would otherwise require does not belong in request workers — the
-same constraint that produced the Asterisk sidecar (ADR-026).
+same constraint that produced the Asterisk sidecar ([ADR-026](026-asterisk-sidecar-agent.md)).
 
 This phase is developed **without a live 3CX installation**: the
 Call Control event payloads are under-documented (community-confirmed:
@@ -36,7 +36,7 @@ follow-up.
 ### 1. Sidecar `oduist/3cx-agent`, asterisk-agent architecture
 
 A new Docker service under `connect_3cx/deploy/agent/`
-(`connect_3cx_agent` package) reusing the ADR-026 skeleton: asyncio
+(`connect_3cx_agent` package) reusing the [ADR-026](026-asterisk-sidecar-agent.md) skeleton: asyncio
 tasks + FastAPI, batched event outbox to Odoo, config pull with a JSON
 runtime cache, debounced reconciler, heartbeat loop. What replaces the
 AMI machinery:
@@ -71,7 +71,7 @@ else is managed from the Odoo settings form.
 ### 3. Normalized participant events; heuristic mapping in one place
 
 The agent POSTs batches to `/3cx/webhook/events` (webhook-user
-dispatch, ADR-026 pattern):
+dispatch, [ADR-026](026-asterisk-sidecar-agent.md) pattern):
 
 ```json
 {"event": "upsert|remove", "entity": "/callcontrol/101/participants/5",
@@ -107,7 +107,7 @@ With the agent enabled, `originate_call()` POSTs
 `POST /callcontrol/{dn}/makecall` and returns the 3CX response. When
 the response carries `CallId`/`LegId`, Odoo pre-creates the leg
 (`technical_direction='outbound-api'`, SID `3cxcc-<callid>-<legid>`) so
-WS events update instead of duplicate — the ADR-026 originate pattern.
+WS events update instead of duplicate — the [ADR-026](026-asterisk-sidecar-agent.md) originate pattern.
 When the agent is disabled **or unreachable**, the override falls back
 to the phase-1 Web Client dial URL, so click-to-call never hard-fails.
 
@@ -164,6 +164,6 @@ that 3CX sends.
 - The agent is stateless apart from the participant registry and a
   small JSON state file (runtime config + last recording id); safe to
   restart at any time; reconcile heals both directions.
-- Odoo→agent reachability has the same asymmetry as ADR-026 §6 (cloud
+- Odoo→agent reachability has the same asymmetry as [ADR-026](026-asterisk-sidecar-agent.md) §6 (cloud
   Odoo + NATed PBX): originate falls back to the dial URL, events are
   outbound-only and unaffected.
