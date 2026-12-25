@@ -1,6 +1,8 @@
 """One numeric quality summary per verified employee WebRTC leg (ADR-090)."""
 import math
 
+from odoo import _
+from odoo.addons.connect.compat import has_access
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -89,11 +91,11 @@ class NetworkCall(models.Model):
             for leg in call.channels:
                 data = leg.sudo().telnyx_network_data
                 if (not data or data['company'] not in companies
-                        or (not admin and data['reporter'] != self.env.uid) or not leg.has_access('read')):
+                        or (not admin and data['reporter'] != self.env.uid) or not has_access(leg, 'read')):
                     continue
                 person = self.env['res.users'].browse(data['reporter']).exists()
-                label = person.display_name if person and person.has_access('read') else self.env._('Web phone')
-                rows.append(self.env._(
+                label = person.display_name if person and has_access(person, 'read') else _('Web phone')
+                rows.append(_(
                     '%(label)s · Estimated MOS %(mos)s · Packet loss %(loss)s%% · Jitter %(jitter)s · '
                     'Round trip %(rtt)s · Samples %(count)s',
                     label=label, mos=data['mos'] if data['mos'] is not None else '—', loss=data['loss'],

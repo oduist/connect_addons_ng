@@ -1,5 +1,6 @@
 from datetime import datetime, time, timedelta
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
@@ -82,7 +83,7 @@ class TestTelnyxCRMIntake(TransactionCase):
         lead = self.lead.with_user(self.owner).with_context(allowed_company_ids=[self.env.company.id])
         self.assertEqual(lead.telnyx_product, 'Visible')
         rec.partner = partner
-        self.assertFalse(rec.with_env(lead.env).has_access('read'))
+        self.assertFalse(has_access(rec.with_env(lead.env), 'read'))
         self.assertFalse(lead.telnyx_product)
         self.assertFalse(lead.telnyx_intake_recording)
 
@@ -139,7 +140,7 @@ class TestTelnyxCRMIntake(TransactionCase):
         self.env['connect.telnyx.callback']._from_assistant(self.assistant, call, 'Call Alex', 'Today', False)
         self.assertTrue(self.lead.with_user(self.owner).action_telnyx_intake_callback())
         lead = self.lead.with_user(seller)
-        self.assertTrue(lead.has_access('read'))
+        self.assertTrue(has_access(lead, 'read'))
         self.assertNotIn('telnyx_intake_recording', lead.fields_get(['telnyx_intake_recording']))
         for action in (lead.action_telnyx_intake_callback, lead.action_telnyx_intake_booking):
             with self.assertRaises(AccessError):

@@ -4,7 +4,7 @@
         <field name="name">connect.asterisk.provisioning.list</field>
         <field name="model">connect.asterisk.provisioning</field>
         <field name="arch" type="xml">
-            <list delete="false" decoration-muted="state in ('expired','revoked')">
+            <tree delete="false" decoration-muted="state in ('expired','revoked')">
                 <field name="name"/>
                 <field name="phone_model"/>
                 <field name="detected_mac"/>
@@ -14,7 +14,7 @@
                 <field name="expires_at"/>
                 <field name="approved_by"/>
                 <field name="delivered_at"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_provisioning_form" model="ir.ui.view">
@@ -68,7 +68,7 @@
     <record id="action_pbx_provisioning" model="ir.actions.act_window">
         <field name="name">Desk Phone Provisioning</field>
         <field name="res_model">connect.asterisk.provisioning</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Connect a Yealink desk phone</p>
             <p>Discover the device, confirm its MAC address and approve a single download of its SIP account.</p>

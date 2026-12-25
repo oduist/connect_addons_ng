@@ -5,13 +5,13 @@
         <field name="name">connect.bird.message_template.tree</field>
         <field name="model">connect.bird.message_template</field>
         <field name="arch" type="xml">
-            <list create="false">
+            <tree create="false">
                 <field name="name"/>
                 <field name="product"/>
                 <field name="category"/>
                 <field name="locale"/>
                 <field name="status"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -48,7 +48,7 @@
     <record id="action_bird_message_templates" model="ir.actions.act_window">
         <field name="name">Message Templates</field>
         <field name="res_model">connect.bird.message_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_bird_message_templates"

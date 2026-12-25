@@ -47,7 +47,7 @@
                     <button name="action_twilio_recover_audio" type="object" string="Check recordings"
                             groups="connect.group_admin" invisible="not twilio_root_sid or twilio_remote_deleted"/>
                     <field name="recording_ids" nolabel="1" colspan="2" readonly="1" invisible="not recording_ids">
-                        <list create="0" edit="0" delete="0">
+                        <tree create="0" edit="0" delete="0">
                             <field name="start_time" optional="hide"/>
                             <field name="source"/>
                             <field name="status" optional="hide"/>
@@ -58,7 +58,7 @@
                             <field name="twilio_audio_channels" string="Channels"/>
                             <field name="duration_human" string="Duration"/>
                             <field name="twilio_audio_cost" groups="connect.group_admin"/>
-                        </list>
+                        </tree>
                     </field>
                 </group>
             </page>

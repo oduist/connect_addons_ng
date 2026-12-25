@@ -4,6 +4,7 @@ from datetime import timedelta
 from urllib.parse import urljoin
 
 
+from odoo.addons.connect.compat import check_access
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
@@ -181,7 +182,7 @@ class ConnectWhatsappSender(models.Model):
                       content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False,
                       location=None):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if location is not None and (content_sid or content_variables or composer_id or send_at or shorten):
             raise ValidationError('Send a location separately from files, templates, scheduling and link tracking.')
         recipient = address(recipient)

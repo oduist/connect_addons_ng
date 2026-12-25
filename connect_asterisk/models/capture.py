@@ -5,6 +5,7 @@ import re
 import secrets
 import struct
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.compat import binary_value
@@ -124,7 +125,7 @@ class Capture(models.Model):
     def action_discard(self):
         require_admin(self.env)
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if self.state in ('pending', 'active', 'done'):
             self.sudo()._clear('discarded')
         return True

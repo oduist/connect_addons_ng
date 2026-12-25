@@ -6,6 +6,7 @@ from unittest.mock import patch
 from lxml import etree
 from psycopg2.errors import DeadlockDetected, SerializationFailure
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
@@ -205,7 +206,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(owner.telnyx_quality_booking, 'booked')
         self.assertFalse(owner.telnyx_quality_callback)
         self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
-        self.assertTrue(peer.has_access('read'))
+        self.assertTrue(has_access(peer, 'read'))
         self.assertFalse(peer.telnyx_quality_booking)
         with self.assertRaises(AccessError):
             peer.action_telnyx_quality_booking()

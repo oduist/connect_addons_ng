@@ -3,6 +3,7 @@
     <data noupdate="1">
         <record id="pbx_storage" model="connect.asterisk.storage"/>
         <record id="cron_pbx_archive" model="ir.cron">
+            <field name="numbercall">-1</field>
             <field name="name">Oduist PBX recording storage</field>
             <field name="model_id" ref="model_connect_asterisk_archive"/>
             <field name="state">code</field>
@@ -15,7 +16,7 @@
         <field name="name">connect.asterisk.archive.list</field>
         <field name="model">connect.asterisk.archive</field>
         <field name="arch" type="xml">
-            <list create="false" delete="false" edit="false">
+            <tree create="false" delete="false" edit="false">
                 <field name="call_id"/>
                 <field name="recording_id" optional="hide"/>
                 <field name="state" widget="badge" decoration-success="state == 'ready' and not error"
@@ -27,7 +28,7 @@
                 <field name="restored_at" optional="hide"/>
                 <field name="retry_at" optional="hide"/>
                 <field name="error"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="pbx_archive_form" model="ir.ui.view">
@@ -63,7 +64,7 @@
     <record id="action_pbx_archive" model="ir.actions.act_window">
         <field name="name">Recording Archive</field>
         <field name="res_model">connect.asterisk.archive</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html"><p>No recordings queued. Enable archiving under Recording Storage to include new calls.</p></field>
     </record>
     <record id="pbx_storage_form" model="ir.ui.view">

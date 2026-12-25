@@ -9,6 +9,7 @@ import tempfile
 from urllib.parse import urlsplit
 import uuid
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.compat import binary_content, binary_value
@@ -308,11 +309,11 @@ class Archive(models.Model):
     def action_restore(self):
         require_admin(self.env)
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         rec = self.recording_id
         if not rec or rec.source != 'asterisk' or rec.with_context(bin_size=True).recording_attachment:
             raise ValidationError('Choose an archived recording without a local copy.')
-        rec.check_access('write')
+        check_access(rec, 'write')
         self.env.cr.execute("SELECT id FROM connect_asterisk_archive WHERE id = %s FOR UPDATE", (self.id,))
         with tempfile.TemporaryFile() as output:
             self.sudo()._download(output)

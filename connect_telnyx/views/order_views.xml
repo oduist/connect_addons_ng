@@ -100,7 +100,7 @@
         <field name="name">connect.telnyx.number.order.list</field>
         <field name="model">connect.telnyx.number.order</field>
         <field name="arch" type="xml">
-            <list create="0" delete="0" default_order="id desc">
+            <tree create="0" delete="0" default_order="id desc">
                 <field name="create_date"/>
                 <field name="reference"/>
                 <field name="mode"/>
@@ -113,7 +113,7 @@
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'succeeded'"
                        decoration-warning="state in ('review','changed','partial','requirements')" decoration-danger="state == 'failed'"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -245,7 +245,7 @@
                     <notebook>
                         <page name="numbers" string="Numbers" invisible="mode == 'special' and not line_ids">
                             <field name="line_ids">
-                                <list create="0" delete="0" edit="0">
+                                <tree create="0" delete="0" edit="0">
                                     <field name="phone"/>
                                     <field name="reservation_status" column_invisible="not parent.reservation_ref"/>
                                     <field name="reserved_until" column_invisible="not parent.reservation_ref"/>
@@ -259,7 +259,7 @@
                                     <field name="number_id"/>
                                     <button name="action_setup" type="object" string="Set up"
                                             invisible="carrier_status != 'success' or parent.mode == 'release'"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page name="requirements" string="Documents" invisible="mode == 'release'">
@@ -287,7 +287,7 @@
                                 <field name="group_review" invisible="not group_ref"/>
                             </group>
                             <field name="requirement_ids">
-                                <list create="0" edit="0" delete="0" decoration-muted="obsolete" decoration-danger="review in ('declined','expired')">
+                                <tree create="0" edit="0" delete="0" decoration-muted="obsolete" decoration-danger="review in ('declined','expired')">
                                     <field name="name"/>
                                     <field name="kind"/>
                                     <field name="dirty"/>
@@ -295,7 +295,7 @@
                                     <field name="expires_at" optional="show"/>
                                     <field name="obsolete" column_invisible="1"/>
                                     <button name="action_open" type="object" string="Open" invisible="obsolete"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page name="history" string="History">
@@ -323,13 +323,13 @@
                                 </group>
                             </group>
                             <field name="event_ids">
-                                <list create="0" delete="0" edit="0">
+                                <tree create="0" delete="0" edit="0">
                                     <field name="create_date" string="Time"/>
                                     <field name="kind" string="Event"/>
                                     <field name="user_id"/>
                                     <field name="note" column_invisible="parent.mode != 'special'"/>
                                     <field name="provider_event" optional="hide"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>
@@ -345,7 +345,7 @@
     <record id="action_number_orders" model="ir.actions.act_window">
         <field name="name">Number Orders</field>
         <field name="res_model">connect.telnyx.number.order</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_number_catalog" name="Number Catalog" parent="menu_telnyx_config"
               groups="connect.group_admin" sequence="22" action="action_number_catalog"/>

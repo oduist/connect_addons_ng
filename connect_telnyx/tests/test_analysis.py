@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
@@ -93,7 +94,7 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
         self.assertIn('Shared', self.call.summary)
         self.assertEqual(self.call.transcript, 'Public transcript')
         self.assertIn('Private', private.with_user(self.actor).summary)
-        self.assertFalse(private.with_user(self.other).has_access('read'))
+        self.assertFalse(has_access(private.with_user(self.other), 'read'))
         with self.assertRaises(AccessError):
             private.with_user(self.actor).read(['transcription_token'])
 

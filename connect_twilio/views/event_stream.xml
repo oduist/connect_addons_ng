@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.stream.event.list</field>
         <field name="model">connect.twilio.stream.event</field>
         <field name="arch" type="xml">
-            <list string="Stream events" create="0" duplicate="0"
+            <tree string="Stream events" create="0" duplicate="0"
                   decoration-warning="outcome in ('different','ambiguous')" decoration-muted="outcome == 'older'">
                 <field name="occurred"/>
                 <field name="event_type"/>
@@ -17,7 +17,7 @@
                 <field name="reviewed" optional="show"/>
                 <field name="received" optional="hide"/>
                 <field name="stream_id" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="stream_event_search" model="ir.ui.view">
@@ -82,14 +82,14 @@
         <field name="name">connect.twilio.event.stream.list</field>
         <field name="model">connect.twilio.event.stream</field>
         <field name="arch" type="xml">
-            <list string="Event Streams" duplicate="0">
+            <tree string="Event Streams" duplicate="0">
                 <field name="name"/>
                 <field name="enabled"/>
                 <field name="sink_state"/>
                 <field name="validated_at"/>
                 <field name="subscription_sid"/>
                 <field name="result"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="event_stream_form" model="ir.ui.view">
@@ -153,12 +153,12 @@
     <record id="event_stream_action" model="ir.actions.act_window">
         <field name="name">Event Streams</field>
         <field name="res_model">connect.twilio.event.stream</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <record id="stream_event_action" model="ir.actions.act_window">
         <field name="name">Stream events</field>
         <field name="res_model">connect.twilio.stream.event</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_event_stream" name="Event Streams" parent="menu_connect_twilio"
               action="event_stream_action" sequence="65" groups="connect.group_admin"/>

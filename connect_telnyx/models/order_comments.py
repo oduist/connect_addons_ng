@@ -4,6 +4,8 @@ import re
 import secrets
 import time
 
+from odoo import _
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import UserError
 
@@ -40,7 +42,7 @@ class OrderCorrespondence(models.Model):
     def _check_correspondence(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('read')
+        check_access(self, 'read')
         if (self.mode != 'special' or not self.customer_account or not REF.fullmatch(self.carrier_id or '')
                 or self.state not in OPEN + ('succeeded', 'failed')):
             raise UserError('Select a special request that has been submitted to Telnyx.')
@@ -48,7 +50,7 @@ class OrderCorrespondence(models.Model):
     def action_carrier_comments(self):
         self._check_correspondence()
         return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.order_comments',
-                'params': {'orderId': self.id}, 'target': 'new', 'name': self.env._('Telnyx correspondence')}
+                'params': {'orderId': self.id}, 'target': 'new', 'name': _('Telnyx correspondence')}
 
     def _read_carrier_comments(self, settings):
         try:

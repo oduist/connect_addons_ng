@@ -6,6 +6,8 @@ from urllib.parse import urljoin
 from markupsafe import Markup
 from psycopg2.errors import UniqueViolation
 
+from odoo import _
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 if release.version_info[0] >= 19:
@@ -98,12 +100,12 @@ class Mailbox(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return self.env['connect.telnyx.exten'].create_extension(self, self._name)
 
     def open_messages(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         action = self.env['ir.actions.actions']._for_xml_id('connect_telnyx.action_voicemails')
         action['domain'] = [('mailbox_id', '=', self.id)]
         action['display_name'] = self.name
@@ -113,7 +115,7 @@ class Mailbox(models.Model):
     def render(self, request=None, params=None):
         """Freeze the destination before asking the provider to start recording."""
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         response = VoiceResponse()
         self._record(response, request or {})
         return response
@@ -217,17 +219,17 @@ class Voicemail(models.Model):
             action = self.env.ref('connect_telnyx.action_voicemails')
             url = urljoin(base, f'/odoo/action-{action.id}/{self.id}')
             body = Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (
-                self.env._('A new voicemail is available in %s.', box.name),
-                url, self.env._('Open in Odoo'))
+                _('A new voicemail is available in %s.', box.name),
+                url, _('Open in Odoo'))
             self.env['mail.mail'].sudo().create({
-                'subject': self.env._('New voicemail'), 'body_html': body,
+                'subject': _('New voicemail'), 'body_html': body,
                 'recipient_ids': [(4, user.partner_id.id)], 'auto_delete': True,
             })
 
     def action_move(self, folder):
         if folder not in dict(FOLDERS):
             raise ValidationError('Select an existing folder.')
-        self.check_access('read')
+        check_access(self, 'read')
         if not (self.env.user.has_group('connect.group_user') or self.env.user.has_group(ADMIN)):
             raise AccessError('Only mailbox readers can change folders.')
         self.sudo().write({'folder': folder})
@@ -244,7 +246,7 @@ class Voicemail(models.Model):
 
     def _audio_url(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         try:
             return self.env['connect.settings'].sudo()._telnyx_get_recording_download_url(
                 self.sudo().recording_id)

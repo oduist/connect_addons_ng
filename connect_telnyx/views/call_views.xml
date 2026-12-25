@@ -66,7 +66,7 @@
                             </div>
                         </group>
                         <field name="telnyx_charge_lines" nolabel="1" colspan="2" readonly="1">
-                            <list create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
+                            <tree create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
                                 <field name="call"/>
                                 <field name="status"/>
                                 <field name="telnyx_progress" optional="hide"/>
@@ -78,19 +78,19 @@
                                 <field name="telnyx_fee_conference" width="102px" class="text-wrap"/>
                                 <field name="telnyx_fee_complete" string="Complete" width="79px"/>
                                 <field name="telnyx_fee_checked" optional="hide"/>
-                            </list>
+                            </tree>
                         </field>
                         <field name="telnyx_conference_breakdown" nolabel="1" colspan="2"
                                invisible="not telnyx_conference_breakdown"/>
                     </group>
                     <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
                         <field name="telnyx_consultation_ids" nolabel="1" colspan="2">
-                            <list create="0" delete="0" edit="0" default_order="id asc">
+                            <tree create="0" delete="0" edit="0" default_order="id asc">
                                 <field name="create_date"/>
                                 <field name="called"/>
                                 <field name="telnyx_result"/>
                                 <field name="duration"/>
-                            </list>
+                            </tree>
                         </field>
                     </group>
                     <group string="Service images" invisible="not telnyx_photo_status">
@@ -151,7 +151,7 @@
     <record id="action_telnyx_report" model="ir.actions.act_window">
         <field name="name">Telnyx Call Analysis</field>
         <field name="res_model">connect.call</field>
-        <field name="view_mode">pivot,graph,calendar,list,form</field>
+        <field name="view_mode">pivot,graph,calendar,tree,form</field>
         <field name="search_view_id" ref="connect.view_call_report_search"/>
         <field name="domain">[('telnyx_result','!=',False), '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
         <field name="context">{'pivot_row_groupby': ['direction','telnyx_result']}</field>

@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.ai.version.list</field>
         <field name="model">connect.telnyx.ai.version</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0">
+            <tree create="0" edit="0">
                 <field name="assistant_id"/>
                 <field name="name"/>
                 <field name="sid"/>
@@ -14,7 +14,7 @@
                 <button name="action_new_test" type="object" string="New Test" class="btn-primary" invisible="not active"/>
                 <button name="action_compare_quality" type="object" string="Call Quality"/>
                 <field name="active" column_invisible="True"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_ai_version_form" model="ir.ui.view">
@@ -44,7 +44,7 @@
         <field name="name">connect.telnyx.ai.test.list</field>
         <field name="model">connect.telnyx.ai.test</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="version_id"/>
                 <field name="duration_limit"/>
@@ -53,7 +53,7 @@
                        decoration-danger="state in ['failed', 'error']"/>
                 <field name="history_only" optional="hide"/>
                 <field name="write_date"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_ai_test_form" model="ir.ui.view">
@@ -130,7 +130,7 @@
     <record id="action_telnyx_ai_test" model="ir.actions.act_window">
         <field name="name">Assistant Tests</field>
         <field name="res_model">connect.telnyx.ai.test</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_ai_tests" name="Assistant Tests" parent="menu_connect_telnyx"
               action="action_telnyx_ai_test" groups="connect.group_admin" sequence="21"/>

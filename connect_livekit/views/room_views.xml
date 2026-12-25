@@ -4,7 +4,7 @@
         <field name="name">connect.livekit.room.list</field>
         <field name="model">connect.livekit.room</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="state"/>
                 <field name="user"/>
@@ -12,7 +12,7 @@
                 <field name="record"/>
                 <field name="room_name"/>
                 <field name="create_date"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -70,7 +70,7 @@
     <record id="action_livekit_room" model="ir.actions.act_window">
         <field name="name">Rooms</field>
         <field name="res_model">connect.livekit.room</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_livekit_rooms"
@@ -89,7 +89,7 @@
         <field name="target">current</field>
         <field name="binding_model_id" ref="base.model_res_partner"/>
         <field name="binding_view_types">form</field>
-        <field name="group_ids" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="groups_id" eval="[(4, ref('connect.group_admin'))]"/>
         <field name="context">{'default_partner': active_id}</field>
     </record>
 </odoo>

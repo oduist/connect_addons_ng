@@ -4,7 +4,7 @@
         <field name="name">connect.recording.tree</field>
         <field name="model">connect.recording</field>
         <field name="arch" type="xml">
-            <list default_order="id desc">
+            <tree default_order="id desc">
                 <field name="call"/>
                 <field name="caller_number"/>
                 <field name="called_number"/>
@@ -13,7 +13,7 @@
                 <field name="duration_human" string="Duration"/>
                 <field name="list_view_summary" string="Summary"/>
                 <field name="create_date" string="Date"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -74,7 +74,11 @@
                         </page>
                     </notebook>
                 </sheet>
-                <chatter/>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
             </form>
         </field>
     </record>
@@ -82,7 +86,7 @@
     <record id="action_connect_recording" model="ir.actions.act_window">
         <field name="name">Recordings</field>
         <field name="res_model">connect.recording</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_recordings"

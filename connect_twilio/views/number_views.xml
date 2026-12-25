@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.number.tree</field>
         <field name="model">connect.twilio.number</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
                 <field name="destination"/>
@@ -13,7 +13,7 @@
                 <field name="queue" optional="show"/>
                 <field name="twiml"/>
                 <field name="is_ignored"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -49,7 +49,7 @@
     <record id="action_twilio_number" model="ir.actions.act_window">
         <field name="name">Numbers</field>
         <field name="res_model">connect.twilio.number</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_twilio_numbers"

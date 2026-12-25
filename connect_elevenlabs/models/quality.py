@@ -2,6 +2,7 @@
 from collections import Counter
 from uuid import uuid4
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -150,7 +151,7 @@ class AgentQuality(models.Model):
     def _release_client(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.company_id not in self.env.companies:
             raise AccessError('Select the company that owns this agent.')
         if not self.agent_uid:

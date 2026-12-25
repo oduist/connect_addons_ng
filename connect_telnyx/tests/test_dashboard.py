@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
@@ -80,8 +81,8 @@ class TestCallDashboard(TelnyxTestCommon):
         self.assertEqual({r['name']: r['total'] for r in queue['rows']}, {'Other queues': 2, own.name: 1})
         self.assertNotIn('Restricted roster', str(report))
         self.assertTrue(all('filter' not in row and 'capacity' not in row for row in queue['rows']))
-        self.assertFalse(hidden.with_user(manager.user).has_access('read'))
-        self.assertFalse(rows[0].with_user(manager.user).has_access('read'))
+        self.assertFalse(has_access(hidden.with_user(manager.user), 'read'))
+        self.assertFalse(has_access(rows[0].with_user(manager.user), 'read'))
         with self.assertRaises(AccessError):
             rows.with_user(manager.user).read(['caller', 'called', 'summary'])
         with self.assertRaises(AccessError):

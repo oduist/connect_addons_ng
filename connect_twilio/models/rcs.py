@@ -1,5 +1,6 @@
 """RCS messages and delivery evidence on the shared Twilio ledger."""
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -136,7 +137,7 @@ class RcsMessage(models.Model):
 
     def _rcs_reply_service(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         settings = self.env['connect.settings']
         if (self.message_type != 'RCS' or self.direction != 'incoming' or self.status != 'received'
                 or not self.account_sid or self.twilio_deleted or self.twilio_unmatched or not is_phone(self.from_number)

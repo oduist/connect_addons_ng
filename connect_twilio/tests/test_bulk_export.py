@@ -5,6 +5,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.compat import check_access
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -112,7 +113,7 @@ class TestBulkExport(TwilioTestCommon):
         for who in (self.operator, self.env.ref('connect.user_connect_webhook')):
             for right in ('read', 'write', 'create', 'unlink'):
                 with self.assertRaises(AccessError):
-                    self.env[EXPORT].with_user(who).check_access(right)
+                    check_access(self.env[EXPORT].with_user(who), right)
             for name in ('action_review', 'action_apply', 'action_status', 'action_files',
                          'action_compare', 'action_download'):
                 with self.assertRaises(AccessError):

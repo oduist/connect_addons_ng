@@ -1,5 +1,6 @@
 """Project the active session into the participating agent's call form."""
 
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -19,7 +20,7 @@ class Call(models.Model):
 
     def _live_participant(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if (not self.env.user.has_group(USER) or self.company_id != self.env.company
                 or region(self.env) != 'us1'):
             raise AccessError(DENIED)
@@ -76,13 +77,13 @@ class Call(models.Model):
     def _compute_live_tools(self):
         for call in self:
             call.twilio_live_tools = False
-            if call.id and isinstance(call.id, int) and call.has_access('read'):
+            if call.id and isinstance(call.id, int) and has_access(call, 'read'):
                 call.twilio_live_tools = bool(call.twilio_live_snapshot(include_text=False))
 
     def twilio_live_snapshot(self, include_text=True):
         """Keep phrases out of the regular form data and check participation on each poll."""
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         try:
             root, agent = self._live_participant()
         except UserError:

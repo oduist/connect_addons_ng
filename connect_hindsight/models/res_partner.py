@@ -24,7 +24,7 @@ class ResPartner(models.Model):
             "type": "ir.actions.act_window",
             "name": _("Memory events"),
             "res_model": "connect.hindsight.outbox",
-            "view_mode": "list,form",
+            "view_mode": "tree,form",
             "domain": [("commercial_partner_id", "=", commercial.id)],
             "context": {"create": False},
         }

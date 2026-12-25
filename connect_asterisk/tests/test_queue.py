@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 
@@ -33,15 +34,15 @@ class TestQueue(AsteriskTestCommon):
         replacement = self.env['connect.user'].create({'user': self.other.id})
         records = [agent, callback, pref, self.endpoint]
         for record in records:
-            self.assertTrue(record.with_user(self.user).has_access('read'))
+            self.assertTrue(has_access(record.with_user(self.user), 'read'))
         agent.active = False
         callback.owner_id = self.other
         self.employee.user_id = replacement
         self.endpoint.connect_user_id = replacement
         for record in records:
-            self.assertFalse(record.with_user(self.user).has_access('read'), record._name)
+            self.assertFalse(has_access(record.with_user(self.user), 'read'), record._name)
         for record in [callback, pref, self.endpoint]:
-            self.assertTrue(record.with_user(self.other).has_access('read'), record._name)
+            self.assertTrue(has_access(record.with_user(self.other), 'read'), record._name)
 
     def test_validate_queue(self):
         spec = self.s._pbx_snapshot()[0]

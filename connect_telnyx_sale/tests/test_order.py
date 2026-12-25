@@ -7,6 +7,7 @@ from unittest.mock import patch
 from lxml import html
 from psycopg2.errors import SerializationFailure
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, tagged
@@ -232,7 +233,7 @@ class TestTelnyxOrderStatus(OrderCase):
             'model_id': self.env['ir.model']._get_id('sale.order'),
             'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.order.id, self.portal.id),
         })
-        self.assertFalse(self.own.has_access('read'))
+        self.assertFalse(has_access(self.own, 'read'))
         self.assertFalse(self.own._voice_panel())
         self.assertEqual(self.check(), DENIED)
 

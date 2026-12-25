@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.recording.configuration.list</field>
         <field name="model">connect.twilio.recording.configuration</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="kind"/>
                 <field name="name"/>
                 <field name="state" widget="badge" decoration-success="state == 'ready'"
@@ -12,7 +12,7 @@
                 <field name="remote_id"/>
                 <field name="remote_checked"/>
                 <field name="account_sid" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="twilio_voice_profiles_form" model="ir.ui.view">
@@ -115,7 +115,7 @@
     <record id="twilio_voice_profiles_action" model="ir.actions.act_window">
         <field name="name">Voice configurations</field>
         <field name="res_model">connect.twilio.recording.configuration</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="twilio_voice_profiles_menu" name="Voice configurations" sequence="72"
               parent="menu_twilio_config" groups="connect.group_admin" action="twilio_voice_profiles_action"/>

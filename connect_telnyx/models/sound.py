@@ -5,6 +5,8 @@ import io
 import time
 import wave
 
+from odoo import _
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 
@@ -84,7 +86,7 @@ class Sound(models.Model):
                 raise ValidationError('Upload a WAV file.')
             if rec.source == 'tts' and (
                     not rec.voice or not (rec.text or '').strip() or len(rec.text) > MAX_VOICE_SAMPLE_CHARS):
-                raise ValidationError(self.env._(
+                raise ValidationError(_(
                     'Choose a voice and enter up to %s characters.', MAX_VOICE_SAMPLE_CHARS))
             if not rec.audio and rec._in_use():
                 raise ValidationError('A sound in use must keep its audio.')
@@ -109,7 +111,7 @@ class Sound(models.Model):
         self.ensure_one()
         if not self.env.su and not self.env.user.has_group('connect.group_admin'):
             raise AccessError('Only Connect administrators can generate speech.')
-        self.check_access('write')
+        check_access(self, 'write')
         if self.source != 'tts':
             raise ValidationError('Choose Text to speech first.')
         sample = self.env['connect.settings']._telnyx_voice_sample(self.voice, self.text)

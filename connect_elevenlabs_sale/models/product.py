@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from odoo import models
 from odoo.exceptions import ValidationError
 
@@ -8,7 +9,7 @@ class ProductTemplate(models.Model):
     def action_elevenlabs_reception(self):
         self.env['connect.settings']._check_elevenlabs_admin()
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if len(self.product_variant_ids) != 1:
             raise ValidationError('Open one active product variant to prepare its own Reception listing.')
         return self.product_variant_ids.action_elevenlabs_reception()
@@ -22,7 +23,7 @@ class Product(models.Model):
         settings = self.env['connect.settings']
         settings._check_elevenlabs_admin()
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if not self.active or not self.sale_ok:
             raise ValidationError('Choose an active product available for sale.')
         body = {'name': self.with_context(display_default_code=False).display_name, 'is_active': False}

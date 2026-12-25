@@ -2,6 +2,7 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -937,8 +938,8 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         with patch.object(Settings, '_telnyx_api_request') as request:
             for record in (self.wa, self.draft, self.rcs):
                 reader = record.with_user(user)
-                self.assertTrue(reader.has_access('read'))
-                self.assertFalse(reader.has_access('write'))
+                self.assertTrue(has_access(reader, 'read'))
+                self.assertFalse(has_access(reader, 'write'))
                 with self.assertRaises(AccessError):
                     reader.action_sync()
             with self.assertRaises(AccessError):
@@ -1015,7 +1016,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
                 with self.assertRaises(AccessError):
                     send(customer, 'Restricted', res_model=private._name, res_id=private.id)
             contact = self.env['res.partner'].create({'name': 'Read-only contact'})
-            self.assertTrue(contact.with_user(user).has_access('read'))
+            self.assertTrue(has_access(contact.with_user(user), 'read'))
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Restricted', res_model='res.partner', res_id=contact.id)
             with self.assertRaises(AccessError):

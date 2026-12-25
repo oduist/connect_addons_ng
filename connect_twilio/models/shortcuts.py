@@ -1,5 +1,6 @@
 """Twilio-specific actions on Odoo's shared contact fields."""
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -53,7 +54,7 @@ class TwilioShortcuts(models.Model):
             document = self.env[res_model].browse(res_id).exists()
             if not document:
                 raise AccessError('The linked document is unavailable.')
-            document.check_access('read')
+            check_access(document, 'read')
         return self.originate_call(number, res_model=res_model, res_id=res_id, whatsapp_call=True)
 
 
@@ -67,7 +68,7 @@ class TwilioSmsReply(models.Model):
         if not mail:
             return False
         mail.ensure_one()
-        mail.check_access('read')
+        check_access(mail, 'read')
         msg = mail.connect_message
         if not msg or not msg.account_sid:
             return super().get_message_numbers(message_id)

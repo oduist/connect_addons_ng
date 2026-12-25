@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.compat import binary_base64
@@ -172,7 +173,7 @@ class Announcement(models.Model):
     def _check(self, allowed):
         self.ensure_one()
         require_admin(self.env)
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state not in allowed:
             raise ValidationError('Refresh the announcement and check its status.')
 

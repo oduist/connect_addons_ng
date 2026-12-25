@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import re
 
+from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models
 
 from .pbx import ADMIN, require_admin
@@ -187,7 +188,7 @@ class Call(models.Model):
     def action_pbx_trace(self):
         require_admin(self.env)
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         return {'type': 'ir.actions.act_window', 'name': 'PBX Call Diagnostics',
-                'res_model': TRACE, 'view_mode': 'list,form',
+                'res_model': TRACE, 'view_mode': 'tree,form',
                 'domain': [('call_id', '=', self.id)]}

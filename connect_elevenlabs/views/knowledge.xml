@@ -5,7 +5,7 @@
         <field name="name">connect.elevenlabs_knowledge.list</field>
         <field name="model">connect.elevenlabs_knowledge</field>
         <field name="arch" type="xml">
-            <list string="Knowledge Base">
+            <tree string="Knowledge Base">
                 <field name="name"/>
                 <field name="document_type" readonly="knowledge_id"/>
                 <field name="state" decoration-success="state == 'active'" decoration-danger="state == 'error'" decoration-warning="state == 'creating'"/>
@@ -13,7 +13,7 @@
                 <field name="document_size" optional="show"/>
                 <field name="updated_at" optional="show"/>
                 <field name="knowledge_id" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -21,7 +21,7 @@
     <record id="knowledge_action" model="ir.actions.act_window">
         <field name="name">Knowledge</field>
         <field name="res_model">connect.elevenlabs_knowledge</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="elevenlabs_knowledge_menu"
@@ -119,12 +119,12 @@
                                 <field name="dependencies" string="Remote dependencies" groups="connect.group_admin"/>
                             </group>
                             <field name="agent_ids" nolabel="1">
-                                <list>
+                                <tree>
                                     <field name="name"/>
                                     <field name="language"/>
                                     <field name="llm"/>
                                     <field name="voice"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>

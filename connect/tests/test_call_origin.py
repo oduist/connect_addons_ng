@@ -4,6 +4,7 @@ import json
 from datetime import timedelta
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import has_access
 from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import tagged
@@ -139,8 +140,8 @@ class TestCallOrigin(ConnectTestCommon):
     def test_source_reference_respects_document_access(self):
         call = self._create_call(
             caller_user=self.agent.id, origin_model='connect.call', origin_res_id=self.origin.id)
-        self.assertTrue(call.with_user(self.agent).has_access('read'))
-        self.assertFalse(self.origin.with_user(self.agent).has_access('read'))
+        self.assertTrue(has_access(call.with_user(self.agent), 'read'))
+        self.assertFalse(has_access(self.origin.with_user(self.agent), 'read'))
         self.assertFalse(call.with_user(self.agent).origin_ref)
         self.assertEqual(call.origin_ref, self.origin)
         self.settings.with_user(self.agent)._remember_originate_origin(

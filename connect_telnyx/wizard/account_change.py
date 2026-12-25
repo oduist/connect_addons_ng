@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import secrets
 import time
 
+from odoo import _
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.convert import convert_file
@@ -36,7 +37,7 @@ class TelnyxAccountChange(models.Model):
     @api.model
     def _check_telnyx_admin(self):
         if not self.env.user.has_group('connect.group_admin'):
-            raise AccessError(self.env._('Only Connect administrators can change Telnyx accounts.'))
+            raise AccessError(_('Only Connect administrators can change Telnyx accounts.'))
 
     def action_change_telnyx_account(self):
         self._check_telnyx_admin()
@@ -46,30 +47,30 @@ class TelnyxAccountChange(models.Model):
         result = self._telnyx_api_request('GET', 'whoami', api_key=key)
         identity = confirmed_account_id(result)
         if not identity:
-            raise ValidationError(self.env._('Telnyx did not return an account ID.'))
+            raise ValidationError(_('Telnyx did not return an account ID.'))
         return identity
 
     def _telnyx_account_preview(self, key, public):
         self.ensure_one()
         if self._telnyx_binding_state() == 'disabled':
-            raise ValidationError(self.env._('This database is neutralized.'))
+            raise ValidationError(_('This database is neutralized.'))
         if not key or not key.strip('*') or any(c.isspace() for c in key):
-            raise ValidationError(self.env._('Enter the new Telnyx API key.'))
+            raise ValidationError(_('Enter the new Telnyx API key.'))
         try:
             valid = len(base64.b64decode(public, validate=True)) == 32
         except ValueError:
             valid = False
         if not valid:
-            raise ValidationError(self.env._('Enter the base64 public key from Telnyx Mission Control.'))
+            raise ValidationError(_('Enter the base64 public key from Telnyx Mission Control.'))
         if not (self.get_param('api_url') or '').startswith('https://') or self.check_api_url():
-            raise ValidationError(self.env._('Configure a public HTTPS API URL before switching.'))
+            raise ValidationError(_('Configure a public HTTPS API URL before switching.'))
         try:
             target = self._candidate_identity(key)
             inventory = self._telnyx_number_inventory(api_key=key)
             numbers = sorted(item['phone_number'] for item in inventory.values())
         except Exception:
             # Never reflect a provider response, request body or secret to the browser.
-            raise ValidationError(self.env._(
+            raise ValidationError(_(
                 'Cannot verify the new Telnyx account. Check its API key, connectivity '
                 'and permission to read account details and phone numbers.'
             )) from None
@@ -102,7 +103,7 @@ class TelnyxAccountChange(models.Model):
                         stale_setup = not apps or apps.isdisjoint(
                             self._telnyx_inventory('texml_applications', api_key=key))
             except Exception:
-                raise ValidationError(self.env._(
+                raise ValidationError(_(
                     'Cannot verify the saved Telnyx setup. Check API access and try again.'
                 )) from None
         switching = target != current or stale_setup
@@ -114,22 +115,22 @@ class TelnyxAccountChange(models.Model):
             if env[ORDER].search_count([
                     ('state', 'not in', FINAL), '|', ('state', '!=', 'partial'),
                     ('next_check', '!=', False)], limit=1):
-                raise ValidationError(self.env._('Finish or cancel outstanding number orders before switching.'))
+                raise ValidationError(_('Finish or cancel outstanding number orders before switching.'))
             # A pending draft can already exist remotely without a local carrier ID.
             if env[PORT].search_count([
                     '|', ('pending', '!=', False), '&', ('carrier_id', '!=', False),
                     ('state', 'not in', tuple(TERMINAL))], limit=1):
-                raise ValidationError(self.env._('Resolve outstanding number ports before switching accounts.'))
+                raise ValidationError(_('Resolve outstanding number ports before switching accounts.'))
             if env['connect.telnyx.ai.messaging'].search_count([('state', '=', 'active')], limit=1):
-                raise ValidationError(self.env._('Disconnect active assistant messaging profiles before switching.'))
+                raise ValidationError(_('Disconnect active assistant messaging profiles before switching.'))
             if env['connect.telnyx.ai.test'].search_count([
                     '|', ('deployment', '!=', False), ('state', 'in', PENDING + ('review',))], limit=1):
-                raise ValidationError(self.env._('Resolve active assistant tests and rollouts before switching.'))
+                raise ValidationError(_('Resolve active assistant tests and rollouts before switching.'))
             if env['connect.telnyx.scheduled_call'].search_count([], limit=1):
-                raise ValidationError(self.env._('Scheduled call records require their assistant and caller ID. '
+                raise ValidationError(_('Scheduled call records require their assistant and caller ID. '
                                                   'Resolve linked scheduled events before switching.'))
             if env['connect.telnyx.callflow'].search_count([('published_version_id', '!=', False)], limit=1):
-                raise ValidationError(self.env._('Published call flows must be kept for history. '
+                raise ValidationError(_('Published call flows must be kept for history. '
                                                   'Account switching is unavailable in this database.'))
             recordings = recordings.search([
                 ('telnyx_recording_id', '!=', False),
@@ -143,7 +144,7 @@ class TelnyxAccountChange(models.Model):
         try:
             plan = self._telnyx_sync_snapshot(candidate=(target, key, inventory), reset=switching)
         except Exception:
-            raise ValidationError(self.env._(
+            raise ValidationError(_(
                 'Cannot verify the Telnyx routes. Check access to applications and messaging profiles.'
             )) from None
         preview = {
@@ -267,9 +268,9 @@ class TelnyxAccountChange(models.Model):
         if (preview != verified or type(when) is not int or not 0 <= time.time() - when <= 300
                 or not isinstance(signature, str) or not signature.isascii()
                 or not secrets.compare_digest(signature, settings._telnyx_plan_signature(signed, when))):
-            raise ValidationError(self.env._('Account details changed. Test the connection again.'))
+            raise ValidationError(_('Account details changed. Test the connection again.'))
         if verified['switching'] and confirmed is not True:
-            raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
+            raise ValidationError(_('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
 
         with _account_savepoint(self.env):
             previous = (settings._telnyx_installation_key() if not verified['switching']
@@ -302,7 +303,7 @@ class TelnyxAccountChange(models.Model):
                 reviewed = settings._telnyx_reviewed_settings(plan)
                 warnings = reviewed.with_context(telnyx_switch_account=True)._sync_telnyx_account()
             except Exception:
-                raise ValidationError(self.env._(
+                raise ValidationError(_(
                     'Telnyx sync failed. Odoo will keep its previous settings. Check voice, '
                     'messaging and application permissions. '
                     'Resources already created on the new account may remain there.'

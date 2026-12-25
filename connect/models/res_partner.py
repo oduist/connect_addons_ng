@@ -2,6 +2,7 @@ import logging
 import phonenumbers
 import re
 from phonenumbers import phonenumberutil
+from odoo.addons.connect.compat import check_access, has_access
 from odoo import models, fields, api, release
 from odoo.exceptions import AccessError
 from .settings import debug
@@ -52,7 +53,7 @@ class Partner(models.Model):
     def _connect_contact_documents(self, key=None, *, create_only=False):
         """Resolve installed document types in the operator's environment."""
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         documents = []
         for code, spec in self._connect_document_types().items():
             if key is not None and key != code:
@@ -60,7 +61,7 @@ class Partner(models.Model):
             records = self.env[spec['model']].with_context(active_test=True)
             link = spec.get('link', 'partner_id')
             try:
-                if not records.has_access('read'):
+                if not has_access(records, 'read'):
                     continue
                 extra = spec.get('domain', [])
                 required = {link, *(field for field, _, _ in extra)}
@@ -72,7 +73,7 @@ class Partner(models.Model):
                 if 'company_id' in required:
                     domain.append(('company_id', 'in', [False, *self.env.companies.ids]))
                 count = None if create_only else records.search_count(domain)
-                create = spec.get('create') if records.has_access('create') else False
+                create = spec.get('create') if has_access(records, 'create') else False
                 if count or create:
                     documents.append({
                         'key': code, 'label': spec['label'], 'count': count, 'create': create or False,

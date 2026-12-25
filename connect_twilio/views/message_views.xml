@@ -219,7 +219,7 @@
                     </div>
                     <field name="twilio_can_remove" invisible="1"/>
                     <field name="twilio_media_ids" nolabel="1" colspan="2" readonly="1" invisible="not twilio_media_ids">
-                        <list create="0" delete="0" edit="0">
+                        <tree create="0" delete="0" edit="0">
                             <field name="filename"/>
                             <field name="sid"/>
                             <field name="mimetype"/>
@@ -231,7 +231,7 @@
                             <button name="action_delete_remote" type="object" string="Delete in Twilio"
                                     confirm="Permanently delete this file from Twilio? Existing local copies will stay."
                                     invisible="not sid or removed or not parent.twilio_can_access or not parent.twilio_can_remove"/>
-                        </list>
+                        </tree>
                     </field>
                 </group>
             </xpath>

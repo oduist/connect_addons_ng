@@ -4,12 +4,12 @@
         <field name="name">connect.telnyx.callflow.tree</field>
         <field name="model">connect.telnyx.callflow</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
                 <field name="schedule_id" optional="hide"/>
                 <field name="published_version_id" optional="show" options="{'no_open': True}"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -107,11 +107,11 @@
                     <notebook>
                         <page name="choices" string="Choices" invisible="not gather_input">
                             <field name="choices">
-                                <list editable="bottom">
+                                <tree editable="bottom">
                                     <field name="choice_digits"/>
                                     <field name="exten"/>
                                     <field name="speech"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page name="ring_users" string="Ring Users">
@@ -121,10 +121,10 @@
                                        help="The group replaces this flow’s ring list and handles unanswered group calls."/>
                             </group>
                             <field name="ring_users">
-                                <list>
+                                <tree>
                                     <field name="user"/>
                                     <field name="telnyx_exten"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>
@@ -136,7 +136,7 @@
     <record id="action_telnyx_callflow" model="ir.actions.act_window">
         <field name="name">Call Flows</field>
         <field name="res_model">connect.telnyx.callflow</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_callflows"

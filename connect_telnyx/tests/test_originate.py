@@ -2,6 +2,7 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
+from odoo.addons.connect.compat import has_access
 from odoo import api, fields, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -502,8 +503,8 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         self.assertFalse(restored.texpy)
         self.assertEqual(restored.method, 'route_call')
         self.assertEqual(restored.model, 'connect.telnyx.number')
-        self.assertFalse(restored.with_user(self.caller.user).has_access('write'))
-        self.assertFalse(restored.with_user(self.caller.user).has_access('create'))
+        self.assertFalse(has_access(restored.with_user(self.caller.user), 'write'))
+        self.assertFalse(has_access(restored.with_user(self.caller.user), 'create'))
 
     def test_employee_can_recover_number_application_sid(self):
         self._recover_number_app()

@@ -4,7 +4,7 @@
         <field name="name">connect.twilio.messaging.service.list</field>
         <field name="model">connect.twilio.messaging.service</field>
         <field name="arch" type="xml">
-            <list string="Messaging Services" decoration-muted="not sid">
+            <tree string="Messaging Services" decoration-muted="not sid">
                 <field name="friendly_name"/>
                 <field name="sid"/>
                 <field name="usecase" invisible="region == 'ie1'"/>
@@ -12,7 +12,7 @@
                 <field name="region"/>
                 <field name="read_at"/>
                 <field name="created_here" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -164,7 +164,7 @@
                                 </group>
                             </group>
                             <field name="sender_ids" nolabel="1">
-                                <list create="0" edit="0" delete="0" decoration-muted="not present">
+                                <tree create="0" edit="0" delete="0" decoration-muted="not present">
                                     <field name="kind"/>
                                     <field name="address"/>
                                     <field name="country"/>
@@ -174,7 +174,7 @@
                                     <field name="present"/>
                                     <field name="checked" optional="hide"/>
                                     <button name="action_read_sender" string="Read" type="object" icon="fa-refresh"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>
@@ -185,7 +185,7 @@
     <record id="action_twilio_messaging_service" model="ir.actions.act_window">
         <field name="name">Messaging Services</field>
         <field name="res_model">connect.twilio.messaging.service</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create a service draft or link an existing service in Twilio Settings.</p>
         </field>

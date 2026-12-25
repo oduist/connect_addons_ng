@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from psycopg2.errors import UniqueViolation
 
+from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID, api, fields, models, release, tools
 from odoo.exceptions import UserError
 from odoo.addons.sms.tools.sms_api import SmsApiBase
@@ -41,7 +42,7 @@ class SmsDispatch(models.Model):
         if not isinstance(wizard, models.BaseModel):
             return
         wizard.ensure_one()
-        wizard.check_access('write')
+        check_access(wizard, 'write')
         if not wizard.id:
             raise UserError('Save the request before submitting it.')
         key = 'wizard:%s:%s' % (wizard._name, wizard.id)
@@ -153,14 +154,14 @@ class SmsSms(models.Model):
     telnyx_route = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
 
     def copy_data(self, default=None):
-        self.check_access('read')
+        check_access(self, 'read')
         if any(row.telnyx_route for row in self.sudo()):
             raise UserError('Queued Telnyx messages cannot be duplicated. Start a new message instead.')
         return super().copy_data(default=default)
 
     def write(self, vals):
         if 'number' in vals:
-            self.check_access('write')
+            check_access(self, 'write')
             if any(row.telnyx_route and row.number != vals['number'] for row in self.sudo()):
                 raise UserError('Start a new message to change the recipient of a queued Telnyx SMS.')
         return super().write(vals)
@@ -191,11 +192,11 @@ class SmsSms(models.Model):
             telnyx_composer=route.get('composer'), telnyx_mailing=route.get('mailing') or (
                 self.sudo().mailing_id.id if 'mailing_id' in self._fields else False),
             telnyx_sms_uuid=self.uuid, telnyx_tracker_id=self.sudo().sms_tracker_id.id).env
-        env['connect.message'].check_access('create')
+        check_access(env['connect.message'], 'create')
         if mailing := env.context['telnyx_mailing']:
             if 'mailing.mailing' not in env or not env['mailing.mailing'].browse(mailing).exists():
                 raise UserError('The original SMS campaign is no longer available.')
-            env['mailing.mailing'].browse(mailing).check_access('read')
+            check_access(env['mailing.mailing'].browse(mailing), 'read')
         # Include legacy queued campaigns created before we stored list IDs.
         if 'lists' not in route and 'mailing_id' in self._fields and self.sudo().mailing_id:
             route = dict(route, lists=self.sudo().mailing_id.contact_list_ids.ids)

@@ -4,6 +4,7 @@ import re
 
 from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
 
+from odoo import _
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
@@ -268,7 +269,7 @@ class AccountChange(models.Model):
     def _check_telnyx_booking_history(self):
         # Account reset removes all assistants across companies, including archived ones.
         if self.env[BOOKING].sudo().search_count([], limit=1):
-            raise ValidationError(self.env._(
+            raise ValidationError(_(
                 'Appointment history requires the original Telnyx assistants. '
                 'Account switching is unavailable in this database.'))
 
