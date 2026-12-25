@@ -287,11 +287,15 @@ class Settings(models.Model):
             RecordingChannels="dual",
             RecordingStatusCallback=record_status_url,
             RecordingStatusCallbackEvent=["completed"],
-            StatusCallbackEvent=["initiated", "answered", "completed"],
+            # VoiceML can send "initiated" before this transaction commits,
+            # creating a second channel. Seed that state from the REST result.
+            StatusCallbackEvent=["answered", "completed"],
         ))
-        self.env["connect.channel"].sudo().create(
+        leg = self.env["connect.channel"].sudo().create(
             {
                 "sid": channel.sid,
+                "status": "initiated",
+                "to": to,
                 "technical_direction": "outbound-api",
                 "call_type": 'phone',
                 "caller_user": user.id,
@@ -301,6 +305,7 @@ class Settings(models.Model):
                 "caller": callerId,
             }
         )
+        self.env['connect.call'].sudo().process_call_event(leg)
 
     def get_voicetel_balance(self):
         """Fetch the current VoiceML account balance."""

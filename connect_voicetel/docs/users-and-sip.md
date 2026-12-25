@@ -48,6 +48,10 @@ It requires the SIP account and the global **Browser Phone** switch in the
 settings. The phone registers over WSS to the user's SIP domain with the SIP
 credential, exactly like the VoiceML Phone apps.
 
+Open Odoo over HTTPS and allow microphone access. If the browser does
+not expose microphone capture, the phone shows a warning and skips SIP
+registration. Reload the tab after correcting the browser settings.
+
 Per-user preferences: **Ring Volume**, **Mask Numbers** (hides the middle
 digits of phone numbers in the phone), **Call Popup** and **Sticky Popup**.
 

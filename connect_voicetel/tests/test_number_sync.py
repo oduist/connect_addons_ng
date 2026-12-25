@@ -25,6 +25,15 @@ class TestNumberSync(VoiceTelTestCommon):
         self.client.incoming_phone_numbers.iter.side_effect = lambda: iter(self.owned)
         self.client.outgoing_caller_ids.iter.side_effect = lambda: iter(self.verified)
 
+    def test_sync_sets_post_on_all_number_webhooks(self):
+        self.numbers.sync()
+        updates = self.client.incoming_phone_numbers.update.call_args_list
+        self.assertEqual(len(updates), 2)
+        for update in updates:
+            for method in ('voice_method', 'voice_fallback_method', 'sms_method',
+                           'sms_fallback_method', 'status_callback_method'):
+                self.assertEqual(update.kwargs[method], 'POST')
+
     def test_repeat_sync_preserves_routing(self):
         self.numbers.sync()
         lines = self.numbers.search([('sid', 'in', ['PNsync0', 'PNsync1'])])

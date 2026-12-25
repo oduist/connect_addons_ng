@@ -13,6 +13,13 @@ the chatter of the record it was sent from. Delivery receipts
 (`sent`, `delivered`, `undelivered`, `failed`) arrive on the message webhook
 and update the message status; retry failed VoiceTel messages with VoiceTel selected.
 
+For VoiceTel-carried SMS, **Sent** confirms carrier submission. Delivery
+receipts may be unavailable. When testing between two account numbers, look
+for a separate **Received** message on the destination. If VoiceML has no
+inbound entry, check inbound SMS provisioning with the carrier. If VoiceML
+has the entry but Odoo does not, check the SMS webhook and any Messaging
+Service or Application that overrides the number's URL.
+
 ## Receiving
 
 Every synced number has its SMS webhook set to `/voicetel/webhook/message`.

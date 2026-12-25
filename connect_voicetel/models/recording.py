@@ -114,6 +114,12 @@ class Recording(models.Model):
         channel = self.env['connect.channel'].search(
             [('sid', '=', params['CallSid'])], limit=1
         )
+        # VoiceML can report a completed recording for a leg that never
+        # connected. Its media URL returns 404. Short answered calls can
+        # also round down to zero seconds, so check the leg status too.
+        if (not data['duration'] and channel
+                and channel.status in ('busy', 'failed', 'no-answer', 'canceled')):
+            return True
         called_user = (
             channel.search(
                 [

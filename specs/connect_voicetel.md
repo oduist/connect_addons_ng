@@ -72,7 +72,9 @@ credentials for the configured host only), `get_voicetel_client()` (returns a
 `voicetel_webhook_url(path)` (absolute callback URL, no fragment),
 `compute_voicetel_sip_uri(user)`, `voicetel_external_call_route()`,
 `originate_call()` (dispatcher override for key `voicetel`: creates the call
-to `sip:<username>@<domain>` with inline `Twiml=`), `get_voicetel_balance()`,
+to `sip:<username>@<domain>` with inline `Twiml=`; records the initial
+agent leg locally and requests only answered and completed callbacks for
+that leg to avoid racing an initiated callback), `get_voicetel_balance()`,
 `write()` (masking).
 
 The SDK transport is used as-is (requires `voiceml >= 0.9.4` for
@@ -226,10 +228,15 @@ status callback), provider-aware `action_retry()` and `_check_retry_provider()`.
 then `voicetel_download()`), `voicetel_download()` (Basic auth, 30 s
 timeout, stores `recording_attachment` + `recording_filename`; failures keep
 `media_url`), `_voicetel_media_url()`, `prepare_voicetel_data()`.
+Zero-duration notifications for busy, failed, no-answer or canceled legs
+are ignored. Short completed calls still trigger a download.
 
 ---
 
 ## Controllers (connect_voicetel/controllers/voicetel_webhooks.py)
+
+Number, SIP domain and application sync explicitly set POST on the voice,
+fallback and status callback URLs they manage, including SMS on numbers.
 
 All routes `type='http'`, `auth='public'`, `csrf=False`, POST, executed as
 `connect.user_connect_webhook`, guarded by `check_signature()`
@@ -301,7 +308,10 @@ JsSIP phone ported from `connect_asterisk`: `js/core.js` registers the
 components when `connect.settings.voicetel_get_phone_settings().phone_enabled`
 and `res.users.get_voicetel_sip_user_config(uid)` answer. The UA registers to
 `phone_websocket` (`wss://<domain_name>:8443`, the fixed `VOICETEL_WSS_PORT`) with
-`sip:<sip_user>@<phone_sip_proxy>` and the SIP password. Transfer and
+`sip:<sip_user>@<phone_sip_proxy>` and the SIP password. The Contact URI
+adds `;transport=ws` so OpenSIPS selects ICE and DTLS-SRTP for the WebRTC
+branch. If the browser lacks `navigator.mediaDevices.getUserMedia`, the
+phone warns the user and skips registration. Transfer and
 forward use SIP REFER (no DTMF feature codes). `widgets/phone_field` prefers
 the browser phone for click-to-call and falls back to
 `connect.settings.originate_call`.
