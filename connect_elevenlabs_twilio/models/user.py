@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import logging
-from odoo import models, fields, release, api
+from odoo import models, fields, api
 
 logger = logging.getLogger(__name__)
 
@@ -11,10 +11,7 @@ class ElevenLabsUser(models.Model):
 
     elevenlabs_enabled = fields.Boolean(compute='_get_elevenlabs_enabled')
     voicemail_prompt_file = fields.Many2one('connect.elevenlabs_file', ondelete='set null')
-    if release.version_info[0] >= 17.0:
-        voicemail_prompt_widget = fields.Html(related='voicemail_prompt_file.preview_audio')
-    else:
-        voicemail_prompt_widget = fields.Char(related='voicemail_prompt_file.preview_audio')
+    voicemail_prompt_widget = fields.Html(related='voicemail_prompt_file.preview_audio')
 
     def _get_elevenlabs_enabled(self):
         elevenlabs_enabled = self.env['connect.settings'].sudo().get_param('elevenlabs_enabled')
