@@ -51,6 +51,7 @@
                     Do not submit a second request.
                 </div>
                 <sheet>
+                    <field name="sms_revoked" invisible="1"/>
                     <field name="retry_conflict" invisible="1"/>
                     <field name="budget_blocked" invisible="1" groups="connect.group_admin"/>
                     <div class="alert alert-warning" role="alert" invisible="not retry_conflict">

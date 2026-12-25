@@ -106,6 +106,7 @@
                     <button name="action_events" type="object" string="Stream events"/>
                 </header>
                 <sheet>
+                    <field name="uncertain" invisible="1"/>
                     <div class="alert alert-warning" role="alert" invisible="not uncertain">
                         The last operation is unconfirmed. Read Twilio and check the destination before retrying.
                     </div>
