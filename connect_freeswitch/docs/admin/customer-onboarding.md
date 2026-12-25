@@ -48,10 +48,12 @@ security group / host firewall):
 | Port | Proto | Purpose |
 |---|---|---|
 | 80 | TCP | Traefik HTTP→HTTPS redirect (ACME uses TLS-ALPN on 443, not this port). |
-| 443 | TCP | Traefik TLS edge: XML-RPC (`/RPC2`) from Odoo, firewall dashboard/sync (`/firewall`). |
+| 443 | TCP | Traefik serves browser signaling (`/verto`), XML-RPC (`/RPC2`) and the firewall dashboard (`/firewall`). |
 | 5080 | UDP+TCP | SIP signaling (sofia `external` profile) — trunks and SIP phones. |
 | 16000–17000 | UDP | RTP media. |
-| 48082 | TCP | Verto WSS — browser softphone signaling. |
+
+Keep ports `48081` and `48082` closed externally. For existing phones, follow
+[Moving existing phones to Traefik](freeswitch-setup.md#moving-existing-phones-to-traefik).
 
 Internal-only, never expose: `8080/tcp` (mod_xml_rpc plain HTTP, behind
 Traefik), `8081/tcp` (firewall service HTTP, behind Traefik),
@@ -109,7 +111,7 @@ Traefik), `8081/tcp` (firewall service HTTP, behind Traefik),
 
 The shipped `connect_freeswitch/deploy/docker-compose.yml` is the
 production FreeSWITCH host stack. It starts only `traefik`, `fs` and
-`firewall`, with `oduist/freeswitch:2.1.2` and
+`firewall`, with `oduist/freeswitch:2.2.6` and
 `oduist/freeswitch-firewall:2.1.7`. The all-in-one local stack that also
 starts Odoo + Postgres lives in `docker-compose.full.yml`.
 
@@ -154,7 +156,7 @@ Odoo in the next step. Starting with made-up or empty values produces expected
 
     | Field | Value |
     |---|---|
-    | WebSocket URL | `wss://fs.customer.example.com:48082` |
+    | WebSocket URL | `wss://fs.customer.example.com/verto` |
     | Domain | `fs.customer.example.com` |
     | XML-RPC Host | `fs.customer.example.com` |
 
