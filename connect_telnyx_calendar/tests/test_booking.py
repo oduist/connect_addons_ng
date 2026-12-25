@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 import ast
 import base64
 from datetime import datetime, time, timedelta
@@ -205,7 +206,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(owner.telnyx_quality_booking, 'booked')
         self.assertFalse(owner.telnyx_quality_callback)
         self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
-        self.assertTrue(peer.has_access('read'))
+        self.assertTrue(has_access(peer, 'read'))
         self.assertFalse(peer.telnyx_quality_booking)
         with self.assertRaises(AccessError):
             peer.action_telnyx_quality_booking()

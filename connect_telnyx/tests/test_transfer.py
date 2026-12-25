@@ -1,3 +1,5 @@
+from odoo.addons.connect.compat import group_rows
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -96,7 +98,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             recording = self.call.recording_ids
             self.assertEqual(recording.channel, self.parent)
             self.assertFalse(recording.called_user)
-            self.assertFalse(recording.with_user(self.operator.user).has_access('read'))
+            self.assertFalse(has_access(recording.with_user(self.operator.user), 'read'))
             self.call._on_telnyx_call_status({
                 'CallSid': 'v3:late-recipient', 'ParentCallSid': self.parent.sid,
                 'Direction': 'inbound', 'CallStatus': 'completed', 'From': self.call.caller,
@@ -108,8 +110,8 @@ class TestTelnyxTransfer(TelnyxTestCommon):
                 receipt, CallSid='v3:late-recipient', RecordingSid='v3:recipient-recording'))
             direct = self.call.recording_ids - recording
             self.assertEqual(direct.called_user, self.target.user)
-            self.assertTrue(direct.with_user(self.target.user).has_access('read'))
-            self.assertFalse(direct.with_user(self.operator.user).has_access('read'))
+            self.assertTrue(has_access(direct.with_user(self.target.user), 'read'))
+            self.assertFalse(has_access(direct.with_user(self.operator.user), 'read'))
 
     def test_unavailable_stale_and_external_targets(self):
         with patch.object(type(self.settings), '_telnyx_api_request') as send:
@@ -232,7 +234,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         for status, outcome in [('returned', 'returned'), ('answered', 'transferred')]:
             self.child.telnyx_forward_status = status
             self.assertEqual(self.call.telnyx_result, outcome)
-            self.assertEqual(self.call._read_group(
+            self.assertEqual(group_rows(self.call,
                 [('id', '=', self.call.id)], ['telnyx_result'], ['__count']), [(outcome, 1)])
 
     def test_analysis_without_price_or_employee(self):

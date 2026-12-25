@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 
@@ -112,9 +113,9 @@ class TestCallDashboard(ConnectTestCommon):
         self.assertNotIn('filter', public['employees'][0])
         self.assertNotIn('Private conversation', str(public))
         self.assertNotIn('Staff only', str(public))
-        self.assertFalse(own.with_user(supervisor).has_access('read'))
-        self.assertFalse(audio.with_user(supervisor).has_access('read'))
-        self.assertFalse(self.env['connect.settings'].with_user(supervisor).has_access('read'))
+        self.assertFalse(has_access(own.with_user(supervisor), 'read'))
+        self.assertFalse(has_access(audio.with_user(supervisor), 'read'))
+        self.assertFalse(has_access(self.env['connect.settings'].with_user(supervisor), 'read'))
         for filters in ({'contact': self.partner.id}, {'recorded': True}, {'employee': 2147483647}):
             with self.assertRaises(AccessError):
                 calls.call_dashboard(company_report=True, filters=filters, **opts)

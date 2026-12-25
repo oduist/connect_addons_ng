@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t owl="1" t-inherit="mail.MessageActionList" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_MessageActionList')]" position="inside">
+            <button t-foreach="connectReplies" t-as="reply" t-key="reply.key"
+                    class="btn btn-light" t-att-title="reply.title" t-on-click.stop="reply.run">
+                <i t-att-class="reply.icon"/>
+            </button>
+        </xpath>
+    </t>
+</templates>

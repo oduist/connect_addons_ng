@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from odoo.tests import tagged, new_test_user
 from odoo.exceptions import AccessError
 
@@ -281,7 +282,7 @@ class TestAccessRights(ConnectTestCommon):
     def test_shared_calls_and_recording_cost_fields(self):
         call = self._create_call(called_users=[(4, self.connect_user_user.id)])
         self.assertFalse(call.company_id)
-        self.assertTrue(call.with_user(self.connect_user_user).has_access('read'))
+        self.assertTrue(has_access(call.with_user(self.connect_user_user), 'read'))
         recording = self.env['connect.recording'].create({
             'call': call.id, 'called_user': self.connect_user_user.id,
             'price': '1.20', 'price_unit': 'USD', 'transcription_price': '0.04'})

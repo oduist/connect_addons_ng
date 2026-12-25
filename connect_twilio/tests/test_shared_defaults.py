@@ -1,5 +1,5 @@
 from odoo.tests import TransactionCase
-from odoo.tools import SQL
+from psycopg2.sql import Identifier, SQL
 
 
 class TestTwilioSharedDefaults(TransactionCase):
@@ -22,16 +22,15 @@ class TestTwilioSharedDefaults(TransactionCase):
                 self.assertEqual(set(defaults), set(names))
                 # Exercise the actual defaults without relying on type-specific
                 # casts in the PostgreSQL representation of column_default.
-                copy = SQL.identifier('qa_twilio_' + table)
-                self.env.cr.execute(SQL('CREATE TEMP TABLE %s (LIKE %s INCLUDING DEFAULTS) ON COMMIT DROP',
-                                        copy, SQL.identifier(table)))
+                copy = Identifier('qa_twilio_' + table)
+                self.env.cr.execute(SQL('CREATE TEMP TABLE {} (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP').format(copy, Identifier(table)))
                 self.env.cr.execute("""
                     SELECT column_name FROM information_schema.columns
                     WHERE table_schema = current_schema() AND table_name = %s AND column_name <> ALL(%s)
                 """, [table, list(names)])
-                drop = SQL(', ').join(SQL('DROP COLUMN %s', SQL.identifier(c)) for c, in self.env.cr.fetchall())
-                self.env.cr.execute(SQL('ALTER TABLE %s %s', copy, drop))
-                columns = SQL(', ').join(map(SQL.identifier, names))
-                self.env.cr.execute(SQL('INSERT INTO %s DEFAULT VALUES RETURNING %s', copy, columns))
+                drop = SQL(', ').join(SQL('DROP COLUMN {}').format(Identifier(c)) for c, in self.env.cr.fetchall())
+                self.env.cr.execute(SQL('ALTER TABLE {} {}').format(copy, drop))
+                columns = SQL(', ').join(map(Identifier, names))
+                self.env.cr.execute(SQL('INSERT INTO {} DEFAULT VALUES RETURNING {}').format(copy, columns))
                 self.assertEqual(self.env.cr.fetchone(), tuple(
                     self.env[model]._fields[name].default(self.env[model]) for name in names))

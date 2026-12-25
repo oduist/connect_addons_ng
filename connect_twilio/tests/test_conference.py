@@ -1,5 +1,6 @@
 """Stateful Twilio SDK transport and multi-user conference scenarios."""
 
+from odoo.addons.connect.compat import has_access
 from datetime import datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -226,7 +227,7 @@ class TestConference(TwilioTestCommon):
         self.assertTrue(self._event(self.room.customer_id))
         self.assertEqual(len(self.api.invitations()), 1)
         self.assertEqual(self.api.invitations()[0]['To'], 'client:' + self.alice.get_client_identity())
-        self.assertFalse(self.room.with_user(self.alice.user).has_access('read'))
+        self.assertFalse(has_access(self.room.with_user(self.alice.user), 'read'))
         self._join(self.room.operator_id)
         self.assertFalse(self.room.call_id.twilio_control)
         self.assertEqual(len(self.room.call_id.channels), 2)
@@ -236,13 +237,13 @@ class TestConference(TwilioTestCommon):
     def test_participant_rules_and_caller_scope(self):
         alice = self._live()
         other = self.room.with_user(self.bob.user)
-        self.assertTrue(alice.has_access('read'))
+        self.assertTrue(has_access(alice, 'read'))
         self.assertTrue(alice.is_operator)
-        self.assertFalse(other.has_access('read'))
+        self.assertFalse(has_access(other, 'read'))
         self.assertFalse(other.search([('id', '=', self.room.id)]))
         for op in ('write', 'create', 'unlink'):
-            self.assertFalse(alice.has_access(op))
-            self.assertTrue(self.room.with_user(self.boss.user).has_access(op))
+            self.assertFalse(has_access(alice, op))
+            self.assertTrue(has_access(self.room.with_user(self.boss.user), op))
         with self.assertRaises(AccessError):
             alice.read(['account_sid'])
         with self.assertRaises(AccessError):
@@ -320,7 +321,7 @@ class TestConference(TwilioTestCommon):
         self.assertFalse(self.api.members[self.room.customer_id.sid]['hold'])
         self._event(leg)
         self.room._leg_status(leg, dict(status, CallStatus='ringing', SequenceNumber='0'))
-        self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
+        self.assertFalse(has_access(self.room.with_user(self.bob.user), 'read'))
 
     def test_unexpected_release_rechecks_hold_or_cancels(self):
         alice = self._live()
@@ -340,7 +341,7 @@ class TestConference(TwilioTestCommon):
         self._event(customer, 'participant-unhold', Hold='false', SequenceNumber='14')
         self.assertNotIn(consultant.sid, self.api.members)
         self.assertFalse(self.room.consult_id)
-        self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
+        self.assertFalse(has_access(self.room.with_user(self.bob.user), 'read'))
         self.assertEqual(self.room.state, 'live')
 
     def test_end_unbridged_waiting_caller_on_agent_busy(self):
@@ -367,7 +368,7 @@ class TestConference(TwilioTestCommon):
         leg = self.room.consult_id
         self._join(leg)
         bob = self.room.with_user(self.bob.user)
-        self.assertTrue(bob.has_access('read'))
+        self.assertTrue(has_access(bob, 'read'))
         self.assertFalse(bob.is_operator)
         with self.assertRaises(AccessError):
             bob.action_resume()
@@ -375,8 +376,8 @@ class TestConference(TwilioTestCommon):
         alice.action_cancel_consult()
         self.assertEqual(self.room.state, 'live')
         self.assertNotIn(leg.sid, self.api.members)
-        self.assertFalse(bob.has_access('read'))
-        self.assertTrue(alice.has_access('read'))
+        self.assertFalse(has_access(bob, 'read'))
+        self.assertTrue(has_access(alice, 'read'))
 
     def test_transfer_one_history_and_final_registration(self):
         alice = self._live()
@@ -386,7 +387,7 @@ class TestConference(TwilioTestCommon):
         call = self.room.call_id
         self.assertEqual(alice.action_transfer()['res_id'], call.id)
         self.assertNotIn(first.sid, self.api.members)
-        self.assertFalse(alice.has_access('read'))
+        self.assertFalse(has_access(alice, 'read'))
         self.assertTrue(self.room.with_user(self.bob.user).is_operator)
         self.assertEqual(self.room.state, 'live')
         self.assertEqual(call.answered_user, self.bob.user)
@@ -399,7 +400,7 @@ class TestConference(TwilioTestCommon):
         self.room.with_user(self.bob.user).action_end()
         self.assertTrue(self.api.done)
         self.assertTrue(self.room.root_id.twilio_registered)
-        self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
+        self.assertFalse(has_access(self.room.with_user(self.bob.user), 'read'))
         self.assertEqual(call.status, 'completed')
         with patch.object(type(call), 'register_call') as register:
             self.assertTrue(self._event(first, 'conference-end'))

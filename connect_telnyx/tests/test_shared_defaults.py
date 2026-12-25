@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from odoo.tests import TransactionCase, tagged
-from odoo.tools import SQL
+from psycopg2.sql import Identifier, SQL
 from odoo.tools.safe_eval import safe_eval
 
 
@@ -28,18 +28,17 @@ class TestTelnyxSharedDefaults(TransactionCase):
                 if field.name.startswith('telnyx_') and field.required and field.store and field.column_type
             )
             self.assertTrue(columns)
-            table = SQL.identifier('qa_defaults_' + model._table)
-            selected = SQL(', ').join(SQL.identifier(column) for column in columns)
-            self.env.cr.execute(SQL('CREATE TEMP TABLE %s (LIKE %s INCLUDING DEFAULTS) ON COMMIT DROP',
-                                    table, SQL.identifier(model._table)))
+            table = Identifier('qa_defaults_' + model._table)
+            selected = SQL(', ').join(Identifier(column) for column in columns)
+            self.env.cr.execute(SQL('CREATE TEMP TABLE {} (LIKE {} INCLUDING DEFAULTS) ON COMMIT DROP').format(table, Identifier(model._table)))
             self.env.cr.execute("""
                 SELECT column_name FROM information_schema.columns
                  WHERE table_schema = current_schema() AND table_name = %s AND column_name <> ALL(%s)
             """, [model._table, columns])
             # Drop core columns, including the original id sequence default.
-            drop = SQL(', ').join(SQL('DROP COLUMN %s', SQL.identifier(c)) for c, in self.env.cr.fetchall())
-            self.env.cr.execute(SQL('ALTER TABLE %s %s', table, drop))
-            self.env.cr.execute(SQL('INSERT INTO %s DEFAULT VALUES RETURNING %s', table, selected))
+            drop = SQL(', ').join(SQL('DROP COLUMN {}').format(Identifier(c)) for c, in self.env.cr.fetchall())
+            self.env.cr.execute(SQL('ALTER TABLE {} {}').format(table, drop))
+            self.env.cr.execute(SQL('INSERT INTO {} DEFAULT VALUES RETURNING {}').format(table, selected))
             self.assertEqual(self.env.cr.fetchone(), tuple(model._fields[key].default(model) for key in columns))
 
     def test_partial_registry_blocks_private_and_identified_receipts(self):

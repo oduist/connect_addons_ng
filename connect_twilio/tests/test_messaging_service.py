@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -87,7 +88,7 @@ class TestMessagingService(ServiceCommon):
         for record in (service, service.sender_ids[:1]):
             user = record.with_user(self.operator)
             for operation in ('read', 'create', 'write', 'unlink'):
-                self.assertFalse(user.has_access(operation))
+                self.assertFalse(has_access(user, operation))
             with self.assertRaises(AccessError):
                 user.read(['id', 'sid'])
         for action in (service.with_user(self.operator).action_read_service,
