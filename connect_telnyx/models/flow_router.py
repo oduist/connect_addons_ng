@@ -137,17 +137,22 @@ class RoutedCall(models.Model):
             port = 'next'
         return version._run(parent, request, node['exits'][port])
 
-    def _flow_queue_exit(self, queue, state, request):
+    def _flow_queue_exit(self, queue, state, request, *, replay=False):
         self.ensure_one()
-        if not self.telnyx_flow_version or not (self.telnyx_flow_cursor or {}).get('queue'):
-            return None
+        field = 'queue_exit' if replay else 'queue'
+        if not self.telnyx_flow_version or not (self.telnyx_flow_cursor or {}).get(field):
+            return hangup() if replay else None
         parent = self._signed_flow_parent(request)
         cursor = self.telnyx_flow_cursor
         if (not parent or parent.call != self or parent.id != cursor.get('parent')
-                or cursor.get('queue') != queue.id or self.telnyx_queue_id != queue
+                or cursor.get(field) != queue.id or self.telnyx_queue_id != queue
                 or state not in ('timeout', 'overflow') or self.telnyx_queue_state != state):
             return hangup()
         version = self.telnyx_flow_version
+        if replay:
+            # Reuse the current prompt token and cursor, never rewind a
+            # caller who has already responded to the next node.
+            return version._run(parent, request, cursor['node'], replay=True)
         node = next((n for n in version.graph if n['id'] == cursor['node']), None)
         if not node or node['type'] != 'queue' or node['ref'] != queue.id:
             return hangup()
@@ -163,12 +168,18 @@ class FlowRouting(models.Model):
             return hangup()
         parent = self.env['connect.call']._signed_flow_parent(request)
         company = parent.call._telnyx_route_company()
-        if not parent or parent.call.telnyx_flow_version or (company and self.company_id != company):
+        if not parent or (company and self.company_id != company):
+            return hangup()
+        if parent.call.telnyx_flow_version:
+            call = parent.call
+            if (call.telnyx_flow_version == self and call.telnyx_queue_state == 'overflow'
+                    and (call.telnyx_flow_cursor or {}).get('queue_exit') and call.telnyx_queue_id):
+                return call.telnyx_queue_id._replay_exit(call, 'overflow', request)
             return hangup()
         parent.call.telnyx_flow_version = self
         return self._run(parent, request, 'start')
 
-    def _run(self, parent, request, key, attempt=1, retry=None):
+    def _run(self, parent, request, key, attempt=1, retry=None, *, replay=False):
         self.ensure_one()
         nodes = {n['id']: n for n in self.graph}
         flow = self.flow_id
@@ -191,10 +202,11 @@ class FlowRouting(models.Model):
             origin = {'keys': keys, 'stamp': _origin_stamp(parent, entry, keys)}
         for _ in range(len(nodes)):
             node = nodes.get(key)
-            if not node or len(path) >= 800:
+            if not node or (not replay and len(path) >= 800):
                 return hangup()
             kind, exits = node['type'], node['exits']
-            path.append(key)
+            if not replay:
+                path.append(key)
             if kind == 'start':
                 key = exits['next']
                 continue
@@ -208,14 +220,19 @@ class FlowRouting(models.Model):
                 key = exits['open' if opened else 'closed']
                 continue
 
-            cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
-            if origin and kind in ('menu', 'sound', 'ai_gather', 'queue'):
-                cursor['origin'] = origin
-            if kind in ('menu', 'sound', 'ai_gather'):
-                cursor['token'] = secrets.token_urlsafe(20)
-            elif kind == 'queue':
-                cursor['queue'] = target.id
-            call.telnyx_flow_cursor = cursor
+            if replay:
+                cursor = previous
+            else:
+                cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
+                if origin and kind in ('menu', 'sound', 'ai_gather', 'queue'):
+                    cursor['origin'] = origin
+                if kind in ('menu', 'sound', 'ai_gather'):
+                    cursor['token'] = secrets.token_urlsafe(20)
+                elif kind == 'queue':
+                    cursor['queue'] = target.id
+                if previous.get('queue'):
+                    cursor['queue_exit'] = previous['queue']
+                call.telnyx_flow_cursor = cursor
 
             if kind in ('menu', 'sound', 'ai_gather'):
                 return self._prompt(node, target, cursor['token'], retry)
@@ -268,7 +285,7 @@ class FlowRouting(models.Model):
             return hangup()
         settings = self.env['connect.settings']
         base = settings.get_param('api_url')
-        attrs = settings._telnyx_dial_recording(self.flow_id.record_calls, policy=parent.telnyx_capture_policy)
+        attrs = settings._telnyx_dial_recording(self.flow_id.record_calls, parent=parent)
         response = VoiceResponse()
         dial = Dial(callerId=cid, timeout=30, timeLimit=settings.get_param('call_duration_limit'), **attrs)
         dial.number(number, statusCallbackEvent='initiated answered completed',

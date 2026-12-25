@@ -23,3 +23,7 @@ standard CRM synchronization.
 ## Imported phone numbers
 
 When number formatting is enabled, Connect uses the lead country or the linked contact country for local phone and mobile numbers. Installing or upgrading the bridge recalculates existing lookup keys. Review the country on imported leads before matching calls.
+
+## Numbers without a country
+
+For a local number without a lead or contact country, the lookup uses the country of the company on the lead. Upgrading recalculates saved phone and mobile lookup keys.

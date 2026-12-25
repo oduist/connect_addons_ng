@@ -14,7 +14,7 @@ from telnyx.lib.webhook_verification import (
 from ..models.ai_briefing import MESSAGE_EVENTS
 from ..models.ai_results import IDENTIFIER
 from ..models.queue_agent import SIGNED_DOMAIN
-from ..models.utils import payment_form
+from ..models.utils import dial_outcome, payment_form
 from ..models.whatsapp_routing import REJECT as WHATSAPP_REJECT
 
 logger = logging.getLogger(__name__)
@@ -272,7 +272,7 @@ class ConnectTelnyxController(Controller):
             res = model.telnyx_on_call_action(record_id, form)
             parent = self._domain_model('connect.channel')._caption_parent(form)
             if parent and (parent.telnyx_caption_data or {}).get('operator') == record_id:
-                res = parent._stop_captions(res)
+                res = parent._stop_captions(res, replayable=bool(dial_outcome(form)))
         else:
             res = model.on_call_action(record_id, form)
         return self._texml_response(res)

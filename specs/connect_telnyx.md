@@ -3062,3 +3062,62 @@ so native SMS Marketing Retry can re-evaluate the recipient.
 - SMS Marketing restores the campaign employee for system-created rows. A late or recovered STOP revokes previously confirmed assistant texts. Chat notifications use native SMS trackers and the actual recipient. Message IDs must identify a single receipt.
 - Missed queue calls register once. Archived device routes preserve outcomes. Repeated events can recover the last eligible fallback. Routes requiring a live parent use direct dialing. Browser callbacks use a separate second line. Only resolved extensions may exceed 15 digits.
 - Account checks, number mappings, recording IDs, voice destinations and monitoring reports reject contradictory carrier responses. Conference reconciliation includes both durations. Unknown participant IDs disable controls.
+
+## Campaign and conversation ownership
+
+Odoo SMS Marketing creates scheduled Telnyx composers under the campaign owner.
+Queue rows reject copies and changes to the destination. The ledger marks new
+outgoing Telnyx SMS explicitly. An unmarked SMS without a profile, tracker or
+exclusion record cannot identify an old conversation. A failed chat requires
+its own composer, including after provider changes. Singular and plural carrier
+errors both prevent confirmation of messaging responses.
+
+### Routing and reconciliation
+
+- Preserve the caller's source card after device selection and number normalisation.
+  Internal calls cannot select unrelated contacts. Include unambiguous extension patterns in directory results.
+- Keep the parent recording scope across retries and accept confirmed recording downloads only.
+  Replaying an exit must preserve the fallback without duplicating missed attempts.
+  Never offer a queue call back to its originator or route archived local numbers externally.
+- Keep assistant assignments during inventory sync. Pending ports block account changes.
+  Reconcile a missing rollout against the verified account. Reject ambiguous provider
+  responses and reused message identifiers before recording success.
+
+### Repeated events and ownership
+
+- Bind outbound history to the provider call ID. Merge early events before final
+  registration and keep the original recording policy and caption stop on replay.
+- Replay queue exits and active reservations only. Count a sequential group once.
+  Reject hidden destinations before external dialing. Preserve the international
+  prefix on browser callbacks and check the issuing employee on token renewal.
+- A dedicated opt-out covers both senders. Ignore contradictory successful receipts,
+  including early events. Reject errors alongside number, reservation, monitoring,
+  schedule and assistant identifiers. Check messaging routes before release or
+  reassignment and keep cancelled port history outside the active uniqueness key.
+- Replacing the inbound root ends employee authentication. Prevent partial remote
+  deletion by requiring individual removal of synchronised assistants.
+
+Release the stored port reservation on cancellation before a replacement is flushed.
+When a dedicated sender receives a STOP, include older scheduled SMS captured under
+the ordinary profile without changing the historical route.
+
+## Event and routing consistency
+
+- Reserve the channel SID for every first TeXML status. Only outbound
+  API roots participate in origin binding. Preserve capture policy for
+  voicemail and consultations and track manual redaction by recording ID.
+- Recompute sequential device eligibility on replay. Defer missed-call
+  registration across steps, exclude group initiators, replay matching
+  queue exits and reject indirect queue nesting through group exits.
+- Release requires the Number Calls method dispatcher. Reconcile previous
+  port cancellations by account, number and carrier ID. Check account
+  ownership in conference recovery and reject device rows with errors.
+- Dedicated consent covers both lines after disconnect and revokes
+  earlier scheduled SMS. Keep retry reservations with the ledger entry,
+  and recheck campaign access at dispatch. Errors at response or item
+  level prevent opt-out import, operator chat delivery, report completion
+  and traffic promotion on failed evidence.
+- Use the lead company for native SMS fallback, distinguish employee
+  phone fields, require a replacement for unavailable reply senders and
+  suppress WhatsApp inside RCS. A disconnected tab releases its lock
+  even if a new dial action is pending.

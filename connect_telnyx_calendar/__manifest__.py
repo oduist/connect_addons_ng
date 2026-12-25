@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx Calendar',
-    'version': '19.0.1.1.15',
+    'version': '19.0.1.1.18',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',

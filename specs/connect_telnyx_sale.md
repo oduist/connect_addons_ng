@@ -148,3 +148,15 @@ Revocation checks the original portal owner, approval and call binding independe
 ## Withdrawing permission
 
 Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.
+
+## Renewing a quotation code
+
+If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.
+
+A confirmed quotation email keeps its recipient and order fingerprint for the
+issued code's full lifetime. It remains single-use and requires a live employee session.
+
+For order verification on a subsequent call, a missing hangup can be
+reconciled after the duration limit and a one-minute grace period.
+Require a terminal TeXML call status with matching account and call SID.
+An uncertain response keeps the existing block.

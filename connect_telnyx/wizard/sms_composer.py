@@ -16,6 +16,31 @@ class SendSMS(models.TransientModel):
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
 
+    telnyx_choose_sender = fields.Boolean(copy=False)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        sender = values.get('outgoing_callerid')
+        if sender and 'telnyx_choose_sender' in fields_list:
+            try:
+                provider = self.env['connect.settings']._get_message_provider()
+            except UserError:
+                return values
+            if provider == 'telnyx' and sender not in dict(self._list_all_numbers()):
+                values.update(outgoing_callerid=False, telnyx_choose_sender=True)
+        return values
+
+    def _get_records(self):
+        records = super()._get_records()
+        # Both native recipient computations and composer_recipient use this
+        # recordset. Keep the operator's company for the actual sender.
+        if (records and records._name == 'crm.lead' and len(records) == 1
+                and self.comment_single_recipient and self.telnyx_can_attach
+                and records.company_id and records.company_id in self.env.companies):
+            return records.with_company(records.company_id)
+        return records
+
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
@@ -158,6 +183,22 @@ class SendSMS(models.TransientModel):
             raise UserError('This draft requires Telnyx. Check your messaging provider before sending.')
         return super().action_send_sms()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        # SMS Marketing creates one transient per campaign as the system
+        # user. Bind it before any installed adapter selects its provider.
+        if self.env.uid == SUPERUSER_ID and len(vals_list) == 1 and 'mailing_id' in self._fields:
+            vals = vals_list[0]
+            if vals.get('mailing_id') and vals.get('composition_mode') == 'mass':
+                campaign = self.env['mailing.mailing'].browse(vals['mailing_id'])
+                owner = campaign.user_id or campaign.create_uid
+                if self.env['connect.settings']._get_message_provider(user=owner) == 'telnyx':
+                    if not owner.active or owner.id == SUPERUSER_ID:
+                        raise UserError('Assign the campaign to an active employee before sending.')
+                    self = self.with_user(owner).with_context(allowed_company_ids=[owner.company_id.id])
+                    campaign.with_env(self.env).check_access('read')
+        return super().create(vals_list)
+
     def _prepare_mass_sms_values(self, records):
         values = super()._prepare_mass_sms_values(records)
         if self.env.context.get('telnyx_batch') is not MASS_SMS:
@@ -168,15 +209,6 @@ class SendSMS(models.TransientModel):
         consent = self.env['connect.telnyx.sms.consent']
         sid = profile._sid()
         messages = self.env['connect.message']
-        # Marketing's cron keeps the inactive superuser as creator even when
-        # it copies the responsible employee's language and timezone.
-        if self.env.uid == SUPERUSER_ID and 'mailing_id' in self._fields and self.mailing_id:
-            owner = self.mailing_id.user_id or self.mailing_id.create_uid
-            if not owner.active or owner.id == SUPERUSER_ID:
-                raise UserError('Assign the campaign to an active employee before sending.')
-            messages = messages.with_user(owner).with_context({}, allowed_company_ids=[owner.company_id.id])
-            self.mailing_id.with_env(messages.env).check_access('read')
-            messages.check_access('create')
         default_sender = False
         if not self.telnyx_pool and not self.outgoing_callerid:
             default_sender = messages._telnyx_default_sms_sender()
@@ -200,6 +232,8 @@ class SendSMS(models.TransientModel):
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
+        if self.telnyx_choose_sender and not self.outgoing_callerid and not self.telnyx_pool:
+            raise UserError('The original SMS number is unavailable. Choose a sender.')
         self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')

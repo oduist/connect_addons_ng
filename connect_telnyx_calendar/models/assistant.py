@@ -72,6 +72,8 @@ class Assistant(models.Model):
     def _booking_config(self):
         self.ensure_one()
         user, company, schedule = self.booking_employee.user, self.booking_company, self.booking_schedule
+        if self._redaction():
+            raise ValidationError('Disable appointments before enabling recording redaction.')
         if self.receptionist_mode == 'employee':
             raise ValidationError('Disable appointments before using an employee assistant.')
         if not self.booking_enabled:
@@ -85,7 +87,7 @@ class Assistant(models.Model):
             raise ValidationError('Use a multiple of 15 minutes between 15 and 180.')
         return user, schedule, company, self.booking_minutes
 
-    @api.constrains('receptionist_mode', *sorted(OPTIONS))
+    @api.constrains('recording_redaction', 'receptionist_mode', *sorted(OPTIONS))
     def _check_booking_config(self):
         for rec in self.sudo().filtered('booking_enabled'):
             rec._booking_config()
@@ -103,6 +105,12 @@ class Assistant(models.Model):
         if self.sudo().booking_enabled:
             data['odoo_now_utc'] = fields.Datetime.now().isoformat() + 'Z'
         return data
+
+    def _remote_payload(self):
+        # Also guard assistants configured before the constraint was introduced.
+        if self.sudo().booking_enabled:
+            self.sudo()._booking_config()
+        return super()._remote_payload()
 
     def _effective_instructions(self):
         instructions = super()._effective_instructions()

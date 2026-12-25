@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect RCS Product Offers',
-    'version': '19.0.1.1.11',
+    'version': '19.0.1.1.12',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',

@@ -136,3 +136,18 @@ the retention policy for the original at Telnyx configured separately.
 After transcript cleanup, Odoo keeps the Telnyx recording identifier
 without the audio. A repeated delivery notice cannot restore that audio or
 request another transcript. Private transcripts stay on the recording.
+
+## Multiple attempts
+
+Subsequent attempts inherit the saved redaction scope of the parent leg. Archive
+and assistant attachments require a successful audio response. An error response
+cannot be used as a recording.
+
+Changes to recording and redaction settings apply to new calls. Replaying an external
+dial uses the original policy. Enabling redaction later cannot give an earlier file
+a protected label. Playback requires a confirmed download link.
+
+Voicemail and consultation calls retain the original recording policy.
+Changes to the PCI setting affect new calls. For operator-controlled
+recording, the protection shown for each file follows its own start
+request, even if the file arrives after a later segment.

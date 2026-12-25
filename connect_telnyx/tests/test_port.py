@@ -3,6 +3,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from psycopg2.errors import UniqueViolation
+
+from odoo.tools.misc import mute_logger
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
@@ -60,7 +63,7 @@ class TestNumberPort(TelnyxTestCommon):
             if path == 'porting_orders' and params['params'].get('include_phone_numbers') != 'true':
                 rows = [dict(row, phone_numbers=None) for row in rows]
             return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
-        if (method, path) == ('GET', 'porting_orders/case-120'):
+        if (method, path) == ('GET', 'porting_orders/' + self.order['id']):
             return {'data': deepcopy(self.order)}
         if (method, path) == ('GET', 'porting_orders/case-120/allowed_foc_windows'):
             return {'data': self.windows}
@@ -106,6 +109,52 @@ class TestNumberPort(TelnyxTestCommon):
         self.assertEqual(len(self.port.event_ids), 2)
         with self.assertRaises(AccessError):
             self.port.event_ids[0].write({'label': 'Changed'})
+
+    def test_cancelled_case_keeps_history_and_releases_phone_for_new_order(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        self.assertEqual(self.port.state, 'cancelled')
+        self.order.update(id='case-121', status={'value': 'draft'})
+        replacement = self.Phone.create({'phone': self.phone, 'lookup_sid': 'case-121'})
+        replacement.action_refresh()
+        self.assertEqual(replacement.carrier_id, 'case-121')
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertEqual(self.port.event_ids.state, 'cancelled')
+        replacement.flush_recordset(['reserved_phone'])
+        with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
+            self.Phone.create({'phone': self.phone}).flush_recordset(['reserved_phone'])
+
+    def test_replacement_filters_only_confirmed_cancellations(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        previous = self.port
+        self.port = self.Phone.create({'phone': self.phone})
+        self.port.action_refresh()
+        self.assertFalse(self.port.carrier_id)
+        self.port.lookup_sid = previous.carrier_id
+        with self.assertRaisesRegex(UserError, 'already tracked'):
+            self.port.action_refresh()
+        self.port.lookup_sid = False
+        self.port.action_portability()
+        self.enable()
+        for status in ({'value': 'draft'}, {'value': 'cancel-pending'}, {'value': 'cancelled', 'error': 'stale'}):
+            with patch.dict(self.order, status=status), self.assertRaises(UserError):
+                self.reviewed().action_create_draft()
+        self.assertNotIn(('POST', 'porting_orders'), self.api)
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+
+        def provider(method, path, **params):
+            if (method, path) == ('POST', 'porting_orders'):
+                self.order.update(id='case-121', status={'value': 'draft'})
+            return self.provider(method, path, **params)
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=provider):
+            self.port._send_once(reference, 'draft', {'phone_numbers': [self.phone], 'customer_reference': reference})
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+        self.assertEqual(self.port.carrier_id, 'case-121')
+        self.assertEqual(previous.carrier_id, 'case-120')
+        self.assertEqual(previous.event_ids.state, 'cancelled')
 
     def test_status_issues_dates_and_replay(self):
         self.order['status'] = {'value': 'exception', 'details': [{
@@ -188,6 +237,30 @@ class TestNumberPort(TelnyxTestCommon):
     def form(self, task):
         action = self.reviewed(task).action_change()
         return self.env[action['res_model']].with_user(self.admin).browse(action['res_id'])
+
+    def test_portability_and_draft_reject_errors_inside_rows(self):
+        self.exists = False
+        for error in ({'error': 'uncertain'}, {'errors': ['uncertain']}):
+            with patch.dict(self.check, error), self.assertRaises(UserError):
+                self.port.action_portability()
+            self.assertFalse(self.port.available)
+        self.port.action_portability()
+        self.enable()
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+        data = {'phone_numbers': [self.phone], 'customer_reference': reference}
+        self.order['errors'] = ['uncertain']
+        with self.assertRaises(UserError):
+            self.port._send_once(reference, 'draft', data)
+        self.assertEqual(self.port.pending, 'draft')
+        self.assertFalse(self.port.carrier_id)
+        with self.assertRaises(UserError):
+            self.port.action_refresh()
+        self.order.pop('errors')
+        self.port.action_refresh()
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
 
     def test_create_once_and_recover_missing_draft_response(self):
         self.exists = False

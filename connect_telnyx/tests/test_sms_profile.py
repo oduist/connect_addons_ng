@@ -68,7 +68,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                 self.item.update(kwargs['payload'])
             return {'data': deepcopy(self.item)}
         if method == 'POST' and path == 'messages/number_pool':
-            return {'data': deepcopy(self.receipt)}
+            return deepcopy(getattr(self, 'pool_response', {'data': self.receipt}))
         raise AssertionError((method, path))
 
     def open(self):
@@ -134,6 +134,10 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self._list([self._block()], page=2, total=2),
             self._list([], page=2, total=2), self._list(None, page=2, total=2), {}, None,
         ]
+        for key in ('error', 'errors'):
+            page = self._list([self._block(to='+12025550138')], page=2, total=2)
+            bad.append(dict(page, **{key: ['unavailable']}))
+            bad.append(self._list([self._block(to='+12025550138', **{key: ['unavailable']})], page=2, total=2))
         for changes in ({'messaging_profile_id': 'other'}, {'to': '+1202*****'},
                         {'to': None}, {'from': ''}, {'created_at': '2026-03-04'},
                         {'created_at': '2126-03-04T10:01:02.455001Z'}):
@@ -220,6 +224,17 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with self.assertRaises(UserError):
             row.action_apply()
         self.assertEqual(len(self.writes), 2)
+        for response in ({'data': self.item, 'error': 'refused'}, {'data': dict(self.item, error='refused')}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=response):
+                with self.assertRaises(ValidationError):
+                    row.action_refresh()
+            self.assertTrue(row.uncertain)
+            self.assertTrue(row._private())
+        with patch.object(type(self.Messages), 'telnyx_client_send', return_value=SimpleNamespace(id='uncertain')):
+            self.Messages.send('+12025550137', 'Private text', outgoing_callerid=self.number.phone_number)
+        receipt = self.Messages.search([('message_sid', '=', 'uncertain')]).ensure_one()
+        self.assertTrue(receipt.telnyx_masked)
+        self.assertFalse(receipt.body)
         row.action_refresh()
         self.assertFalse(row._private())
 
@@ -309,6 +324,18 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         notify('delivery_failed')
         self.assertEqual((row.status, row.from_number, row.has_error), ('delivered', self.number.phone_number, False))
         self.assertNotIn('Delivery unconfirmed', row.status_display)
+
+    def test_pool_rejects_error_alongside_id(self):
+        self.ready()
+        for response in ({'data': self.receipt, 'error': 'refused'},
+                         {'data': dict(self.receipt, error='refused')}):
+            self.pool_response = response
+            before = len(self.writes)
+            with self.assertRaisesRegex(ValidationError, 'Unconfirmed'):
+                self.Messages.send('+12025550137', 'Pool', telnyx_pool=True)
+            self.assertEqual(len(self.writes), before + 1)
+            self.assertEqual(self.writes[-1][:2], ('POST', 'messages/number_pool'))
+        self.assertFalse(self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')]))
 
     def test_unrelated_pool_response_cannot_confirm_dispatch(self):
         self.ready()

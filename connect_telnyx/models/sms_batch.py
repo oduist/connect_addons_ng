@@ -116,8 +116,11 @@ class SmsDispatch(models.Model):
     def _gc_dispatch(self):
         # No foreign key because an immediate send may still be uncommitted.
         active = self.env['sms.sms']._search([('uuid', '!=', False)]).select('uuid')
+        # Retry is tied to the original ledger entry, not a queue UUID.
+        originals = self.env['connect.message'].with_context(active_test=False)._search([])
         domain = [('create_date', '<', fields.Datetime.now() - timedelta(days=1)),
-                  ('sms_uuid', 'not in', active)]
+                  ('sms_uuid', 'not in', active),
+                  ('sms_uuid', 'not in', originals.select("'retry:' || id"))]
         if 'mailing.mailing' in self.env:
             mailings = self.env['mailing.mailing'].with_context(active_test=False)._search([])
             domain += ['|', ('mailing_ref', '=', False), ('mailing_ref', 'not in', mailings)]
@@ -149,6 +152,19 @@ class SmsSms(models.Model):
 
     telnyx_route = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
 
+    def copy_data(self, default=None):
+        self.check_access('read')
+        if any(row.telnyx_route for row in self.sudo()):
+            raise UserError('Queued Telnyx messages cannot be duplicated. Start a new message instead.')
+        return super().copy_data(default=default)
+
+    def write(self, vals):
+        if 'number' in vals:
+            self.check_access('write')
+            if any(row.telnyx_route and row.number != vals['number'] for row in self.sudo()):
+                raise UserError('Start a new message to change the recipient of a queued Telnyx SMS.')
+        return super().write(vals)
+
     def _split_by_api(self):
         batch = self.filtered(lambda sms: sms.sudo().telnyx_route)
         if batch:
@@ -176,8 +192,10 @@ class SmsSms(models.Model):
                 self.sudo().mailing_id.id if 'mailing_id' in self._fields else False),
             telnyx_sms_uuid=self.uuid, telnyx_tracker_id=self.sudo().sms_tracker_id.id).env
         env['connect.message'].check_access('create')
-        if self.create_uid.id == SUPERUSER_ID and route.get('mailing'):
-            env['mailing.mailing'].browse(route['mailing']).check_access('read')
+        if mailing := env.context['telnyx_mailing']:
+            if 'mailing.mailing' not in env or not env['mailing.mailing'].browse(mailing).exists():
+                raise UserError('The original SMS campaign is no longer available.')
+            env['mailing.mailing'].browse(mailing).check_access('read')
         # Include legacy queued campaigns created before we stored list IDs.
         if 'lists' not in route and 'mailing_id' in self._fields and self.sudo().mailing_id:
             route = dict(route, lists=self.sudo().mailing_id.contact_list_ids.ids)

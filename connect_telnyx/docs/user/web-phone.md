@@ -349,3 +349,8 @@ When another tab controls the conversation, Hang up in the audio tab’s tray op
 Wait for Call to finish processing. A second click while it is pending is ignored. Editing the phone again during validation cancels the pending dial. In Contacts, Enter keeps the entered extension even for long internal numbers. Changing the customer or number in Agenda starts a fresh note. Rescheduling alone keeps your draft.
 
 A waiting call keeps its desktop alert when the first line ends. Reopening the phone during a call returns to the call controls. My Queues shows Unknown when the device check reports an error. Dial a mailbox flow directly if no employee can take a click-to-call connection.
+
+When moving audio to a new window, wait until the phone is ready there
+before dialing. The old tab pauses dialing during the handover. When
+calling an employee, the personal phone uses the home country even
+after an edit. The work phone uses the company country.

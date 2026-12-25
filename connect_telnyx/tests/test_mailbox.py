@@ -135,6 +135,28 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertIn('<Record', str(signed.gather_action(flow.id, dict(self.payload, Digits='1'))))
         self.assertEqual(self.call.telnyx_mailbox_id, self.shared)
 
+    def _check_recording_policy(self, initial, changed):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_recording_redaction', initial)
+        self.channel._telnyx_capture_leg({})
+        settings.set_param('telnyx_recording_redaction', changed)
+        flow = self.signed(self.env['connect.telnyx.callflow'].create({
+            'name': 'Message', 'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'}))
+        expected = None if initial == 'off' else initial
+        for _ in range(2):
+            personal = VoiceResponse()
+            self.signed(self.other).telnyx_render_voicemail(personal, self.payload, {})
+            for xml in (personal, flow._after_menu(self.payload, VoiceResponse()),
+                        flow.on_call_action(flow.id, dict(self.payload, DialCallStatus='busy')),
+                        self.signed(self.shared).render(self.payload)):
+                self.assertEqual(ElementTree.fromstring(str(xml)).find('Record').get('redaction'), expected)
+
+    def test_voicemail_keeps_initial_redaction_on_replay(self):
+        self._check_recording_policy('pci', 'off')
+
+    def test_voicemail_does_not_enable_redaction_on_replay(self):
+        self._check_recording_policy('off', 'pci')
+
     def test_direct_and_flow_recording(self):
         response = VoiceResponse()
         self.signed(self.first).telnyx_render_voicemail(response, self.payload, {})
@@ -227,6 +249,17 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertFalse(self.shared.sudo()._blocked(self.first.user.id))
         self.shared.action_disable_phone()
         self.assertFalse(self.shared.phone_enabled)
+
+    def test_long_mailbox_dial_code_requests_pin(self):
+        self.shared.write({'phone_pin': '020304'})
+        self.call.caller_pbx_user = self.first
+        request = {'CallSid': self.channel.sid, 'Direction': 'inbound',
+                   'From': 'sip:%s@sip.telnyx.com' % self.first.telnyx_client_username}
+        model = self.signed(self.boxes)
+        for size in (16, 18):
+            self.ext.number = '8' * size
+            self.call.telnyx_vm_session = False
+            self.assertIn('Gather', model._mailbox_dial_code('*98*' + self.ext.number, self.domain.subdomain, request))
 
     def test_phone_checks_membership_and_session_expiry(self):
         self.shared.write({'phone_pin': '020304'})

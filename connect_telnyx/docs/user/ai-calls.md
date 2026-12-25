@@ -138,3 +138,8 @@ Employee assistants handle incoming staff calls only. To start or schedule
 an outgoing call, choose an assistant whose messaging profile belongs to
 the calling company. If the number is archived before submission, review
 the draft and select an active line.
+
+If Odoo automatically retries the same request, a confirmed assistant call keeps its
+original call ID. If the start is unconfirmed, check the provider log before placing
+another call. A new STOP on the dedicated profile also covers outstanding scheduled
+messages from its WhatsApp number that were saved under the ordinary profile.

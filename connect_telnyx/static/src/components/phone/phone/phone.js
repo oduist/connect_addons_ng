@@ -162,7 +162,6 @@ export class Phone extends Component {
         this.lastActiveTab = this.tabs.phone
         this.lines = new PhoneLines()
         this.userAgent = null
-        this.call_id = null
         this.call_popup_is_enabled = false
         this.call_popup_is_sticky = false
         this.phone_ring_volume = 70
@@ -439,6 +438,7 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
+        if (this.peers?.moving) return
         if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
         if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
@@ -448,7 +448,7 @@ export class Phone extends Component {
                 const methods = await this.orm.call('connect.user', 'telnyx_call_methods')
                 if (this.session || this.state.remote) return
                 this.state.isDisplay = false
-                const method = await chooseCallingDevice(this.dialog, props.phone, methods)
+                const method = await chooseCallingDevice(this.dialog, props.phone, methods, this.orm)
                 if (!method || this.session || this.state.remote) return
                 if (method.id !== 'client') {
                     // The shared dispatcher may route callbacks to a different provider.
@@ -588,7 +588,19 @@ export class Phone extends Component {
         }
     }
 
+    async _retireRegistration(detail) {
+        const old = this.userAgent
+        this.userAgent = null
+        this.sipRegistered = false
+        this.token = null
+        this._health("error", detail)
+        try {
+            await old?.disconnect()
+        } catch { /* The socket may already be closed. */ }
+    }
+
     async updateToken(force = false) {
+        if (this.peers?.moving) return
         if (this.practice || !this.peers?.owner || this.session || !navigator.onLine || this.state.health.retrying) return
         // TelnyxRTC has no in-place token update: fetch a fresh login
         // token and re-initialize the client.
@@ -604,21 +616,18 @@ export class Phone extends Component {
             // Another tab can change the Odoo login while this tab still owns the old lock.
             const {scope} = await this.orm.call('connect.user', 'telnyx_phone_context')
             if (this.session || this.peers !== peers || !peers.owner) return
+            const changed = _t("The phone account changed. Reload this tab before calling.")
             if (!scope || scope !== this.props.token_data.scope) {
-                const old = this.userAgent
-                this.userAgent = null
-                this.sipRegistered = false
-                this.token = null
-                this._health("error", _t("The phone account changed. Reload this tab before calling."))
-                await old?.disconnect()
-                return
+                return await this._retireRegistration(changed)
             }
-            const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
+            const {token, error, sip_domain, scope: issuedFor} =
+                await this.orm.call('connect.user', 'get_telnyx_client_token')
             if (this.session || this.peers !== peers || !peers.owner) return
             if (!token) {
-                this._health("error", error || _t("The web phone is disabled. Reload after checking your settings."))
-                return
+                return await this._retireRegistration(error ||
+                    _t("The web phone is disabled. Reload after checking your settings."))
             }
+            if (issuedFor !== scope) return await this._retireRegistration(changed)
             this.token = token
             this.sipDomain = sip_domain
             this.sipRegistered = false
@@ -633,7 +642,7 @@ export class Phone extends Component {
             this.initUserAgent()
         } catch {
             if (this.peers !== peers || !peers.owner) return
-            this._health("error", _t("Could not reach Odoo. Check your connection and retry."))
+            if (!this.session) await this._retireRegistration(_t("Could not reach Odoo. Check your connection and retry."))
         } finally {
             if (this.peers === peers) this.state.health.retrying = false
         }
@@ -1352,12 +1361,7 @@ export class Phone extends Component {
         if (this.state.isActive) {
             this.state.isDisplay = !this.state.isDisplay
             if (this.state.inCall) {
-                this.state.isKeypad = false
-                this.state.isDialingPanel = true
-                this.state.isContacts = false
-                this.state.isFavorites = false
-                this.state.isCalls = false
-                this.state.activeTab = this.tabs.phone
+                this._onClickDialingPanel()
                 this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
             } else {
                 setFocus(this.phoneInput.el)
@@ -1451,6 +1455,7 @@ export class Phone extends Component {
     }
 
     async _dialInput(choose) {
+        if (this.peers?.moving) return
         const {phoneNumber: input, country} = this.state
         if (this.state.pendingNumber || this.session) return
         if (!input || /[^+0-9*#().\s-]/.test(input)) {
@@ -1480,6 +1485,8 @@ export class Phone extends Component {
     }
 
     _onClickPhone(ev) {
+        this.state.isForward = false
+        this.state.isTransfer = false
         this.state.activeTab = this.tabs.phone
         this.setLastActiveTab()
         if (this.state.inCall) {
@@ -1496,6 +1503,8 @@ export class Phone extends Component {
     }
 
     _onClickContacts(ev) {
+        this.state.isForward = false
+        this.state.isTransfer = false
         this.state.activeTab = this.tabs.contacts
         this.setLastActiveTab()
         this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true})
@@ -1531,6 +1540,8 @@ export class Phone extends Component {
     }
 
     _onClickHistory(ev) {
+        this.state.isForward = false
+        this.state.isTransfer = false
         this.state.activeTab = this.tabs.calls
         this.setLastActiveTab()
         this.state.isKeypad = false
@@ -1712,11 +1723,19 @@ export class Phone extends Component {
         return contactNumber(this.state.callerId.phoneNumber)
     }
 
-    _createPartner() {
-        const context = {call_id: this.call_id}
-        if (this.callerContactNumber) {
-            context.default_phone = this.callerContactNumber
-            context.default_name = `Partner ${this.callerContactNumber}`
+    async _createPartner() {
+        // Snapshot both the line and its number before any async work.
+        const line = this.session
+        const phone = this.callerContactNumber
+        const context = {}
+        if (phone) {
+            context.default_phone = phone
+            context.default_name = `Partner ${phone}`
+        }
+        if (line?.accepted && !this.practice) {
+            const identity = line.incoming ? {channel_sid: line.sid} : {rtc_id: line.call.id}
+            const id = await this.orm.call('connect.user', 'telnyx_contact_call', [identity])
+            if (id) context.connect_call_id = id
         }
         this.action.doAction({
             context,

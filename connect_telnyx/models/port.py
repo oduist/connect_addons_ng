@@ -1,4 +1,4 @@
-"""One administrator-managed, company-scoped Telnyx port-in per phone number."""
+"""One administrator-managed, company-scoped non-cancelled Telnyx port-in per phone number."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from .number_catalog import NUMBER
 from .order_requirement import _identifier, _request
+from .utils import complete_page, has_errors
 
 PORT = 'connect.telnyx.port'
 EVENT = PORT + '.event'
@@ -111,6 +112,8 @@ class Port(models.Model):
     _order = 'write_date desc, id desc'
 
     phone = fields.Char('Phone number', required=True, index=True, copy=False)
+    # Cancelled orders keep their carrier ID and audit trail, but release the number.
+    reserved_phone = fields.Char(compute='_compute_reserved_phone', store=True)
     company_id = fields.Many2one('res.company', required=True, readonly=True, index=True,
                                 default=lambda self: self.env.company, ondelete='restrict')
     reference = fields.Char('Case reference', required=True, index=True, readonly=True, copy=False)
@@ -138,13 +141,18 @@ class Port(models.Model):
     event_ids = fields.One2many(EVENT, 'port_id', string='History', readonly=True, copy=False)
 
     if release.version_info[0] >= 19:
-        _one_phone = Constraint('UNIQUE(phone)', 'A porting case for this number already exists.')
+        _one_phone = Constraint('UNIQUE(reserved_phone)', 'A porting case for this number already exists.')
         _one_order = Constraint('UNIQUE(carrier_id)', 'This port order is already being tracked.')
     else:
         _sql_constraints = [
-            ('one_phone', 'UNIQUE(phone)', 'A porting case for this number already exists.'),
+            ('one_phone', 'UNIQUE(reserved_phone)', 'A porting case for this number already exists.'),
             ('one_order', 'UNIQUE(carrier_id)', 'This port order is already being tracked.'),
         ]
+
+    @api.depends('phone', 'state')
+    def _compute_reserved_phone(self):
+        for case in self:
+            case.reserved_phone = case.phone if case.state != 'cancelled' else False
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -172,7 +180,11 @@ class Port(models.Model):
                 raise UserError('A verified carrier order is already linked.')
             if vals['lookup_sid']:
                 _identifier(vals['lookup_sid'])
-        return super().write(vals)
+        result = super().write(vals)
+        if vals.get('state') == 'cancelled':
+            # Free this key before a replacement can be flushed in the same transaction.
+            self.flush_recordset(['reserved_phone'])
+        return result
 
     @api.ondelete(at_uninstall=False)
     def _protect_history(self):
@@ -218,7 +230,7 @@ class Port(models.Model):
         if self.carrier_id:
             raise UserError('Refresh the linked order instead.')
         rows = _request(settings, 'POST', 'portability_checks', {'phone_numbers': [self.phone]})
-        if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
+        if (not isinstance(rows, list) or len(rows) != 1 or has_errors(rows[0])
                 or not _matches(self.phone, rows[0].get('phone_number')) or type(rows[0].get('portable')) is not bool):
             raise UserError('The carrier did not verify portability for this number.')
         row = rows[0]
@@ -229,16 +241,16 @@ class Port(models.Model):
         return True
 
     def _validated(self, data, expected=False):
-        if not isinstance(data, dict):
+        if has_errors(data):
             raise UserError(INVALID)
         ident = _identifier(data.get('id'))
         numbers = data.get('phone_numbers')
         status = data.get('status')
         if ((expected and ident != expected) or (self.carrier_id and self.carrier_id != ident)
                 or not isinstance(numbers, list) or len(numbers) != 1 or data.get('porting_phone_numbers_count', 1) != 1
-                or not isinstance(numbers[0], dict) or not _matches(self.phone, numbers[0].get('phone_number'))
+                or has_errors(numbers[0]) or not _matches(self.phone, numbers[0].get('phone_number'))
                 or numbers[0].get('porting_order_id', ident) != ident
-                or not isinstance(status, dict) or not isinstance(status.get('value'), str)
+                or has_errors(status) or not isinstance(status.get('value'), str)
                 or status['value'] not in dict(REMOTE_STATES)):
             raise UserError(INVALID)
         state = status['value']
@@ -273,12 +285,27 @@ class Port(models.Model):
             'include_phone_numbers': 'true', 'page[size]': 50}, envelope=True)
         rows = result.get('data') if isinstance(result, dict) else None
         meta = result.get('meta') if isinstance(result, dict) else None
-        if (not isinstance(rows, list) or not isinstance(meta, dict) or meta.get('total_pages') not in (0, 1)
-                or meta.get('total_results') != len(rows) or len(rows) > 1):
+        if (not isinstance(rows, list) or not isinstance(meta, dict) or 'total_pages' not in meta
+                or 'total_results' not in meta or not complete_page(result, rows)):
             raise UserError('Enter the exact order ID. The search did not return a single complete result.')
-        return self._validated(rows[0])['carrier_id'] if rows else False
+        # A replacement may see earlier orders in the same carrier search.
+        # Ignore only cancellations independently confirmed in both histories.
+        orders = [self._validated(row) for row in rows]
+        cancelled = {order['carrier_id'] for order in orders if order['state'] == 'cancelled'}
+        if cancelled:
+            history = self.sudo().search([
+                ('phone', '=', self.phone), ('account', '=', self.account),
+                ('state', '=', 'cancelled'), ('carrier_id', 'in', list(cancelled))])
+            archived = set(history.mapped('carrier_id'))
+            orders = [order for order in orders
+                      if order['state'] != 'cancelled' or order['carrier_id'] not in archived]
+        if len(orders) > 1:
+            raise UserError('Enter the exact order ID. The search returned several orders.')
+        return orders[0]['carrier_id'] if orders else False
 
     def _apply(self, values):
+        if not self.carrier_id and self.sudo().search_count([('carrier_id', '=', values['carrier_id'])], limit=1):
+            raise UserError('This port order is already tracked. Check the order ID.')
         changed = self.sudo().fingerprint != values['fingerprint']
         self._update(**values, refreshed=fields.Datetime.now(), lookup_sid=False)
         if changed:

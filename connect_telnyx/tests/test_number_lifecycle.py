@@ -34,6 +34,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
                        'country_iso_alpha2': 'US', 'phone_number_type': 'local', 'deletion_lock_enabled': False}
         self.profiles = [{'id': sid} for sid in ('our-profile', 'assistant-profile', 'updated-elsewhere')]
         self.inventory = [self.remote]
+        self.messaging = []
         self.deleted = []
         self.updated = []
         self.details = {}
@@ -49,6 +50,9 @@ class TestNumberLifecycle(TelnyxTestCommon):
                 return {'data': {'organization_id': 'org-life'}}
             if path == 'phone_numbers/did-38':
                 return {'data': self.remote}
+            if path == 'phone_numbers/messaging':
+                return {'data': self.messaging, 'meta': {
+                    'page_number': 1, 'total_pages': 1, 'total_results': len(self.messaging)}}
             if path == 'messaging_profiles':
                 return {'data': self.profiles, 'meta': {
                     'page_number': 1, 'total_pages': 1, 'total_results': len(self.profiles)}}
@@ -373,6 +377,47 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'changed')
         self.assertTrue(self.number.active)
         self.assertFalse(self.deleted)
+
+    def _assign_messaging(self):
+        self.messaging = [dict(self.remote, messaging_profile_id='assistant-profile',
+                               features={'mms': {'domestic_two_way': True}})]
+        self.profiles[1]['ai_assistant_id'] = 'remote'
+
+    def test_changed_voice_dispatcher_after_claim_blocks_release(self):
+        app = self.number.get_number_app().with_context(skip_telnyx_sync=True)
+        app.write({'sid': 'number-app'})
+        self.remote['connection_id'] = app.sid
+        order = self.release()
+        self.assertTrue(order._claim())
+        app.write({'code_type': 'texml'})
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(self.number.active)
+        self.assertFalse(self.deleted)
+
+    def test_messaging_only_assignment_after_claim_blocks_release(self):
+        order = self.release()
+        self.assertTrue(order._claim())
+        self._assign_messaging()
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertTrue(self.number.active)
+        self.assertFalse(self.deleted)
+
+    def test_messaging_only_assignment_prevents_overwriting_an_assistant(self):
+        line = self.purchase().line_ids
+        line.action_setup()
+        line.action_preview()
+        self.assertEqual(line.profile_target, 'our-profile')
+        self._assign_messaging()
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        line.action_preview()
+        self.assertEqual(line.profile_before, 'assistant-profile')
+        self.assertFalse(line.profile_target)
+        with self.assertRaises(UserError):
+            line.action_apply_profile()
+        self.assertFalse(self.updated)
 
     def test_number_envelope_error_stops_release(self):
         self._check_conflicting_number_before_release(False)

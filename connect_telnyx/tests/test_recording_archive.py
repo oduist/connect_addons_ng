@@ -239,6 +239,19 @@ class TestRecordingArchive(TelnyxTestCommon):
                 self.real_source(self.rec)
             fetch.assert_not_called()
 
+            response['data']['call_control_id'] = self.channel.sid
+            for obj in (response, response['data'], response['data']['download_urls']):
+                obj['errors'] = ['unconfirmed']
+                with self.assertRaises(UserError):
+                    self.real_source(self.rec)
+                obj.pop('errors')
+                fetch.assert_not_called()
+            stream = fetch.return_value.__enter__.return_value
+            stream.status_code = 200
+            stream.headers = {}
+            stream.iter_content.return_value = [b'AUDIO']
+            self.assertEqual(self.real_source(self.rec), (b'AUDIO', 'audio/mpeg'))
+
     def test_private_archive_cleanup_keeps_restricted_results(self):
         self.settings.telnyx_private_analysis = True
         self.rid = str(uuid4())

@@ -113,6 +113,29 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
         with self.assertRaises(UserError):
             self.assistant.unlink()
 
+    def test_stop_rollout_recovers_after_lost_response_on_same_account(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_account_sid', 'release-account')
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                self.catalog, self.main, None, self.rollout, self.rollout, UserError('Lost response')]):
+            self.test.action_start_rollout()
+            with self.assertRaises(UserError):
+                self.test.action_stop_rollout()
+        original = self.test.request_key
+        for account in ('other', 'release-account'):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                    None, {'data': {'organization_id': account}}]) as request:
+                if account == 'other':
+                    with self.assertRaises(UserError):
+                        self.test.action_stop_rollout()
+                    self.assertTrue(self.test.deployment)
+                else:
+                    self.test.action_stop_rollout()
+                    self.assertFalse(self.test.deployment)
+                    self.assertNotEqual(original, self.test.request_key)
+                self.assertTrue(request.call_args_list[0].kwargs['allow_missing'])
+                self.assertEqual([c.args[0] for c in request.call_args_list], ['GET', 'GET'])
+
     def test_passed_rollout_keeps_foreign_deployments_intact(self):
         self._pass()
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main, self.rollout]) as req:
@@ -232,12 +255,18 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 self.test.action_refresh_run()
         for change in ({'destination_version_id': 'wrong'}, {'detail_status': {}}, {'errors': ['failed']},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'error': 'failed'}]},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'errors': ['failed']}]},
                        {'detail_status': [{'name': 'Expected outcome', 'status': 'failed'}]},
                        {'detail_status': [{'name': 'unrelated', 'status': 'passed'}]}):
             with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.run, status='passed', **change)):
                 with self.assertRaises(ValidationError):
                     self.test.action_refresh_run()
         self.assertFalse(self.test.rollout_eligible)
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaises(UserError):
+                self.test.action_start_rollout()
+            request.assert_not_called()
 
     def test_rollout_blocks_messaging_redaction_and_mandatory_transfer_acceptance(self):
         self._pass()
@@ -323,6 +352,11 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             http.return_value.status_code = 403
             with self.assertRaises(ValidationError):
                 call('GET', 'ai/assistants/test/canary-deploys', allow_missing=True)
+            http.return_value.status_code = 200
+            http.return_value.json.return_value = None
+            with self.assertRaises(ValidationError):
+                call('GET', 'ai/assistants/test/canary-deploys', allow_missing=True)
+            http.return_value.json.return_value = {}
             http.return_value.status_code = 201
             call('POST', 'ai/assistants/tests', idempotency_key='sample')
             self.assertEqual(http.call_args.kwargs['headers']['Idempotency-Key'], 'sample')

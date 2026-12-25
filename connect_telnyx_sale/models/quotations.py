@@ -124,7 +124,8 @@ class QuotationAssistant(models.Model):
             [(line.id, str(line.write_date)) for line in order.order_line]))
         pending = data.get('pending', {})
         if not extra:
-            if pending.get('fingerprint') != fingerprint or pending['until'] <= stamp():
+            if (pending.get('fingerprint') != fingerprint or pending['until'] <= stamp()
+                    or (data.get('challenge') and data['challenge']['until'] <= stamp())):
                 data.pop('challenge', None)
                 pending = data['pending'] = dict(fingerprint=fingerprint, token=secrets.token_hex(8), until=stamp(240))
             if name == CALL:
@@ -144,7 +145,11 @@ class QuotationAssistant(models.Model):
         if 'request_code' in extra:
             if payload['request_code'] is not True or data.get('challenge'):
                 return DENIED
-            return call._employee_sms(employee, self, data, fingerprint)
+            result = call._employee_sms(employee, self, data, fingerprint)
+            if result.get('ok'):
+                # The employee just approved this exact recipient and order.
+                pending['until'] = data['challenge']['until']
+            return result
         if not call._employee_verify(employee, data, payload['code'], fingerprint):
             return DENIED
         data.pop('pending')

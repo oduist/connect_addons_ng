@@ -283,6 +283,26 @@ class Exten(models.Model):
             }
         }
 
+    def _check_inline_dial(self, fallback=False):
+        """Inline TeXML is prepared before the provider assigns a call ID."""
+        self.ensure_one()
+        message = {
+            'connect.telnyx.queue': 'Dial the queue extension directly from your phone instead of click-to-call.',
+            'connect.telnyx.ring_group': 'Dial the ring group extension directly from your phone.',
+            'connect.telnyx.mailbox': 'Dial the mailbox extension directly from your phone.',
+        }.get(self.model)
+        if self.model == 'connect.telnyx.callflow':
+            flow = self._stored_dst().sudo()
+            version = flow.published_version_id
+            if flow.ring_group:
+                message = 'Dial the ring group call flow directly from your phone.'
+            elif version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
+                message = 'Dial the call flow extension directly from your phone.'
+        if message:
+            if fallback:
+                message = 'Dial this employee directly from your phone to reach the fallback extension.'
+            raise ValidationError(message)
+
     def _render_dst(self, request=None, params=None):
         # connect.user is a shared ledger model, so its Telnyx render
         # method carries the telnyx_ prefix (connect_twilio owns render()).

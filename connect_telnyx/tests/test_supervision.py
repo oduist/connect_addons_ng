@@ -277,6 +277,9 @@ class TestTelnyxSupervision(TelnyxTestCommon):
 
     def test_unconfirmed_start_or_stop_never_retargets_or_redials(self):
         for result in ({'sid': self.leg.sid}, {'sid': self.parent.sid}, {'status': 'queued'},
+                       {'data': {'sid': 'v3:unknown'}, 'errors': ['conflict']},
+                       {'data': {'sid': 'v3:unknown', 'error': 'conflict'}},
+                       {'sid': 'v3:unknown', 'errors': ['conflict']},
                        {'account_sid': 'foreign', 'sid': 'v3:unknown'}, UserError('Timeout')):
             self.api.reset_mock()
             self.api.side_effect = [result]

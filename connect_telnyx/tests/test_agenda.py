@@ -51,6 +51,9 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             provider.return_value = 'telnyx'
             settings.telnyx_originate_selected(self.number, telnyx_method='sip')
             self.assertEqual(send.call_args.args[-1], {'telnyx_method': 'sip'})
+            settings.telnyx_originate_selected(
+                self.number, 'hr.employee', 1, telnyx_method='sip', telnyx_phone_field='private_phone')
+            self.assertEqual(send.call_args.args[-1], {'telnyx_method': 'sip', 'telnyx_phone_field': 'private_phone'})
 
     def test_only_own_phone_activities_and_search(self):
         agenda = self.agenda.telnyx_agenda()
@@ -229,6 +232,38 @@ class TestTelnyxAgenda(TelnyxTestCommon):
                         self.agenda.telnyx_agenda_call(self.row.id, plan['revision'], method)
                     api.assert_called_once()
                     self.assertFalse(channels.search([('caller_user', '=', self.user.id)]))
+
+    def test_number_only_lead_keeps_call_until_customer_changes(self):
+        if 'crm.lead' not in self.env:
+            self.skipTest('CRM is optional')
+        self._grant_group(self.user, 'sales_team.group_sale_salesman_all_leads')
+        settings = self._callback_settings()
+        self.employee.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'agenda-sip'})
+        lead = self.env['crm.lead'].create({
+            'name': 'Number only', 'phone': self.number, 'user_id': self.user.id,
+            'company_id': self.env.company.id})
+        activity = lead.activity_schedule('mail.mail_activity_data_call', date_deadline=self.today,
+                                          summary='Lead callback', user_id=self.user.id)
+
+        def plan():
+            return next(item for item in self.agenda.telnyx_agenda()['rows'] if item['id'] == activity.id)
+
+        revision = plan()['revision']
+        with patch.object(type(settings), '_telnyx_api_request', return_value={'sid': 'lead-agenda'}) as api:
+            self.agenda.telnyx_agenda_call(activity.id, revision, 'sip')
+        payload = api.call_args.kwargs['payload']
+        self.env['connect.call']._on_telnyx_call_status({
+            'CallSid': 'lead-agenda', 'Direction': 'outbound-api', 'From': payload['From'],
+            'To': payload['To'], 'CallStatus': 'initiated'})
+        call = self.env['connect.channel'].search([('sid', '=', 'lead-agenda')]).call
+        self.assertEqual(call.partner, self.contact)
+        self.assertEqual(plan()['call']['id'], call.id)
+        with self.assertRaisesRegex(UserError, 'already linked'):
+            self.agenda.telnyx_log_call(self.number, 'outgoing', 'completed', 4, 'duplicate',
+                                        activity_id=activity.id, revision=revision)
+        lead.partner_id = self.contact
+        self.assertFalse(plan()['call'])
 
     def test_callback_request_keeps_call_when_provider_matches_contact(self):
         settings = self._callback_settings()

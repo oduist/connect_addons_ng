@@ -5,6 +5,7 @@ import re
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from ..models.utils import has_errors
 from ..models.ai_messaging import identifier
 
 
@@ -51,11 +52,13 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 if not phone:
                     phone = rec.phone_sanitized
             if phone:
-                country = rec.partner_country_id if res_model == 'payment.transaction' and rec else False
+                country = self.env['connect.user']._telnyx_document_country(rec, phone)
                 phone = rec._phone_format(number=phone, country=country)
-        except Exception:
-            pass
-        if phone:
+        except (AccessError, ValidationError):
+            raise
+        except (AttributeError, ValueError):
+            phone = False
+        if ctx.get('default_phone') or phone:
             vals['phone'] = phone
         return vals
 
@@ -203,8 +206,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 payload={'from': sender.number, 'to': customer, 'content': instructions,
                          'conversation_metadata': {'odoo_request': key}}, idempotency_key=key)
             item = response.get('data', response) if isinstance(response, dict) else {}
-            if (not isinstance(response, dict) or not isinstance(item, dict)
-                    or item.get('errors') or response.get('errors')):
+            if (not isinstance(item, dict) or has_errors(response)):
                 raise UserError('Unconfirmed WhatsApp receipt.')
             message_sid = identifier(item.get('message_id'))
             conversation = identifier(item.get('conversation_id'))

@@ -65,7 +65,7 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
             self.verifications.append(sid)
             return {'data': dict(payload, id=sid, status='pending', type='sms')}
         self.assertEqual(path, 'verifications/%s/actions/verify' % self.verifications[-1])
-        code = '000000' if len(self.verifications) == 1 else '012345'
+        code = {1: '000000', 2: '012345'}.get(len(self.verifications), '654321')
         return {'data': {'response_code': 'accepted' if payload['code'] == code else 'rejected',
                          'phone_number': self.call.caller}}
 
@@ -83,6 +83,43 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.call._store_voice_state(telnyx_employee_session=False)
         self.assertTrue(self.tool('request_employee_verification')['ok'])
         self.assertTrue(self.tool('verify_employee_code', code='012345')['ok'])
+
+    def test_replaced_root_closes_employee_access(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertTrue(self.tool('list_pending_quotations')['ok'])
+        self.call.telnyx_call_sid = 'replacement'
+        self.assertTrue(self.call.telnyx_employee_session['closed'])
+        for name in ('list_pending_quotations', 'request_employee_verification'):
+            self.assertFalse(self.tool(name)['ok'])
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertFalse(self.tool('list_pending_quotations')['ok'])
+        self.assertEqual(len(self.verifications), 1)
+
+    def test_late_confirmation_preserves_full_code_lifetime(self):
+        now = fields.Datetime.now()
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        with patch.object(fields.Datetime, 'now', return_value=now + timedelta(seconds=230)):
+            self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        with patch.object(fields.Datetime, 'now', return_value=now + timedelta(seconds=250)):
+            self.assertEqual(self.tool('send_quotation', code='012345', **self.selection)['status'], 'queued')
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+        self.assertEqual(len(self.verifications), 2)
+
+    def test_renew_expired_code_after_reconfirming_recipient(self):
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        self.assertFalse(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        later = fields.Datetime.now() + timedelta(seconds=190)
+        with patch.object(fields.Datetime, 'now', return_value=later):
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+            self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+            self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+            self.assertEqual(len(self.verifications), 3)
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+            self.assertEqual(self.tool('send_quotation', code='654321', **self.selection)['status'], 'queued')
+            self.assertFalse(self.tool('send_quotation', code='654321', **self.selection)['ok'])
+        self.assertEqual(self.env['mail.mail'].search_count([
+            ('model', '=', 'sale.order'), ('res_id', '=', self.order.id), ('email_to', '=', self.partner.email)]), 1)
 
     def test_sms_error_cannot_authorize_email(self):
         self.tool('send_quotation', **self.selection)

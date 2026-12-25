@@ -46,6 +46,12 @@ class Channel(models.Model):
                 raise ConcurrencyError('Concurrent Telnyx call status') from exc
             raise UserError('Check the Telnyx call in history before dialing again.') from exc
 
+    def _telnyx_dialed_extension(self):
+        self.ensure_one()
+        digits = (self.called or '').removeprefix('sip:').partition('@')[0]
+        return bool(self.caller_pbx_user and digits.isdigit()
+                    and self.env['connect.user']._dial_extension(digits, strict=False))
+
     @api.model
     def _telnyx_bind_originate(self, target, values):
         sid = values['sid']
@@ -55,17 +61,23 @@ class Channel(models.Model):
                 return self.create(dict(values, telnyx_api_sid=sid))
         if (len(leg) != 1 or leg.telnyx_api_sid != sid or leg.telnyx_origin_company_id
                 or leg.parent_sid or leg.parent_channel or leg.technical_direction != 'outbound-api'
-                or leg.caller != values['caller'] or (leg.to or '').partition('?')[0] != target.partition('?')[0]
+                or leg.caller != values['caller']
+                or (leg.to or '').partition('?')[0].removeprefix('sip:') != target.partition('?')[0].removeprefix('sip:')
                 or leg.call.routing_company_id or leg.caller_pbx_user):
             raise UserError('Conflicting Telnyx call ID. Check the call log before dialing again.')
         # The first callback describes the transport to the employee. Keep
         # its progress but restore the business destination and employee.
+        pending = leg._telnyx_pending_callback()
         device, user = leg.called_pbx_user, leg.called_user
         leg.write(dict(values, called_pbx_user=False, called_user=False))
         if leg.call:
-            partner = leg.partner or self.env['connect.call']._telnyx_scoped_partner(
-                leg.called, leg.telnyx_origin_company_id)
+            partner = leg.partner
+            if not partner and not leg._telnyx_dialed_extension():
+                partner = self.env['connect.call']._telnyx_scoped_partner(leg.called, leg.telnyx_origin_company_id)
             leg.partner = partner
+            if device and leg.call.answered_pbx_user == device:
+                # A completed callback to our own phone is not a customer answer.
+                leg.call.write({'answered_user': False, 'answered_pbx_user': False})
             leg.call.write({
                 'caller_user': leg.caller_user.id, 'caller_pbx_user': leg.caller_pbx_user.id,
                 'called_users': [fields.Command.unlink(user.id)] if user else [],
@@ -73,7 +85,12 @@ class Channel(models.Model):
                 'direction': 'outgoing', 'partner': partner.id, 'called': leg.called_number,
                 'call_type': leg.call_type, 'routing_company_id': leg.telnyx_origin_company_id.id,
             })
-            leg.call._assign_originate_origin()
+            if pending:
+                # Process a terminal first callback only after restoring the
+                # document. Repeated carrier statuses are already suppressed.
+                leg.call.process_call_event(leg)
+            else:
+                leg.call._assign_originate_origin()
         return leg
 
     telnyx_origin_company_id = fields.Many2one(
@@ -87,8 +104,15 @@ class Channel(models.Model):
         ('answered', 'Answered'), ('ended', 'Ended'),
     ], string='Transfer Status', readonly=True, copy=False)
 
+    def _telnyx_api_origin(self):
+        return self.telnyx_api_sid and self.technical_direction == 'outbound-api' and not self.parent_sid
+
+    def _telnyx_pending_callback(self):
+        return bool(self._telnyx_api_origin() and not self.caller_pbx_user and '@' in (self.to or ''))
+
     def _ready_for_registration(self):
-        return super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
+        return (super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
+                and not self.sudo()._telnyx_pending_callback())
 
     @api.model
     def _softphone_forward_telnyx(self, payload):
@@ -143,7 +167,7 @@ class Channel(models.Model):
         caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
         response.append(adapter._build_dial(
             api_url, caller or parent.caller, uris, action, timeout=timeout,
-            record_calls=employee.record_calls, capture_policy=parent.telnyx_capture_policy))
+            record_calls=employee.record_calls, parent=parent))
         return response
 
     @api.model
@@ -200,7 +224,7 @@ class Channel(models.Model):
         root.call.write({'telnyx_logged': True, 'telnyx_call_sid': root.sid})
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon=False):
+    def _on_telnyx_call_status(self, params, *, byon=False, capture_parent=None):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
         debug(
             self,
@@ -226,7 +250,9 @@ class Channel(models.Model):
             if not current.parent_channel and not current.parent_sid:
                 current.call.duration = current.duration
             replay = True
-        if not current and generic['technical_direction'] == 'outbound-api' and not generic['parent_sid']:
+        # Any first status can race its retry, including an incoming call
+        # or a Dial child. Reserve the SID before core creates a call.
+        if not current:
             with self._telnyx_api_creation():
                 leg = self.with_context(default_telnyx_api_sid=generic['sid']).process_channel_event(generic)
                 leg = leg.with_env(self.sudo().env)
@@ -239,7 +265,7 @@ class Channel(models.Model):
                 company = employee._telnyx_device_company(employee._telnyx_caller(params))
                 if company:
                     leg.sudo().telnyx_origin_company_id = company
-        leg.sudo()._telnyx_capture_leg(params)
+        leg.sudo()._telnyx_capture_leg(params, capture_parent=capture_parent)
         if status and status in (*CALL_END_STATUSES, *progress):
             event = {'status': status, 'seconds': generic['duration']}
             history = leg.sudo().telnyx_events or []

@@ -453,6 +453,15 @@ class TestTelnyxWhatsAppStart(MessagingCase):
             self.wizard.action_start_assistant()
         self.assertEqual(len(self.writes), 1)
 
+    def test_singular_error_does_not_confirm_a_template(self):
+        self.provider[self.path]['error'] = 'Needs review'
+        result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        receipt = self.env['connect.message'].sudo().search([
+            ('telnyx_whatsapp_request', '!=', False), ('to_number', '=', self.wizard.phone)])
+        self.assertFalse(receipt.message_sid)
+        self.assertEqual(receipt.status, 'unconfirmed')
+
     def test_error_alongside_identifiers_does_not_confirm_a_template(self):
         self.provider[self.path]['errors'] = [{'title': 'Needs review'}]
         result = self.wizard.action_start_assistant()
@@ -467,6 +476,14 @@ class TestTelnyxWhatsAppStart(MessagingCase):
         with self.assertRaises(UserError):
             self.wizard.action_start_assistant()
         self.assertFalse(self.writes)
+
+    def test_template_cannot_claim_calendar_receipt(self):
+        messages = self.env['connect.message'].sudo()
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.wizard.phone, False)):
+            result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        self.assertFalse(messages.search([('message_sid', '=', 'start-id')]))
+        self.assertEqual(len(self.writes), 1)
 
     def test_existing_template_receipt_is_not_claimed_for_another_request(self):
         self.wizard.action_start_assistant()

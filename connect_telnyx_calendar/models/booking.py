@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
+from odoo.addons.connect_telnyx.models.utils import has_errors
 from odoo.addons.connect_telnyx.models.message import FAILED_STATUSES, matches_text_receipt, text_target
 
 
@@ -297,6 +298,10 @@ class Booking(models.Model):
     def write(self, vals):
         if set(vals) - {'note', 'proposed_at'}:
             raise AccessError('Use the booking actions to move or cancel a reservation.')
+        if vals.get('proposed_at'):
+            for booking in self.sorted('id'):
+                if booking._lock_booking().start_at <= fields.Datetime.now():
+                    raise ValidationError('Choose a new time before the appointment begins.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -322,6 +327,9 @@ class Booking(models.Model):
 
     def _change_time(self, at=None):
         row = self._lock_booking()
+        if not at and 'telnyx_proposed_at' in self.env.context:
+            if fields.Datetime.to_string(row.proposed_at) != self.env.context['telnyx_proposed_at']:
+                raise ValidationError('The proposed time changed. Reload and confirm the new time.')
         start = at or row.proposed_at
         if not start or row.start_at <= fields.Datetime.now():
             raise ValidationError('Choose a new time before the appointment begins.')
@@ -532,7 +540,7 @@ class Booking(models.Model):
         except UserError:
             return
         item = result.get('data') if isinstance(result, dict) else None
-        if (isinstance(item, dict) and not result.get('errors') and not item.get('errors')
+        if (isinstance(item, dict) and not has_errors(result)
                 and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
                 and not self.env['connect.message'].sudo().search_count([('message_sid', '=', item['id'])], limit=1)
@@ -592,7 +600,7 @@ class Booking(models.Model):
         status = target.get('status')
         if status in FAILED_STATUSES:
             super(Booking, rows).write({'sms_state': 'failed'})
-        elif payload.get('errors') or target.get('errors'):
+        elif has_errors(payload) or has_errors(target):
             return True
         elif status == 'delivered':
             super(Booking, rows).write({'sms_state': 'delivered'})

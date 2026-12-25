@@ -52,14 +52,19 @@ class Call(models.Model):
     telnyx_agenda_ref = fields.Integer(index='btree_not_null', copy=False, readonly=True, groups=ADMIN)
 
     def _assign_originate_origin(self):
-        super()._assign_originate_origin()
-        for call in self.sudo():
-            if call.telnyx_agenda_ref or call.direction != 'outgoing':
+        # A number can be dialled from multiple documents before the first
+        # callback arrives. Only other transports need the per-user fallback.
+        pinned = self.sudo().filtered(lambda call: call.channels.filtered(
+            lambda leg: leg._telnyx_api_origin()))
+        super(Call, self - pinned)._assign_originate_origin()
+        for call in pinned:
+            if call.origin_model or call.direction != 'outgoing':
                 continue
             parent = call.channels.filtered('telnyx_agenda_source')[:1]
             source = parent.telnyx_agenda_source
             if (not source or source.get('user') != call.caller_user.id
-                    or source.get('model') not in SOURCE_FIELDS or source['model'] not in self.env):
+                    or source.get('model') not in self.env
+                    or source['activity'] and source['model'] not in SOURCE_FIELDS):
                 continue
             document = self.env[source['model']].with_user(call.caller_user).browse(source['id']).exists()
             if document and document.has_access('read'):
@@ -101,7 +106,8 @@ class Agenda(models.Model):
                 break
         if number:
             try:
-                country = (obj.country_id.code if obj._name == 'crm.lead' else False)
+                region = self._telnyx_document_country(obj, number)
+                country = region.code if region else False
                 country = country or partner.country_id.code or self.env.company.country_id.code
                 number = self._telnyx_normal_number(number, country or None)
             except ValidationError:
@@ -161,9 +167,15 @@ class Agenda(models.Model):
                     # The request identifies the caller by number alone, even
                     # if the provider subsequently matched a contact.
                     partner = self.env['res.partner']
-                elif not call.telnyx_manual and not partner:
+                elif not call.telnyx_manual:
                     parent = call.sudo().channels.filtered('telnyx_agenda_source')[:1]
-                    partner = parent.partner
+                    source = parent.telnyx_agenda_source or {}
+                    if 'partner' in source and not source['partner']:
+                        # A lead with no contact may later match a customer
+                        # in the call ledger. Its activity was number-only.
+                        partner = self.env['res.partner']
+                    elif not partner:
+                        partner = parent.partner
                 key = (call.sudo().telnyx_agenda_ref, partner.id, call._get_contact_number())
                 result.setdefault(key, call)
         return result

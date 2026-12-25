@@ -75,3 +75,7 @@ available only with Phone and SMS sign-in.
 ## Withdrawing permission
 
 Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.
+
+If a previous call still appears active past its duration limit,
+Connect asks the carrier to confirm its end before allowing a new
+order code. A missing or conflicting answer keeps verification blocked.

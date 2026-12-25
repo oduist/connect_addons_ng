@@ -30,7 +30,13 @@
                 </div>
                 <group invisible="not telnyx_can_attach">
                     <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
-                    <field name="outgoing_callerid" string="From" placeholder="Default SMS number" invisible="telnyx_pool"/>
+                    <field name="telnyx_choose_sender" invisible="1" readonly="1" force_save="1"/>
+                    <div class="alert alert-warning" role="alert" colspan="2"
+                         invisible="not telnyx_choose_sender or outgoing_callerid or telnyx_pool">
+                        The original SMS number is unavailable. Choose a sender.
+                    </div>
+                    <field name="outgoing_callerid" string="From" invisible="telnyx_pool"
+                           required="telnyx_choose_sender and not telnyx_pool"/>
                     <field name="telnyx_uploads" widget="many2many_binary" string="MMS files"
                            options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}"
                            invisible="not comment_single_recipient"/>

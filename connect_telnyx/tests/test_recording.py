@@ -84,6 +84,41 @@ class TestTelnyxRecording(TelnyxTestCommon):
             'https://example.test/signed',
         )
 
+    def test_inbound_first_status_conflict_retries_and_keeps_one_recording(self):
+        from odoo import release
+        from odoo.tools.misc import mute_logger
+
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.exceptions import ConcurrencyError
+
+        event = {'CallSid': 'v3:inbound-retry', 'Direction': 'inbound', 'CallStatus': 'in-progress',
+                 'From': '+12025550123', 'To': '+12025550124'}
+        calls = self.env['connect.call']
+        channels = self.env['connect.channel']
+        call_id = calls._on_telnyx_call_status(event)
+        domain = [('sid', '=', event['CallSid'])]
+        leg = channels.search(domain).ensure_one()
+        self.assertEqual(leg.telnyx_api_sid, event['CallSid'])
+        self.assertFalse(leg._telnyx_api_origin())
+        # Reproduce the second request's stale snapshot. Exercise the real
+        # unique constraint and Odoo retry signal without committing test data.
+        search = type(channels).search
+
+        def stale_snapshot(model, args, *pos, **kwargs):
+            return model.browse() if args == domain else search(model, args, *pos, **kwargs)
+
+        with mute_logger('odoo.sql_db'), self.assertRaises(ConcurrencyError), patch.object(
+                type(channels), 'search', autospec=True, side_effect=stale_snapshot):
+            calls._on_telnyx_call_status(event)
+        self.assertEqual(calls._on_telnyx_call_status(event), call_id)
+        self.assertEqual(channels.search(domain), leg)
+        self.assertEqual(calls.search([('telnyx_call_sid', '=', leg.sid)]).ids, [call_id])
+        receipt = {'CallSid': leg.sid, 'RecordingSid': 'inbound-file', 'RecordingStatus': 'completed'}
+        for _ in range(2):
+            self.env['connect.recording']._on_telnyx_recording_status(receipt)
+        self.assertEqual(leg.call.recording_ids.ensure_one().channel, leg)
+
     def test_recording_keeps_webhook_call_and_channel_links(self):
         webhook_url = (
             'https://example.test/webhook.mp3?X-Amz-Signature=webhook-secret'
@@ -307,6 +342,8 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         recording = self._recording()
         valid = {'id': recording.telnyx_recording_id, 'download_urls': {'mp3': self.FRESH_URL}}
         for response in ({'data': dict(valid, id='other')}, {'data': dict(valid, errors=['failed'])},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'error': 'failed'})},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'errors': ['failed']})},
                          {'data': valid, 'error': 'refused'}):
             with self._patch_api(return_value=response):
                 self.assertFalse(recording._get_media_download_url())

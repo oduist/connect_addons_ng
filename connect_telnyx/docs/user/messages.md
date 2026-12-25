@@ -254,3 +254,25 @@ If a WhatsApp template disappears during a sync, reopen the composer and select 
 WhatsApp and RCS notes track the recipient and final result on the original
 document. Start a new message to send again. Receipts cannot be duplicated.
 If Telnyx returns an ID already in use, check the carrier log before retrying.
+
+## Correcting the destination
+
+Create a new message to change the recipient of a queued Telnyx SMS. You cannot
+duplicate queue entries, including excluded recipients. Retry a failed chat from
+its WhatsApp or RCS composer. Switching providers cannot turn it into an SMS.
+
+A STOP on a dedicated assistant profile covers both its messaging numbers.
+A receipt that reports success alongside an error cannot confirm delivery.
+Check the provider log before retrying an unconfirmed pool message.
+
+## Checking the destination and sender
+
+For a local lead number, SMS uses the lead's country, then the contact's
+country, then the lead company's country. Check the full number before
+sending. You can type a different international number for this message.
+
+If the original SMS line is unavailable, choose a replacement in **From**
+or select an available pool. To switch from RCS to WhatsApp, close the
+reply and open WhatsApp from the original document so delivery stays in
+its history. After an uncertain retry, check the carrier history before
+sending another message, even on the following day.

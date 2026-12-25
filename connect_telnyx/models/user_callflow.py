@@ -39,7 +39,10 @@ class UserCallflowCall(models.Model):
     def _next_attempt(self, call, callflows, reachable):
         pending = self.filtered(lambda item: not item.outcome)[:1]
         if pending:
-            if pending.sip_phones:
+            if not pending.parallel_devices and pending.callflow not in callflows:
+                # A retired sequential step cannot answer a replayed Dial.
+                pending.outcome = 'offline'
+            elif pending.sip_phones:
                 # Replaying the webhook may not add an offline or newly paired phone.
                 current = pending.callflow.user._telnyx_usernames('sip', call._telnyx_route_company())
                 reachable['sip'] = [name for name in pending.sip_phones if name in current]

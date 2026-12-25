@@ -144,6 +144,28 @@ class TestTelnyxOperatorChat(MessagingCase):
             item.pop('errors')
         self.assertEqual(len(self.writes), 1)
 
+    def test_chat_search_errors_prevent_receipt_and_delivery_at_both_checks(self):
+        info = self.take()
+        self.writes.clear()
+
+        def carrier(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == 'ai/conversations' and next(fail):
+                (result['data'][0] if nested else result)[key] = ['unavailable']
+            return result
+
+        self.request.side_effect = carrier
+        messages = self.env['connect.message'].sudo()
+        for checks in ((True,), (False, True)):
+            for nested in (False, True):
+                for key in ('error', 'errors'):
+                    fail = iter(checks)
+                    with self.assertRaises(UserError):
+                        self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+                    self.assertFalse(list(fail))
+                    self.assertFalse(messages.search_count([('telnyx_operator_conversation', '=', info['id'])]))
+                    self.assertFalse(self.writes)
+
     def test_sender_errors_prevent_operator_delivery(self):
         chat = self.take()
         sender = 'whatsapp/phone_numbers/' + self.wa.number
@@ -204,6 +226,22 @@ class TestTelnyxOperatorChat(MessagingCase):
             self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Test')
         self.assertEqual(self.request.call_args.kwargs['params'], {'destination_number': self.customer})
         self.assertEqual(len(self.writes), 1)
+
+    def test_operator_cannot_claim_calendar_receipt(self):
+        chat = self.take()
+        messages = self.env['connect.message'].sudo()
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.customer, False)):
+            result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday')
+        self.assertEqual(result, {'status': 'unconfirmed'})
+        self.assertFalse(messages.search([('message_sid', '=', 'whatsapp-receipt')]))
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
+    def test_single_carrier_error_cannot_confirm_operator_reply(self):
+        chat = self.take()
+        self.provider['messages/whatsapp']['error'] = 'rejected'
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday'),
+                         {'status': 'unconfirmed'})
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
 
     def test_operator_reply_sent_once_and_appended_without_inference(self):
         chat = self.take()

@@ -295,6 +295,11 @@ class Call(models.Model):
         # even on numbers without an explicit routing company.
         if channel.parent_channel and existing.direction == 'incoming' and channel.partner != existing.partner:
             channel.with_context(tracking_disable=True).partner = existing.partner
+        # Core may have matched bare PBX digits to an international subscriber.
+        # Preserve an explicit click-to-call contact, never infer one here.
+        internal = not channel.call and (channel.parent_channel or channel)._telnyx_dialed_extension()
+        if internal and channel.partner and channel.technical_direction != 'outbound-api':
+            channel.with_context(tracking_disable=True).partner = False
         if not company:
             return self, channel
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
@@ -306,7 +311,7 @@ class Call(models.Model):
         partner = channel.partner
         # The document or AI wizard may have selected a specific contact.
         selected = api_origin and partner
-        if not existing and not selected:
+        if not existing and not selected and not internal:
             party = channel.caller
             if channel.caller_pbx_user or api_origin:
                 party = (channel.called or '').removeprefix('sip:').partition('@')[0]
@@ -320,7 +325,7 @@ class Call(models.Model):
         return scoped, channel
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon_company=None):
+    def _on_telnyx_call_status(self, params, *, byon_company=None, capture_parent=None):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
         error_data = None
@@ -334,7 +339,8 @@ class Call(models.Model):
                 params, error_data or self._telnyx_ai_conversation_error(params))
 
         # Channel processing via Telnyx adapter → core
-        channel = self.env['connect.channel']._on_telnyx_call_status(params, byon=bool(byon_company))
+        channel = self.env['connect.channel']._on_telnyx_call_status(
+            params, byon=bool(byon_company), capture_parent=capture_parent)
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False

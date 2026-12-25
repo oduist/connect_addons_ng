@@ -148,3 +148,13 @@ The reminder stores its planning time. Out-of-order STOP events revoke earlier r
 ## Reminder checks
 
 A recovered STOP cancels reminders planned before the stop, even if a later START arrived first. A refreshed profile that is disabled or no longer includes the sender for the booking company blocks dispatch. The appointment stays booked.
+
+## Reviewing appointments
+
+Use Check SMS to find reminders that missed the sending window, including those marked Too late. Contact the customer separately when needed. A carrier error leaves the reminder for review. After the appointment starts, you can no longer propose or confirm a move.
+
+Recording redaction and appointment tools are mutually exclusive. Reject both
+configuration orders and check again before publishing an existing configuration.
+
+The move button passes the displayed UTC proposal for comparison
+under the booking lock. Only future booked visits accept a new proposal.

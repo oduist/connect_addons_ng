@@ -183,8 +183,8 @@ class User(models.Model):
     def _telnyx_valid_backup(self):
         self.ensure_one()
         number = self.telnyx_backup_number
-        return bool(re.fullmatch(r'\+[1-9][0-9]{1,14}', number or '') and not self.env[
-            'connect.telnyx.number'].sudo().search_count([('phone_number', '=', number)]))
+        return bool(re.fullmatch(r'\+[1-9][0-9]{1,14}', number or '')
+                    and not self.env['connect.telnyx.number']._is_local_destination(number))
 
     @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant', 'telnyx_backup_number',
                     'telnyx_busy_action', 'telnyx_busy_exten',
@@ -584,6 +584,8 @@ class User(models.Model):
         if settings.get_param('telnyx_auto_sync'):
             sids = [sid for channel in ('sip', 'client')
                     for sid in self.mapped(f'telnyx_{channel}_credential_sid') if sid]
+            if len(sids) > 1:
+                raise ValidationError('Disable one Telnyx phone at a time before deleting employees.')
             if sids:
                 settings._telnyx_check_binding()
                 client = settings.get_telnyx_client()
@@ -620,7 +622,8 @@ class User(models.Model):
                 uris.extend(self._telnyx_credential_uri(username) for username in phones)
         attrs = self.env['connect.settings']._telnyx_dial_recording(
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
-            policy=call._telnyx_prepare_offer(request.get('CallSid'), uris))
+            parent=call._telnyx_prepare_offer(
+                request.get('CallSid'), uris, sequential=params.get('sequential', False)))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or callback_url(
@@ -653,7 +656,7 @@ class User(models.Model):
         api_url = settings.get_param('api_url')
         parent = call.channels.filtered(lambda leg: leg.sid == request.get('CallSid'))[:1]
         attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer',
-                                                 policy=parent.telnyx_capture_policy)
+                                                 parent=parent)
         dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
                     timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
         dial.number(number, statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'),
@@ -713,7 +716,7 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
-            **self.env['connect.settings']._record_attributes(),
+            **self.env['connect.settings']._record_attributes(request.get('CallSid')),
             recordingStatusCallback=voicemail_record_status_url,
         )
 
@@ -735,16 +738,22 @@ class User(models.Model):
         if action == 'voicemail':
             self.telnyx_render_voicemail(response, request, {})
         elif action == 'ai_assistant':
+            if not call and self.env.context.get('telnyx_inline_dial'):
+                raise ValidationError('Dial this employee directly from your phone to reach the personal assistant.')
             if not self._telnyx_append_fallback_assistant(response, call):
                 if salesperson:
                     return None
                 response.hangup()
         elif action == 'backup':
+            if not call and self.env.context.get('telnyx_inline_dial'):
+                raise ValidationError('Dial this employee directly from your phone to reach the backup number.')
             self._telnyx_dial_backup(response, call, request)
         elif action == 'extension':
             exten = self[f'telnyx_{reason}_exten']
             path = self.env.context.get('telnyx_forward_path', ())
             if exten and exten._stored_dst() and self.id not in path and len(path) < 32:
+                if not call and self.env.context.get('telnyx_inline_dial'):
+                    exten._check_inline_dial(fallback=True)
                 # The destination starts its own Dial sequence on the same parent.
                 parent = {k: v for k, v in request.items()
                           if not k.startswith('Dial') and k != 'attempt_id'}
@@ -798,15 +807,19 @@ class User(models.Model):
 
             params = dict(params, reachable={})
             pending = done._next_attempt(call, callflows, params['reachable']) if done or not reason else attempts
-            if pending and pending.callflow in callflows:
+            if pending and (pending.parallel_devices or pending.callflow in callflows):
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 params.setdefault('dial_action_url', callback_url(
                     api_url, f'telnyx/webhook/connect.user/call_action/{self.id}?attempt_id={pending.id}'))
                 if pending.parallel_devices:
                     devices = [d for d in pending.parallel_devices.split(',')
                                if d in callflows.mapped('callflow_type')]
+                    if not devices:
+                        response.hangup()
+                        return response.to_xml()
                     self._telnyx_dial_phones(response, request, params, devices, self.telnyx_parallel_timeout)
                 else:
+                    params['sequential'] = len(callflows) > 1 or bool(done - pending)
                     getattr(self, pending.callflow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
@@ -906,6 +919,7 @@ class User(models.Model):
                 user.telnyx_client_credential_sid)
             return {
                 'token': token,
+                'scope': self.telnyx_phone_context().get('scope'),
                 # The web phone dials through this SIP subdomain so Odoo
                 # keeps control of the routing (ADR-032).
                 'sip_domain': user.telnyx_domain.domain_name,

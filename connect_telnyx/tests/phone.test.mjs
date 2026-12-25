@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {PhoneLines, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
+import {PhoneLines, contactNumber, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
@@ -17,7 +17,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     Component: class {}, user: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
     clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
+    contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false, respondToSupervision,
 })
@@ -151,7 +151,7 @@ test('token renewal stops advertising registration while the old SDK disconnects
     const p = phone()
     let release
     p.orm = {call: async (_, method) => method === 'telnyx_phone_context' ?
-        {scope: 'alice'} : {token: 'local'}}
+        {scope: 'alice'} : {token: 'local', scope: 'alice'}}
     p.userAgent = {disconnect: () => new Promise(resolve => { release = resolve })}
     let starts = 0
     p.initUserAgent = () => starts++
@@ -198,7 +198,7 @@ test('a call arriving during a token refresh keeps its registered client', async
     p.orm = {call: (_, method) => {
         if (method === 'telnyx_phone_context') return {scope: 'alice'}
         requests++
-        return {token: 'replacement'}
+        return {token: 'replacement', scope: 'alice'}
     }}
     p.initUserAgent = () => restarts++
     const pending = p.updateToken(true)
@@ -566,11 +566,11 @@ test('restoring the page starts a fresh registration independent of the old toke
     p.peers = {owner: true}
     const current = p.updateToken(true)
     await Promise.resolve()
-    requests[0]({token: 'old'})
+    requests[0]({token: 'old', scope: 'alice'})
     await previous
     assert.deepEqual(starts, [])
     assert.equal(p.state.health.retrying, true)
-    requests[1]({token: 'new'})
+    requests[1]({token: 'new', scope: 'alice'})
     await current
     assert.deepEqual(starts, ['new'])
     assert.equal(p.state.health.retrying, false)
@@ -641,6 +641,50 @@ test('Forward Enter never substitutes a partial directory match for an extension
     ])
 })
 
+test('mobile device picker keeps exact and pattern extensions off the cellular network', async () => {
+    const script = readFileSync(new URL('../static/src/widgets/device/call_method.js', import.meta.url), 'utf8')
+    const choose = runInNewContext(script.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\nchooseCallingDevice', {
+        Component: class {}, Dialog: {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
+    })
+    const seen = []
+    const dialog = {add(_, props, {onClose}) { seen.push(props.native); onClose() }}
+    const orm = {async call(model, method, [number]) {
+        assert.equal(model, 'connect.user')
+        assert.equal(method, 'telnyx_mobile_dial_allowed')
+        return number !== '2025550144' && !/^120255501[0-9]{2}$/.test(number)
+    }}
+    for (const number of ['2025550144', '12025550144', '+12025550144', '2025550123']) {
+        await choose(dialog, number, [], orm)
+    }
+    assert.deepEqual(seen, ['', '', 'tel:+12025550144', 'tel:2025550123'])
+})
+
+test('Customer pins the original accepted line before a switch during lookup', async () => {
+    global.document = {getElementById: id => ({id})}
+    const p = phone()
+    const attach = id => p.lines.attach({id, options: {}, direction: 'inbound', muteAudio() {},
+        telnyxIDs: {telnyxCallControlId: id}}, '+1202555014' + id)
+    const first = attach('1')
+    const second = attach('2')
+    first.accepted = true
+    p.lines.select(first)
+    p.state.callerId = first.callerId
+    p.orm = {async call(model, method, [identity]) {
+        assert.equal(method, 'telnyx_contact_call')
+        assert.equal(identity.channel_sid, '1')
+        return 123
+    }}
+    let form
+    p.action = {doAction: action => { form = action }}
+    const opening = p._createPartner()
+    first.held = true
+    assert.ok(p.lines.select(second))
+    p.state.callerId = second.callerId
+    await opening
+    assert.equal(form.context.connect_call_id, 123)
+    assert.equal(form.context.default_phone, '+12025550141')
+})
+
 test('returning to Contacts after Forward invalidates pending transfer results and restores calling', async () => {
     const Contacts = component('phone/contacts/contacts', 'Contacts', {setFocus() {}})
     const p = phone()
@@ -660,6 +704,12 @@ test('returning to Contacts after Forward invalidates pending transfer results a
     assert.equal(c.searchQuery, 'Alice')
     p.startCall()
     p._onClickForward()
+    p._onClickContacts()
+    assert.equal(p.state.isForward, false)
+    assert.equal(c.isForward, false)
+    p._onClickForward()
+    assert.equal(p.state.isForward, true)
+    assert.equal(c.isForward, true)
     const loading = c._contactSearchQuery({searchQuery: 'Ali'})
     await p.endCall()
     await loading
@@ -723,6 +773,38 @@ test('reconnect after another tab switches employees retires the idle SDK and re
     assert.equal(p.userAgent, null)
     assert.equal(p.token, null)
     assert.equal(p.state.health.status, 'error')
+})
+
+test('token refusal or an employee switch during refresh retires the idle registration', async () => {
+    for (const reply of [{token: false}, {token: 'bob-token', scope: 'bob'}, {token: 'unscoped'}]) {
+        const p = phone()
+        let starts = 0, stops = 0
+        p.userAgent = {disconnect() { stops++ }}
+        p.initUserAgent = () => starts++
+        p.orm = {call: async (_, method) => method === 'telnyx_phone_context' ? {scope: 'alice'} : reply}
+        await p.updateToken(true)
+        assert.equal(starts, 0)
+        assert.equal(stops, 1)
+        assert.equal(p.token, null)
+        assert.equal(p.sipRegistered, false)
+        assert.equal(p.state.health.status, 'error')
+        if (reply.token) assert.match(p.state.health.detail, /Reload/)
+    }
+})
+
+test('leaving Forward via call, history or hide restores a single click to open', () => {
+    const p = phone()
+    Object.assign(p, {tabs: {}, phoneInput: {}, mini: {}, setLastActiveTab() {}, getCalls() {}})
+    Object.assign(p.state, {isActive: true, inCall: true, isDisplay: true})
+    p._onClickForward()
+    for (const method of ['_onClickPhone', '_onClickHistory', 'toggleDisplay']) {
+        p[method]()
+        if (!p.state.isDisplay) p.toggleDisplay()
+        assert.equal(p.state.isForward, false)
+        p._onClickForward()
+        assert.equal(p.state.isForward, true)
+        assert.equal(p.state.isContacts, true)
+    }
 })
 
 test('a delayed first contact cannot open over the last selected number card', async () => {
@@ -1228,4 +1310,33 @@ test('an unverified long number cannot reach the local or remote dialer', async 
         await p.prepareCall({phone: '12025550144'})
         assert.deepEqual(actions, ['warning', owner ? 'local' : 'remote'])
     }
+})
+
+test('employee phone edits identify the clicked field on mobile and desktop', async () => {
+    for (const mobile of [true, false]) {
+        const widget = formWidget(false, mobile)
+        widget.props.name = 'private_phone'
+        Object.assign(widget.props.record, {resModel: 'hr.employee', data: {private_phone: '0456998877'}})
+        let clicked
+        widget.env.model.orm.call = async (_, method, args, kwargs) => {
+            if (method === 'telnyx_call_methods') return [{id: 'client'}]
+            clicked = kwargs.telnyx_phone_field
+        }
+        await widget._onClickCallButton({preventDefault() {}})
+        assert.equal(clicked, 'private_phone')
+    }
+})
+
+test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session, formPhoneField: {component: class {}}, patch(target, props) {
+            Object.defineProperties(target, Object.getOwnPropertyDescriptors(props))
+        },
+    })
+    const widget = Object.create(field)
+    widget.props = {record: {resModel: 'connect.telnyx.rcs_composer'}}
+    assert.equal(widget.telnyxShortcuts.whatsapp, false)
+    assert.equal(widget.telnyxShortcuts.call, true)
+    widget.props.record.save = () => assert.fail('transient origin')
+    await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
 })

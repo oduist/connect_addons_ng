@@ -138,7 +138,7 @@ class Mailbox(models.Model):
         base = self.env['connect.settings'].sudo().get_param('api_url')
         response.record(maxLength=self.max_seconds, finishOnKey='#', playBeep=True,
                         action=callback_url(base, 'telnyx/webhook/callaction'), method='POST',
-                        **self.env['connect.settings']._record_attributes(),
+                        **self.env['connect.settings']._record_attributes(request.get('CallSid')),
                         recordingStatusCallback=callback_url(base, 'telnyx/webhook/vm_recordingstatus'),
                         recordingStatusCallbackMethod='POST')
         response.hangup()

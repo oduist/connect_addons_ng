@@ -50,7 +50,7 @@ def receipt(data, reference, sid, phones):
         status = item.get('status')
         deadline = False
         if status == 'success':
-            if item.get('errors'):
+            if has_errors(item):
                 raise UserError(INVALID)
             status = 'active'
             deadline = fields.Datetime.to_string(expiry(item.get('expired_at')))

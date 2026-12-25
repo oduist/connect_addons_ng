@@ -316,3 +316,20 @@ If a response contains errors, check the price, balance, port documents or routi
 Keep one active entry per phone number. Archive an obsolete entry before activating its replacement. If older data contains conflicting entries, reconcile them before routing calls. Editing the friendly name with Auto Sync updates only the label. Review and apply the routing change separately. Reassign SIP domains before deleting an application.
 
 For order documents, addresses and comments, an error in a success response still requires review. Check the order in Telnyx before submitting again. Keep the original file until registration is confirmed.
+
+## Synchronisation and account changes
+
+Refreshing inventory preserves the number's existing assistant assignment. Resolve
+pending port orders before switching accounts. If a port response contains an error,
+verify the order with the carrier before treating the number as transferred.
+
+Cancelled port orders retain their history. Create a new case for a replacement
+order and enter its exact carrier ID. Only one non-cancelled case may hold a number.
+Before releasing or reassigning a number, Connect checks the separate messaging
+inventory. Missing permissions can block that operation. Verify the assignment
+before retrying. Resolve any reservation errors before purchase.
+
+Before releasing a number, keep its original Number Calls method in
+place. Switching it to custom XML invalidates the release check.
+A new port can proceed past a previous cancellation when the operator
+and Connect agree on the account, number and canceled order.

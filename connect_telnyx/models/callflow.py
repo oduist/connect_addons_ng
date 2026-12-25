@@ -321,7 +321,7 @@ class CallFlow(models.Model):
                 response.append(self._build_dial(
                     api_url, caller_id, uris,
                     f'telnyx/webhook/callflow/{self.id}/salesperson_action',
-                    capture_policy=call._telnyx_prepare_offer(request.get('CallSid'), uris),
+                    parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
                     answerOnBridge=True,
                 ))
                 debug(self, pretty_xml(str(response)))
@@ -334,9 +334,10 @@ class CallFlow(models.Model):
                     return fallback
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
-    def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, capture_policy=None, **attrs):
+    def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, capture_policy=None,
+                    parent=None, **attrs):
         route = self.record_calls if record_calls is None else record_calls
-        attrs.update(self.env['connect.settings']._telnyx_dial_recording(route, policy=capture_policy))
+        attrs.update(self.env['connect.settings']._telnyx_dial_recording(route, policy=capture_policy, parent=parent))
         dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
@@ -394,7 +395,7 @@ class CallFlow(models.Model):
                     return response
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
-                capture_policy=call._telnyx_prepare_offer(request.get('CallSid'), uris),
+                parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
             ))
         else:
             if self.voicemail_enabled and self.mailbox_id:
@@ -408,7 +409,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    **self.env['connect.settings']._record_attributes(),
+                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
                     recordingStatusCallback=callback_url(api_url, 'telnyx/webhook/vm_recordingstatus'))
             else:
                 response.say('This callflow has no actions! Goodbye!')
@@ -480,7 +481,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    **self.env['connect.settings']._record_attributes(),
+                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
                     recordingStatusCallback=record_status_url)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')

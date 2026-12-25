@@ -4,7 +4,8 @@ import hashlib
 import json
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
+from datetime import timedelta
 
 import phonenumbers
 import requests
@@ -15,6 +16,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
 from .utils import callback_url, has_errors
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
@@ -457,19 +459,46 @@ class Settings(models.Model):
         return bool(route) if policy == 'legacy' else policy == 'mandatory'
 
     @api.model
-    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None):
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual', policy=None, *, parent=None):
+        if parent:
+            parent = parent.sudo()
+            policy = parent.telnyx_capture_policy or policy
         if not self._telnyx_auto_record(route, policy):
             return {}
         attrs = {
             'record': mode,
             'recordingStatusCallback': callback_url(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
         }
-        scope = self._redaction()
+        # Child channels inherit the parent's redaction scope, including
+        # when settings change between Dial attempts on the same call.
+        scope = (parent.telnyx_redaction_scope if parent and parent.telnyx_capture_policy
+                 else (parent and parent.telnyx_redaction_scope) or self._redaction())
         if scope:
             attrs['recordingRedaction'] = scope
+            if parent and not parent.telnyx_redaction_scope:
+                parent.telnyx_redaction_scope = scope
         if mode != 'record-from-start':
             attrs['recordingStatusCallbackEvent'] = 'in-progress completed absent'
         return attrs
+
+    @api.model
+    def _telnyx_confirm_ended(self, sid, started):
+        # Time only determines when to reconcile. Never infer hangup from
+        # elapsed time, an expired credential or a missing call record.
+        limit = int(self.get_param('call_duration_limit') or 7200)
+        if not sid or not started or started + timedelta(seconds=limit + 60) > fields.Datetime.now():
+            return False
+        account = self.get_param('telnyx_account_sid')
+        if not account or self._telnyx_binding_state() != 'ready':
+            return False
+        try:
+            result = self._telnyx_api_request(
+                'GET', 'texml/Accounts/%s/Calls/%s' % (quote(account, safe=''), quote(sid, safe='')), timeout=3)
+        except UserError:
+            return False
+        data = result.get('data', result) if not has_errors(result) else None
+        return (isinstance(data, dict) and data.get('account_sid') == account
+                and data.get('sid') == sid and data.get('status') in CALL_END_STATUSES)
 
     @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
@@ -547,7 +576,10 @@ class Settings(models.Model):
                 raise ValidationError("Telnyx did not return MP3 audio for this voice.")
             return {"base64_audio": base64.b64encode(response.content).decode("ascii")}
         try:
-            return response.json()
+            result = response.json()
+            if allow_missing and result is None:
+                raise ValidationError("Telnyx returned an empty result instead of a resource.")
+            return result
         except ValueError as exc:
             raise ValidationError(
                 "Telnyx API returned an invalid JSON response."
@@ -569,7 +601,7 @@ class Settings(models.Model):
             # An explicit mismatch must not trigger the legacy URL fallback.
             return ''
         urls = recording.get('download_urls')
-        if not isinstance(urls, dict):
+        if has_errors(urls):
             return ''
         link = urls.get('mp3') or urls.get('wav')
         return link if isinstance(link, str) else ''
@@ -928,11 +960,14 @@ class Settings(models.Model):
         return texml
 
     @api.model
-    def telnyx_originate_selected(self, number, res_model=None, res_id=None, *, telnyx_method):
+    def telnyx_originate_selected(self, number, res_model=None, res_id=None, *, telnyx_method, telnyx_phone_field=None):
         # A provider-specific selection must never fall through to another adapter.
         if self._get_originate_provider() != 'telnyx':
             raise ValidationError('Your calling provider changed. Choose the phone again.')
-        return self._originate_telnyx(number, res_model, res_id, self.env.user, {'telnyx_method': telnyx_method})
+        options = {'telnyx_method': telnyx_method}
+        if res_model == 'hr.employee' and telnyx_phone_field:
+            options['telnyx_phone_field'] = telnyx_phone_field
+        return self._originate_telnyx(number, res_model, res_id, self.env.user, options)
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):
@@ -941,7 +976,13 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        return self._originate_telnyx(number, res_model, res_id, user or self.env.user, kwargs)
+        user = user or self.env.user
+        result = self._originate_telnyx(number, res_model, res_id, user, kwargs)
+        if res_model and res_id:
+            # The shared dispatcher also cached the raw number. Our channel
+            # now owns this source, so a later call must not inherit it.
+            user.sudo().connect_user[:1]._pop_originate_origin(number)
+        return result
 
     def _originate_telnyx(self, number, res_model, res_id, user, kwargs, voice=None):
         # The private wizard supplies the transport. Never accept it from RPC kwargs.
@@ -962,19 +1003,7 @@ class Settings(models.Model):
         if voice and (exten or method != 'client' or user != self.env.user or voice.phone != number):
             raise ValidationError('Use the confirmed WhatsApp contact and web phone.')
         if exten:
-            if exten.model == 'connect.telnyx.queue':
-                raise ValidationError('Dial the queue extension directly from your phone instead of click-to-call.')
-            if exten.model == 'connect.telnyx.ring_group':
-                raise ValidationError('Dial the ring group extension directly from your phone.')
-            if exten.model == 'connect.telnyx.mailbox':
-                raise ValidationError('Dial the mailbox extension directly from your phone.')
-            if exten.model == 'connect.telnyx.callflow':
-                flow = exten._stored_dst().sudo()
-                if flow.ring_group:
-                    raise ValidationError('Dial the ring group call flow directly from your phone.')
-                version = flow.published_version_id
-                if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
-                    raise ValidationError('Dial the call flow extension directly from your phone.')
+            exten._check_inline_dial()
             number = digits
         else:
             number = strip_number(digits)
@@ -998,7 +1027,7 @@ class Settings(models.Model):
                 and len(digits) > MAX_EXTEN_LEN):
             if not obj:
                 raise ValidationError('Save the source record before dialing a local phone number.')
-            country = obj.partner_country_id if res_model == 'payment.transaction' else False
+            country = connect_user._telnyx_document_country(obj, digits, kwargs.get('telnyx_phone_field'))
             number = obj._phone_format(number=digits, country=country)
             if not number:
                 raise ValidationError('Check the phone number and country before calling.')
@@ -1042,7 +1071,7 @@ class Settings(models.Model):
                     ('X-autoAnswer', 'yes'),
                     ('X-Partner', partner_id or ''),
                     ('X-CallerName', caller_name or ''),
-                    ('X-From', (number or '').replace('+', '')),
+                    ('X-From', number),
                 ])
         api_url = self.sudo().get_param("api_url")
         status_url = callback_url(api_url, "telnyx/webhook/callstatus")
@@ -1117,7 +1146,12 @@ class Settings(models.Model):
         agenda = False
         if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
                 and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
-            agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
+            agenda = {'activity': activity.id, 'user': user.id, 'model': res_model,
+                      'id': res_id, 'partner': partner_id}
+        elif obj and not voice and hasattr(obj, 'message_post'):
+            # Pin the document to the provider SID, including when a selected
+            # device bypasses the shared click-to-call dispatcher.
+            agenda = {'activity': False, 'user': user.id, 'model': obj._name, 'id': obj.id}
         self.env["connect.channel"].with_context({}).sudo()._telnyx_bind_originate(
             to, {
                 "sid": channel_sid,
@@ -1139,7 +1173,7 @@ class Settings(models.Model):
         if voice:
             return True
 
-    def _telnyx_submit_call(self, account, payload, user_id, company_id, voice):
+    def _telnyx_call_once(self, request, submit):
         # Odoo retries the RPC on the same cursor with new transaction
         # callbacks. Preserve only the immutable acceptance for each request
         # position. A changed route must never start another paid call.
@@ -1159,13 +1193,23 @@ class Settings(models.Model):
                 cr.prerollback.add(lambda: cr.postrollback.add(restore))
 
             restore()
-        intent = hashlib.sha256(json.dumps(
-            [account, payload, user_id, company_id, bool(voice)], sort_keys=True).encode()).digest()
+        intent = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).digest()
         if position in accepted:
             previous, sid = accepted[position]
             if previous != intent:
                 raise ValidationError('The call changed during a retry. Check Telnyx before dialing again.')
             return sid
+        sid = submit()
+        if sid:
+            accepted[position] = (intent, sid)
+        return sid
+
+    def _telnyx_submit_call(self, account, payload, user_id, company_id, voice):
+        return self._telnyx_call_once(
+            [account, payload, user_id, company_id, bool(voice)],
+            lambda: self._telnyx_send_call(account, payload, voice))
+
+    def _telnyx_send_call(self, account, payload, voice):
         options = {'idempotency_key': voice.sudo().voice_review} if voice else {}
         try:
             response = self._telnyx_api_request(
@@ -1183,7 +1227,6 @@ class Settings(models.Model):
             return False
         if not isinstance(sid, str) or not re.fullmatch(r'[A-Za-z0-9._+/:=-]{1,256}', sid):
             raise ValidationError('Call unconfirmed. Check the Telnyx call log before retrying.')
-        accepted[position] = (intent, sid)
         return sid
 
     @api.model

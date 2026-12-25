@@ -66,7 +66,10 @@ class RecordingAnalysis(models.Model):
                     'telnyx_private_analysis')
                 call = self.env['connect.call'].sudo().browse(vals.get('call') or [])
                 scope = call._redaction_scope()
-                if not scope and vals.get('source') != 'telnyx-ai':
+                leg = self.env['connect.channel'].sudo().browse(vals.get('channel') or [])
+                if leg.telnyx_capture_policy == 'user' and not call.telnyx_ai_redaction:
+                    scope = (leg.telnyx_capture_scopes or {}).get(vals.get('telnyx_recording_id'), scope)
+                if not scope and not leg.telnyx_capture_policy and vals.get('source') != 'telnyx-ai':
                     scope = self.env['connect.settings']._redaction()
                 if scope:
                     vals = dict(vals, transcript=False, summary=False, transcription_pending=False,

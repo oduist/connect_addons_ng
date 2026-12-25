@@ -96,7 +96,7 @@ class MailboxPhone(models.Model):
 
     @api.model
     def _mailbox_dial_code(self, code, subdomain, request):
-        match = re.fullmatch(r'\*98\*([0-9]{1,15})', code)
+        match = re.fullmatch(r'\*98\*([0-9]{1,18})', code)
         denied = _end('Mailbox unavailable.')
         if (not match or not self._signed_phone() or request.get('Direction') != 'inbound'
                 or request.get('ParentCallSid')):

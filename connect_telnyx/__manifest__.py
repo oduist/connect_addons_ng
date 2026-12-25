@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '19.0.1.6.26',
+    'version': '19.0.1.6.29',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',

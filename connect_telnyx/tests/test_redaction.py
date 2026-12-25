@@ -82,6 +82,20 @@ class TestTelnyxRedaction(TelnyxAssistantCommon):
                 rec.sudo().write(vals)
         self.assertFalse(self.call.summary or self.call.transcript)
 
+    def test_recording_without_redaction_stays_unmarked_after_a_policy_change(self):
+        self.settings.set_param('telnyx_recording_policy', 'mandatory')
+        self.channel._telnyx_capture_leg({})
+        self.assertNotIn('recordingRedaction', self.settings._telnyx_dial_recording(False, parent=self.channel))
+        self.settings.set_param('telnyx_recording_redaction', 'pci')
+        for rid in ('before-late-event', 'after-late-event'):
+            self.signed._on_telnyx_recording_status({
+                'CallSid': self.channel.sid, 'RecordingSid': rid,
+                'RecordingStatus': 'completed', 'RecordingDuration': '81'})
+            recording = self.receipts.search([('telnyx_recording_id', '=', rid)]).ensure_one()
+            self.assertFalse(recording.telnyx_redaction_scope)
+            self.channel._telnyx_capture_leg({'CallStatus': 'completed'})
+            self.assertFalse(self.channel.telnyx_redaction_scope)
+
     def test_no_content_during_creation(self):
         self.settings.set_param('telnyx_recording_redaction', 'pci')
         rec = self.receipts.create({

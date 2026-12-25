@@ -5,6 +5,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -58,6 +59,33 @@ class TestRingGroup(TelnyxTestCommon):
         self._grant_group(self.other.user, 'connect.group_admin')
         self.assertTrue(self.group.with_user(self.other.user).has_access('write'))
 
+    def _check_group_origin(self, strategy):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        self.group.strategy = strategy
+        self.first.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'origin-phone'})
+        request = dict(self.request, Caller='sip:origin-phone@example.test')
+        result = str(self.ext.render(request))
+        self.assertNotIn('origin-phone', result)
+        self.assertNotIn(self.first.telnyx_client_username, result)
+        self.assertIn(self.second.telnyx_client_username, result)
+        self.assertIn('callerId="+12025550158"', result)
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Backup', 'texml': '<Response><Say>Fallback</Say></Response>'})
+        target = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        solo = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Solo', 'strategy': strategy, 'members': [(0, 0, {'employee': self.first.id})],
+            'fallback_exten': target.id})
+        self.assertIn('Fallback', str(solo.render(request)))
+
+    def test_ordered_group_excludes_caller(self):
+        self._check_group_origin('ordered')
+
+    def test_parallel_group_excludes_caller(self):
+        self._check_group_origin('all')
+
     def test_order_and_duplicate(self):
         result = str(self.ext.render(self.request))
         self.assertIn(self.first.telnyx_client_username, result)
@@ -84,6 +112,35 @@ class TestRingGroup(TelnyxTestCommon):
             'status': 'in-progress', 'called_pbx_user': self.second.id, 'called_user': self.second.user.id})
         leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
         self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if dial.get('record') else 'off')
+
+    def _check_redaction_while_ringing(self, changed):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_verify_requests', True)
+        settings.set_param('telnyx_recording_policy', 'mandatory')
+        settings.set_param('telnyx_recording_redaction', 'pci')
+        self.channel._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertIn('recordingRedaction="pci"', str(self.ext.render(self.request)))
+        settings.set_param('telnyx_recording_redaction', changed)
+        dial = ElementTree.fromstring(self.action(0, 'no-answer')).find('Dial')
+        self.assertEqual(dial.get('recordingRedaction'), 'pci')
+        leg = self.env['connect.channel'].create({
+            'call': self.call.id, 'parent_channel': self.channel.id, 'sid': 'group-answer',
+            'status': 'in-progress', 'called_pbx_user': self.second.id, 'called_user': self.second.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        receipts = self.env['connect.recording']
+        signed = receipts.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        signed._on_telnyx_recording_status({
+            'CallSid': leg.sid, 'RecordingSid': 'protected-receipt',
+            'RecordingStatus': 'completed', 'RecordingDuration': '8'})
+        rec = receipts.search([('telnyx_recording_id', '=', 'protected-receipt')])
+        self.assertEqual(rec.telnyx_redaction_scope, dial.get('recordingRedaction'))
+
+    def test_second_member_keeps_redaction_after_disable(self):
+        self._check_redaction_while_ringing('off')
+
+    def test_second_member_keeps_original_redaction_categories(self):
+        self._check_redaction_while_ringing('pii')
 
     def test_second_member_keeps_mandatory_recording(self):
         self._check_recording_change_while_ringing('mandatory', 'off')

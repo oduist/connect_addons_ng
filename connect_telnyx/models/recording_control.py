@@ -25,18 +25,26 @@ class RecordingChannel(models.Model):
     telnyx_media_closed_at = fields.Datetime(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_revision = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_capture_scopes = fields.Json(groups=ADMIN, readonly=True, copy=False)
 
-    def _telnyx_capture_leg(self, params):
+    def _telnyx_capture_leg(self, params, *, capture_parent=None):
         if not self:
             return
         vals = {}
-        if not self.telnyx_redaction_scope:
-            scope = self.parent_channel.telnyx_redaction_scope or self.env['connect.settings']._redaction()
-            if scope:
+        # A recorded policy with no scope means redaction was off. Neither
+        # subsequent status events nor a later child can upgrade that request.
+        # A status carrying the private consultation code may precede
+        # the routing request that identifies the original caller.
+        pending_consultation = (not capture_parent and not self.parent_sid and not self.called
+                                and '*97*' in (params.get('To') or params.get('Called') or ''))
+        if not self.telnyx_capture_policy and not pending_consultation:
+            parent = capture_parent or self.parent_channel
+            scope = (parent.telnyx_redaction_scope if parent.telnyx_capture_policy
+                     else self.env['connect.settings']._redaction())
+            if scope and not self.telnyx_redaction_scope:
                 vals['telnyx_redaction_scope'] = scope
-        if not self.telnyx_capture_policy:
             vals['telnyx_capture_policy'] = (
-                self.parent_channel.telnyx_capture_policy
+                parent.telnyx_capture_policy
                 or self.env['connect.settings'].get_param('telnyx_recording_policy') or 'legacy')
         signed = self.env['connect.call']._telnyx_signed_event()
         if signed and params.get('CallStatus') == 'in-progress' and self.status == 'in-progress':
@@ -216,7 +224,12 @@ class RecordingChannel(models.Model):
                 if confirmed:
                     finished = not start or channel.env['connect.recording'].search_count([
                         ('telnyx_recording_id', '=', rid), ('channel', '=', channel.id)], limit=1)
-                    channel.write({'recording_state': 'off' if finished else 'on', 'telnyx_capture_sid': rid})
+                    values = {'recording_state': 'off' if finished else 'on', 'telnyx_capture_sid': rid}
+                    if start:
+                        # The stop confirmation can precede the file callback.
+                        # Preserve an explicit False even after another start enables redaction.
+                        values['telnyx_capture_scopes'] = {**(channel.telnyx_capture_scopes or {}), rid: scope}
+                    channel.write(values)
                 else:
                     channel.recording_state = 'error'
             return channel._telnyx_capture_snapshot()

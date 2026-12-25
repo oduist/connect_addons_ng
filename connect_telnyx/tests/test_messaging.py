@@ -241,6 +241,22 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             self.assertEqual({item['id']: item['telnyx_can_reply'] for item in items if item['id'] in (post | note).ids},
                              {post.id: True, note.id: False})
 
+    def test_unidentified_sms_cannot_route_a_reply_to_an_old_document(self):
+        messages = self.env['connect.message'].sudo()
+        customer, old = self.env['res.partner'].sudo().create([
+            {'name': 'Current', 'phone': '+12025550129'}, {'name': 'Previous'}])
+        values = {'from_number': self.callerid.number, 'to_number': customer.phone, 'status': 'sent',
+                  'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': old._name, 'res_id': old.id}
+        for sid in ('vonage-uuid', '8x8-umid'):
+            messages.create(dict(values, message_sid=sid))
+            messages.with_user(self.env.ref('connect.user_connect_webhook'))._telnyx_receive({'data': {
+                'event_type': 'message.received', 'payload': {
+                    'id': 'reply-' + sid, 'type': 'SMS', 'text': 'New enquiry',
+                    'from': {'phone_number': customer.phone}, 'to': {'phone_number': self.callerid.number}}}})
+            reply = messages.search([('message_sid', '=', 'reply-' + sid)]).ensure_one()
+            self.assertEqual((reply.res_model, reply.res_id), (customer._name, customer.id))
+            self.assertFalse(old.message_ids.filtered(lambda note: note.connect_message == reply))
+
     def test_profileless_reply_after_number_port_skips_twilio_document(self):
         messages = self.env['connect.message'].sudo()
         if 'account_sid' not in messages._fields:
@@ -268,7 +284,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         current, former = self.env['res.partner'].sudo().create([{'name': 'Current'}, {'name': 'Former'}])
         values = {'from_number': self.callerid.number, 'to_number': '+12025550129', 'status': 'sent',
                   'sender_user': self.sender.user.id, 'message_type': 'sms', 'res_model': 'res.partner'}
-        messages.create(dict(values, res_id=current.id, message_sid='legacy-telnyx'))
+        messages.create(dict(values, res_id=current.id, message_sid='legacy-telnyx', telnyx_sms_profile_sid='old'))
         for marker in markers:
             messages.create({**values, 'res_id': former.id, marker: 'former-provider',
                              'message_sid': False if marker == 'bird_message_id' else 'foreign-' + marker})
@@ -1078,7 +1094,7 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         values = {'from_number': self.wa.number, 'to_number': phone, 'status': 'sent',
                   'sender_user': self.env.uid, 'res_model': 'res.partner'}
         messages.create([dict(values, res_id=chat.id, message_type='WhatsApp'),
-                         dict(values, res_id=sms.id, message_type='sms')])
+                         dict(values, res_id=sms.id, message_type='sms', telnyx_sent=True)])
         body = {'id': 'wa-body-id', 'foreign_id': 'meta-id', 'type': 'text',
                 'from': phone, 'text': {'body': 'Chat reply'}}
         payload = MessagingInboundMessagePayload(type='WHATSAPP', to=self.wa.number, body=body).to_dict()

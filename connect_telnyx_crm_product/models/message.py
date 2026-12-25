@@ -9,6 +9,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.message import check_message_destination, matches_text_receipt, text_target
+from odoo.addons.connect_telnyx.models.utils import has_errors
 from odoo.addons.connect_telnyx.models.mms import media_base
 
 
@@ -132,7 +133,7 @@ class Message(models.Model):
         result = self.env['connect.settings']._telnyx_api_request(
             'POST', path, payload=payload, idempotency_key=self.telnyx_offer_key)
         data = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(data, dict) or result.get('errors') or data.get('errors')
+        if (not isinstance(data, dict) or has_errors(result)
                 or not isinstance(data.get('id'), str)
                 or not IDENTIFIER.fullmatch(data['id'])
                 or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid

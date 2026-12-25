@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
 from .ai_results import IDENTIFIER, timestamp
 from .message import check_message_destination, text_target
-from .utils import complete_page
+from .utils import complete_page, has_errors
 
 
 CHANNELS = {'whatsapp': 'WhatsApp', 'whatsapp_chat': 'WhatsApp', 'rcs': 'RCS', 'rcs_chat': 'RCS'}
@@ -20,7 +20,7 @@ STALE = 'The chat has changed or expired. Refresh the conversation before contin
 
 
 def rows(response):
-    if not isinstance(response, dict) or response.get('errors') or not isinstance(response.get('data'), list):
+    if has_errors(response) or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
 
@@ -96,7 +96,7 @@ class Chat(models.Model):
         reply = settings._telnyx_api_request('GET', 'ai/conversations', params=params, timeout=8)
         items = rows(reply)
         if customer and (len(items) >= params['limit'] or not complete_page(reply, items)
-                         or any(not isinstance(item, dict) or item.get('errors') for item in items)):
+                         or any(has_errors(item) for item in items)):
             raise UserError('Cannot verify a unique conversation from a partial chat list.')
         return [chat for item in items[:50] if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
@@ -235,7 +235,7 @@ class Chat(models.Model):
                 'GET', 'whatsapp/phone_numbers/%s/conversation_window' % sender,
                 params={'destination_number': customer}, timeout=8)
             window = result.get('data') if isinstance(result, dict) else None
-            if (not isinstance(window, dict) or result.get('errors') or window.get('errors')
+            if (not isinstance(window, dict) or has_errors(result)
                     or window.get('window_active') is not True):
                 raise UserError('There is no open WhatsApp service window. Wait for a new customer message.')
             return 'messages/whatsapp', {
@@ -275,7 +275,7 @@ class Chat(models.Model):
             result = settings._telnyx_api_request('POST', path, payload=payload, idempotency_key=key, timeout=12)
             data = result.get('data') if isinstance(result, dict) else None
             sid = identifier(data.get('id') if isinstance(data, dict) else None)
-            if (result.get('errors') or data.get('errors') or data.get('type', payload['type']) != payload['type']
+            if (has_errors(result) or data.get('type', payload['type']) != payload['type']
                     or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid):
                 raise UserError('Unexpected message receipt.')
             check_message_destination(data, payload['type'], chat['sender'], chat['customer'])
@@ -293,8 +293,7 @@ class Chat(models.Model):
                          'sent_at': datetime.now(timezone.utc).isoformat(),
                          'metadata': {'odoo_reply': 'true', 'message_id': sid}},
                 timeout=8)
-            if history and (not isinstance(history, dict) or history.get('errors')
-                            or isinstance(history.get('data'), dict) and history['data'].get('errors')):
+            if history and has_errors(history):
                 raise UserError('Unconfirmed conversation history.')
             messages._confirm_chat_receipt(self.company_id.id, receipt_id, key, sid, history=True)
         except UserError:
@@ -343,9 +342,9 @@ class OperatorReceipt(models.Model):
                     raise UserError('This conversation receipt has changed.')
                 receipt.telnyx_operator_history = True
                 return
-            if (receipt.message_sid or receipt.status != 'unconfirmed'
-                    or messages.search_count([('message_sid', '=', sid)], limit=1)):
+            if receipt.message_sid or receipt.status != 'unconfirmed':
                 raise UserError('The provider ID conflicts with an existing receipt.')
+            messages._check_new_receipt(sid)
             updates = {'status': status, 'message_sid': sid}
             if profile:
                 updates['telnyx_sms_profile_sid'] = profile

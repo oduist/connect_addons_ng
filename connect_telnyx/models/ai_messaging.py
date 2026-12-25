@@ -8,6 +8,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .ai_results import IDENTIFIER
+from .utils import has_errors
 
 
 ADMIN = 'connect.group_admin'
@@ -26,7 +27,7 @@ def identifier(value):
 
 def resource(response, sid):
     data = response.get('data', response) if isinstance(response, dict) else None
-    if not isinstance(data, dict) or response.get('errors') or data.get('errors') or data.get('id') != sid:
+    if not isinstance(data, dict) or has_errors(response) or data.get('id') != sid:
         raise ValidationError('Telnyx returned an unexpected resource. Review the connection.')
     return data
 
@@ -193,7 +194,7 @@ class Messaging(models.Model):
                 raise UserError('Synchronize the WhatsApp sender and its business account first.')
             reply = settings._telnyx_api_request('GET', 'whatsapp/phone_numbers/' + sender.number, timeout=8)
             details = reply.get('data') if isinstance(reply, dict) else None
-            if (not isinstance(details, dict) or reply.get('errors') or details.get('errors')
+            if (not isinstance(details, dict) or has_errors(reply)
                     or details.get('phone_number') != sender.number
                     or details.get('phone_number_id') != sender.phone_number_id
                     or details.get('waba_id') != sender.waba_id or details.get('enabled') is not True):

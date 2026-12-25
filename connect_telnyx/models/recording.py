@@ -13,7 +13,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect.models.settings import debug
 
-from .utils import format_telnyx_debug_payload
+from .utils import format_telnyx_debug_payload, has_errors
 
 logger = logging.getLogger(__name__)
 
@@ -52,24 +52,27 @@ class Recording(models.Model):
                 'page[size]': 10,
             },
         )
-        recordings = response.get('data', response)
+        recordings = response.get('data') if not has_errors(response) else None
         if not isinstance(recordings, list):
             return self
         recording = next(
             (
                 item for item in recordings
-                if item.get('status') == 'completed'
+                if not has_errors(item) and item.get('status') == 'completed'
+                and isinstance(item.get('id'), str) and re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', item['id'])
                 and item.get('call_control_id') == call_control_id
             ),
             None,
         )
         if not recording:
             return self
-        urls = recording.get('download_urls') or {}
-        media_url = urls.get('mp3') or urls.get('wav')
-        if not media_url:
+        urls = recording.get('download_urls')
+        if not isinstance(urls, dict) or has_errors(urls):
             return self
-        recording_id = recording.get('id') or ''
+        media_url = urls.get('mp3') or urls.get('wav')
+        if not isinstance(media_url, str) or not media_url:
+            return self
+        recording_id = recording['id']
         extension = 'mp3' if urls.get('mp3') else 'wav'
         self._telnyx_store_audio(media_url, recording_id, extension, {
             'telnyx_recording_id': recording_id,

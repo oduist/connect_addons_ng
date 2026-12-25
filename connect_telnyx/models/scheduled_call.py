@@ -518,15 +518,21 @@ class ScheduledCall(models.Model):
 
     @api.model
     def _revoke_sms(self, event, *, late=False):
+        # The sender may have moved from the ordinary profile since submission.
+        # Disconnecting AI replies does not release either phone number.
+        dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
+            ('profile_sid', '=', event.profile_sid)])
+        senders = set(dedicated.mapped('whatsapp_id.number') + dedicated.mapped('mms_number_id.phone_number'))
         rows = self.sudo().search([
             ('channel', '=', 'sms_chat'), ('to_number', '=', event.recipient),
             ('state', 'in', ('pending', 'review', 'draft')), ('sms_revoked', '=', False),
-            '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False)])
+            '|', '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False),
+            ('sender', 'in', list(senders))])
         for row in rows:
             if late and (row.permission_at or row.create_date) > event.occurred_at:
                 continue
             profile = row.sms_profile_sid or event._profile_for(row.sender or row.caller_id.number)
-            if profile == event.profile_sid:
+            if profile == event.profile_sid or row.sender in senders:
                 super(ScheduledCall, row).write({
                     'permission_confirmed': False, 'permission_at': False, 'sms_revoked': row.state != 'draft'})
 

@@ -1,9 +1,10 @@
 """Follow ordinary employee messages from the composer to the SDK and the ledger."""
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo import SUPERUSER_ID, api
+from odoo import SUPERUSER_ID, api, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import new_test_user
 from odoo.tests import tagged
@@ -67,6 +68,52 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 with self.registry.cursor() as cr:
                     api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
                         ('sms_uuid', '=', 'wizard:%s:%s' % (wizard._name, wizard.id))]).unlink()
+
+    def test_sms_reply_requires_replacement_for_archived_number(self):
+        self._share_cursor()
+        numbers = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True)
+        old = numbers.create({'phone_number': '+12025550146', 'sid': 'archived-reply',
+                              'active': False, 'routing_company_id': self.env.company.id})
+        numbers.create({'phone_number': self.line.number, 'sid': 'new-reply',
+                        'routing_company_id': self.env.company.id})
+        composer = self.env['sms.composer'].with_user(self.employee).with_context(
+            default_outgoing_callerid=old.phone_number)
+        values = composer.default_get(['telnyx_choose_sender', 'outgoing_callerid'])
+        self.assertFalse(values['outgoing_callerid'])
+        wizard = composer.create(dict(values, composition_mode='comment', res_model='res.partner',
+                                      res_id=self.contact.id, body='Reply'))
+        with self.assertRaisesRegex(UserError, 'Choose a sender'):
+            wizard.action_send_sms()
+        self.sdk.messages.send.assert_not_called()
+        wizard.outgoing_callerid = self.line.number
+        self.sdk.messages.send.return_value.data = SimpleNamespace(id='reply', errors=[], media=[])
+        wizard.action_send_sms()
+        self.sdk.messages.send.assert_called_once()
+        self.assertEqual(self.sdk.messages.send.call_args.kwargs['from_'], self.line.number)
+
+    def test_sms_lead_uses_document_company_for_default_and_edited_recipient(self):
+        if 'crm.lead' not in self.env:
+            self.skipTest('CRM is optional')
+        self._share_cursor()
+        self._grant_group(self.employee, 'sales_team.group_sale_salesman_all_leads')
+        france = self.env.company
+        france.country_id = self.env.ref('base.fr')
+        belgium = self.env['res.company'].create({'name': 'Branch', 'country_id': self.env.ref('base.be').id})
+        self.employee.write({'company_ids': [(4, belgium.id)]})
+        lead = self.env['crm.lead'].create({'name': 'Imported', 'company_id': belgium.id,
+                                            'country_id': False, 'phone': '0456998877', 'user_id': False})
+        send = self.sdk.messages.send
+        for company, edited, expected in [(france, False, '+32456998877'), (france, '0456998876', '+32456998876'),
+                                           (belgium, '+33456998877', '+33456998877')]:
+            wizard = self.env['sms.composer'].with_user(self.employee).with_context(
+                allowed_company_ids=[france.id, belgium.id]).with_company(company).create({
+                    'composition_mode': 'comment', 'res_model': 'crm.lead', 'res_id': lead.id, 'body': 'Test'})
+            self.assertEqual(wizard.recipient_single_number_itf, '+32456998877')
+            if edited:
+                wizard.recipient_single_number_itf = edited
+            send.return_value.data = SimpleNamespace(id='lead-' + expected[1:], errors=[], media=[])
+            wizard.action_send_sms()
+            self.assertEqual(send.call_args.kwargs['to'], expected)
 
     def test_contact_shortcuts_require_a_connect_account(self):
         settings = self.env['connect.settings']
@@ -304,6 +351,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
         row = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('number', '=', number)])
         self.assertEqual(row.failure_type, 'sms_optout')
         self.assertTrue(row.telnyx_route['excluded'])
+        with self.assertRaisesRegex(UserError, 'cannot be duplicated'):
+            row.copy()
         row.action_set_outgoing()
         row.send()
         self.assertEqual(row.state, 'error')
@@ -365,6 +414,27 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 api.Environment(cr, SUPERUSER_ID, {})['connect.telnyx.sms.dispatch'].search([
                     ('sms_uuid', '=', 'retry:%s' % row.id)]).unlink()
 
+    def test_retry_guard_survives_cleanup_while_original_exists(self):
+        self._share_cursor()
+        row = self.messages.sudo().create({
+            'message_type': 'sms', 'status': 'failed', 'from_number': self.line.number,
+            'to_number': self.contact.phone, 'body': 'Retry once', 'sender_user': self.employee.id,
+        })
+        send = self.sdk.messages.send
+        send.return_value.data = SimpleNamespace(id='paid-before-cleanup', errors=[], media=[])
+        row.with_user(self.employee).action_retry()
+        dispatch = self.env['connect.telnyx.sms.dispatch'].sudo()
+        guard = dispatch.search([('sms_uuid', '=', 'retry:%s' % row.id)]).ensure_one()
+        with patch.object(fields.Datetime, 'now', return_value=fields.Datetime.now() + timedelta(hours=25)):
+            dispatch._gc_dispatch()
+            self.assertTrue(guard.exists())
+            with self.assertRaisesRegex(UserError, 'Check this SMS'):
+                row.with_user(self.employee).action_retry()
+            send.assert_called_once()
+            row.unlink()
+            dispatch._gc_dispatch()
+            self.assertFalse(guard.exists())
+
     def test_chat_receipts_keep_one_owner_and_track_the_customer(self):
         signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
             telnyx_signed_domain=SIGNED_DOMAIN)
@@ -394,6 +464,9 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 self.assertEqual(notification.sms_number, self.contact.phone)
                 signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
                     'id': sid, 'type': channel, 'to': [{'phone_number': self.contact.phone, 'status': status}]}}})
+                if status == 'delivery_failed':
+                    with self.assertRaisesRegex(ValidationError, 'original channel composer'):
+                        receipt.with_user(self.employee)._check_retry_provider('8x8')
                 self.assertEqual(notification.notification_status, expected)
 
     def test_single_sms_tracks_recipient_and_final_delivery(self):
@@ -472,10 +545,19 @@ class TestTelnyxComposers(TelnyxTestCommon):
         cron = self.env.ref('mass_mailing.ir_cron_mass_mailing_queue')
         self.sdk.messages.send.return_value = SimpleNamespace(data=SimpleNamespace(
             id='cron-receipt', errors=[], media=[]))
-        with patch.object(type(cron), '_commit_progress', create=True):
+        provider = self.env['connect.user']._fields['message_provider']
+        get_values = type(provider).get_values
+
+        def choices(field, env):
+            return ['twilio', 'telnyx'] if field is provider else get_values(field, env)
+
+        with patch.object(type(cron), '_commit_progress', create=True), \
+                patch.object(type(provider), 'get_values', choices):
+            with self.assertRaisesRegex(UserError, 'Several messaging modules'):
+                self.env['connect.settings'].with_user(cron.user_id)._get_message_provider()
             mailing.with_user(cron.user_id)._process_mass_mailing_queue()
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
-        self.assertEqual(row.create_uid, cron.user_id)
+        self.assertEqual(row.create_uid, self.employee)
         self.assertEqual(row.telnyx_route['sender_user'], self.employee.id)
         row.send()
         self.sdk.messages.send.assert_called_once()
@@ -487,6 +569,24 @@ class TestTelnyxComposers(TelnyxTestCommon):
 
     def test_marketing_scheduled_owner(self):
         self._process_marketing_cron(True)
+
+    def test_marketing_access_revoked_after_queueing(self):
+        mailing = self._marketing_campaign()
+        mailing.action_send_sms(res_ids=self.contact.ids)
+        row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
+        self.assertEqual(row.create_uid, self.employee)
+        group = self.env.ref('mass_mailing.group_mass_mailing_user')
+        groups = 'group_ids' if 'group_ids' in self.employee._fields else 'groups_id'
+        self.employee.write({groups: [(3, group.id)]})
+        self.assertFalse(mailing.has_access('read'))
+        row.send()
+        self.assertEqual(row.state, 'error')
+        self.sdk.messages.send.assert_not_called()
+        self._grant_group(self.employee, 'mass_mailing.group_mass_mailing_user')
+        self.sdk.messages.send.return_value.data = SimpleNamespace(id='allowed-again', errors=[], media=[])
+        row.action_set_outgoing()
+        row.send()
+        self.sdk.messages.send.assert_called_once()
 
     def test_odoo_blacklist_updated_after_queueing(self):
         mailing = self._marketing_campaign()
@@ -509,6 +609,13 @@ class TestTelnyxComposers(TelnyxTestCommon):
         mailing.action_send_sms(res_ids=contact.ids)
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
         self.assertEqual(row.state, 'outgoing')
+        other = self.env['mailing.contact'].create({
+            'name': 'Unsubscribed', 'mobile': '+12025550136', 'list_ids': [(4, audience.id)]})
+        other.subscription_ids.opt_out = True
+        with self.assertRaisesRegex(UserError, 'change the recipient'):
+            row.number = other.mobile
+        self.assertEqual(row.number, self.contact.phone)
+        self.sdk.messages.send.assert_not_called()
         contact.subscription_ids.opt_out = True
         row.send()
         self.sdk.messages.send.assert_not_called()
@@ -613,6 +720,11 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 payload = {'type': 'SMS', 'id': 'early-' + row.number[1:], 'text': 'private text',
                            'to': [{'phone_number': row.number, 'status': status}]}
                 event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+                if status == 'delivered':
+                    for source in (payload, payload['to'][0]):
+                        source['error'] = 'refused'
+                        signed._telnyx_receive(event)
+                        del source['error']
                 self.messages._telnyx_receive(event)
                 signed._telnyx_receive(event)
         entries = pending.search([('sid', '=like', 'early-%')])

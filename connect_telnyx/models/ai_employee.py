@@ -60,6 +60,11 @@ class EmployeeCall(models.Model):
         if vals.get('status') in CALL_END_STATUSES or vals.get('telnyx_ai_ended_at') or vals.get('answered_user'):
             for call in self.sudo().filtered('telnyx_employee_session'):
                 call._close_employee_session(call.telnyx_employee_session)
+        elif 'telnyx_call_sid' in vals:
+            for call in self.sudo().filtered('telnyx_employee_session'):
+                data = call.telnyx_employee_session
+                if not data.get('closed') and data.get('root') != call.telnyx_call_sid:
+                    call._close_employee_session(data)
         return result
 
     def _close_employee_session(self, data):
@@ -133,11 +138,12 @@ class EmployeeCall(models.Model):
             [('is_default', '=', True)], limit=1)
         if (not employee.telnyx_external_transfer or not account or not caller or not E164.fullmatch(phone or '')
                 or phone in (caller.number, self.caller, self.called)
-                or self.env['connect.telnyx.number'].search_count([('phone_number', '=', phone)])):
+                or self.env['connect.telnyx.number']._is_local_destination(phone)):
             return DENIED
         response = VoiceResponse()
         dial = Dial(callerId=caller.number, timeout=30, timeLimit=settings.get_param('call_duration_limit'),
-                    **settings._telnyx_dial_recording(employee.record_calls))
+                    **settings._telnyx_dial_recording(
+                        employee.record_calls, parent=self.channels.filtered(lambda leg: leg.sid == data['root'])[:1]))
         dial.number(phone, statusCallbackEvent='initiated answered completed',
                     statusCallback=callback_url(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
         response.append(dial)
@@ -257,7 +263,8 @@ class EmployeeAssistant(models.Model):
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'):
             return DENIED
         leg = call.channels.filtered(lambda row: row.sid == sid)
-        if (len(leg) != 1 or leg.status != 'in-progress' or not leg.telnyx_capture_verified
+        if ((call.telnyx_call_sid and call.telnyx_call_sid != sid)
+                or len(leg) != 1 or leg.status != 'in-progress' or not leg.telnyx_capture_verified
                 or leg.technical_direction != 'inbound' or leg.parent_sid or leg.parent_channel
                 or leg.telnyx_forward_status or leg.caller != call.caller):
             return DENIED

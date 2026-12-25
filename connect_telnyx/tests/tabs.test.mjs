@@ -139,3 +139,22 @@ test('single-tab fallback needs neither locks nor message channels', () => {
     assert.equal(a.openWindow(), false)
     a.close()
 })
+
+test('pending dial during disconnect cannot strand the audio lock', async t => {
+    const {tab, browser} = lab(t)
+    const a = tab()
+    await tick()
+    let disconnect
+    a.handler.relinquish = () => new Promise(resolve => { disconnect = resolve })
+    assert.ok(a.openWindow())
+    const popup = tab('a', browser.url.split('=')[1])
+    await tick()
+    assert.ok(a.moving)
+    a.handler.busy = () => true
+    disconnect()
+    await tick(155)
+    assert.equal(a.owner, false)
+    assert.equal(popup.owner, true)
+    assert.equal(popup.handler.registrations, 1)
+    assert.equal(a.ownerId, popup.id)
+})

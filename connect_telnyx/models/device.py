@@ -311,7 +311,7 @@ class Device(models.Model):
         if not rows:
             return False
         row = rows[0]
-        if (row.get('name') != self.reference or not row.get('id')
+        if (has_errors(row) or row.get('name') != self.reference or not row.get('id')
                 or row.get('resource_id') != 'connection:' + self.connection_sid):
             raise UserError('The returned credential does not belong to this phone.')
         return row['id']
