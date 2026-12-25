@@ -284,7 +284,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         return self.env['sms.composer'].with_user(self.employee).create({
             'composition_mode': 'mass', 'res_model': 'res.partner',
             'res_ids': str((self.contact | other | duplicate | blocked).ids),
-            'body': 'Pickup today', 'use_exclusion_list': True})
+            'body': 'Pickup today', 'mass_use_blacklist': True})
 
     def test_send_mass_now_uses_telnyx_once_per_allowed_recipient(self):
         send = self.sdk.messages.send
@@ -591,7 +591,6 @@ class TestTelnyxComposers(TelnyxTestCommon):
 
     def test_odoo_blacklist_updated_after_queueing(self):
         mailing = self._marketing_campaign()
-        mailing.use_exclusion_list = True
         mailing.action_send_sms(res_ids=self.contact.ids)
         row = self.env['sms.sms'].sudo().search([('mailing_id', '=', mailing.id)]).ensure_one()
         self.assertEqual(row.state, 'outgoing')
@@ -624,7 +623,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
 
     def _retry_after_delivery_failure(self, vacuum, opt_out=False):
         mailing = self._marketing_campaign()
-        mailing.write({'mailing_domain': repr([('id', '=', self.contact.id)]), 'use_exclusion_list': True})
+        mailing.write({'mailing_domain': repr([('id', '=', self.contact.id)])})
         queue = self.env['sms.sms'].sudo()
         send = self.sdk.messages.send
         send.side_effect = [SimpleNamespace(data=SimpleNamespace(id=sid, errors=[], media=[]))
