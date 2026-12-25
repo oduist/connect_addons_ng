@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import {deserializeDateTime, today} from "@web/core/l10n/dates"
+import {deserializeDateTime} from "@web/core/l10n/dates"
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { onWillStart } = owl.hooks;
@@ -154,7 +154,7 @@ export class Recents extends Component {
     }
 
     _dayLabel(date) {
-        const current = today()
+        const current = luxon.DateTime.local().startOf("day")
         if (date.hasSame(current, 'day')) return 'Today'
         if (date.hasSame(current.minus({days: 1}), 'day')) return 'Yesterday'
         return date.toLocaleString({day: 'numeric', month: 'long'})
