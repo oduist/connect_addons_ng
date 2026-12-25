@@ -15,9 +15,13 @@ docker compose up -d
 `docker-compose.yml` starts only the services that belong on the
 FreeSWITCH host:
 
-- `traefik` — TLS edge for XML-RPC (`/RPC2`) and the firewall dashboard/API (`/firewall`).
-- `fs` — `oduist/freeswitch:2.2.5`.
+- `traefik` — TLS edge for Verto (`/verto`), XML-RPC (`/RPC2`) and the firewall dashboard/API (`/firewall`).
+- `fs` — `oduist/freeswitch:2.2.6`.
 - `firewall` — `oduist/freeswitch-firewall:2.1.7`.
+
+Set the Odoo WebSocket URL to `wss://<FS_DOMAIN>/verto`. For upgrades,
+[migrate existing phones](../docs/admin/freeswitch-setup.md#moving-existing-phones-to-traefik)
+before closing external access to port 48082.
 
 Use `docker-compose.full.yml` for a local all-in-one stack that also
 starts Odoo 19 and PostgreSQL:
@@ -84,7 +88,7 @@ upgrade verification checklist are documented in
 ```bash
 cd connect_freeswitch/deploy
 docker build --platform linux/amd64 --provenance=false --sbom=false \
-  -t oduist/freeswitch:2.2.5 -t oduist/freeswitch:latest .
+  -t oduist/freeswitch:2.2.6 -t oduist/freeswitch:latest .
 ```
 
 ## Running only the FreeSWITCH container
@@ -97,7 +101,7 @@ docker run -d \
   -e FS_WEBHOOK_TOKEN=<token> \
   -e FS_DOMAIN=fs.example.com \
   -e FS_ESL_PASSWORD=<esl-password> \
-  oduist/freeswitch:2.2.5
+  oduist/freeswitch:2.2.6
 ```
 
 ## Checking status
@@ -110,7 +114,7 @@ docker exec freeswitch sh -c 'fs_cli -p "$FS_ESL_PASSWORD" -x "status"'
 ## Publishing the FreeSWITCH image
 
 ```bash
-docker push oduist/freeswitch:2.2.5
+docker push oduist/freeswitch:2.2.6
 docker push oduist/freeswitch:latest
 ```
 
