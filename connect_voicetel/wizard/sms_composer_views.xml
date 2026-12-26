@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sms_composer_form_connect" model="ir.ui.view">
+        <field name="name">sms.composer.form.connect.voicetel</field>
+        <field name="model">sms.composer</field>
+        <field name="inherit_id" ref="sms.sms_composer_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='body']" position="before">
+                <field name="voicetel_can_send_sms" invisible="1"/>
+                <group groups="connect.group_user" invisible="not voicetel_can_send_sms">
+                    <field name="outgoing_callerid" string="From" placeholder="Default SMS number"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>
