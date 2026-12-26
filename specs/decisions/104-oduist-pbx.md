@@ -2,7 +2,7 @@
 
 ## Context
 
-ADR-026 keeps an external customer's dialplan outside Connect. A dedicated
+[ADR-026](026-asterisk-sidecar-agent.md) keeps an external customer's dialplan outside Connect. A dedicated
 Asterisk installation also needs an owner for routing, media and rollback.
 It must keep taking calls during an Odoo outage. A second web administration
 system would duplicate users and would create conflicting writers.
@@ -24,7 +24,7 @@ the last working version for rollback. Explicit activation avoids implicit
 changes to a working external PBX on upgrade.
 
 Keep PBX models in connect_asterisk per ADR-031. Reuse connect.schedule
-(ADR-037), the ledger, users and JsSIP. Use local schedule windows so
+([ADR-153](153-working-schedule.md)), the ledger, users and JsSIP. Use local schedule windows so
 routing does not wait on Odoo. Spool managed AMI events on disk and replay
 them in order. Connect Admin owns the configuration and publication history.
 Connect User may consult listed numbers, manage personal forwarding within

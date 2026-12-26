@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Working-schedule routing on inbound DIDs (issue #57, ADR-037).
+"""Working-schedule routing on inbound DIDs (issue #57, ADR-153).
 
 The schedule state is evaluated per call in generate_dialplan(): during
 working hours the regular destination fields route the call, outside of

@@ -32,8 +32,7 @@ previous attempt's scaffolding in place:
 ## Global constraints
 
 - Branch off `19.0`; run everything from the worktree.
-- **Python stays byte-identical across series branches**; nothing here needs a
-  `release.version_info` branch.
+- Follow the [current port policy](../../AGENTS.md#versions-and-ports).
 - **Manifest bumps at most once per module on this branch:**
   `connect` `19.0.4.3.0` → `19.0.4.4.0` (field removal ⇒ feature-level bump,
   carries the migration), `connect_twilio` `19.0.2.3.0` → `19.0.2.3.1`,

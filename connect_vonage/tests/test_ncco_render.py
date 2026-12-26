@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """NCCO rendering tests: NCCO apps, number routing, user callflow engine,
-IVR callflows (ADR-036)."""
+IVR callflows (ADR-149)."""
 import json
 
 from odoo.exceptions import ValidationError

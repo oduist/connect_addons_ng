@@ -49,7 +49,7 @@ Infobip differs from Twilio/Telnyx in ways that break the established
    is a constant-time comparison ported from
    `connect_freeswitch/controllers/token_auth.py`; requests with no
    valid token are rejected with a uniform 401, and a missing
-   configured token rejects everything (fail-closed, ADR-025).
+   configured token rejects everything (fail-closed, [ADR-025](025-freeswitch-webhook-token-auth.md)).
    `infobip_verify_requests` (default on) is the escape hatch.
 
 4. **Voice = event dispatcher + platform-side timers.** All voice

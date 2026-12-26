@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 20.0.2.2.6
+- **Version:** 20.0.2.2.7
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -34,15 +34,15 @@ It ships **three deliverables**:
 Major features:
 - WebRTC via FreeSWITCH `mod_verto` with a phone widget in the Odoo UI;
 - XML-curl directory + dialplan generation driven by Odoo records;
-- mod_fifo-backed call queues with static dialplan consumers (ADR-013), reachable as a callflow/IVR fallback without a dedicated extension via the `fs_fifo_<id>` handle (ADR-048) and auto-refreshed in FreeSWITCH on change (ADR-049);
-- call parking with BLF subscriptions (ADR-012);
+- mod_fifo-backed call queues with static dialplan consumers ([ADR-013](decisions/013-freeswitch-fifo-queues.md)), reachable as a callflow/IVR fallback without a dedicated extension via the `fs_fifo_<id>` handle (ADR-048) and auto-refreshed in FreeSWITCH on change (ADR-049);
+- call parking with BLF subscriptions ([ADR-012](decisions/012-call-parking.md));
 - gateway / outgoing route management;
 - Piper TTS module embedded in the image. The image applies
   `deploy/patches/mod_piper_tts-language-cache.patch` to cache each prompt
   as `v2-<md5(language|text)>.wav`. The prefix prevents reuse of legacy
   text-only files even if an old prompt contained the language and separator.
 - vendored `mod_audio_fork` for bidirectional 16 kHz L16 WebSocket media
-  used by `connect_pipecat` (ADR-035);
+  used by `connect_pipecat` ([ADR-147](decisions/147-pipecat-ai-voice-agent.md));
 - SIP brute-force firewall integration (see below, ADR-014).
 
 ---
@@ -66,7 +66,7 @@ firewall-related fields:
 | `firewall_authenticated_timeout` | Integer | trust TTL after a successful registration (7 days, sliding) |
 | `firewall_expire_short_timeout` | Integer | challenge-response window (30 s) |
 | `firewall_expire_long_timeout` | Integer | default-deny TTL after a challenge is sent but not answered (24 h) |
-| `freeswitch_webhook_token` / `display_freeswitch_webhook_token` | Char | shared secret authenticating every FreeSWITCH → Odoo HTTP call (`/freeswitch/xml`, `/freeswitch/webhook/*`). Masked; admin-only; auto-generated (`secrets.token_urlsafe(32)`) by the field default and missing-only deployment bootstrap. Paired with the container via `FS_WEBHOOK_TOKEN`. See ADR-025 and ADR-045. |
+| `freeswitch_webhook_token` / `display_freeswitch_webhook_token` | Char | shared secret authenticating every FreeSWITCH → Odoo HTTP call (`/freeswitch/xml`, `/freeswitch/webhook/*`). Masked; admin-only; auto-generated (`secrets.token_urlsafe(32)`) by the field default and missing-only deployment bootstrap. Paired with the container via `FS_WEBHOOK_TOKEN`. See [ADR-025](decisions/025-freeswitch-webhook-token-auth.md) and ADR-045. |
 | `freeswitch_xmlrpc_host` | Char | the only operator-managed XML-RPC setting: DNS hostname of the Traefik edge. Normalized to lowercase without a trailing dot; changing it rotates the hidden password. |
 | `freeswitch_xmlrpc_password` | Char | admin-only internal credential, generated with `secrets.token_urlsafe(32)` and never exposed in the settings view. The XML-RPC username is the constant `odoo`. See ADR-044. |
 
@@ -88,7 +88,7 @@ URL or the token is missing.
 callflow/user voicemail dialplan generators; same fail-closed behavior
 (returns `''` when the base URL or the token is missing).
 
-XML-RPC connectivity to FreeSWITCH (ADR-004, ADR-027, ADR-030):
+XML-RPC connectivity to FreeSWITCH ([ADR-004](decisions/004-freeswitch-xml-rpc.md), [ADR-142](decisions/142-freeswitch-status-failure-modes.md), ADR-030):
 * `_freeswitch_rpc(command, args)` — low-level `mod_xml_rpc` call
   returning a `(result, error)` tuple. `error` is `None` on success or
   one of `NOT CONFIGURED` / `UNREACHABLE` / `AUTH FAILED` /
@@ -118,7 +118,7 @@ XML-RPC connectivity to FreeSWITCH (ADR-004, ADR-027, ADR-030):
 canonicalize the value via `_normalize_ip_or_cidr()` (compressed
 lowercase IPv6, `/32`–`/128` stripped from host entries, network
 address for CIDRs, IPv4-mapped IPv6 unwrapped — the same spelling
-`ipset` uses, see ADR-037). `@api.constrains` validates the address
+`ipset` uses, see [ADR-151](decisions/151-firewall-ipv6-support.md)). `@api.constrains` validates the address
 and enforces uniqueness per table on normalized values. Each
 `create` / `write` / `unlink` schedules `connect.firewall.agent._trigger_sync()`.
 
@@ -161,17 +161,17 @@ Beyond firewall, the module contains:
 | Model | Purpose |
 |---|---|
 | `connect.channel` (`_inherit`) | adds FreeSWITCH runtime softphone recording control handlers on the shared channel RPC surface. Verto active calls are controlled by live UUID because channel rows are created from CDR after hangup; ownership and state are read/written through FreeSWITCH channel variables. |
-| `connect.user` (`_inherit`) | adds `freeswitch_exten` / `freeswitch_exten_number` (registered in `_pbx_number_fields()`), `freeswitch_outgoing_callerid`, `freeswitch_endpoint_ids`, WebRTC fields and dial-string generation; `originate_provider` `selection_add` `'freeswitch'`; the user-bridge voicemail prompt is spoken by Piper with `voicemail_lang = connect.user.language` (ADR-037) |
+| `connect.user` (`_inherit`) | adds `freeswitch_exten` / `freeswitch_exten_number` (registered in `_pbx_number_fields()`), `freeswitch_outgoing_callerid`, `freeswitch_endpoint_ids`, WebRTC fields and dial-string generation; `originate_provider` `selection_add` `'freeswitch'`; the user-bridge voicemail prompt is spoken by Piper with `voicemail_lang = connect.user.language` ([ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `connect.freeswitch.endpoint` (own model, ADR-031) | SIP endpoint management (formerly `connect.endpoint`). `auth_password` is auto-generated as a typeable passphrase (`models/passphrase.py`, `secrets`-based), `readonly` + `copy=False`, defaulted on create; `action_regenerate_auth_password()` issues a new one. Empty passwords on existing endpoints are backfilled non-destructively by `backfill_endpoint_passwords(env)` (post-migration). UI uses the `endpoint_password` OWL widget (mask + Show/Hide + Copy) — see ADR-022 |
 | `connect.freeswitch.exten` (own model, ADR-031) | extension routing (formerly `connect.exten`); dst Reference → `connect.user` / `connect.freeswitch.callflow` / `connect.freeswitch.endpoint` / `connect.fs_fifo`. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
 | `connect.freeswitch.callflow` + `connect.freeswitch.callflow_choice` (own models, ADR-031) | IVR configuration and FreeSWITCH destinations (formerly `connect.callflow`); `_get_piper_language()` returns the BCP-47 code used as the Piper TTS model key (must match a `<model language="...">` entry in `piper_tts.conf.xml`) |
-| `connect.freeswitch.number` (own model, ADR-031) | DID assignment (formerly `connect.number`). Working schedule (issue #57, ADR-037): `schedule_enabled` + `schedule_id` (`connect.schedule`) switch the regular destination fields into the "available" route and add a `closed_destination`/`closed_user`/`closed_callflow`/`closed_fs_fifo_id` after-hours route; `generate_dialplan()` evaluates `schedule_id.get_status()` per call, and a public-holiday `prompt_message` is spoken via piper (`schedule_prompt_language`) before the after-hours transfer (see the `dialplan_inbound_did` template's `schedule_prompt`/`schedule_prompt_lang` vars; with no after-hours destination the call is hung up after the prompt instead of a 404) |
+| `connect.freeswitch.number` (own model, ADR-031) | DID assignment (formerly `connect.number`). Working schedule (issue #57, [ADR-153](decisions/153-working-schedule.md)): `schedule_enabled` + `schedule_id` (`connect.schedule`) switch the regular destination fields into the "available" route and add a `closed_destination`/`closed_user`/`closed_callflow`/`closed_fs_fifo_id` after-hours route; `generate_dialplan()` evaluates `schedule_id.get_status()` per call, and a public-holiday `prompt_message` is spoken via piper (`schedule_prompt_language`) before the after-hours transfer (see the `dialplan_inbound_did` template's `schedule_prompt`/`schedule_prompt_lang` vars; with no after-hours destination the call is hung up after the prompt instead of a 404) |
 | `connect.freeswitch.outgoing_callerid` (own model, ADR-031) | outbound caller IDs (formerly `connect.outgoing_callerid`); E.164 `+` constraint, single default |
 | `connect.freeswitch.gateway` | SIP gateway records, rendered into pjsip_wizard XML |
 | `connect.freeswitch.outgoing_route` | outbound routing rules |
 | `connect.freeswitch.template` | Jinja2 templates for dialplan / directory XML |
-| `connect.fs_fifo` | mod_fifo queue records (ADR-013); user agents list resolves via `freeswitch_exten_number`. `_dialplan_target()` = the queue's extension or, when none, the internal `fs_fifo_<id>` handle that `_route_internal` resolves back to the queue dialplan — so a queue is a routable callflow/IVR fallback without a user-facing extension (ADR-048). `create`/`write(members, max_wait_time)`/`unlink` schedule one post-commit `reload mod_fifo` (`freeswitch_api`) so FreeSWITCH re-reads its consumers (ADR-049) |
-| `connect.freeswitch.parking.slot` | call parking (ADR-012) |
+| `connect.fs_fifo` | mod_fifo queue records ([ADR-013](decisions/013-freeswitch-fifo-queues.md)); user agents list resolves via `freeswitch_exten_number`. `_dialplan_target()` = the queue's extension or, when none, the internal `fs_fifo_<id>` handle that `_route_internal` resolves back to the queue dialplan — so a queue is a routable callflow/IVR fallback without a user-facing extension (ADR-048). `create`/`write(members, max_wait_time)`/`unlink` schedule one post-commit `reload mod_fifo` (`freeswitch_api`) so FreeSWITCH re-reads its consumers (ADR-049) |
+| `connect.freeswitch.parking.slot` | call parking ([ADR-012](decisions/012-call-parking.md)) |
 
 ### XML templates and routing
 
@@ -218,11 +218,11 @@ Two origination paths apply it independently:
 
 | Path | Where | Mechanism |
 |---|---|---|
-| Click-to-call from Odoo | `models/call.py` → `originate_call()` | b-leg `origination_caller_id_number` (ADR-027) |
-| Desk phone / Verto → PSTN | `models/outgoing_route.py` → `generate_dialplan()` | `effective_caller_id_number` override in the `dialplan_outgoing_route` template, keyed off the `odoo_connect_user_id` channel variable (ADR-021, ADR-027) |
+| Click-to-call from Odoo | `models/call.py` → `originate_call()` | b-leg `origination_caller_id_number` ([ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
+| Desk phone / Verto → PSTN | `models/outgoing_route.py` → `generate_dialplan()` | `effective_caller_id_number` override in the `dialplan_outgoing_route` template, keyed off the `odoo_connect_user_id` channel variable (ADR-021, [ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
 
 Only the number is pushed outwards; the outbound caller-id **name** is
-blanked so the internal caller's name never reaches the PSTN (ADR-026).
+blanked so the internal caller's name never reaches the PSTN ([ADR-139](decisions/139-freeswitch-blank-outbound-callerid-name.md)).
 
 The override lives only on the outbound leg, so internal
 extension-to-extension calls keep showing the extension. When neither a
@@ -289,7 +289,7 @@ Whitelist / blacklist edits are admin-only via the Odoo UI; the
 service has no model-level access at all because it goes through the
 sudoed controller.
 
-### WebRTC password lifecycle (ADR-026)
+### WebRTC password lifecycle (ADR-141)
 
 The directory and phone use `<local><id>` for ordinary Verto logins.
 When the local part ends in a digit, they use `<local>_<id>_` to keep
@@ -494,7 +494,9 @@ Verto WebSocket upgrades (`/verto` → `127.0.0.1:48081`), XML-RPC
 upgrade headers. Direct WSS on 48082 supports migration of existing
 WebSocket URLs (ADR-044). The firewall service
 also runs on the host network but binds HTTP to loopback; SIP/RTP and
-kernel firewall handling stay on the host network.
+kernel firewall handling stay on the host network. The firewall image now
+defaults to `HTTP_BIND_HOST=127.0.0.1` and `HTTP_BIND_PORT=8081`. Set both
+explicitly in host-network deployments, including older pinned images.
 
 ### FreeSWITCH image (`deploy/`)
 
@@ -502,7 +504,7 @@ kernel firewall handling stay on the host network.
 module list (sofia, fifo, verto, http_cache, piper_tts, …). Config
 lives under `deploy/freeswitch/conf/` and is copied into the image as its
 immutable bootstrap; production must not bind mount a host directory over
-`/usr/local/freeswitch/etc/freeswitch` (ADR-043). Odoo supplies dynamic
+`/usr/local/freeswitch/etc/freeswitch` ([ADR-157](decisions/157-freeswitch-immutable-bootstrap-config.md)). Odoo supplies dynamic
 directory, dialplan, and configuration sections through `mod_xml_curl`.
 `docker-entrypoint.sh` runs sound-file download, TLS extraction from Traefik
 ACME, and substitutes `FS_ESL_PASSWORD` into `event_socket.conf.xml`. ESL
@@ -565,7 +567,7 @@ from portal-user RPC to shared-bearer HTTP controllers (v1.1.0) is
 captured in **`specs/decisions/015-firewall-token-controllers.md`**;
 IPv6 support (v1.2.0: parallel `family inet6` sets, `ip6tables` chain,
 canonical entry normalization) is captured in
-**`specs/decisions/037-firewall-ipv6-support.md`**.
+**`specs/decisions/151-firewall-ipv6-support.md`**.
 
 Operational guide for admins lives in **`docs/admin/firewall.md`**.
 
@@ -591,11 +593,11 @@ routes — `data/fs_templates.xml`); `_parse_cdr_xml` reads it and
 absent does it fall back to FreeSWITCH's native `<channel_data><direction>`.
 This prevents `originate`-launched outbound calls — whose UA / origination leg
 is `inbound` from FreeSWITCH's own perspective — from being mislabelled as
-incoming. See **`specs/decisions/028-cdr-direction-from-dialplan-variable.md`**.
+incoming. See **`specs/decisions/144-cdr-direction-from-dialplan-variable.md`**.
 
 ---
 
-## Frontend i18n (ADR-038)
+## Frontend i18n (ADR-154)
 
 Softphone UI strings (phone systray/dialpad, parking panel,
 endpoint-password widget) go through `_t()` from

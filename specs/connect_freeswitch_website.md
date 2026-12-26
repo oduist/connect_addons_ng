@@ -13,7 +13,7 @@
 ## Overview
 
 Website snippets showing the working-schedule state of FreeSWITCH phone
-numbers to site visitors (issue #57, ADR-037). This bridge owns the
+numbers to site visitors (issue #57, [ADR-153](decisions/153-working-schedule.md)). This bridge owns the
 `website` dependency for FreeSWITCH. Core `connect` owns the schedule
 engine and `connect_freeswitch` owns routing.
 

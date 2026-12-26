@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Recording flow tests: JWT-authenticated download into the attachment
-and attachment-based transcription (ADR-036)."""
+and attachment-based transcription (ADR-149)."""
 from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged

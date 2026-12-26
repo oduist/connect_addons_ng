@@ -29,7 +29,7 @@ The call path is:
    binary L16. Tool calls ask Odoo to transfer or hang up through XML-RPC.
 5. At completion, the sidecar posts transcript and summary to Odoo.
 
-See ADR-035 for the transport decision and security boundaries.
+See [ADR-147](decisions/147-pipecat-ai-voice-agent.md) for the transport decision and security boundaries.
 
 ## Models
 
