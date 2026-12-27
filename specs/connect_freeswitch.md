@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 19.0.2.2.15
+- **Version:** 19.0.2.2.16
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -188,8 +188,8 @@ the webhook token, in every response.
 The Jinja environment escapes XML values. The controller passes already
 rendered gateway XML and explicitly escaped voicemail prompts as trusted
 fragments. Module updates refresh `default_content` while keeping edited
-`content`. The XML controller omits raw parameters and response bodies
-from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
+`content`. Saving `content` with a Jinja syntax error is refused. The XML
+controller omits raw parameters and response bodies from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
 
 Both regular and closed DID routes resolve each destination through its
 extension or the internal `fs_callflow_<id>` or `fs_fifo_<id>` handle.
@@ -230,6 +230,8 @@ or a pipe cannot appear in a bridge string, so its user is dialed by the
 `fs_user+<id>+` directory alias.
 
 Separators in a saved DID are removed, since the trunk sends bare digits.
+A DID puts the contact's name in the effective caller ID and in the caller
+profile, because `mod_fifo` shows queue agents the name from the profile.
 
 For click-to-call and queue endpoint members, the directory resolves each
 `fs_ep+<id>+` alias to the selected SIP endpoint alone. Internal destinations use the extension's XML
@@ -260,8 +262,9 @@ Two origination paths apply it independently:
 | Click-to-call from Odoo | `models/call.py` → `originate_call()` | b-leg `origination_caller_id_number` ([ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
 | Desk phone / Verto → PSTN | `models/outgoing_route.py` → `generate_dialplan()` | `effective_caller_id_number` override in the `dialplan_outgoing_route` template, keyed off the `odoo_connect_user_id` channel variable (ADR-021, [ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
 
-Click-to-call skips an extension that is a dial pattern, and sends `anonymous`
-when no number is left.
+Both paths and the directory skip an extension that is a dial pattern. The
+handset's own extension or its login takes its place. Without a number, the
+trunk leg of click-to-call or of a web phone sends `anonymous`.
 
 Only the number is pushed outwards; the outbound caller-id **name** is
 blanked so the internal caller's name never reaches the PSTN ([ADR-139](decisions/139-freeswitch-blank-outbound-callerid-name.md)).
