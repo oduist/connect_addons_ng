@@ -111,10 +111,11 @@ test("preview sends only current fields and the selected mode", () => {
     assert.equal(previewInputs(form).intake, '{}')
 })
 
-function designer() {
+function designer(globals = {}) {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
-        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode})
+        "\nFlowDesigner", {Component: class {}, _t: text => text, registry: {category: () => ({add() {}})}, removeNode,
+            SelectCreateDialog: {}, FormViewDialog: {}, ...globals})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
         undoStack: [], notify: {add() {}},
@@ -132,6 +133,23 @@ test("removing a node is blocked until the pending save finishes", () => {
     assert.equal(editor.node("menu"), undefined)
 })
 
+test("a resource chosen during undo is saved on the current node", async () => {
+    const editor = designer()
+    let finish, dialog
+    editor.state.models = {menu: "sound"}
+    editor.title = () => "Menu"
+    editor.snapshot = () => ({})
+    editor.orm = {read: () => new Promise(resolve => {finish = resolve})}
+    editor.dialog = {add: (component, props) => {dialog = props}}
+    editor.resource()
+    const saving = dialog.onSelected([7])
+    editor.state.graph = JSON.parse(JSON.stringify(editor.state.graph))
+    finish([{display_name: "Welcome"}])
+    await saving
+    assert.equal(editor.node("menu").ref, 7)
+    assert.equal(editor.state.labels.menu, "Welcome")
+})
+
 test("a failed version switch resets the selector to the displayed graph", async () => {
     const editor = designer()
     editor.state.history = true
@@ -141,6 +159,30 @@ test("a failed version switch resets the selector to the displayed graph", async
     assert.equal(editor.state.selected, 1)
     assert.equal(editor.state.serial, 1)
     assert.equal(editor.state.pending, false)
+})
+
+test("a menu with several digits suggests a unique key for all twenty choices", () => {
+    const editor = designer()
+    Object.assign(editor.current, {digits: 2, choices: []})
+    for (let i = 0; i < 20; i++) editor.addChoice()
+    const keys = editor.current.choices.map(choice => choice.key)
+    assert.equal(new Set(keys).size, 20)
+    assert.ok(keys.every(key => /^[0-9]{2}$/.test(key)))
+})
+
+test("an answer name is applied only after editing, so its routing survives", () => {
+    const xml = readFileSync(new URL("../static/src/components/flow/designer.xml", import.meta.url), "utf8")
+    assert.match(xml, /t-on-change="e => this\.gatherAnswer\(a_index, 'name'/)
+    const editor = designer({clearTimeout() {}, setTimeout() {}})
+    const node = newNode("ai_gather", "intake")
+    Object.assign(node, {match: node.answers[0].name, equals: "repair"})
+    node.exits.matched = "queue"
+    editor.state.graph.push(node)
+    editor.state.selectedId = "intake"
+    editor.gatherAnswer(0, "name", "purpose")
+    assert.equal(editor.current.match, "purpose")
+    assert.equal(editor.current.equals, "repair")
+    assert.equal(editor.current.exits.matched, "queue")
 })
 
 for (const correction of ["remove", "rename"]) {
@@ -169,4 +211,22 @@ test("renaming a routed choice onto a different route cannot discard either dest
     editor.choice(0, "key", input)
     assert.equal(editor.current.exits["key:3"], "queue")
     assert.equal(editor.current.exits["key:1"], undefined)
+})
+
+test("a reloaded designer still knows its call flow", () => {
+    let mounted
+    const saved = {}
+    const open = params => {
+        const editor = designer({
+            useService: () => ({}), useRef: () => ({}), useState: state => state, useEffect() {}, useExternalListener() {},
+            useSetupAction() {}, onWillStart() {}, onMounted: callback => { mounted = callback }, window: {},
+        })
+        editor.props = {action: {params}}
+        editor.setup()
+        editor.router = {pushState: state => Object.assign(saved, state)}
+        mounted()
+        return editor
+    }
+    open({flow_id: 12})
+    assert.equal(open({action: "connect_telnyx.flow_designer", ...saved}).flowId, 12)
 })

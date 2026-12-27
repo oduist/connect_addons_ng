@@ -7,6 +7,7 @@ import re
 from urllib.parse import quote, urljoin
 from datetime import timedelta
 
+from markupsafe import escape
 import phonenumbers
 import requests
 from babel.core import Locale, UnknownLocaleError
@@ -428,6 +429,8 @@ class Settings(models.Model):
         return normalized
 
     def telnyx_sync_tts_voices(self):
+        # Model ACLs do not protect a public method that uses sudo().
+        self._telnyx_require_admin()
         self._sync_telnyx_tts_voices()
         action = self.env.ref("connect_telnyx.telnyx_settings_action")
         cache_key = fields.Datetime.now().strftime("%Y%m%d%H%M%S%f")
@@ -551,10 +554,11 @@ class Settings(models.Model):
                 timeout=timeout,
                 allow_redirects=False,
             )
-        except requests.RequestException as exc:
+        except (requests.RequestException, ValueError) as exc:
+            # The original text can quote the Authorization header or phone numbers in the URL.
             raise ValidationError(
-                "Telnyx API request failed: {}".format(exc)
-            ) from exc
+                "Telnyx API request failed: {}".format(type(exc).__name__)
+            ) from None
         if 300 <= response.status_code < 400:
             raise ValidationError("Unexpected redirect from the Telnyx API.")
         if allow_missing and method.upper() == 'GET' and response.status_code == 404:
@@ -665,7 +669,8 @@ class Settings(models.Model):
                     warnings.append(title)
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
-                        "{} sync failed: {}".format(title, e),
+                        # The notification renders its message as trusted HTML.
+                        "{} sync failed: {}".format(title, escape(str(e))),
                         title="Sync Warning", warning=True, sticky=True)
             if not self._check_telnyx_outbound_destinations():
                 warnings.append("Outbound destinations")
@@ -678,7 +683,8 @@ class Settings(models.Model):
         except Exception as e:
             status = getattr(e, 'status_code', None)
             text = str(e)
-            if status == 401 or 'Authentication failed' in text or '401' in text:
+            # Error text can quote IDs and phone numbers with the same digits.
+            if status == 401 or status is None and ('Authentication failed' in text or '401' in text):
                 raise ValidationError(
                     'Error authenticating requests to the Telnyx API! '
                     'Check your API key!'
@@ -861,7 +867,8 @@ class Settings(models.Model):
                 region = phonenumbers.region_code_for_number(parsed)
             except Exception:
                 region = None
-            if region:
+            # Non-geographic numbers such as +800 report 001, not a country.
+            if region and region != phonenumbers.REGION_CODE_FOR_NON_GEO_ENTITY:
                 regions.add(region)
         country = self.env.company.country_id.code
         if country:
@@ -902,7 +909,7 @@ class Settings(models.Model):
                 ', '.join(allowed), ', '.join(missing)))
         logger.warning(message)
         self.connect_notify(
-            message, title='Outbound Calls Blocked', warning=True, sticky=True)
+            str(escape(message)), title='Outbound Calls Blocked', warning=True, sticky=True)
         return False
 
     def _ensure_telnyx_messaging_profile(self):
@@ -930,7 +937,10 @@ class Settings(models.Model):
                     self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
             except Exception as e:
-                if reviewed or ('not found' not in str(e).lower() and '404' not in str(e)):
+                status = getattr(e, 'status_code', None)
+                # Without a status only the text is left. Otherwise it can quote an ID containing 404.
+                if reviewed or status not in (None, 404) or (
+                        status is None and 'not found' not in str(e).lower() and '404' not in str(e)):
                     raise
                 debug(self, 'Messaging profile {} not found, recreating.'.format(
                     profile_id))
@@ -951,7 +961,7 @@ class Settings(models.Model):
         return profile.data.id
 
     def compute_telnyx_sip_uri(self, user):
-        return "sip:{}".format(self.env.user.connect_user.telnyx_uri)
+        return "sip:{}".format(user.connect_user.telnyx_uri)
 
     @api.private
     def get_telnyx_external_call_route(self, number, callerId, status_url):
@@ -1302,7 +1312,7 @@ class Settings(models.Model):
         changed_fields = {}
         for field_name in TELNYX_PROTECTED_FIELDS:
             if field_name in vals:
-                secret = vals[field_name] or ""
+                secret = (vals[field_name] or "").strip()
                 if secret and not secret.strip("*"):
                     continue
                 changed_fields[field_name.replace("display_", "")] = secret or False

@@ -64,6 +64,41 @@ test('an agenda without a calling provider still allows rescheduling', async () 
     assert.deepEqual(requests, [['telnyx_agenda_reschedule', 5, 'original', '2026-01-11']])
 })
 
+test('completing an activity during its call releases Call for the next activity', async () => {
+    const cleared = []
+    const Agenda = runInNewContext(source('components/agenda/agenda.js') + '\nCallAgenda', {
+        Component: class {}, Dialog: class {}, registry: {category: () => ({add() {}})}, _t: text => text,
+        clearTimeout: id => cleared.push(id),
+    })
+    const first = {id: 5, revision: 'a', date: '2026-01-10'}
+    const next = {id: 6, revision: 'b', date: '2026-01-10'}
+    let rows = [first, next]
+    const agenda = Object.assign(Object.create(Agenda.prototype), {
+        sequence: 0, timer: 31, state: {rows: [], drafts: {}, offset: 0, waiting: false},
+        notify: {add() {}},
+        orm: {async call(_, method) {
+            if (method === 'telnyx_agenda') return {rows, methods: []}
+            rows = rows.slice(1)
+        }},
+    })
+    await agenda.load()
+    agenda.state.waiting = 5
+    agenda.draft.result = 'Agreed'
+    await agenda.change('finish', agenda.current)
+    assert.equal(agenda.state.waiting, false)
+    assert.deepEqual(cleared, [31])
+    // Completing a different activity must keep watching the live call.
+    rows = [next]
+    agenda.state.waiting = 5
+    await agenda.change('finish', agenda.current)
+    assert.equal(agenda.state.waiting, 5)
+})
+
+test('Reschedule is disabled while a refresh would ignore the click', () => {
+    const button = source('components/agenda/agenda.xml').match(/<button[^>]*>?\s*[^<]*this\.change\('reschedule'/)[0]
+    assert.match(button, /t-att-disabled="[^"]*state\.loading/)
+})
+
 test('only one adapter subscribes to common bus notifications', () => {
     for (const twilio of [false, true]) {
         const service = runInNewContext(source('services/actions/actions.js') + '\npbxActionService', {

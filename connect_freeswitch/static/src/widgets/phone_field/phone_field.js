@@ -14,6 +14,18 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e.preventDefault()
+        // The request lasts until the user answers the callback. A second
+        // click would ring the devices again.
+        if (this.fsCalling) return
+        this.fsCalling = true
+        try {
+            return await this._fsOriginateCall()
+        } finally {
+            this.fsCalling = false
+        }
+    },
+
+    async _fsOriginateCall() {
         const {record, name} = this.props
         // An edited number reaches record.data only after its onchange.
         await record.model.mutex.getUnlockedDef()

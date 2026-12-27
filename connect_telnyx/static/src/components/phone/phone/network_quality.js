@@ -91,7 +91,7 @@ export function startQuality(phone, line) {
     async function tick() {
         if (line.ended || line.meter !== meter) return
         try {
-            // @telnyx/webrtc 2.27.3 exposes the call's RTCPeerConnection
+            // @telnyx/webrtc 2.29.0 exposes the call's RTCPeerConnection
             // on peer.instance. An SDK change must never affect audio.
             const peer = line.call.peer?.instance
             if (!line.held && peer?.getStats) {

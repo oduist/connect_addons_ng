@@ -135,9 +135,12 @@ class VerifiedDocument(models.Model):
             ('called_pbx_user', '=', actor.id), ('called_user', '=', self.env.uid),
             ('status', '=', 'in-progress'), ('telnyx_capture_verified', '=', True),
             ('call.partner', '=', partner.id), ('call.direction', '=', 'incoming'),
-            ('call.answered_user', '=', self.env.uid), ('call.status', '=', 'in-progress'),
+            ('call.answered_user', 'in', [False, self.env.uid]), ('call.status', '=', 'in-progress'),
             ('parent_channel', '!=', False)], limit=2)
-        if len(candidate) != 1:
+        # The shared ledger records the answering user only when the call ends.
+        # Until then the only connected employee leg identifies the winner.
+        if len(candidate) != 1 or candidate.call.channels.filtered(
+                lambda line: line.parent_channel and line.status == 'in-progress') != candidate:
             raise AccessError(BLOCKED)
         leg = self.env['connect.channel']._telnyx_browser_leg({'channel_sid': candidate.sid}, lock=True)
         if (leg != candidate or leg.call._telnyx_route_company() != self.env.company

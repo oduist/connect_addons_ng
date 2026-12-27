@@ -1,3 +1,4 @@
+import time
 from unittest.mock import patch
 from xml.etree import ElementTree
 
@@ -261,6 +262,23 @@ class TestTelnyxMailbox(TelnyxTestCommon):
             self.ext.number = '8' * size
             self.call.telnyx_vm_session = False
             self.assertIn('Gather', model._mailbox_dial_code('*98*' + self.ext.number, self.domain.subdomain, request))
+
+    def test_long_messages_do_not_end_the_phone_session(self):
+        self.shared.write({'phone_pin': '020304'})
+        self.call.caller_pbx_user = self.first
+        self.env['connect.telnyx.voicemail'].create({
+            'mailbox_id': self.shared.id, 'recording_id': 'long-message', 'duration': 600})
+        request = {'CallSid': self.channel.sid, 'Direction': 'inbound',
+                   'From': 'sip:%s@sip.telnyx.com' % self.first.telnyx_client_username}
+        model = self.signed(self.boxes)
+        with patch.object(type(self.env['connect.settings']), '_telnyx_get_recording_download_url',
+                          return_value='https://example.test/long'):
+            model._mailbox_dial_code('*98*8766', self.domain.subdomain, request)
+            self.assertIn('<Play>', model._listen(1, dict(request, Digits='020304')))
+            soon = int(time.time()) + 60
+            self.call.telnyx_vm_session = dict(self.call.telnyx_vm_session, expires=soon)
+            self.assertIn('<Play>', model._listen(2, dict(request, Digits='1')))
+            self.assertGreater(self.call.telnyx_vm_session['expires'], soon + 600)
 
     def test_phone_checks_membership_and_session_expiry(self):
         self.shared.write({'phone_pin': '020304'})

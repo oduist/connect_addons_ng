@@ -19,6 +19,7 @@ export class AssistantChats extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.router = useService("router")
         this.dialog = useService("dialog")
         const params = this.props.action.params || {}
         this.profile = params.profile
@@ -55,7 +56,11 @@ export class AssistantChats extends Component {
                 if (!document.hidden) this.checkAccess()
             })
         }
-        onMounted(() => this.refresh())
+        onMounted(() => {
+            // Odoo restores a reloaded client action from the URL hash only.
+            if (this.profile) this.router.pushState({profile: this.profile})
+            this.refresh()
+        })
     }
 
     get ready() {
@@ -140,6 +145,12 @@ export class AssistantChats extends Component {
     async refresh() {
         const s = this.state
         return this.run(async () => {
+            if (this.profile && !this.operatorDomain) {
+                // The URL keeps the profile ID, but not its name or operators.
+                const {params} = await this.rpc("action_open_chats")
+                this.name = params.name
+                this.operatorDomain = params.operatorDomain
+            }
             s.rows = await this.rpc("list_assistant_chats")
             s.loaded = true
             if (s.chat) {

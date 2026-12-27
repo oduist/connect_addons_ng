@@ -3,14 +3,14 @@ import time
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, MpoImagePlugin  # noqa: F401
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from ..models.mms import MAX_BYTES, fetch, incoming, media_base, normalize, pack
 from ..models.queue_agent import SIGNED_DOMAIN
-from .common import TelnyxTestCommon
+from .common import TelnyxTestCommon, phone_jpeg
 
 
 def picture():
@@ -107,6 +107,39 @@ class TestTelnyxMms(TelnyxTestCommon):
         Image.new('RGB', (4, 4), 'red').save(buf, format='JPEG', exif=b'Exif\x00\x00secret-gps')
         self.assertNotIn(b'secret-gps', normalize(buf.getvalue(), 'image/jpeg'))
 
+    def test_phone_jpeg_with_an_embedded_preview_keeps_only_the_main_picture(self):
+        photo, preview = Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue')
+        with Image.open(BytesIO(normalize(phone_jpeg(photo, preview), 'image/jpeg'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
+            self.assertGreater(clean.getpixel((4, 4))[0], 200)
+
+    def test_damaged_metadata_is_a_validation_error(self):
+        data = BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(data, format='PNG', exif=b'Exif\x00\x00II*\x00')
+        with self.assertRaises(ValidationError):
+            normalize(data.getvalue(), 'image/png')
+
+    def test_indexed_and_gray_png_keep_their_compact_mode(self):
+        for mode in ('1', 'L', 'P'):
+            data = BytesIO()
+            Image.new(mode, (8, 8)).save(data, format='PNG')
+            with Image.open(BytesIO(normalize(data.getvalue(), 'image/png'))) as clean:
+                self.assertEqual(clean.mode, mode)
+
+    def test_reencoding_does_not_inflate_a_photo_past_the_limit(self):
+        photo = BytesIO()
+        Image.effect_noise((600, 600), 80).convert('RGB').save(photo, format='JPEG', quality=75)
+        self.assertLessEqual(len(normalize(photo.getvalue(), 'image/jpeg')), len(photo.getvalue()))
+
+    def test_still_webp_is_accepted_and_animation_is_rejected(self):
+        photo, still, animated = Image.new('RGB', (8, 8), 'red'), BytesIO(), BytesIO()
+        photo.save(still, format='WEBP')
+        photo.save(animated, format='WEBP', save_all=True, duration=100, append_images=[Image.new('RGB', (8, 8), 'blue')])
+        with Image.open(BytesIO(normalize(still.getvalue(), 'image/webp'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('WEBP', (8, 8)))
+        with self.assertRaises(ValidationError):
+            normalize(animated.getvalue(), 'image/webp')
+
     def test_ordinary_composer_batch_one_submission_and_private_vault(self):
         wizard = self.env['sms.composer'].with_user(self.user).create({
             'body': 'Reference shots', 'composition_mode': 'numbers', 'outgoing_callerid': self.number.phone_number})
@@ -151,6 +184,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         with self.assertRaisesRegex(UserError, 'already used'):
             second._submit_mms(phone, second.body, base)
         self.assertEqual(second.status, 'unconfirmed')
+        self.assertIn('Delivery unconfirmed', second.status_display)
         self.assertFalse(second.message_sid)
         self.assertEqual(first.message_sid, 'test-mms-submitted')
 
@@ -220,6 +254,39 @@ class TestTelnyxMms(TelnyxTestCommon):
             wizard._send_telnyx_attachments('+12025550137')
         self.assertTrue(private.exists())
         self.assertFalse(self.writes)
+
+    def test_incoming_files_retry_a_temporary_carrier_error(self):
+        row = self.Messages.sudo().create({
+            'message_type': 'mms', 'message_sid': 'temporary-error', 'status': 'received', 'num_media': 2,
+            'from_number': '+12025550137', 'to_number': self.number.phone_number,
+            'telnyx_mms_state': 'pending', 'telnyx_mms_job': media(), 'telnyx_sms_profile_sid': 'ordinary-mms'})
+        with patch('odoo.addons.connect_telnyx.models.mms.requests.get') as request:
+            response = request.return_value.__enter__.return_value
+            response.status_code = 503
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'pending')
+            self.assertTrue(row.telnyx_mms_job)
+            self.env.cr.execute(
+                "UPDATE connect_message SET create_date = create_date - INTERVAL '2 hours' WHERE id = %s", [row.id])
+            row.invalidate_recordset(['create_date'])
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'failed')
+            self.assertFalse(row.telnyx_mms_job)
+
+    def test_damaged_picture_does_not_stop_other_incoming_files(self):
+        data = BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(data, format='PNG', exif=b'Exif\x00\x00II*\x00')
+        damaged = data.getvalue()
+        blobs = {'https://media.telnyx.com/damaged.png': damaged, 'https://media.telnyx.com/good.png': picture()}
+        rows = self.Messages.sudo().create([{
+            'message_type': 'mms', 'message_sid': url, 'status': 'received', 'num_media': 1,
+            'from_number': '+12025550137', 'to_number': self.number.phone_number, 'telnyx_mms_state': 'pending',
+            'telnyx_mms_job': [{'url': url, 'size': len(blob), 'content_type': 'image/png'}],
+            'telnyx_sms_profile_sid': 'ordinary-mms'} for url, blob in blobs.items()])
+        with patch('odoo.addons.connect_telnyx.models.mms.fetch',
+                   side_effect=lambda item, key: (item['content_type'], blobs[item['url']])):
+            rows._cron_mms_files()
+        self.assertEqual(rows.mapped('telnyx_mms_state'), ['failed', 'saved'])
 
     def test_incoming_two_protected_files_and_no_external_redirect(self):
         payload = {'media': media(), 'id': 'incoming-batch', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',

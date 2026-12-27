@@ -263,6 +263,7 @@ export class Phone extends Component {
             if (this.state.briefing?.live && (!this.canShowCaptions ||
                     !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
+            this._syncTray()
             this.peers?.publish()
         })
         useExternalListener(window, "beforeunload", event => {
@@ -369,6 +370,7 @@ export class Phone extends Component {
         clearTimeout(this.registrationTimer)
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
+        this.peerClock = null
         this.mini.close()
         this._closeAlert()
         this.peers?.close()
@@ -381,6 +383,12 @@ export class Phone extends Component {
         this._disconnect(this.session)
         Promise.resolve(client?.disconnect()).catch(() => {})
         this.token = null
+    }
+
+    // The mini phone and dialogs hide the panel without a tray event of their own.
+    _syncTray() {
+        const {isDisplay, inCall, remote} = this.state
+        this.bus.trigger('busTraySetState', {isDisplay, inCall: Boolean(inCall || remote)})
     }
 
     _busPhoneToggleDisplay() {
@@ -438,8 +446,13 @@ export class Phone extends Component {
 
     async prepareCall(props) {
         if (this.peers?.moving) return
-        if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
-        if (!props.phone) return
+        if (this.state.switchPending || this.state.handoff || this.choosingDevice || !props.phone) return
+        if (this.session || this.state.remote) {
+            // Contacts, History and Favorites keep their call buttons during a call.
+            this.notification.add(_t("Finish the current call first. To call a second person, use Add in the call controls."),
+                {type: "info"})
+            return
+        }
         if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
             this.choosingDevice = true
             const displayed = this.state.isDisplay
@@ -484,6 +497,9 @@ export class Phone extends Component {
             if (!phone || this.session || this.state.remote || this.state.switchPending || this.state.handoff ||
                 phoneNumber !== this.state.phoneNumber || country !== this.state.country) return
             props = {...props, phone}
+        } else if (isDialNumber(digits)) {
+            // A stored number can contain spaces or brackets, which break the SIP address.
+            props = {...props, phone: digits}
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
@@ -639,9 +655,14 @@ export class Phone extends Component {
             }
             if (this.peers !== peers || !peers.owner) return
             this.initUserAgent()
-        } catch {
+        } catch (error) {
             if (this.peers !== peers || !peers.owner) return
-            if (!this.session) await this._retireRegistration(_t("Could not reach Odoo. Check your connection and retry."))
+            if (!this.session) {
+                await this._retireRegistration(_t("Could not reach Odoo. Check your connection and retry."))
+                // An Odoo restart fires no browser online event. A server reply
+                // carries data and needs attention, so retry only a lost connection.
+                if (!error?.data && this.peers === peers && peers.owner) this._scheduleRecovery(30000)
+            }
         } finally {
             if (this.peers === peers) this.state.health.retrying = false
         }
@@ -781,10 +802,7 @@ export class Phone extends Component {
         this.state.health.online = true
         if (this.practice || !this.peers?.owner) return
         this._health(this.sipRegistered ? "ready" : "reconnecting")
-        clearTimeout(this.recoveryTimer)
-        this.recoveryTimer = setTimeout(() => {
-            if (!this.session && !this.sipRegistered) this.updateToken(true)
-        }, 6500)
+        this._scheduleRecovery()
         // Once the client has given up, the SDK no longer retries: rebuild
         // it when the network returns.
         if (this.connectionRecovering || this.closeConnectionError) {
@@ -793,6 +811,14 @@ export class Phone extends Component {
                 console.error('Telnyx token refresh failed:', refreshError)
             })
         }
+    }
+
+    _scheduleRecovery(delay = 6500) {
+        // Give the SDK time to reconnect before replacing its client.
+        clearTimeout(this.recoveryTimer)
+        this.recoveryTimer = setTimeout(() => {
+            if (!this.session && !this.sipRegistered) this.updateToken(true)
+        }, delay)
     }
 
     _onTelnyxNotification(notification) {
@@ -1000,7 +1026,7 @@ export class Phone extends Component {
     _dialSecond(number) {
         const query = this.state.secondNumber
         const current = () => this.state.showSecondDial && query === this.state.secondNumber
-        const phone = String(number || query).replace(/[() -]/g, '')
+        const phone = String(number || query).replace(/[().\s-]/g, '')
         if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,18})$/.test(phone) || this.lines.other) {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
@@ -1066,7 +1092,13 @@ export class Phone extends Component {
             const deadline = Date.now() + 23000
             while (Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, 900))
-                const stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+                let stage
+                try {
+                    stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+                } catch {
+                    // The transfer continues on the server. Retry only the status read.
+                    continue
+                }
                 if (['connected', 'ended'].includes(stage)) {
                     this.notification.add(_t("Transfer completed."), {type: 'success'})
                     return
@@ -1094,16 +1126,16 @@ export class Phone extends Component {
         }
         const sipCode = call.sipCode ? String(call.sipCode) : ''
         const causeMessages = {
-            USER_BUSY: 'The number you dialed is busy.',
-            CALL_REJECTED: 'The call was rejected.',
-            UNALLOCATED_NUMBER: 'Number not found or not routable.',
-            INVALID_NUMBER_FORMAT: 'Invalid number format.',
-            NO_ANSWER: 'No answer.',
-            NO_USER_RESPONSE: 'No answer.',
+            USER_BUSY: _t('The number you dialed is busy.'),
+            CALL_REJECTED: _t('The call was rejected.'),
+            UNALLOCATED_NUMBER: _t('Number not found or not routable.'),
+            INVALID_NUMBER_FORMAT: _t('Invalid number format.'),
+            NO_ANSWER: _t('No answer.'),
+            NO_USER_RESPONSE: _t('No answer.'),
         }
         const message = causeMessages[cause] ||
-            `Call failed: ${cause}${sipCode ? ` (SIP ${sipCode})` : ''}`
-        this.notification.add(message, {title: 'Call failed', type: 'warning'})
+            [cause || _t('The call could not be connected.'), sipCode && `(SIP ${sipCode})`].filter(Boolean).join(' ')
+        this.notification.add(message, {title: _t('Call failed'), type: 'warning'})
         if (sipCode === '404' || cause === 'UNALLOCATED_NUMBER') {
             // The ambiguous "not found" case: confirm against the account
             // balance server-side before blaming the dialed number.
@@ -1112,7 +1144,7 @@ export class Phone extends Component {
                 {cause, sip_code: sipCode})
             if (res && res.balance_blocked) {
                 this.notification.add(res.message, {
-                    title: 'Calls blocked', type: 'danger', sticky: true,
+                    title: _t('Calls blocked'), type: 'danger', sticky: true,
                 })
             }
         }
@@ -1130,6 +1162,7 @@ export class Phone extends Component {
         if (this.session) {
             this.state.showSecondDial = false
             this.state.isDisplay = true
+            this.bus.trigger('busTraySetState', {isDisplay: true, inCall: true})
             this._onClickDialingPanel()
             this._showLines()
         } else {
@@ -1271,6 +1304,9 @@ export class Phone extends Component {
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
         if (this.connectionRecovering && navigator.onLine) this.updateToken(true)
+        // A short network loss during the call clears the registration, but the
+        // SDK reports ready again only if its socket was replaced.
+        else if (!this.practice && this.userAgent && !this.sipRegistered && navigator.onLine) this._scheduleRecovery()
     }
 
     _openPartner(id) {
@@ -1686,6 +1722,14 @@ export class Phone extends Component {
         this._updateQuery()
     }
 
+    _onPhoneInput(ev) {
+        if (!this.state.inCall) return this._updateQuery()
+        // Send the typed character. A keyup event reports "3" when Shift is released
+        // before "#", and mobile keyboards often report no key at all.
+        for (const key of ev.data || '') this.sendDTMF(key)
+        ev.target.value = ''
+    }
+
     _updateQuery() {
         if (this.state.inCall) return
         const number = this.state.phoneNumber = this.phoneInput.el.value
@@ -1709,11 +1753,7 @@ export class Phone extends Component {
 
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            ev.target.value = ''
-            if (this.session) this.sendDTMF(ev.key)
-            return
-        }
+        if (this.state.inCall) return
         if (this.state.phoneNumber !== ev.target.value) this._updateQuery()
         if (ev.key === "Enter") return this._onClickMakeCall()
     }

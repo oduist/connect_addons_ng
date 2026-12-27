@@ -1,6 +1,6 @@
 #!/bin/sh
 
-BASEURL=http://files.freeswitch.org
+BASEURL=https://files.freeswitch.org/releases/sounds
 SOUNDS_DIR=/usr/share/freeswitch/sounds
 TLS_DIR=/usr/local/freeswitch/etc/freeswitch/tls
 ACME_FILE=/etc/traefik/acme.json
@@ -185,11 +185,39 @@ check_webhook_token() {
     fi
 }
 
+wait_for_odoo() {
+    # FreeSWITCH reads the SIP profile, gateways, ACLs and XML-RPC settings
+    # from Odoo once, at startup. If Odoo is still booting (host restart),
+    # they stay missing until someone restarts the container.
+    WAIT_SECS="${ODOO_WAIT_SECS:-60}"
+    case "$WAIT_SECS" in
+        *[!0-9]*)
+            echo "Ignoring ODOO_WAIT_SECS: not a whole number of seconds." >&2
+            WAIT_SECS=60
+            ;;
+    esac
+    [ "$WAIT_SECS" -gt 0 ] || return 0
+    DEADLINE=$(($(date +%s) + WAIT_SECS))
+    echo "Waiting up to ${WAIT_SECS}s for Odoo..."
+    # FreeSWITCH accepts any certificate from Odoo, so this probe must too.
+    until wget -q --no-check-certificate --timeout=5 --tries=1 -O /dev/null "${ODOO_URL%/}/web/health"; do
+        if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+            echo "WARNING: Odoo does not answer. Starting without it; restart" >&2
+            echo "WARNING: this container once Odoo is up to load SIP settings." >&2
+            return 0
+        fi
+        sleep 2
+    done
+}
+
+# As PID 1 the shell ignores TERM unless it is trapped. FreeSWITCH installs
+# its own handler after the exec below.
+trap 'exit 143' TERM
+
 download_sounds
 setup_tls
 apply_esl_password
 check_webhook_token
-
-trap 'freeswitch -stop' TERM
+wait_for_odoo
 
 exec /usr/bin/freeswitch -nf -nonat
