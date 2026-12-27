@@ -94,6 +94,13 @@ class TestUserCallerId(TwilioTestCommon):
 
         self.assertEqual(caller_id, self.number)
 
+    def test_next_device_of_a_click_to_call_shows_the_bare_extension(self):
+        self.env['connect.twilio.exten'].create({
+            'number': self.number, 'dst': 'connect.user,{}'.format(self.pbx_user.id)})
+        dialplan = self._render_client('+' + self.number)
+        self.assertIn('callerId="{}"'.format(self.number), dialplan)
+        self.assertIn('<Parameter name="From" value="{}"'.format(self.number), dialplan)
+
     def test_unknown_caller_is_passed_through(self):
         caller_id = self.env['connect.user']._get_caller_id(
             {'Caller': '+19789814066'}, {})
@@ -108,6 +115,15 @@ class TestUserCallerId(TwilioTestCommon):
         })
 
         self.assertEqual(channel.caller_number, self.pbx_user.username)
+
+    def test_only_twilio_addresses_identify_the_employee(self):
+        users = self.env['connect.user']
+        name = self.pbx_user.username
+        for uri in ('client:' + self.identity, 'sip:' + self.identity, 'client:%s?autoAnswer=yes' % self.identity,
+                    'sip:%s@calleridtest.sip.dublin.twilio.com;transport=tls' % name):
+            self.assertEqual(users.get_user_by_uri(uri), self.pbx_user, uri)
+        for host in ('infobip', 'vonage', 'pbx.example.com', 'twilio.com.example.com'):
+            self.assertNotEqual(users.get_user_by_uri('client:%s@%s' % (name, host)), self.pbx_user, host)
 
     def _render_client(self, caller):
         from twilio.twiml.voice_response import VoiceResponse

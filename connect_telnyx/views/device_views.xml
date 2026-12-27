@@ -72,6 +72,18 @@
         </field>
     </record>
 
+    <!-- The employee form opens this list with search_default_employee_id. -->
+    <record id="view_telnyx_device_search" model="ir.ui.view">
+        <field name="name">connect.telnyx.device.search</field>
+        <field name="model">connect.telnyx.device</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="employee_id"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_telnyx_devices" model="ir.actions.act_window">
         <field name="name">SIP Devices</field>
         <field name="res_model">connect.telnyx.device</field>

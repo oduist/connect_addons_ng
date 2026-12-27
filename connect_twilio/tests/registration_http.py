@@ -45,6 +45,7 @@ class RegistrationHTTP(ServiceHTTP):
         self.paginate = False
         self.wrong = False
         self.uncertain = False
+        self.reject = None
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
@@ -56,6 +57,8 @@ class RegistrationHTTP(ServiceHTTP):
             return response({'code': 20403, 'message': 'private failure'}, 403)
         if method != 'GET' and self.uncertain:
             raise TimeoutError('secret token')
+        if method != 'GET' and self.reject:
+            return response({'code': self.reject[1], 'message': 'private'}, self.reject[0])
         if method == 'GET':
             if path == BRAND_PATH:
                 return response(self.brand)

@@ -1,8 +1,10 @@
 """Use Odoo's SMS queue, template rendering, duplicate filtering and dispatch lifecycle."""
 from odoo.addons.connect.compat import check_access
 from datetime import timedelta
+import logging
 
 from psycopg2.errors import UniqueViolation
+from psycopg2.extensions import TransactionRollbackError
 
 from odoo import SUPERUSER_ID, api, fields, models, release, tools
 from odoo.exceptions import UserError
@@ -14,6 +16,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 
+_logger = logging.getLogger(__name__)
 REPLAY = 'Check this SMS in Telnyx before composing a new one.'
 
 
@@ -158,6 +161,15 @@ class SmsSms(models.Model):
                 with self.env.cr.savepoint():
                     status = row._send_telnyx_batch_item()
             except UserError:
+                if raise_exception:
+                    raise
+                status = 'failed'
+            except TransactionRollbackError:
+                raise
+            except Exception as error:
+                # Odoo marks the entire batch as failed if one recipient raises here.
+                # Error text can include the recipient or message.
+                _logger.error('Cannot send queued Telnyx SMS %s: %s', row.id, type(error).__name__)
                 if raise_exception:
                     raise
                 status = 'failed'

@@ -46,6 +46,7 @@ export class Phone extends Component {
         this.bus = this.props.bus
         this.token = this.props.token_data.token
         this.edge = this.props.token_data.edge
+        this.dialingUnavailable = this.props.token_data.outgoing === false
         // Whether this user's calls are recorded by configuration. Used to
         // show the recording state as soon as a call is answered instead of
         // waiting for Twilio to list it (see applyExpectedRecordingState).
@@ -716,12 +717,14 @@ export class Phone extends Component {
         // an empty To, rings nobody, and leaves a blank row in the ledger; the
         // user is owed an explanation instead.
         const phone = (props && props.phone ? String(props.phone) : '').trim()
-        if (!phone) {
+        // Separators alone, such as "-", also leave nothing to dial.
+        if (!phone || !dialNumber(phone)) {
             cwarn('Refusing to place a call with no number.')
             this.notification.add('That contact has no number to call.',
                 {title: 'Connect', type: 'warning'})
             return
         }
+        if (this._refuseUnavailableDial()) return
         if (!this.state.inCall && !this._hasPendingIncoming()) {
             this.state.isContactList = false
             this.state.callPhoneNumber = phone
@@ -745,6 +748,18 @@ export class Phone extends Component {
                 this.makeCall({...props, phone})
             }
         }
+    }
+
+    /**
+     * The token carries no application. Twilio would drop the call at once
+     * and the SDK error does not tell the user why.
+     */
+    _refuseUnavailableDial() {
+        if (!this.dialingUnavailable) return false
+        this.notification.add('Outgoing calls are not set up. Ask your administrator to publish '
+            + 'the TwiML application of your SIP domain, then reload the page.',
+            {title: 'Connect', type: 'warning'})
+        return true
     }
 
     /**
@@ -991,7 +1006,7 @@ export class Phone extends Component {
             this.tokenRetryTimer = setTimeout(() => this.updateToken(), TOKEN_RETRY_MS)
             return
         }
-        const {token, error} = result || {}
+        const {token, error, outgoing} = result || {}
         if (error) {
             cerror('Could not renew the web phone token. Check Twilio credentials.')
             return
@@ -999,6 +1014,7 @@ export class Phone extends Component {
         if (token) {
             clog('Fetched a fresh access token — updating device.')
             this.userAgent.updateToken(token)
+            this.dialingUnavailable = outgoing === false
         } else {
             cerror('get_client_token returned no token — the phone cannot connect. Likely the user is not Client Enabled or Twilio username/domain/TwiML app are missing.')
         }
@@ -1493,7 +1509,7 @@ export class Phone extends Component {
     }
 
     async _onClickWhatsappCall() {
-        if (this.state.inCall || this.checkingWhatsapp) return
+        if (this.state.inCall || this.checkingWhatsapp || this._refuseUnavailableDial()) return
         this.checkingWhatsapp = true
         try {
             const dial = await prepareWhatsappDial(this.orm, this.state)
@@ -1515,6 +1531,8 @@ export class Phone extends Component {
                     {title: 'Connect', type: 'warning'})
                 return
             }
+            // Checked before the field is cleared, so the number is not lost.
+            if (this._refuseUnavailableDial()) return
             this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
             this.state.phoneNumber = ''
             this.state.dialMatch = null

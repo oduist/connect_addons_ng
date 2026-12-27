@@ -35,8 +35,9 @@ Add `language_boost` and `expressive_mode` to
 `connect.telnyx.ai_assistant` and expose both fields in the Model and Voice
 section of the assistant form.
 
-`language_boost` is optional. When it is empty, Odoo omits the key so Telnyx
-keeps the provider or account default. Administrators may use `auto` for a
+`language_boost` is optional. When it is empty, Odoo publishes `null` to restore
+the provider default. Telnyx merges updates, so omitting the key would keep the
+previous hint. Administrators may use `auto` for a
 multilingual voice or an explicit provider-supported language hint.
 
 `expressive_mode` defaults to disabled and is always published as a Boolean.
@@ -45,7 +46,7 @@ Administrators enable it only for a voice that Telnyx documents as expressive.
 Both fields participate in automatic synchronization, manual Push to Telnyx,
 and remote-value normalization. When Telnyx rejects a configured voice and
 Odoo falls back to the known AWS Polly voice, the retry disables expressive
-mode and omits the language boost because the fallback voice must remain a
+mode and resets the language boost because the fallback voice must remain a
 safe compatibility path.
 
 This decision does not add `llm_api_key_ref`. Telnyx documentation and Portal

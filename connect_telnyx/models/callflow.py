@@ -197,7 +197,7 @@ class CallFlow(models.Model):
         if not silent:
             choices = flow.choices.filtered(
                 lambda c: (digits and c.choice_digits == digits)
-                or (speech and c.speech and re.search(
+                or (speech and (c.speech or '').strip() and re.search(
                     r'(?<!\w)' + re.escape(c.speech.strip().casefold()) + r'(?!\w)', speech.casefold())))
             if choices:
                 return choices[0].exten.render(request=request)
@@ -340,7 +340,7 @@ class CallFlow(models.Model):
         dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
-            dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
+            dial.sip(uri, statusCallbackEvent='initiated answered completed', statusCallback=status_url)
         return dial
 
     def _render_standard_flow(self, request, invalid_input=False, attempt=1, silence=False):
@@ -354,7 +354,8 @@ class CallFlow(models.Model):
         elif self.intro_playlist:
             self.intro_playlist._play(response)
         has_prompt = self.prompt_sound or self.prompt_message
-        if has_prompt and self.gather_input:
+        # An intro playlist can be the only greeting of a menu.
+        if self.gather_input and (has_prompt or self.choices):
             gather = Gather(
                 action=f'{self.gather_action_url}?attempt={attempt}',
                 method='POST',
@@ -363,8 +364,11 @@ class CallFlow(models.Model):
                 input=self.gather_input_type,
                 language=self.language,
                 hints=self._get_gather_hints(),
+                # The default terminator would discard the # key instead of selecting it.
+                finishOnKey='' if any('#' in (c.choice_digits or '') for c in self.choices) else None,
             )
-            self.get_prompt_message(gather)
+            if has_prompt:
+                self.get_prompt_message(gather)
             response.append(gather)
             # A fallback may bind the call to a mailbox. Wait for actual silence.
             routing = request.get('CallSid') or self.env.context.get('telnyx_inline_dial')
@@ -385,13 +389,14 @@ class CallFlow(models.Model):
         uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id,
                                    company=call._telnyx_route_company())
         if uris:
-            if caller_id and (caller_id.startswith('sip:') or '@' in caller_id):
-                caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
+            if not caller_id or caller_id.startswith('sip:') or '@' in caller_id:
+                default = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
-                if not caller_id:
-                    response = VoiceResponse()
-                    response.say('Your must configure a default number for caller ID!')
+                if caller_id and not default:
+                    # Keep the menu or message already queued for this caller.
+                    response.say('You must configure a default number for caller ID!')
                     return response
+                caller_id = default or None
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
                 parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
@@ -402,20 +407,28 @@ class CallFlow(models.Model):
                     raise ValidationError('Dial this mailbox call flow directly from your phone.')
                 self.mailbox_id._record(response, request)
             elif self.voicemail_enabled and self.voicemail_prompt:
-                response.pause(length=1)
-                self.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
-                    recordingStatusCallback=callback_url(api_url, 'telnyx/webhook/vm_recordingstatus'))
+                self._render_voicemail(response, request)
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
                 response.hangup()
         debug(self, pretty_xml(str(response)))
         return response
+
+    def _render_voicemail(self, response, request):
+        api_url = self.env['connect.settings'].sudo().get_param('api_url')
+        response.pause(length=1)
+        self.get_voicemail_prompt_message(response)
+        # Without an action Telnyx requests the current document again and
+        # asks the caller to leave another message.
+        response.record(
+            action=callback_url(api_url, 'telnyx/webhook/callaction'),
+            method='POST',
+            maxLength=120,
+            finishOnKey='#',
+            playBeep=True,
+            **self.env['connect.settings']._record_attributes(request.get('CallSid')),
+            recordingStatusCallback=callback_url(api_url, 'telnyx/webhook/vm_recordingstatus'))
 
     @api.model
     def _on_salesperson_call_action(self, flow_id, request):
@@ -472,16 +485,7 @@ class CallFlow(models.Model):
             if callflow.voicemail_enabled and callflow.mailbox_id:
                 callflow.mailbox_id._record(response, request)
             elif callflow.voicemail_enabled and callflow.voicemail_prompt:
-                api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                record_status_url = callback_url(api_url, 'telnyx/webhook/vm_recordingstatus')
-                response.pause(length=1)
-                callflow.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    **self.env['connect.settings']._record_attributes(request.get('CallSid')),
-                    recordingStatusCallback=record_status_url)
+                callflow._render_voicemail(response, request)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')
                 response.pause(length=1)

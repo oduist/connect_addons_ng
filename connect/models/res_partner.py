@@ -146,7 +146,9 @@ class Partner(models.Model):
 
     @api.model
     def get_partner_by_number(self, number):
-        if not number:
+        # Odoo refuses to search for fewer than three characters. A short
+        # extension or caller ID belongs to no contact and must not stop a call.
+        if len((number or '').strip()) < 3:
             return self.browse()
         operation = self.env['connect.settings'].get_param('number_search_operation') or '='
         found = self.sudo().search([('phone_mobile_search', operation, number)])

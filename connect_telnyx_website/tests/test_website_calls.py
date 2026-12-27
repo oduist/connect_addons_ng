@@ -105,6 +105,34 @@ class TestWebsiteCalls(TelnyxTestCommon):
             api.assert_not_called()
         self.assertFalse(self.settings.get_param('telnyx_website_connection'))
 
+    def test_account_change_is_not_blocked_by_guests_of_an_unreachable_account(self):
+        settings = self.settings.search([], limit=1)
+        self.guest.write({'credential_id': 'unreachable', 'connection': CONNECTION})
+
+        def reset(_settings):
+            self.number.unlink()
+
+        with patch.object(TelnyxAccountChange, '_telnyx_reset_bindings', autospec=True, side_effect=reset), \
+                patch.object(type(settings), '_telnyx_api_request') as api:
+            settings._telnyx_reset_bindings()
+            api.assert_not_called()
+        self.assertFalse(self.number.exists())
+        self.assertFalse(self.guest.exists())
+
+    def test_unverified_new_connection_is_kept_for_the_next_check(self):
+        settings = self.settings.search([], limit=1)
+        settings.telnyx_website_connection = False
+        with patch.object(type(settings), '_telnyx_require_admin'), \
+                patch.object(type(settings), '_telnyx_api_request',
+                             side_effect=[{'data': {'id': '451230009'}}, UserError('Timeout')]) as api:
+            action = settings.action_setup_website_calls()
+            self.assertEqual(action['params']['type'], 'warning')
+            self.assertEqual(settings.telnyx_website_connection, '451230009')
+            api.side_effect = UserError('Timeout')
+            with self.assertRaises(UserError):
+                settings.action_setup_website_calls()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ['POST', 'GET', 'GET'])
+
     def test_blind_transfer_keeps_visitor_identity_on_the_employee_phone(self):
         target = self._create_web_phone_user('website_transfer')
         call = self.env['connect.call'].create({
@@ -118,10 +146,11 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.assertTrue(operator_call.telnyx_website_visitor)
         parent = self.env['connect.channel'].create({
             'sid': call.telnyx_call_sid, 'call': call.id, 'caller': call.caller,
-            'called': call.called, 'status': 'in-progress', 'technical_direction': 'inbound'})
+            # Telnyx reports the direction of the API-created parent on both legs.
+            'called': call.called, 'status': 'in-progress', 'technical_direction': 'outbound-api'})
         child = self.env['connect.channel'].create({
             'sid': 'v3:website-operator', 'call': call.id, 'parent_channel': parent.id,
-            'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'inbound'})
+            'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'outbound-api'})
         with patch.object(type(target), '_telnyx_registration_status', return_value={'registered': True}), \
                 patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': parent.sid}) as send:
             child._replace_leg(parent, child._telnyx_transfer_dial(target))
@@ -129,6 +158,19 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.assertEqual(dial.get('callerId'), call.called)
         self.assertEqual(dial.get('fromDisplayName'), VISITOR)
         self.assertIn('X-From=Website%20visitor', dial.findtext('Sip'))
+
+    def test_ringing_notification_names_the_visitor_not_our_number(self):
+        call = self.env['connect.call'].create({
+            'caller': VISITOR, 'called': self.number.phone_number, 'telnyx_website_id': self.site.id,
+            'telnyx_logged': True, 'direction': 'incoming'})
+        leg = self.env['connect.channel'].create({
+            'sid': 'v3:website-ringing', 'call': call.id, 'called_user': self.employee.id,
+            'caller': self.number.phone_number})
+        with patch.object(type(self.env['bus.bus']), '_sendone') as send:
+            leg.telnyx_connect_notify()
+        message = send.call_args.args[-1]['message']
+        self.assertIn(VISITOR, message)
+        self.assertNotIn(self.number.phone_number, message)
 
     def test_ordinary_flow_callbacks_keep_their_payload(self):
         for request in [{'Digits': '1'}, {'CallSid': 'unrelated', 'From': self.number.phone_number}]:
@@ -402,6 +444,19 @@ class TestWebsiteCallHTTP(HttpCase):
         cls.params = {'AccountSid': ACCOUNT, 'CallSid': cls.guest.sid, 'Direction': 'outbound-api',
                       'CallStatus': 'in-progress', 'From': cls.phone, 'To': GUEST}
 
+    def fake_telnyx(self, method, path, **kwargs):
+        if path == 'credential_connections/' + CONNECTION:
+            return {'data': {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
+                             'outbound': {'call_parking_enabled': True}}}
+        if path == 'telephony_credentials':
+            payload = kwargs['payload']
+            self.assertEqual(payload['connection_id'], CONNECTION)
+            return {'data': {'resource_id': 'connection:' + CONNECTION, 'expires_at': payload['expires_at'],
+                             'sip_username': 'guest-B', 'id': 'browser-session'}}
+        self.assertEqual(path, 'texml/Accounts/' + ACCOUNT + '/Calls')
+        self.assertTrue(kwargs['payload']['To'].startswith('sip:guest-B@sip.telnyx.com?'))
+        return {'sid': 'v3:visitor-B'}
+
     def test_public_page_session_and_invitation(self):
         page = self.url_open('/contactus')
         self.assertIn('data-number="' + self.phone + '"', page.text)
@@ -410,20 +465,7 @@ class TestWebsiteCallHTTP(HttpCase):
         def post(action, **data):
             return self.url_open('/telnyx/website/' + action, data=dict(data, csrf_token=csrf))
 
-        def fake_telnyx(method, path, **kwargs):
-            if path == 'credential_connections/' + CONNECTION:
-                return {'data': {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
-                                 'outbound': {'call_parking_enabled': True}}}
-            if path == 'telephony_credentials':
-                payload = kwargs['payload']
-                self.assertEqual(payload['connection_id'], CONNECTION)
-                return {'data': {'resource_id': 'connection:' + CONNECTION, 'expires_at': payload['expires_at'],
-                                 'sip_username': 'guest-B', 'id': 'browser-session'}}
-            self.assertEqual(path, 'texml/Accounts/' + ACCOUNT + '/Calls')
-            self.assertTrue(kwargs['payload']['To'].startswith('sip:guest-B@sip.telnyx.com?'))
-            return {'sid': 'v3:visitor-B'}
-
-        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=fake_telnyx) as api, \
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.fake_telnyx) as api, \
                 patch.object(type(self.settings), 'get_telnyx_client') as client:
             client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
             self.assertEqual(post('session', number=self.phone).status_code, 400)
@@ -439,6 +481,20 @@ class TestWebsiteCallHTTP(HttpCase):
             self.assertEqual(post('invite', ticket=guest['ticket']).json(), {'error': 'expired'})
             self.assertEqual(post('state', ticket=guest['ticket']).json(), {'state': 'connecting'})
             self.assertEqual(api.call_count, 3)
+
+    def test_cached_public_pages_follow_the_number(self):
+        shown = 'data-number="' + self.phone + '"'
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.action_pause_inbound()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.action_resume_inbound()
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = False
+        self.assertNotIn(shown, self.url_open('/contactus').text)
+        self.number.website_ids = self.site
+        self.assertIn(shown, self.url_open('/contactus').text)
+        self.number.unlink()
+        self.assertNotIn(shown, self.url_open('/contactus').text)
 
     def hook(self, kind, data, signed=True, extra='', url=None):
         body = (urlencode(data) + extra).encode()
@@ -620,6 +676,19 @@ class TestWebsiteCallHTTP(HttpCase):
         self.assertFalse(call.telnyx_ai_assistant)
         call.telnyx_ai_assistant = assistant
         self.assertFalse(assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)['ok'])
+
+    def test_connect_admin_without_system_rights_manages_pins(self):
+        employee, assistant, pin = self._desk()
+        company = self.site.company_id
+        admin = new_test_user(self.env, login='desk-admin', groups='base.group_user,connect.group_admin',
+                              company_id=company.id, company_ids=[(6, 0, company.ids)])
+        self.assertFalse(admin.has_group('base.group_system'))
+        managed = employee.with_user(admin)
+        replacement = managed.action_issue_desk_pin()['params']['message']
+        self.assertEqual(self.guest._desk_sign_in(pin), 'invalid_pin')
+        self.assertIsNone(self.guest._desk_sign_in(replacement))
+        managed.action_revoke_desk_pin()
+        self.assertFalse(managed.desk_enabled)
 
     def test_archiving_employee_revokes_desk_pin(self):
         employee, assistant, pin = self._desk()

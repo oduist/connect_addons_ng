@@ -42,6 +42,12 @@ class SendSMS(models.TransientModel):
             return records.with_company(records.company_id)
         return records
 
+    def _telnyx_recipient(self):
+        """Read the edited number in the country of the document. Odoo does this itself from 17."""
+        number = composer_recipient(self)
+        record = self._get_records() if number and self.comment_single_recipient else False
+        return record and sanitized_phone(record, self.recipient_single_number_itf) or number
+
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
@@ -100,7 +106,7 @@ class SendSMS(models.TransientModel):
             if (not contact or not has_access(contact, 'read') or not contact.active
                     or contact.company_id and contact.company_id != self.env.company):
                 continue
-            recipient = composer_recipient(wizard)
+            recipient = wizard._telnyx_recipient()
             if not recipient:
                 continue
             for column in ('phone', 'mobile'):
@@ -263,7 +269,7 @@ class SendSMS(models.TransientModel):
             # The shared keypad edits numbers, not the document recipient.
             number = self.sanitized_numbers
         else:
-            number = composer_recipient(self)
+            number = self._telnyx_recipient()
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:

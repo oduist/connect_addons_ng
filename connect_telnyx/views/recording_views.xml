@@ -54,7 +54,7 @@
                             confirm="Retry removal of this exact Google Cloud Storage copy?" attrs="{'invisible': [('telnyx_archive_state', '!=', 'blocked')]}"/>
                     <button name="action_telnyx_remove_archive" type="object" class="btn-outline-danger"
                             string="Remove cloud copy"
-                            confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained." attrs="{'invisible': [('telnyx_archive_state', '!=', 'stored')]}"/>
+                            confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained." attrs="{'invisible': [('telnyx_archive_state', 'not in', ['stored', 'failed'])]}"/>
                 </group>
             </xpath>
         </field>
