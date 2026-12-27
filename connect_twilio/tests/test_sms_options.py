@@ -330,6 +330,19 @@ class TestSmsOptions(ServiceCommon):
         self.assertEqual(msg.twilio_num_segments, 1)
         self.assertEqual(len(self.api.changes), 3)
 
+    def test_retry_keeps_the_receipt_company_when_another_company_is_current(self):
+        company = self.env.company
+        second = self.env['res.company'].create({'name': 'Another current office'})
+        messages = self.env['connect.message'].with_context(allowed_company_ids=[company.id, second.id])
+        msg = messages.send(DESTINATION, TEXT)
+        msg.sudo()._apply_twilio_status('undelivered', '30003', 'unavailable')
+        msg.with_company(second).action_retry()
+        new = messages.search([('account_sid', '=', ACCOUNT), ('to_number', '=', DESTINATION), ('id', '!=', msg.id)])
+        self.assertEqual(len(new), 1)
+        self.assertEqual(new.twilio_company_id, company)
+        self.assertEqual(new.messaging_service_sid, SERVICE)
+        self.assertEqual(self.api.changes[-1][2]['MessagingServiceSid'], SERVICE)
+
     def test_two_active_companies_require_the_document_service_to_be_current(self):
         company = self.env.company
         second = self.env['res.company'].create({'name': 'Different SMS route'})

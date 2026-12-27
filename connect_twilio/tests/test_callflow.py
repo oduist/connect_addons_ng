@@ -133,6 +133,7 @@ class TestTwilioCallflow(TwilioTestCommon):
         self.assertIn('<Record', response)
 
     def test_speech_choice_ignores_case_and_punctuation(self):
+        self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
         app = self.env['connect.twilio.twiml'].create({
             'name': 'Sales', 'twiml': '<Response><Say>Sales team</Say></Response>'})
         exten = self.env['connect.twilio.exten'].create({
@@ -141,6 +142,20 @@ class TestTwilioCallflow(TwilioTestCommon):
             Command.create({'choice_digits': '1', 'exten': exten.id, 'speech': 'sales'})]})
         response = self.callflow.gather_action(self.callflow.id, {'SpeechResult': 'Sales.'})
         self.assertIn('Sales team', str(response))
+
+    def test_ring_group_ignores_a_caller_id_of_another_account(self):
+        self.env['connect.settings'].sudo().set_param('account_sid', 'AC' + 'c' * 32)
+        self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
+            'friendly_name': 'Former account', 'number': '+15550100', 'callerid_type': 'number',
+            'is_default': True, 'twilio_account_sid': 'AC' + 'd' * 32})
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Ring group', 'subdomain': 'ringgroupcid'})
+        agent = self._create_connect_user(
+            'tw_ringcid', username='twringcid', domain=domain.id, client_enabled=True)
+        self.callflow.ring_users = agent
+        response = str(self.callflow.render(request={'Caller': 'client:colleague@example.com'}))
+        self.assertNotIn('+15550100', response)
+        self.assertIn('default number for caller ID', response)
 
     def test_blank_invalid_message_is_skipped(self):
         self.callflow.write({'gather_input': True, 'invalid_input_message': False})

@@ -236,6 +236,10 @@ class Channel(models.Model):
                     started = started.astimezone(timezone.utc).replace(tzinfo=None)
                 leg.twilio_started_at = started
             leg.twilio_checked_at = fields.Datetime.now()
+            if leg.call and not leg.parent_sid:
+                # Concurrent final callbacks can leave a child without its
+                # parent. A finished root ignores the repeated status above.
+                leg._twilio_link_waiting_children()
         return leg
 
     @api.model
