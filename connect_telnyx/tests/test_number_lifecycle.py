@@ -798,6 +798,16 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(set(order.line_ids.mapped('carrier_status')), {'failure', 'success'})
         self.assertFalse(order.next_check)
 
+    def test_cancelled_child_settles_only_its_own_number(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(data))
+        self.child(1, 'cancelled')
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(set(order.line_ids.mapped('carrier_status')), {'failure', 'success'})
+        self.assertFalse(order.next_check)
+
     def test_invalid_or_reassigned_lines_do_not_replace_known_results(self):
         order, data = self.special()
         for refs in (['child-1'] * 2, ['adv-1'], ['../child-1'], ['a', 'b', 'c'], False, [{}]):

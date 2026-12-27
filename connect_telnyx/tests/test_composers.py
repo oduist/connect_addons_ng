@@ -358,6 +358,23 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(row.state, 'error')
         self.sdk.messages.send.assert_not_called()
 
+    def test_unexpected_error_for_one_recipient_keeps_other_batch_results(self):
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        failed = rows[-1:]
+
+        def submit(row):
+            if row == failed:
+                raise RuntimeError(row.number)
+            return 'sent'
+
+        with patch.object(type(rows), '_send_telnyx_batch_item', autospec=True, side_effect=submit), \
+                self.assertLogs('odoo.addons.connect_telnyx.models.sms_batch', 'ERROR') as logs:
+            rows.send()
+        self.assertEqual(failed.state, 'error')
+        self.assertEqual((rows - failed).mapped('state'), ['pending'])
+        self.assertNotIn(failed.number, '\n'.join(logs.output))
+
     def test_fresh_consent_check_between_batch_recipients(self):
         self._batch().action_send_sms()
         rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])

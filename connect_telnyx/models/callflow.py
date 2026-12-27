@@ -354,7 +354,8 @@ class CallFlow(models.Model):
         elif self.intro_playlist:
             self.intro_playlist._play(response)
         has_prompt = self.prompt_sound or self.prompt_message
-        if has_prompt and self.gather_input:
+        # An intro playlist can be the only greeting of a menu.
+        if self.gather_input and (has_prompt or self.choices):
             gather = Gather(
                 action=f'{self.gather_action_url}?attempt={attempt}',
                 method='POST',
@@ -364,7 +365,8 @@ class CallFlow(models.Model):
                 language=self.language,
                 hints=self._get_gather_hints(),
             )
-            self.get_prompt_message(gather)
+            if has_prompt:
+                self.get_prompt_message(gather)
             response.append(gather)
             # A fallback may bind the call to a mailbox. Wait for actual silence.
             routing = request.get('CallSid') or self.env.context.get('telnyx_inline_dial')
