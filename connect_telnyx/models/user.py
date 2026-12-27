@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 import logging
 import re
 from time import monotonic
 from urllib.parse import quote
 
+from markupsafe import escape
 from psycopg2.extensions import TransactionRollbackError
 
 from odoo import Command, fields, models, api, tools
@@ -17,6 +18,15 @@ from .texml_response import Dial, VoiceResponse, pretty_xml
 from .utils import callback_url, DIAL_OUTCOMES, dial_outcome, has_errors
 
 logger = logging.getLogger(__name__)
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 FALLBACK_ACTIONS = [
@@ -61,7 +71,7 @@ class User(models.Model):
         ondelete={'telnyx': 'set null'},
     )
     telnyx_exten = fields.Many2one(
-        'connect.telnyx.exten', ondelete='set null', readonly=True,
+        'connect.telnyx.exten', ondelete='set null', readonly=True, copy=False,
         string='Telnyx Extension')
     telnyx_exten_number = fields.Char(
         related='telnyx_exten.number', store=True,
@@ -475,7 +485,7 @@ class User(models.Model):
             self._create_telnyx_credential('sip', client=client, replace=True)
         self.env['connect.settings'].connect_notify(
             'A new SIP username and password were issued for {}. '
-            'Configure the hardphone again.'.format(self.name),
+            'Configure the hardphone again.'.format(escape(self.name)),
             title='Telnyx SIP Credential', sticky=True)
         return True
 
@@ -667,7 +677,8 @@ class User(models.Model):
     @api.private
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
+        # Connect administrators may edit this text but not author Python.
+        environment = PromptEnvironment()
         template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
@@ -684,6 +695,9 @@ class User(models.Model):
     def get_telnyx_voicemail_prompt(self, response):
         self.ensure_one()
         voicemail_prompt = self.telnyx_render_voicemail_prompt()
+        if not voicemail_prompt.strip():
+            # A cleared prompt still records after the tone.
+            return
         voice = self.voice or self.env['connect.settings'].sudo().get_param(
             'telnyx_system_voice', TELNYX_SYSTEM_VOICE_DEFAULT)
         response.say(
@@ -712,7 +726,11 @@ class User(models.Model):
         voicemail_record_status_url = callback_url(
             api_url, 'telnyx/webhook/vm_recordingstatus')
         self.get_telnyx_voicemail_prompt(response)
+        # Without an action Telnyx requests the current document again and
+        # asks the caller to leave another message.
         response.record(
+            action=callback_url(api_url, 'telnyx/webhook/callaction'),
+            method='POST',
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
@@ -1063,6 +1081,11 @@ class User(models.Model):
                 )
         else:
             callerId = caller
+        if not callerId:
+            # An empty attribute is not a valid caller ID for Dial.
+            default = self.env['connect.telnyx.outgoing_callerid'].sudo()
+            callerId = (caller_user.telnyx_outgoing_callerid
+                        or default.search([('is_default', '=', True)], limit=1)).number or None
         return callerId
 
     def _get_telnyx_caller_name(self, request, params):
