@@ -77,6 +77,9 @@ class ConnectEndpoint(models.Model):
         if not bridge_number:
             return ''
         number = exten._dialed_number(params) if exten else bridge_number
+        if self.auth_user and re.search(r'[,|]', bridge_number):
+            # Both characters separate targets in a bridge string.
+            bridge_number = 'fs_ep+{}+'.format(self.id)
         fs_domain = self.env['connect.settings'].sudo().get_param('freeswitch_domain') or '${domain}'
 
         return self.env['connect.freeswitch.template']._render('dialplan_user_bridge', {
@@ -135,6 +138,13 @@ class ConnectEndpoint(models.Model):
                 raise ValidationError(
                     "Auth user '{}' is already used by another endpoint.".format(
                         record.auth_user))
+            web_user = self.env['connect.user'].sudo()._resolve_verto_login(record.auth_user)
+            if record.active and web_user.connect_user:
+                # The directory resolves SIP logins first.
+                raise ValidationError(
+                    "Auth user '{}' is the web phone login of {}. That phone "
+                    "could not log in or receive calls.".format(
+                        record.auth_user, web_user.name))
             if record._captured_extension():
                 raise ValidationError(
                     "Auth user '{}' is the extension number of someone else. "

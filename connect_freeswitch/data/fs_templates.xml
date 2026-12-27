@@ -580,6 +580,8 @@ Variables:
   number_id       - connect.freeswitch.number record ID
   destination     - Destination type: 'user' or 'callflow'
   transfer_target - Extension/number to transfer to (or empty if no destination)
+  caller_name     - Contact name of the caller (empty when unknown). Queues read
+                    it from the caller profile, not from the effective name
   schedule_prompt      - Working-schedule holiday prompt (empty when none)
   schedule_prompt_lang - Piper TTS language for the schedule prompt</field>
         <field name="content"><![CDATA[<extension name="did_{{ did_label }}">
@@ -588,6 +590,7 @@ Variables:
     <action application="set" data="odoo_number_id={{ number_id }}"/>
     {% if caller_name %}
     <action application="set" data="effective_caller_id_name={{ caller_name }}"/>
+    <action application="set_profile_var" data="caller_id_name={{ caller_name }}"/>
     {% endif %}
     {% if schedule_prompt %}
     <action application="answer"/>
@@ -611,6 +614,7 @@ Variables:
     <action application="set" data="odoo_number_id={{ number_id }}"/>
     {% if caller_name %}
     <action application="set" data="effective_caller_id_name={{ caller_name }}"/>
+    <action application="set_profile_var" data="caller_id_name={{ caller_name }}"/>
     {% endif %}
     {% if schedule_prompt %}
     <action application="answer"/>

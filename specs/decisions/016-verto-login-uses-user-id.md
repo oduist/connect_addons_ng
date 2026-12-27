@@ -93,6 +93,12 @@ trailing digits) and then verifies that the captured local part
 matches `user.login.split('@')[0]`, which rejects false matches when
 a user's own login happens to end in digits.
 
+**Amendment.** The login also appears in originate and bridge strings, where a
+space, quote, comma or pipe breaks the call. Characters other than letters,
+digits, `_`, `.`, `+` and `-` are dropped from the local part, so
+`o'brien@example.com` becomes `obrien42`. Logins of archived Odoo users do not
+resolve.
+
 ### Affected paths
 
 - `connect_freeswitch/models/fs_user.py`: defines `_get_verto_login`

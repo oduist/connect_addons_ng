@@ -45,14 +45,14 @@ class FreeSwitchParkingController(http.Controller):
                 uuid = kwargs.get('uuid') or ''
                 if not uuid:
                     return Response('Missing uuid', status=400)
-                Slot.on_parking_entered(
+                Slot._on_parking_entered(
                     exten=exten,
                     uuid=uuid,
                     caller_number=kwargs.get('caller_number', ''),
                     caller_name=kwargs.get('caller_name', ''),
                 )
             elif event == 'released':
-                Slot.on_parking_released(exten=exten, uuid=kwargs.get('uuid'))
+                Slot._on_parking_released(exten=exten, uuid=kwargs.get('uuid'))
             else:
                 return Response('Unknown event', status=400)
         except Exception as e:

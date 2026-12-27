@@ -218,8 +218,12 @@ class Call(models.Model):
 
         # Caller ID for b-leg (what the called party sees)
         first_ep = endpoints[:1]
+        # A pattern such as 10(1|2) is no caller ID and would break the string.
+        own_number = connect_user.freeswitch_exten_number or ''
+        if not re.fullmatch(r'[0-9A-Za-z*#+]+', own_number):
+            own_number = ''
         if exten:
-            caller_number = connect_user.freeswitch_exten_number or (first_ep.auth_user if first_ep else '')
+            caller_number = own_number or first_ep.auth_user or ''
         else:
             # Per-user outgoing CallerID, else the system-wide default DID
             # (is_default), else the extension — symmetric with the Twilio
@@ -229,8 +233,9 @@ class Call(models.Model):
             caller_number = (
                 connect_user.freeswitch_outgoing_callerid.number
                 or default_cid.number
-                or connect_user.freeswitch_exten_number
-                or (first_ep.auth_user if first_ep else '')
+                or own_number
+                or first_ep.auth_user
+                or ''
             )
 
         if not exten:
@@ -272,10 +277,12 @@ class Call(models.Model):
         else:
             # Never disclose the internal display name to the PSTN (ADR-139).
             # The originate API strips quotes before `bridge` runs, so another
-            # delimiter has to protect the comma of the codec list.
+            # delimiter has to protect the comma of the codec list. An empty
+            # number would fall back to the one of the user directory, which is
+            # the user's name for a web phone without an extension.
             destination = (
                 "&bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number={}:"
-                "absolute_codec_string=PCMU,PCMA]{})".format(caller_number, b_leg))
+                "absolute_codec_string=PCMU,PCMA]{})".format(caller_number or 'anonymous', b_leg))
         cmd = '{{{}}}{} {}'.format(','.join(variables), a_leg, destination)
 
         result = settings._freeswitch_api('originate', cmd)
@@ -407,6 +414,13 @@ class Call(models.Model):
     @api.model
     def _process_cdr_locked(self, cdr_data):
         """Inner CDR processing, called while holding the chain lock."""
+        # mod_xml_cdr sends the CDR again when the reply is late or lost. The
+        # marker is committed with the results, so nothing is left to do, and
+        # a second pass would post the call and notify users again.
+        processed = self.env['connect.channel'].search([
+            ('sid', '=', cdr_data['uuid']), ('freeswitch_leg', '=', True)], limit=1)
+        if processed:
+            return processed.call.id
         duration = int(cdr_data.get('duration', 0))
         # Once answered, a timeout or transport cause only says how the
         # conversation ended.
@@ -459,10 +473,6 @@ class Call(models.Model):
         dialed = channel.parent_channel.call.called
         call = self.process_call_event(
             channel, started_at=self._cdr_started_at(cdr_data))
-        if dialed:
-            # The core takes the number from the second leg, which here may be
-            # a SIP login or a rewritten trunk number.
-            channel.call.called = dialed
 
         if channel:
             for orphan in orphan_channels:
@@ -491,6 +501,10 @@ class Call(models.Model):
             if orphan_channels:
                 # The answered leg is known only now. Recompute and register.
                 call = self.process_call_event(channel)
+            if dialed:
+                # The core takes the number from the second leg, which here may
+                # be a SIP login or a rewritten trunk number.
+                channel.call.called = dialed
 
             # Link any recording that arrived before the CDR created the channel
             orphan_recordings = self.env['connect.recording'].search([

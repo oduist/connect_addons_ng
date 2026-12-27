@@ -11,12 +11,29 @@ from odoo.http import request, Response
 from odoo.addons.connect.models.settings import debug
 
 from ..constants import FREESWITCH_XMLRPC_INTERNAL_PORT, FREESWITCH_XMLRPC_USER
+from ..models.exten import plain_number
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 _logger = logging.getLogger(__name__)
 
 # Archiving a Connect user must also stop the owned handsets from registering.
 ACTIVE_OWNER = ['|', ('connect_user_id', '=', False), ('connect_user_id.active', '=', True)]
+
+
+def literal_name(value):
+    """Keep FreeSWITCH from expanding a name that users can edit themselves.
+
+    mod_xml_curl replaces $${...} in every response, so a name could show the
+    webhook token to the people its owner calls.
+    """
+    return re.sub(r'\$+(?=\{)', '', value or '')
+
+
+def handset_number(endpoint):
+    """Caller ID number of a handset: its owner's extension, its own or its login."""
+    return (plain_number(endpoint.connect_user_id.freeswitch_exten_number)
+            or plain_number(endpoint.exten_number)
+            or endpoint.auth_user)
 
 
 class FreeSwitchXMLController(http.Controller):
@@ -102,6 +119,15 @@ class FreeSwitchXMLController(http.Controller):
                 return self._directory_for_endpoint(endpoint, user, actual_domain)
             return self._not_found()
 
+        # Alias of a user whose extension pattern cannot appear in a bridge string.
+        alias = re.fullmatch(r'fs_user\+([0-9]+)\+', user)
+        if alias and params.get('action') != 'sip_auth':
+            connect_user = ConnectUser.search([
+                ('id', '=', int(alias.group(1))), ('active', '=', True)], limit=1)
+            if connect_user:
+                return self._directory_for_user_bridge(connect_user, user, actual_domain)
+            return self._not_found()
+
         # 1. Search by auth_user (SIP endpoint registration)
         endpoint = Endpoint.search([
             ('auth_user', '=', user),
@@ -111,9 +137,11 @@ class FreeSwitchXMLController(http.Controller):
 
         if endpoint:
             # For bridge requests (not SIP auth), if the endpoint belongs to
-            # a user, return the combined dial-string (all endpoints + WebRTC)
+            # a user, return the combined dial-string (all endpoints + WebRTC).
+            # A handset whose own extension equals its login rings alone.
             action = params.get('action', '')
-            if action != 'sip_auth' and endpoint.connect_user_id:
+            if (action != 'sip_auth' and endpoint.connect_user_id
+                    and endpoint.exten_number != user):
                 return self._directory_for_user_bridge(
                     endpoint.connect_user_id, user, actual_domain)
             return self._directory_for_endpoint(endpoint, user, actual_domain)
@@ -163,7 +191,7 @@ class FreeSwitchXMLController(http.Controller):
             auth_user=endpoint.auth_user, domain=domain)
 
         cid_name = connect_user.name if connect_user else endpoint.auth_user
-        cid_num = (connect_user.freeswitch_exten_number if connect_user else endpoint.exten_number) or endpoint.auth_user
+        cid_num = handset_number(endpoint)
 
         return self._render_directory_user(
             xml_user_id=xml_user_id,
@@ -190,7 +218,7 @@ class FreeSwitchXMLController(http.Controller):
         cid_name = connect_user.name
         # Avoid surfacing the internal user.id as caller-id-number; fall back
         # to the user's name so the called party sees something meaningful.
-        cid_num = connect_user.freeswitch_exten_number or connect_user.name or xml_user_id
+        cid_num = plain_number(connect_user.freeswitch_exten_number) or connect_user.name or xml_user_id
 
         return self._render_directory_user(
             xml_user_id=xml_user_id,
@@ -229,11 +257,13 @@ class FreeSwitchXMLController(http.Controller):
         dial_string = ",".join(dial_parts)
 
         cid_name = connect_user.name
-        cid_num = connect_user.freeswitch_exten_number or (endpoints[0].auth_user if endpoints else '')
+        cid_num = plain_number(connect_user.freeswitch_exten_number) or (
+            endpoints[0].auth_user if endpoints else '')
 
         # A login by extension number is checked against this password too, so a
-        # disabled web phone must not leave its old password valid.
-        password = connect_user.webrtc_password if connect_user.webrtc_enabled else ''
+        # disabled web phone or Odoo user must not leave its old password valid.
+        web_phone = connect_user.webrtc_enabled and connect_user.user.active
+        password = connect_user.webrtc_password if web_phone else ''
         password = password or (endpoints[0].auth_password if endpoints else '') or ''
 
         return self._render_directory_user(
@@ -258,8 +288,8 @@ class FreeSwitchXMLController(http.Controller):
             # mod_sofia accepts any login whose directory password is empty.
             'password': password or secrets.token_urlsafe(32),
             'dial_string': dial_string,
-            'cid_name': cid_name,
-            'cid_num': cid_num,
+            'cid_name': literal_name(cid_name),
+            'cid_num': literal_name(cid_num),
             'connect_user_id': connect_user_id,
             'endpoint_id': endpoint_id,
             'odoo_user_id': odoo_user_id,
@@ -294,8 +324,8 @@ class FreeSwitchXMLController(http.Controller):
             ep_data.append({
                 'auth_user': endpoint.auth_user,
                 'password': endpoint.auth_password,
-                'cid_name': connect_user.name if connect_user else endpoint.auth_user,
-                'cid_num': (connect_user.freeswitch_exten_number if connect_user else endpoint.exten_number) or endpoint.auth_user,
+                'cid_name': literal_name(connect_user.name) if connect_user else endpoint.auth_user,
+                'cid_num': handset_number(endpoint),
                 'connect_user_id': str(connect_user.id) if connect_user else '',
                 'endpoint_id': str(endpoint.id),
                 'odoo_user_id': str(connect_user.user.id) if connect_user and connect_user.user else '',
@@ -311,14 +341,15 @@ class FreeSwitchXMLController(http.Controller):
             ('active', '=', True),
         ])
         for wu in webrtc_users:
-            if not wu.user:
+            if not wu.user.active:
                 continue
             verto_login = wu._get_verto_login()
             ep_data.append({
                 'auth_user': verto_login,
                 'password': wu.webrtc_password,
-                'cid_name': wu.name,
-                'cid_num': wu.freeswitch_exten_number or wu.name or verto_login,
+                'cid_name': literal_name(wu.name),
+                'cid_num': (plain_number(wu.freeswitch_exten_number)
+                            or literal_name(wu.name) or verto_login),
                 'connect_user_id': str(wu.id),
                 'endpoint_id': '',
                 'odoo_user_id': str(wu.user.id),

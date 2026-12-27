@@ -49,7 +49,21 @@ class Number(models.Model):
         help='Piper TTS language used to play the public holiday prompt '
              'message to callers.')
 
+    @api.model
+    def _clean_phone_number(self, vals):
+        """Drop the separators of a pasted DID. The trunk sends none."""
+        number = vals.get('phone_number')
+        # A provider can also route by a name such as main-office.
+        if number and re.fullmatch(r'\s*\+?[0-9\s().\-]+', number):
+            return dict(vals, phone_number=re.sub(r'[\s().\-]', '', number))
+        return vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([self._clean_phone_number(vals) for vals in vals_list])
+
     def write(self, vals):
+        vals = self._clean_phone_number(vals)
         if 'destination' in vals:
             mapping = {'user': 'user', 'callflow': 'callflow', 'fs_fifo': 'fs_fifo_id'}
             keep = mapping.get(vals['destination'])

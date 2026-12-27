@@ -259,6 +259,8 @@ class FirewallEvent(models.Model):
                     "title": _("Firewall"),
                     "message": _("Unbanned %s") % self.ip,
                     "sticky": False,
+                    # Reloads the view, so the Unban button disappears.
+                    "next": {"type": "ir.actions.act_window_close"},
                 },
             }
         raise UserError(_("Unban failed: %s") % message)
