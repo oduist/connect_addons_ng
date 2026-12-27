@@ -282,7 +282,8 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.apps.create.side_effect = RuntimeError('10015 already in use')
         self.apps.list.return_value = [
             SimpleNamespace(id='other', friendly_name=self.app.name + ' copy'),
-            SimpleNamespace(id='existing', friendly_name=self.app.name)]
+            SimpleNamespace(id='existing', friendly_name=self.app.name,
+                            voice_url='https://odoo.example.test/telnyx/webhook/texml/1')]
         self.app.update_telnyx_app(self.client)
         self.assertEqual(self.app.sid, 'existing')
         self.assertEqual([c.args for c in self.apps.update.call_args_list], [('route-app',), ('existing',)])
@@ -291,6 +292,17 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertEqual(params['status_callback'], 'https://odoo.example.test/telnyx/webhook/callstatus')
         self.assertEqual(params['outbound'], {'outbound_voice_profile_id': 'voice-profile'})
         self.apps.delete.assert_not_called()
+
+    def test_same_name_on_another_host_is_not_taken_over(self):
+        self.app.sid = False
+        self.apps.create.side_effect = RuntimeError('10015 already in use')
+        self.apps.list.return_value = [SimpleNamespace(
+            id='foreign', friendly_name=self.app.name,
+            voice_url='https://other.example.test/telnyx/webhook/texml/1')]
+        with self.assertRaisesRegex(ValidationError, 'other.example.test'):
+            self.app.update_telnyx_app(self.client)
+        self.assertFalse(self.app.sid)
+        self.apps.update.assert_not_called()
 
     def test_same_name_cannot_take_over_a_bound_application(self):
         self.settings.set_param('telnyx_auto_sync', False)
@@ -346,6 +358,17 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
             self.settings._ensure_telnyx_messaging_profile()
         for call in self.client.messaging_profiles.update.call_args_list:
             self.assertNotIn('whitelisted_destinations', call.kwargs)
+
+    def test_messaging_profile_error_quoting_404_does_not_create_another(self):
+        self.settings.set_param('telnyx_messaging_profile_id', 'kept')
+        profiles = self.client.messaging_profiles
+        denied = RuntimeError('403 request 404123')
+        denied.status_code = 403
+        profiles.update.side_effect = denied
+        with self.assertRaisesRegex(RuntimeError, '403'):
+            self.settings._ensure_telnyx_messaging_profile()
+        self.assertEqual(self.settings.get_param('telnyx_messaging_profile_id'), 'kept')
+        profiles.create.assert_not_called()
 
     def test_deleted_messaging_profile_reuses_connect_profile_only(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'gone')
