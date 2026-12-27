@@ -12,7 +12,7 @@ import {PhoneChecks} from "./checks"
 import {Participants} from "./participants"
 import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
 import {answerWithApproval, checkSupervision, isCoachInvite, forgetSupervision, respondToSupervision} from "./supervision"
-import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
+import {ConfirmationDialog} from "@connect_telnyx/js/dialogs"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
@@ -68,8 +68,29 @@ export class Phone extends Component {
 
     static components = {ConnectBrand, Calls, Contacts, Favorites}
 
-    constructor() {
-        super(...arguments)
+    get session() {
+        return this.lines.active
+    }
+
+    // SDK and peer updates can replace either party before Owl patches the buttons.
+    get guardLineAction() {
+        const active = this.session
+        const other = this.lines.other
+        const remote = this.state.remote
+        const {id, mode} = this.state.assistance || {}
+        return event => {
+            if (active !== this.session || other !== this.lines.other ||
+                id !== this.state.assistance?.id || mode !== this.state.assistance?.mode ||
+                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
+                event.preventDefault()
+                event.stopPropagation()
+            }
+        }
+    }
+
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         this.bus = this.props.bus
         this.token = this.props.token_data.token
         this.practice = Boolean(this.props.token_data.practice)
@@ -186,32 +207,10 @@ export class Phone extends Component {
         this.connectionRecovering = false
         // Closes the "connection lost" error once the phone is back.
         this.closeConnectionError = null
+        // OWL 1 has no .bind suffix for component props.
+        this.closeFromBrand = () => this._onClickClose()
         // Sticky errors on screen, by message: the same one is not stacked.
         this.shownErrors = new Map()
-    }
-
-    get session() {
-        return this.lines.active
-    }
-
-    // SDK and peer updates can replace either party before Owl patches the buttons.
-    get guardLineAction() {
-        const active = this.session
-        const other = this.lines.other
-        const remote = this.state.remote
-        const {id, mode} = this.state.assistance || {}
-        return event => {
-            if (active !== this.session || other !== this.lines.other ||
-                id !== this.state.assistance?.id || mode !== this.state.assistance?.mode ||
-                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
-                event.preventDefault()
-                event.stopPropagation()
-            }
-        }
-    }
-
-    setup() {
-        super.setup()
         this.orm = useService('orm')
         this.dialog = useService('dialog')
         this.choosingDevice = false
@@ -274,6 +273,8 @@ export class Phone extends Component {
                     !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
             this._syncTray()
+            // OWL 1 observes a state for its own component only.
+            this.bus.trigger('busPhonePatched')
             this.peers?.publish()
         })
         useExternalListener(window, "beforeunload", event => {
@@ -543,7 +544,7 @@ export class Phone extends Component {
         const displayed = this.state.isDisplay
         this.state.isDisplay = false
         this.dialog.add(PhoneChecks, {
-            health: this.state.health, practice: this.practice,
+            health: this.state.health, bus: this.bus, practice: this.practice,
             network: () => networkCheck(this),
             saveQuality: Boolean(this.props.token_data.saveQuality),
             micFilter: this.props.token_data.micFilter,

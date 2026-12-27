@@ -1,0 +1,49 @@
+// Odoo 15 ships Bootstrap 4. These are the Bootstrap 5 names used by the
+// Telnyx views, so that their templates stay the same on every series.
+$tnx-spaces: (0: 0, 1: .25rem, 2: .5rem, 3: 1rem, 4: 1.5rem, 5: 3rem);
+@each $name, $size in $tnx-spaces {
+    .ms-#{$name} { margin-left: $size !important; }
+    .me-#{$name} { margin-right: $size !important; }
+    .ps-#{$name} { padding-left: $size !important; }
+    .pe-#{$name} { padding-right: $size !important; }
+    .gap-#{$name} { gap: $size !important; }
+}
+.ms-auto { margin-left: auto !important; }
+.me-auto { margin-right: auto !important; }
+@each $name, $size in (2: .5rem, 3: 1rem) {
+    .row.g-#{$name}, .row.gx-#{$name} {
+        margin-left: -$size / 2;
+        margin-right: -$size / 2;
+        > * { padding-left: $size / 2; padding-right: $size / 2; }
+    }
+    .row.g-#{$name}, .row.gy-#{$name} { row-gap: $size; }
+}
+.d-grid { display: grid !important; }
+.top-0 { top: 0 !important; }
+.float-end { float: right !important; }
+.text-start { text-align: left !important; }
+.text-end { text-align: right !important; }
+.fw-semibold { font-weight: 600 !important; }
+.fw-bold { font-weight: 700 !important; }
+.fs-4 { font-size: 1.3rem !important; }
+.fs-5 { font-size: 1.15rem !important; }
+.font-monospace { font-family: monospace; }
+.rounded-pill { border-radius: 50rem !important; }
+.bg-view { background-color: #fff !important; }
+.form-label { margin-bottom: .5rem; }
+.form-select {
+    display: inline-block;
+    width: 100%;
+    padding: .35rem .5rem;
+    border: 1px solid #ced4da;
+    border-radius: .25rem;
+    background-color: #fff;
+    color: inherit;
+}
+.form-select-sm { padding: .2rem .4rem; }
+@each $name, $color in (success: #28a745, info: #17a2b8, primary: $o-brand-primary, danger: #dc3545) {
+    .text-bg-#{$name} { background-color: $color; color: #fff; }
+}
+.badge.bg-primary { color: #fff; }
+.text-bg-warning { background-color: #ffac00; color: #212529; }
+.text-bg-light { background-color: #e9ecef; color: #212529; }

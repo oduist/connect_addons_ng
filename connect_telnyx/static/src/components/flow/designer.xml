@@ -7,13 +7,13 @@
                     <i class="fa fa-arrow-left"/>
                 </button>
                 <div class="tnx_title me-auto">
-                    <h1 class="h4 text-truncate mb-0" t-out="state.name"/>
+                    <h1 class="h4 text-truncate mb-0" t-esc="state.name"/>
                     <small class="d-flex align-items-center gap-2">
-                        <span t-if="ver" class="tnx_live">Live v<t t-out="ver.number"/></span>
+                        <span t-if="ver" class="tnx_live">Live v<t t-esc="ver.number"/></span>
                         <span t-else="" class="text-muted">Using form settings</span>
                         <span t-if="state.dirty" class="text-warning">Unsaved</span>
                         <span t-elif="state.draft and !state.history" class="text-muted">Saved draft</span>
-                        <span t-if="state.company" class="text-muted text-truncate" t-out="state.company"/>
+                        <span t-if="state.company" class="text-muted text-truncate" t-esc="state.company"/>
                     </small>
                 </div>
                 <select t-if="state.versions.length" t-key="state.serial" class="form-select form-select-sm tnx_history" aria-label="Version history"
@@ -22,7 +22,7 @@
                         <t t-if="state.draft">Saved draft</t><t t-else="">Edit live version</t>
                     </option>
                     <option t-foreach="state.versions" t-as="v" t-key="v.id" t-att-value="v.id"
-                            t-att-selected="(state.history || !state.editable) and state.selected === v.id" t-out="versionLabel(v)"/>
+                            t-att-selected="(state.history || !state.editable) and state.selected === v.id" t-esc="versionLabel(v)"/>
                 </select>
                 <button class="btn btn-light" title="Reload" aria-label="Reload" t-att-disabled="state.pending"
                         t-on-click="() => this.task(() => this.reload())"><i class="fa fa-refresh"/></button>
@@ -43,22 +43,22 @@
                 <span t-else="" class="badge text-bg-light">Read only</span>
             </header>
             <div t-if="state.link" class="tnx_notice alert-info d-flex align-items-center justify-content-between">
-                <span>Choose or add a destination for <strong t-out="portLabel(state.link.port)"/>.</span>
+                <span>Choose or add a destination for <strong t-esc="portLabel(state.link.port)"/>.</span>
                 <button class="btn btn-link btn-sm" t-on-click="() => this.state.link = null">Cancel</button>
             </div>
             <div t-elif="state.issues.length" class="tnx_notice alert-warning" role="alert">
                 <i class="fa fa-exclamation-circle me-2"/>
-                <strong><t t-out="state.issues.length"/> to fix</strong>
+                <strong><t t-esc="state.issues.length"/> to fix</strong>
                 <button t-foreach="state.issues" t-as="issue" t-key="issue_index" class="btn btn-link btn-sm text-start"
                         t-on-click="() => this.focus(issue.node)">
-                    <t t-if="node(issue.node)" t-out="display(node(issue.node))"/> — <t t-out="issue.message"/>
+                    <t t-if="node(issue.node)" t-esc="display(node(issue.node))"/> — <t t-esc="issue.message"/>
                 </button>
             </div>
             <div t-elif="state.checked" class="tnx_notice alert-success" role="status">
                 <i class="fa fa-check me-2"/>All paths are connected and the selected resources are available.
             </div>
             <div t-elif="state.notice" class="tnx_notice alert-success" role="status">
-                <i class="fa fa-check me-2"/><t t-out="state.notice"/>
+                <i class="fa fa-check me-2"/><t t-esc="state.notice"/>
             </div>
             <div class="tnx_body">
                 <aside t-if="editing" class="tnx_palette" t-att-class="{'tnx_visible':state.palette}">
@@ -68,12 +68,12 @@
                     </div>
                     <input type="search" class="form-control form-control-sm mt-3" placeholder="Find a node" aria-label="Find a node" t-model="state.filter"/>
                     <div t-foreach="visibleSections" t-as="section" t-key="section[0]">
-                        <h3 class="tnx_caption" t-out="section[0]"/>
+                        <h3 class="tnx_caption" t-esc="section[0]"/>
                         <button t-foreach="section[1]" t-as="kind" t-key="kind" t-att-data-add="kind"
                                 class="tnx_add" t-att-disabled="state.pending || state.graph.length >= 80"
                                 t-on-click="() => this.add(kind)">
                             <i t-attf-class="tnx_icon tnx_{{ types[kind][2] }} fa fa-{{ types[kind][1] }}"/>
-                            <span t-out="types[kind][0]"/>
+                            <span t-esc="types[kind][0]"/>
                             <i class="fa fa-plus ms-auto"/>
                         </button>
                     </div>
@@ -87,7 +87,7 @@
                             <button class="btn btn-light" title="Arrange nodes" aria-label="Arrange nodes" t-att-disabled="state.pending" t-on-click="arrange"><i class="fa fa-sitemap"/></button>
                         </t>
                         <button class="btn btn-light ms-auto" aria-label="Zoom out" t-on-click="() => this.zoom(-0.1)"><i class="fa fa-minus"/></button>
-                        <button class="btn btn-light" title="Reset zoom" t-on-click="() => this.state.zoom = 1"><t t-out="Math.round(state.zoom * 100)"/>%</button>
+                        <button class="btn btn-light" title="Reset zoom" t-on-click="() => this.state.zoom = 1"><t t-esc="Math.round(state.zoom * 100)"/>%</button>
                         <button class="btn btn-light" aria-label="Zoom in" t-on-click="() => this.zoom(0.1)"><i class="fa fa-plus"/></button>
                         <button class="btn btn-light" aria-label="Fit to view" title="Fit to view" t-on-click="() => this.fit()"><i class="fa fa-expand"/></button>
                     </div>
@@ -110,22 +110,22 @@
                                     <button class="tnx_card_head" t-on-pointerdown="e => this.begin(e,n)" t-on-click="() => this.select(n.id)">
                                         <i t-attf-class="tnx_icon tnx_{{types[n.type][2]}} fa fa-{{types[n.type][1]}}"/>
                                         <span class="tnx_card_label">
-                                            <strong class="d-block text-truncate" t-out="title(n)"/>
-                                            <small class="text-muted d-block text-truncate" t-att-title="subtitle(n)" t-out="subtitle(n)"/>
+                                            <strong class="d-block text-truncate" t-esc="title(n)"/>
+                                            <small class="text-muted d-block text-truncate" t-att-title="subtitle(n)" t-esc="subtitle(n)"/>
                                         </span>
-                                        <span class="tnx_seq" t-out="n_index+1"/>
+                                        <span class="tnx_seq" t-esc="n_index+1"/>
                                     </button>
                                     <button t-foreach="outputs(n)" t-as="port" t-key="port_index" class="tnx_port" t-att-data-port="port"
                                             t-att-class="{'is_wired':n.exits[port], 'is_linking':state.link?.from === n.id and state.link?.port === port}"
                                             t-on-click="() => this.startLink(n,port)" t-att-disabled="!editing">
-                                        <span class="text-truncate" t-out="portLabel(port)"/><i/>
+                                        <span class="text-truncate" t-esc="portLabel(port)"/><i/>
                                     </button>
                                 </article>
                             </div>
                         </div>
                     </div>
                     <footer class="tnx_footer">
-                        <span><t t-out="state.graph.length"/> nodes · <t t-out="links.length"/> connections</span>
+                        <span><t t-esc="state.graph.length"/> nodes · <t t-esc="links.length"/> connections</span>
                         <button t-if="editing and (state.draft || state.dirty)" class="btn btn-link btn-sm text-danger"
                                 t-on-click="discard" t-att-disabled="state.pending">Discard draft</button>
                     </footer>
@@ -139,12 +139,13 @@
         </main>
     </t>
 
+    <!-- OWL 1 defines its helper for "this" in the handlers only with an object class. -->
     <t t-name="connect_telnyx.FlowAIGather" owl="1">
         <label class="form-label mt-3" for="tnxAiGreeting">Greeting</label>
         <textarea id="tnxAiGreeting" class="form-control" rows="3" maxlength="1000" t-att-value="n.prompt"
                   placeholder="What can we help you with?" t-on-input="e => this.edit('prompt', e.target.value)"/>
         <h3 class="tnx_caption">Required answers</h3>
-        <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2">
+        <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2" t-att-class="{}">
             <div class="d-flex gap-1">
                 <input class="form-control" aria-label="Field name" maxlength="40" placeholder="order_id" t-att-value="a.name"
                        t-on-change="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
@@ -166,7 +167,7 @@
         <select id="tnxAiMatch" class="form-select" t-on-change="e => this.gatherMatch(e.target.value)">
             <option value="" t-att-selected="!n.match">No condition</option>
             <option t-foreach="n.answers.filter(item => item.type === 'string' and item.name)" t-as="field" t-key="field_index"
-                    t-att-value="field.name" t-att-selected="n.match === field.name" t-out="field.name"/>
+                    t-att-value="field.name" t-att-selected="n.match === field.name" t-esc="field.name"/>
         </select>
         <input t-if="n.match" class="form-control mt-1" aria-label="Expected value" maxlength="120" placeholder="Exact text, ignoring case"
                t-att-value="n.equals" t-on-input="e => this.edit('equals', e.target.value)"/>
@@ -186,51 +187,57 @@
         <fieldset t-att-disabled="state.pending" t-on-input="clearTrace" t-on-change="clearTrace">
             <label class="form-label" for="tnxWhen">Time on this device</label>
             <input id="tnxWhen" type="datetime-local" class="form-control" t-model="state.at"/>
+            <!-- OWL 1 keeps the first object in t-model. Clear samples replaces these objects. -->
             <div t-foreach="state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
                 <div t-if="n.type === 'ai_gather'" class="border rounded p-2 text-break">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                        <strong t-out="stepLabel(n)"/>
+                        <strong t-esc="stepLabel(n)"/>
                         <label class="d-flex gap-1 align-items-center small ms-auto">
-                            <input type="checkbox" class="form-check-input m-0" t-model="state.raw[n.id]"/>JSON
+                            <input type="checkbox" class="form-check-input m-0" t-att-checked="state.raw[n.id]"
+                                   t-on-change="ev => state.raw[n.id] = ev.target.checked"/>JSON
                         </label>
                     </div>
-                    <div class="text-muted small" t-out="n.prompt"/>
+                    <div class="text-muted small" t-esc="n.prompt"/>
                     <textarea t-if="state.raw[n.id]" t-att-id="'test_' + n.id" class="form-control mt-2 font-monospace"
-                              aria-label="Sample JSON answers" rows="4" t-model="state.inputs[n.id]"
+                              aria-label="Sample JSON answers" rows="4" t-att-value="state.inputs[n.id] || ''"
+                              t-on-input="ev => state.inputs[n.id] = ev.target.value"
                               placeholder="Sample JSON answers, blank for incomplete"/>
                     <t t-else="">
                         <div class="mt-2" t-foreach="n.answers || []" t-as="a" t-key="a_index">
                             <t t-set="key" t-value="sampleKey(n, a)"/>
                             <t t-set="fieldId" t-value="'test_' + n.id + '_' + a_index"/>
-                            <label class="form-label mb-1" t-att-for="fieldId" t-out="a.name || '…'"/>
+                            <label class="form-label mb-1" t-att-for="fieldId" t-esc="a.name || '…'"/>
                             <select t-if="a.type === 'boolean'" t-att-id="fieldId" class="form-select"
-                                    t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'">
-                                <option value="">No answer</option>
-                                <option value="true">Yes</option>
-                                <option value="false">No</option>
+                                    t-on-change="ev => state.samples[key] = ev.target.value" t-att-aria-describedby="fieldId + '_help'">
+                                <option value="" t-att-selected="!state.samples[key]">No answer</option>
+                                <option value="true" t-att-selected="state.samples[key] === 'true'">Yes</option>
+                                <option value="false" t-att-selected="state.samples[key] === 'false'">No</option>
                             </select>
                             <input t-else="" type="text" class="form-control" t-att-id="fieldId" maxlength="1000"
                                    autocomplete="off" t-att-inputmode="a.type === 'integer' ? 'numeric' : 'text'"
-                                   t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'"/>
-                            <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-out="a.description"/>
+                                   t-att-value="state.samples[key] || ''" t-on-input="ev => state.samples[key] = ev.target.value"
+                                   t-att-aria-describedby="fieldId + '_help'"/>
+                            <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-esc="a.description"/>
                         </div>
                         <div class="text-muted small mt-2">Leave a field empty to test Incomplete.</div>
                     </t>
                 </div>
                 <t t-else="">
-                    <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="display(n)"/>
-                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase. Use speech:2 to say 2. Blank for silence."/>
-                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
-                        <option value="timeout">Timeout</option>
-                        <option value="overflow">Overflow</option>
+                    <label class="form-label text-break" t-att-for="'test_' + n.id" t-esc="display(n)"/>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-att-value="state.inputs[n.id] || ''"
+                           t-on-input="ev => state.inputs[n.id] = ev.target.value" placeholder="Key or phrase. Use speech:2 to say 2. Blank for silence."/>
+                    <select t-else="" t-att-id="'test_' + n.id" class="form-select"
+                            t-on-change="ev => state.inputs[n.id] = ev.target.value">
+                        <option value="timeout" t-att-selected="state.inputs[n.id] !== 'overflow'">Timeout</option>
+                        <option value="overflow" t-att-selected="state.inputs[n.id] === 'overflow'">Overflow</option>
                     </select>
                 </t>
             </div>
         </fieldset>
         <ol class="tnx_path list-unstyled text-break" aria-live="polite" t-ref="trace">
             <li t-foreach="state.path" t-as="step" t-key="step_index">
-                <strong t-out="display(node(step.node))"/>
-                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="portLabel(step.port)"/></div>
+                <strong t-esc="display(node(step.node))"/>
+                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-esc="portLabel(step.port)"/></div>
             </li>
         </ol>
         <div class="tnx_trace d-flex align-items-center gap-2">
@@ -247,7 +254,7 @@
         <t t-set="n" t-value="current"/>
         <div class="d-flex align-items-center gap-2">
             <i t-attf-class="tnx_icon tnx_{{types[n.type][2]}} fa fa-{{types[n.type][1]}}"/>
-            <h2 class="h4 mb-0" t-out="title(n)"/>
+            <h2 class="h4 mb-0" t-esc="title(n)"/>
             <button t-if="editing and n.type !== 'start'" class="btn btn-link text-danger ms-auto"
                     title="Remove node" aria-label="Remove node" t-att-disabled="state.pending" t-on-click="remove"><i class="fa fa-trash-o"/></button>
         </div>
@@ -261,7 +268,7 @@
                     <t t-if="n.type === 'menu'">Prompt sound</t><t t-else="">Resource</t>
                 </label>
                 <div class="tnx_resource" t-if="n.ref">
-                    <span t-out="state.labels[n.id] || 'Unavailable'"/>
+                    <span t-esc="state.labels[n.id] || 'Unavailable'"/>
                     <button class="btn btn-link text-muted p-1" aria-label="Clear resource" t-on-click="clearResource"><i class="fa fa-times"/></button>
                 </div>
                 <div class="d-flex gap-2 mt-1">
@@ -299,12 +306,12 @@
             <t t-if="outputs(n).length">
                 <h3 class="tnx_caption">Connections</h3>
                 <div t-foreach="outputs(n)" t-as="port" t-key="port_index" class="mb-2">
-                    <label class="form-label mb-1" t-att-for="'tnxPort'+port_index" t-out="portLabel(port)"/>
+                    <label class="form-label mb-1" t-att-for="'tnxPort'+port_index" t-esc="portLabel(port)"/>
                     <select class="form-select" t-att-id="'tnxPort'+port_index" t-att-data-output="port"
                             t-on-change="e => this.link(n, port, e.target.value)">
                         <option value="" t-att-selected="!n.exits[port]">Choose a node</option>
                         <option t-foreach="state.graph.filter(dest => dest.id !== n.id and dest.id !== 'start')" t-as="dest" t-key="dest.id"
-                                t-att-value="dest.id" t-att-selected="n.exits[port] === dest.id" t-out="display(dest)"/>
+                                t-att-value="dest.id" t-att-selected="n.exits[port] === dest.id" t-esc="display(dest)"/>
                     </select>
                 </div>
             </t>

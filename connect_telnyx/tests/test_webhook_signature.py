@@ -104,6 +104,20 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
         self.assertFalse(order.next_check)
         self.assertEqual(order.state, 'succeeded')
 
+    def test_every_webhook_accepts_plain_json(self):
+        # Odoo 15 hands application/json to its JSON-RPC layer unless the
+        # request factory of this module takes the request first.
+        rules = [rule for rule in self.env['ir.http'].routing_map().iter_rules()
+                 if rule.rule.startswith('/telnyx/webhook/')]
+        self.assertGreater(len(rules), 20)
+        body = json.dumps({'data': {'event_type': 'test.unknown', 'payload': {}}})
+        for rule in rules:
+            path = re.sub(r'<int:[^>]+>', '1', re.sub(r'<string:[^>]+>', 'unknown', rule.rule))
+            with self.subTest(path=path), mute_logger('odoo.http', 'odoo.addons.connect_telnyx'):
+                response = self._post_body(path, body, content_type='application/json')
+                self.assertNotIn('jsonrpc', response.text)
+                self.assertNotIn('<', path)
+
     def test_signed_form_webhook_is_accepted(self):
         response = self._post([
             ('To', '+15550001111'), ('From', '+15550002222'),

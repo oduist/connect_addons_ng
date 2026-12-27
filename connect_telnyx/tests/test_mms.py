@@ -79,12 +79,13 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                # Odoo has two native editors before 18.
-                self.assertEqual([body.get('widget') for body in bodies], ['sms_widget', 'sms_widget', 'text'])
+                # Odoo has two native editors before 18. Twilio adds its own RCS and MMS editors.
+                self.assertEqual([body.get('widget') for body in bodies[:2]], ['sms_widget'] * 2)
                 for body in bodies[:2]:
                     self.assertIn("('telnyx_uploads', '!=', [])", body.get('attrs', ''))
                     self.assertIn('comment_single_recipient', body.get('attrs', ''))
-                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', [])]}")
+                self.assertEqual(sum(
+                    body.get('attrs') == "{'invisible': [('telnyx_uploads', '=', [])]}" for body in bodies), 1)
 
     def test_list_conditions_compare_with_an_empty_list(self):
         # The web client reads an empty x2many as [], which never equals False in attrs.

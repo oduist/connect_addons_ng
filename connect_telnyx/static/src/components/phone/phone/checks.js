@@ -1,25 +1,29 @@
 /** @odoo-module **/
 
-const { Component } = owl;
 const { onWillUnmount } = owl.hooks;
+const { useExternalListener } = owl.hooks;
 const { useState } = owl.hooks;
 import { Dialog } from "@web/core/dialog/dialog"
 import { _t } from "@web/core/l10n/translation"
 import { microphoneConstraints } from "./lines"
 
-export class PhoneChecks extends Component {
-    static template = "connect_telnyx.PhoneChecks"
-    static components = { Dialog }
+export class PhoneChecks extends Dialog {
+    static bodyTemplate = "connect_telnyx.PhoneChecks"
+    static renderFooter = false
+    static size = "modal-md"
     static props = {
-        close: Function, health: Object, retry: Function,
+        close: Function, health: Object, bus: Object, retry: Function,
         network: Function, saveQuality: Boolean,
         micFilter: {type: String, optional: true},
         incoming: Function, desktop: Function, practice: Boolean, separate: Function,
     }
 
     setup() {
+        super.setup()
         this.title = _t("Phone checks")
-        this.health = useState(this.props.health)
+        // OWL 1 observes a state for its own component only. The phone reports each change.
+        this.health = this.props.health
+        useExternalListener(this.props.bus, "busPhonePatched", () => this.render())
         this.state = useState({checking: false, level: 0, message: "", outputError: false,
             testing: false, speed: null, testFailed: false, noise: null})
         this.secure = window.isSecureContext

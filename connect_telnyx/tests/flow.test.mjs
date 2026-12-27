@@ -117,7 +117,7 @@ function designer(globals = {}) {
     const source = readFileSync(new URL("../static/src/components/flow/designer.js", import.meta.url), "utf8")
     const Designer = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
         "\nFlowDesigner", {owl: {Component: class {}, hooks: globals, tags: {xml: () => ""}}, _t: text => text, sprintf, registry: {category: () => ({add() {}})}, removeNode,
-            SelectCreateDialog: {}, FormViewDialog: {}, ...globals})
+            ...globals})
     return Object.assign(Object.create(Designer.prototype), {
         state: {editable: true, selectedId: "menu", graph: graph(), labels: {}, layout: {}, serial: 0},
         undoStack: [], notify: {add() {}},
@@ -136,13 +136,12 @@ test("removing a node is blocked until the pending save finishes", () => {
 })
 
 test("a resource chosen during undo is saved on the current node", async () => {
-    const editor = designer()
     let finish, dialog
+    const editor = designer({openSelectDialog: props => {dialog = props}})
     editor.state.models = {menu: "sound"}
     editor.title = () => "Menu"
     editor.snapshot = () => ({})
     editor.orm = {read: () => new Promise(resolve => {finish = resolve})}
-    editor.dialog = {add: (component, props) => {dialog = props}}
     editor.resource()
     const saving = dialog.onSelected([7])
     editor.state.graph = JSON.parse(JSON.stringify(editor.state.graph))

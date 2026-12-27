@@ -10,8 +10,7 @@ const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
-import { Layout } from "@web/views/layout"
-import { SelectCreateDialog } from "@connect/utils/dialogs"
+import { openSelectDialog } from "@connect/utils/dialogs"
 import { chatRequest, forgetConversation, mayReply, sameRoute, selectConversation } from "./session"
 
 const CHANGED = "connect_telnyx.chat_assignment"
@@ -20,13 +19,10 @@ class AssignmentChanged extends Error {}
 
 export class AssistantChats extends Component {
     static template = "connect_telnyx.AssistantChats"
-    static components = { Layout }
-    static props = {"*": true}
 
     setup() {
         this.orm = useService("orm")
         this.router = useService("router")
-        this.dialog = useService("dialog")
         const params = this.props.action.params || {}
         this.profile = params.profile
         this.operatorDomain = params.operatorDomain
@@ -69,6 +65,10 @@ export class AssistantChats extends Component {
         })
     }
 
+    clock(value) {
+        return this.time.format(new Date(value))
+    }
+
     get ready() {
         return mayReply(this.state)
     }
@@ -100,7 +100,7 @@ export class AssistantChats extends Component {
     chooseOperator() {
         const chat = this.state.chat
         if (!this.profile || !chat || this.state.pending || this.state.stale) return
-        this.dialog.add(SelectCreateDialog, {
+        openSelectDialog({
             title: _t("Assign chat to a Connect user"), resModel: "res.users",
             domain: this.operatorDomain, noCreate: true, multiSelect: false,
             onSelected: ([id]) => this.assign(chat, id),

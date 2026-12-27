@@ -6,7 +6,6 @@ const { Component } = owl;
 const { useState } = owl.hooks;
 const { onMounted } = owl.hooks;
 const { onWillStart } = owl.hooks;
-const { markup } = owl;
 const { useExternalListener } = owl.hooks;
 
 export class PhoneSysTray extends Component {
@@ -15,8 +14,9 @@ export class PhoneSysTray extends Component {
         bus: Object
     }
 
-    constructor() {
-        super(...arguments)
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         this.bus = this.props.bus
         this.state = useState({
             isDisplay: false,
@@ -27,10 +27,6 @@ export class PhoneSysTray extends Component {
         this.microphone = false
         this.message = 'For better user experience grant permission for: '
         this.browser = navigator.userAgent.includes("Firefox") ? browser.firefox : browser.chrome
-    }
-
-    setup() {
-        super.setup()
         this.notification = useService("notification")
         // Disable Permission Check
         // this.permissionsChecked = localStorage.getItem('connect_permissions_checked')
@@ -94,14 +90,14 @@ export class PhoneSysTray extends Component {
         this.message += this.sound ? '' : '<br/>&emsp; - Sound'
         this.message += this.microphone ? '' : '<br/>&emsp; - Microphone'
         this.message += 'Sound devices permissions error!</a>'
-        this.notification.add(markup(this.message), {title: 'Connect', sticky: true, type: 'warning'})
+        this.notification.add(this.message, {title: 'Connect', sticky: true, type: 'warning', messageIsHtml: true})
     }
 
     _onClick() {
         if (this.state.exception === 'AccessTokenInvalid') {
             this.notification.add('Please reload the page to refresh the Phone!', {title: 'Connect', type: 'warning'})
         } else if (this.state.exception) {
-            this.notification.add(markup(this.state.exception), {title: 'Connect', type: 'warning'})
+            this.notification.add(this.state.exception, {title: 'Connect', type: 'warning'})
         } else {
             this.bus.trigger('busPhoneToggleDisplay')
         }

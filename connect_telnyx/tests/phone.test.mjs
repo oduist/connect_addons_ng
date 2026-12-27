@@ -779,7 +779,7 @@ test('Forward Enter never substitutes a partial directory match for an extension
 test('mobile device picker keeps exact and pattern extensions off the cellular network', async () => {
     const script = readFileSync(new URL('../static/src/widgets/device/call_method.js', import.meta.url), 'utf8')
     const choose = runInNewContext(script.replace(/^import .*$/gm, '').replaceAll('export ', '') + '\nchooseCallingDevice', {
-        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
+        owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, Dialog: class {}, xml: () => '', window: {matchMedia: () => ({matches: true})},
     })
     const seen = []
     const dialog = {add(_, props, {onClose}) { seen.push(props.native); onClose() }}
@@ -958,7 +958,7 @@ test('a delayed first contact cannot open over the last selected number card', a
 })
 
 test('SMS from a number card retains the displayed number after editing the contact', () => {
-    const Card = component('phone/contacts/number_card', 'NumberCard', {Dialog: {}})
+    const Card = component('phone/contacts/number_card', 'NumberCard', {Dialog: class {}})
     const card = Object.assign(Object.create(Card.prototype), {
         state: {card: {partner: {id: 42}, number: '+12025550144'}},
         open: (model, id, context) => context,
@@ -1530,7 +1530,7 @@ test('a call during the microphone prompt replaces the instruction to speak', as
     const tracks = [{stop() { this.stopped = true }}]
     const window = {AudioContext: true}
     const Checks = component('phone/phone/checks', 'PhoneChecks', {
-        window, Dialog: {}, microphoneConstraints, clearInterval,
+        window, Dialog: class {}, microphoneConstraints, clearInterval,
         AudioContext: class { async resume() {} async close() {} },
         navigator: {mediaDevices: {async getUserMedia() {
             checks.health.busy = true

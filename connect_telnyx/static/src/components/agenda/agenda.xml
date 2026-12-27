@@ -1,40 +1,38 @@
 <templates xml:space="preserve">
     <t t-name="connect_telnyx.ManualCall" owl="1">
-        <Dialog title="title" size="'md'" footer="false">
-            <form t-on-submit.prevent="submit" class="o_tnx_manual">
-                <p class="text-muted">Record a conversation that took place outside Connect. This does not dial the number.</p>
-                <label class="form-label" for="tnx_manual_number">Phone number</label>
-                <input type="tel" id="tnx_manual_number" class="form-control mb-3" required="required"
-                       t-model="state.number" t-att-readonly="props.activity || props.partnerId"/>
-                <div class="row g-2">
-                    <div class="col-sm-4">
-                        <label class="form-label" for="tnx_manual_direction">Direction</label>
-                        <select id="tnx_manual_direction" class="form-select" t-model="state.direction">
-                            <option value="outgoing">Outgoing</option>
-                            <option value="incoming">Incoming</option>
-                        </select>
-                    </div>
-                    <div class="col-sm-4">
-                        <label class="form-label" for="tnx_manual_result">Result</label>
-                        <select id="tnx_manual_result" class="form-select" t-model="state.result">
-                            <option value="completed">Completed</option>
-                            <option value="busy">Busy</option>
-                            <option value="no-answer">No answer</option>
-                        </select>
-                    </div>
-                    <div t-if="state.result === 'completed'" class="col-sm-4">
-                        <label class="form-label" for="tnx_manual_duration">Duration in seconds</label>
-                        <input type="number" id="tnx_manual_duration" min="0" max="86400" class="form-control"
-                               t-model="state.seconds" required="required"/>
-                    </div>
+        <form t-on-submit.prevent="submit" class="o_tnx_manual">
+            <p class="text-muted">Record a conversation that took place outside Connect. This does not dial the number.</p>
+            <label class="form-label" for="tnx_manual_number">Phone number</label>
+            <input type="tel" id="tnx_manual_number" class="form-control mb-3" required="required"
+                   t-model="state.number" t-att-readonly="props.activity || props.partnerId"/>
+            <div class="row g-2">
+                <div class="col-sm-4">
+                    <label class="form-label" for="tnx_manual_direction">Direction</label>
+                    <select id="tnx_manual_direction" class="form-select" t-model="state.direction">
+                        <option value="outgoing">Outgoing</option>
+                        <option value="incoming">Incoming</option>
+                    </select>
                 </div>
-                <label class="form-label mt-3" for="tnx_manual_summary">Summary</label>
-                <textarea id="tnx_manual_summary" rows="4" class="form-control mb-3" required="required"
-                          t-model="state.summary" maxlength="5000"/>
-                <button class="btn btn-primary" type="submit" t-att-disabled="state.pending">Save call</button>
-                <button class="btn btn-link" type="button" t-on-click="props.close">Cancel</button>
-            </form>
-        </Dialog>
+                <div class="col-sm-4">
+                    <label class="form-label" for="tnx_manual_result">Result</label>
+                    <select id="tnx_manual_result" class="form-select" t-model="state.result">
+                        <option value="completed">Completed</option>
+                        <option value="busy">Busy</option>
+                        <option value="no-answer">No answer</option>
+                    </select>
+                </div>
+                <div t-if="state.result === 'completed'" class="col-sm-4">
+                    <label class="form-label" for="tnx_manual_duration">Duration in seconds</label>
+                    <input type="number" id="tnx_manual_duration" min="0" max="86400" class="form-control"
+                           t-model="state.seconds" required="required"/>
+                </div>
+            </div>
+            <label class="form-label mt-3" for="tnx_manual_summary">Summary</label>
+            <textarea id="tnx_manual_summary" rows="4" class="form-control mb-3" required="required"
+                      t-model="state.summary" maxlength="5000"/>
+            <button class="btn btn-primary" type="submit" t-att-disabled="state.pending">Save call</button>
+            <button class="btn btn-link" type="button" t-on-click="props.close">Cancel</button>
+        </form>
     </t>
     <t t-name="connect_telnyx.CallAgenda" owl="1">
         <main class="o_action o_tnx_agenda overflow-auto">
@@ -135,8 +133,10 @@
                             </t>
                         </div>
                         <div class="d-flex gap-2 align-items-center flex-wrap my-3">
+                            <!-- OWL 1 keeps the first draft in t-model. The draft is replaced when the activity changes. -->
                             <label for="tnx_due_date" class="me-1">Due date</label>
-                            <input type="date" id="tnx_due_date" class="form-control w-auto" t-model="edit.date"/>
+                            <input type="date" id="tnx_due_date" class="form-control w-auto"
+                                   t-att-value="edit.date" t-on-input="ev => edit.date = ev.target.value"/>
                             <button class="btn btn-secondary" t-att-disabled="state.pending or state.loading or !edit.date or row.date === edit.date"
                                     t-on-click="() => this.change('reschedule', row)">Reschedule</button>
                         </div>
@@ -146,16 +146,19 @@
                                 <button t-if="row.call and row.call.summary" type="button" class="btn btn-link btn-sm"
                                         t-on-click="useSummary">Use call summary</button>
                             </div>
-                            <textarea id="tnx_activity_result" rows="4" class="form-control" t-model="edit.result" maxlength="5000"
+                            <textarea id="tnx_activity_result" rows="4" class="form-control" maxlength="5000"
+                                      t-att-value="edit.result" t-on-input="ev => edit.result = ev.target.value"
                                       required="required" placeholder="What did you agree on?"/>
                             <div t-if="row.can_follow" class="form-check my-3">
-                                <input type="checkbox" class="form-check-input" id="tnx_followup" t-model="edit.follow"/>
+                                <input type="checkbox" class="form-check-input" id="tnx_followup"
+                                       t-att-checked="edit.follow" t-on-change="ev => edit.follow = ev.target.checked"/>
                                 <label for="tnx_followup" class="form-check-label">Add a follow-up To Do for me</label>
                             </div>
                             <div class="d-flex flex-wrap gap-2 mb-3" t-if="edit.follow and row.can_follow">
                                 <input type="text" class="form-control flex-grow-1" aria-label="Follow-up title" required="required"
-                                       maxlength="200" t-model="edit.task" placeholder="Next step"/>
-                                <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required" t-model="edit.deadline"/>
+                                       maxlength="200" t-att-value="edit.task" t-on-input="ev => edit.task = ev.target.value" placeholder="Next step"/>
+                                <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required"
+                                       t-att-value="edit.deadline" t-on-input="ev => edit.deadline = ev.target.value"/>
                             </div>
                             <button type="submit" class="btn btn-primary mt-2"
                                     t-att-disabled="state.pending or state.loading or !edit.result.trim()">Complete activity</button>

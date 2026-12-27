@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.ConfirmationBody" owl="1">
+        <p class="mb-0" style="white-space: pre-wrap" t-esc="props.body"/>
+    </t>
+    <t t-name="connect_telnyx.ConfirmationFooter" owl="1">
+        <button type="button" class="btn btn-primary" t-on-click="confirm" t-esc="confirmLabel"/>
+        <button type="button" class="btn btn-secondary" t-on-click="cancel">Cancel</button>
+    </t>
+</templates>

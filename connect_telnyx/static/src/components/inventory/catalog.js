@@ -9,7 +9,6 @@ import { _t } from "@web/core/l10n/translation"
 
 export class NumberCatalog extends Component {
     static template = "connect_telnyx.NumberCatalog"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

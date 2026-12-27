@@ -15,7 +15,6 @@ const MODEL = "connect.telnyx.queue"
 
 export class DispatchBoard extends Component {
     static template = "connect_telnyx.DispatchBoard"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

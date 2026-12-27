@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import {webClient} from "@connect/utils/client"
 import {ConnectPhone} from "@connect/utils/phone"
 import fieldRegistry from "web.field_registry"
 
@@ -17,7 +18,8 @@ fieldRegistry.add("phone", ConnectPhone.extend({
     }),
     _renderReadonly() {
         this._super(...arguments)
-        const services = owl.Component.env.services
+        // owl.Component.env belongs to the legacy client and has none of these services.
+        const {services} = webClient
         const record = {
             resModel: this.model, resId: this.res_id, data: this.recordData,
             model: {mutex: {getUnlockedDef: () => Promise.resolve()}},

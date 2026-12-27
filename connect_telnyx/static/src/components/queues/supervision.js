@@ -14,7 +14,6 @@ const SIGNAL = "connect_telnyx.supervision"
 
 export class Supervision extends Component {
     static template = "connect_telnyx.Supervision"
-    static props = {"*": true}
 
     setup() {
         this.orm = useService("orm")
