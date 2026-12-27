@@ -12,7 +12,8 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -106,17 +107,20 @@ class CallFlow(models.Model):
         self.ensure_one()
         number = exten._dialed_number(params) if exten else self._dialplan_target()
 
+        Exten = self.env['connect.freeswitch.exten']
+        already_recording = Exten._already_recording(params)
+
         if self.gather_input and self.prompt_message and self.choices:
-            return self._generate_ivr_dialplan(
-                number, already_recording=params.get('variable_odoo_recording_state') == 'on')
+            return self._generate_ivr_dialplan(number, already_recording=already_recording)
         elif self.ring_users:
             return self._generate_ring_group_dialplan(
-                number, exten, record_now=self.env[
-                    'connect.freeswitch.exten']._record_now(params))
+                number, exten, record_now=Exten._record_now(params),
+                already_recording=already_recording)
         elif self.fs_fifo_id:
             return self._generate_fifo_fallback_dialplan(number)
         elif self._get_voicemail_context()['voicemail_enabled']:
-            return self._generate_voicemail_dialplan(number, exten)
+            return self._generate_voicemail_dialplan(
+                number, exten, already_recording=already_recording)
         else:
             return ('<extension name="callflow_{id}">'
                     '<condition field="destination_number" expression="^{number}$">'
@@ -203,6 +207,7 @@ class CallFlow(models.Model):
             'prompt': prompt,
             'recording_url': self.env['connect.settings'].get_recording_webhook_url()
                 if self.record_calls and not already_recording else '',
+            'already_recording': already_recording,
             'timeout': timeout,
             'choices': choices,
             'fs_domain': fs_domain,
@@ -232,15 +237,27 @@ class CallFlow(models.Model):
             })
 
     def _generate_ivr_choice_dialplan(self, digits):
-        """Generate dialplan for an IVR user-choice landing extension.
+        """Generate dialplan for an IVR choice landing extension.
 
         Called by the controller when FreeSWITCH routes destination=cf_call_<id>_<digits>
         after a bind_digit_action fired. Returns an extension that sets the per-call
-        variables (so the Odoo event handler knows which user was rung) and bridges.
+        variables (so the Odoo event handler knows which user was rung) and bridges,
+        or transfers to another destination. Both drop the menu bindings first: they
+        survive a transfer and would keep acting on keys pressed in conversation.
         """
         self.ensure_one()
         for choice in self._ivr_choice_data():
-            if choice['digits'] == digits and choice['dst_type'] == 'user':
+            if choice['digits'] == digits and choice['dst_type'] == 'other':
+                return (
+                    '<extension name="cf_call_{id}_{digits}">'
+                    '<condition field="destination_number" expression="^cf_call_{id}_{regex}$">'
+                    '<action application="clear_digit_action" data="cf_{id}"/>'
+                    '<action application="transfer" data="{target} XML default"/>'
+                    '</condition></extension>'
+                ).format(
+                    id=self.id, digits=escape(digits), regex=escape(re.escape(digits)),
+                    target=escape(choice['transfer_target']))
+            if choice['digits'] == digits:
                 fs_domain = self.env['connect.settings'].sudo().get_param(
                     'freeswitch_domain') or '${domain}'
                 return self.env['connect.freeswitch.template'].render(
@@ -254,7 +271,8 @@ class CallFlow(models.Model):
                     })
         return ''
 
-    def _generate_ring_group_dialplan(self, number, exten=None, record_now=False):
+    def _generate_ring_group_dialplan(self, number, exten=None, record_now=False,
+                                      already_recording=False):
         """Generate ring group dialplan bridging to multiple users."""
         recording_url = ''
         if self.record_calls:
@@ -283,6 +301,7 @@ class CallFlow(models.Model):
             'record_calls': self.record_calls,
             'recording_url': recording_url,
             'record_now': record_now,
+            'already_recording': already_recording,
             'bridge_string': ','.join(bridge_parts),
             'fifo_number': fifo_number,
             'voicemail_enabled': voicemail_context['voicemail_enabled'],
@@ -303,13 +322,14 @@ class CallFlow(models.Model):
             'lang': self._get_piper_language(),
         }
 
-    def _generate_voicemail_dialplan(self, number, exten=None):
+    def _generate_voicemail_dialplan(self, number, exten=None, already_recording=False):
         voicemail_context = self._get_voicemail_context()
         return self.env['connect.freeswitch.template'].render(
             'dialplan_callflow_voicemail', {
                 'callflow_id': self.id,
                 'number': re.escape(number),
                 'exten_id': exten.id if exten else None,
+                'already_recording': already_recording,
                 'voicemail_prompt': voicemail_context['voicemail_prompt'],
                 'voicemail_url': voicemail_context['voicemail_url'],
                 'lang': voicemail_context['lang'],

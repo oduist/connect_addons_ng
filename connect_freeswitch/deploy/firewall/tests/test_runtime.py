@@ -9,7 +9,7 @@ import pytest
 
 from connect_firewall_service import ipset_manager, iptables_manager
 from connect_firewall_service.config import ServiceSettings, apply_cache_to_settings, load_runtime_cache
-from connect_firewall_service.constants import IPSET_BANNED, IPTABLES_CHAIN
+from connect_firewall_service.constants import IPSET_BANNED, IPSET_EXPIRE_LONG, IPTABLES_CHAIN
 from connect_firewall_service.esl import ESLClient
 from connect_firewall_service.esl_handler import ESLHandler
 from connect_firewall_service.event_bus import ATTEMPT_WINDOW_SEC, TOP_IP_WINDOW_SEC, EventBus
@@ -90,6 +90,89 @@ def test_previous_ports_are_removed_without_touching_other_rules():
     assert run.call_args_list == [call(["ip6tables", "-S", "INPUT"], check=True), remove, remove]
 
 
+def test_whitelisted_ip_is_not_banned(settings):
+    settings.firewall_enabled = True
+    odoo, events = Mock(), EventBus()
+    with patch.object(ipset_manager, "is_member",
+                      side_effect=lambda name, ip: name == "connect_fw_whitelist"), \
+            patch.object(ipset_manager, "add_entry") as add:
+        ESLHandler(odoo, events, settings).handle(
+            {"Event-Subclass": "sofia::register_failure", "network-ip": "192.0.2.6"})
+    add.assert_not_called()
+    odoo.enqueue_event.assert_not_called()
+    assert not events.recent()
+
+
+def test_refused_ban_is_reported_as_an_error(settings):
+    settings.firewall_enabled = True
+    odoo, events = Mock(), EventBus()
+    with patch.object(ipset_manager, "_run", return_value=Mock(returncode=1, stderr="full")) as run:
+        ESLHandler(odoo, events, settings).handle(
+            {"Event-Subclass": "sofia::register_failure", "network-ip": "192.0.2.6"})
+    assert odoo.enqueue_event.call_args.args[0]["event_type"] == "service_error"
+    assert not events.recent()
+    assert not any(c.args[0][1] == "del" for c in run.call_args_list)
+
+
+@pytest.mark.parametrize("reply", [None, {"error": "x"}])
+def test_malformed_list_does_not_wipe_the_live_set(settings, reply):
+    settings.firewall_enabled = True
+    odoo = Mock()
+    odoo.get = AsyncMock(return_value=reply)
+    with patch.object(ipset_manager, "replace_contents") as replace:
+        with pytest.raises(ValueError):
+            asyncio.run(Reconciler(settings, odoo)._sync_once("whitelist"))
+    replace.assert_not_called()
+
+
+def test_failed_sync_is_retried_in_full_by_a_narrow_trigger(settings):
+    sync = Reconciler(settings, Mock())
+    scopes = []
+
+    async def sync_once(scope):
+        scopes.append(scope)
+        if len(scopes) == 1:
+            raise RuntimeError("Odoo is down")
+
+    async def scenario():
+        task = asyncio.create_task(sync.run())
+        for expected in (1, 2, 3):
+            sync.trigger("whitelist")
+            while len(scopes) < expected:
+                await asyncio.sleep(0)
+        task.cancel()
+
+    with patch.object(sync, "_sync_once", side_effect=sync_once), \
+            patch("connect_firewall_service.reconciler.DEBOUNCE_SECONDS", 0):
+        asyncio.run(asyncio.wait_for(scenario(), 5))
+    assert scopes == ["all", "all", "whitelist"]
+
+
+@pytest.mark.parametrize("action", [
+    lambda: iptables_manager.apply_baseline("5060", "5060"), iptables_manager.teardown])
+def test_unusable_ipv4_is_reported_after_ipv6_is_handled(action):
+    with patch.object(iptables_manager, "_family_available",
+                      side_effect=lambda binary: binary == "ip6tables"), \
+            patch.object(iptables_manager, "_run",
+                         return_value=Mock(returncode=0, stdout="")) as run:
+        with pytest.raises(RuntimeError, match="iptables is unusable"):
+            action()
+    assert run.called
+    assert all(c.args[0][0] == "ip6tables" for c in run.call_args_list)
+
+
+def test_failed_command_reports_the_reason():
+    with patch.object(iptables_manager.subprocess, "run",
+                      return_value=Mock(returncode=4, stderr="lock held")):
+        with pytest.raises(RuntimeError, match="lock held"):
+            iptables_manager._run(["iptables", "-S", "INPUT"], check=True)
+
+
+def test_empty_token_is_refused():
+    with pytest.raises(ValueError):
+        ServiceSettings(odoo_url="https://odoo.invalid", agent_token="")
+
+
 def test_esl_reads_live_timeouts_and_master_switch(settings):
     odoo, events = Mock(), EventBus()
     handler = ESLHandler(odoo, events, settings)
@@ -144,7 +227,10 @@ def test_unban_only_reports_confirmed_removals(settings, removed):
     with patch.object(ipset_manager, "_run", return_value=Mock(
             returncode=0 if removed else 1, stderr="absent")) as run:
         response = asyncio.run(request())
-    run.assert_called_once_with(["ipset", "del", IPSET_BANNED, "192.0.2.1"])
+    commands = [call(["ipset", "del", IPSET_BANNED, "192.0.2.1"])]
+    if removed:
+        commands.append(call(["ipset", "del", "-exist", IPSET_EXPIRE_LONG, "192.0.2.1"]))
+    assert run.call_args_list == commands
     assert response.json() == {"removed": removed}
     assert odoo.enqueue_event.call_count == int(removed)
     assert len(events.recent()) == int(removed)
@@ -310,3 +396,40 @@ def test_escaped_nul_in_user_agent_is_removed():
         return await client._read_message()
 
     assert asyncio.run(read())["user-agent"] == "scanner"
+
+
+def test_unanswered_challenges_do_not_extend_the_pass(settings):
+    settings.firewall_enabled = True
+    handler = ESLHandler(Mock(), EventBus(), settings)
+    members = set()
+    with patch.object(ipset_manager, "is_member",
+                      side_effect=lambda name, ip: (name, ip) in members), \
+            patch.object(ipset_manager, "add_entry",
+                         side_effect=lambda name, ip, **kw: members.add((name, ip))) as add:
+        for _attempt in range(3):
+            handler.handle({"Event-Subclass": "sofia::pre_register", "network-ip": "192.0.2.6"})
+    names = [c.args[0] for c in add.call_args_list]
+    assert names.count("connect_fw_expire_short") == 1
+    assert names.count("connect_fw_expire_long") == 3
+
+
+def test_refused_list_entry_fails_the_sync_after_applying_the_rest(settings):
+    settings.firewall_enabled = True
+    odoo = Mock()
+    odoo.get = AsyncMock(return_value=[
+        {"name": "a", "ip_or_cidr": "192.0.2.1"},
+        {"name": "b", "ip_or_cidr": "192.0.2.2"},
+        {"name": "c", "ip_or_cidr": "2001:db8::1"},
+    ])
+
+    def run(args):
+        refused = args[1] == "add" and args[3:5] == ["connect_fw_whitelist", "192.0.2.1"]
+        return Mock(returncode=int(refused), stdout="", stderr="set is full")
+
+    with patch.object(ipset_manager, "_run", side_effect=run) as calls:
+        with pytest.raises(RuntimeError, match="refused 1 entries: 192.0.2.1"):
+            asyncio.run(Reconciler(settings, odoo)._sync_lists("all"))
+    added = [tuple(c.args[0][3:5]) for c in calls.call_args_list if c.args[0][1] == "add"]
+    assert ("connect_fw_whitelist", "192.0.2.2") in added
+    assert ("connect_fw_whitelist6", "2001:db8::1") in added
+    assert ("connect_fw_blacklist", "192.0.2.1") in added
