@@ -64,7 +64,7 @@
         font-weight: 650;
         background-color: var(--call-accent);
         color: var(--call-ink);
-        .fa { font-size: 21px; }
+        .oi { font-size: 21px; }
         &:hover:enabled { filter: brightness(.91); }
     }
 
@@ -97,7 +97,7 @@
         display: flex;
         align-items: center;
         gap: 14px;
-        > .fa-headphones {
+        > .oi {
             display: grid;
             place-items: center;
             flex: 0 0 40px;
@@ -195,13 +195,13 @@
         font-size: 13px;
         font-weight: 600;
         background: var(--call-soft);
-        .fa { font-size: 21px; }
+        .oi { font-size: 21px; }
         &:hover { filter: brightness(.94); }
         &[aria-pressed="true"] { background: var(--call-text); color: white; }
         &.o_tnx_end {
             background: #bb2535;
             color: #fff;
-            .fa { transform: rotate(135deg); }
+            .oi { transform: rotate(135deg); }
         }
     }
 

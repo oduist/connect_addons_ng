@@ -10,23 +10,23 @@
                     </div>
                     <button class="btn btn-secondary" t-on-click="() => this.refresh(true)"
                             t-att-disabled="this.state.pending or this.state.loading">
-                        <i aria-hidden="true" t-attf-class="fa fa-refresh me-2 {{ this.state.loading ? 'fa-spin' : '' }}"/>Refresh
+                        <i aria-hidden="true" class="oi me-2" data-icon="refresh" t-att-class="{'oi-spin': this.state.loading}"/>Refresh
                     </button>
                 </header>
                 <div t-if="this.state.stale" class="alert alert-warning" role="alert">
                     Connection interrupted. Refresh to see the latest queue status.
                 </div>
                 <div t-elif="!this.state.queues.length" class="card p-5 text-center">
-                    <i class="fa fa-headphones fa-3x mb-3 text-muted"/>
+                    <i class="oi oi-3x mb-3 text-muted" data-icon="headphones"/>
                     <h2 class="h4">No queues assigned</h2>
                     <span>Ask your Connect administrator to assign you to a queue.</span>
                 </div>
                 <t t-if="this.state.queues.length">
                     <section class="o_tnx_presence d-flex flex-wrap align-items-center gap-3 mb-3">
-                        <span class="fw-semibold"><i class="fa fa-headphones me-2"/>Phones</span>
+                        <span class="fw-semibold"><i class="oi me-2" data-icon="headphones"/>Phones</span>
                         <t t-foreach="['client','sip']" t-as="key" t-key="key">
                             <span t-if="this.state.devices[key]" class="d-inline-flex align-items-center gap-2">
-                                <i t-attf-class="fa fa-circle {{this.state.devices[key] === 'online' ? 'text-success' : 'text-muted'}}"/>
+                                <i class="oi oi-filled" data-icon="circle" t-att-class="this.state.devices[key] === 'online' ? 'text-success' : 'text-muted'"/>
                                 <span t-if="key === 'client'">Web</span><span t-else="">SIP</span>
                                 <span class="text-muted" t-out="this.label(this.state.devices[key])"/>
                             </span>
@@ -64,7 +64,7 @@
                                     <button t-if="q.state === 'ready'" class="btn btn-secondary"
                                             t-att-disabled="this.state.pending or this.state.stale"
                                             t-on-click="() => { this.state.edit = q.id; this.state.reason = '' }">
-                                        <i class="fa fa-pause me-2" aria-hidden="true"/>Pause
+                                        <i class="oi me-2" data-icon="pause" aria-hidden="true"/>Pause
                                     </button>
                                     <button t-if="q.state !== 'out'" class="btn btn-outline-secondary"
                                             t-att-disabled="this.state.pending or this.state.stale"

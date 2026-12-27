@@ -5,11 +5,11 @@
         <div>
             <div t-attf-class="{{ this.state.isContactMode ? '' : 'o_hide' }} o_phone_number_content">
                 <input aria-label="Search contacts" class="o_phone_number_input" t-att-placeholder="this.isForward ? 'Employee name or extension' : 'Enter name or number'" t-ref="this.contactInput" t-on-input="this._onSearchContact" t-on-keydown="this._onSearchContact" autocomplete="off"/>
-                <button aria-label="Clear" class="fa fa-times-circle o_phone_number_back" title="Clear" t-on-click="this._onClickClearSearchContact"/>
+                <button aria-label="Clear" class="oi oi-filled o_phone_number_back" data-icon="cancel" title="Clear" t-on-click="this._onClickClearSearchContact"/>
             </div>
             <div class="o_dial_contact_list">
                 <div t-if="this.state.isContactMode and !this.searchQuery" class="o_tnx_empty">
-                    <i class="fa fa-search" aria-hidden="true"/>
+                    <i class="oi" data-icon="search" aria-hidden="true"/>
                     <strong>Search contacts</strong>
                     <span t-if="this.isForward">Enter an employee name or extension.</span>
                     <span t-else="">Enter a name, extension or phone number.</span>
@@ -35,13 +35,13 @@
                                 <div class="d-flex">
                                     <div style="width: 40px; height: 30px;">
                                         <button t-if="this.isTransfer" t-attf-title="Transfer to {{user.exten_number}}" t-on-click="() => this._onClickMakeTransfer(user.exten_number)">
-                                            <i class="fa icon-dialer_sip"/>
+                                            <i class="icon-dialer_sip"/>
                                         </button>
                                         <button t-if="this.isContact" t-attf-title="Call to {{user.exten_number}}" t-on-click="() => this._onClickMakeCall(user.exten_number)">
-                                            <i class="fa icon-dialer_sip"/>
+                                            <i class="icon-dialer_sip"/>
                                         </button>
                                         <button t-if="this.isForward" t-attf-title="Forward to {{user.exten_number}}" t-on-click="() => this._onClickMakeForward(user.exten_number)">
-                                            <i class="fa icon-dialer_sip"/>
+                                            <i class="icon-dialer_sip"/>
                                         </button>
                                     </div>
                                 </div>
@@ -67,13 +67,13 @@
                                     <div style="width: 40px; height: 30px;">
                                         <t t-if="partner.phone_sanitized">
                                             <button t-if="this.isTransfer" t-attf-title="Transfer to {{partner.phone_sanitized}}" t-on-click="() => this._onClickMakeTransfer(partner.phone_sanitized)">
-                                                <i class="fa icon-phone"/>
+                                                <i class="icon-phone"/>
                                             </button>
                                             <button t-if="this.isContact" t-attf-title="Call to {{partner.phone_sanitized}}" t-on-click="() => this._onClickMakeCall(partner.phone_sanitized)">
-                                                <i class="fa icon-phone"/>
+                                                <i class="icon-phone"/>
                                             </button>
                                             <button t-if="this.isForward" t-attf-title="Forward to {{partner.phone_sanitized}}" t-on-click="() => this._onClickMakeForward(partner.phone_sanitized)">
-                                                <i class="fa icon-phone"/>
+                                                <i class="icon-phone"/>
                                             </button>
                                         </t>
                                     </div>

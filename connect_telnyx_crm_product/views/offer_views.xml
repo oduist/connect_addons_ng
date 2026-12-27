@@ -7,7 +7,7 @@
             <xpath expr="//sheet/notebook" position="inside">
                 <page name="telnyx_offers" string="Product offers" groups="connect.group_user,connect.group_admin">
                     <button name="action_telnyx_offer" type="object" string="Share products by RCS"
-                            class="btn-primary mb-2" icon="fa-paper-plane-o"/>
+                            class="btn-primary mb-2" icon="send"/>
                     <p class="text-muted">See the first button reply to each card here. Check unconfirmed submissions
                         in Telnyx before preparing another message.</p>
                     <field name="telnyx_offers" readonly="1" nolabel="1" mode="list,kanban">

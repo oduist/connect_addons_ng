@@ -29,7 +29,7 @@
                             class="btn-primary" invisible="carrier_id"
                             confirm="Send this number to Telnyx for a portability check? No order will be created."/>
                     <button type="object" name="action_refresh" string="Find existing order" invisible="carrier_id"/>
-                    <button type="object" name="action_refresh" string="Refresh" icon="fa-refresh"
+                    <button type="object" name="action_refresh" string="Refresh" icon="refresh"
                             invisible="not carrier_id"/>
                     <button type="object" name="action_check_route" string="Check voice route"
                             invisible="state != 'ported'"/>

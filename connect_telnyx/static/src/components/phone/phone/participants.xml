@@ -12,7 +12,7 @@
                 <ul class="list-unstyled mb-3">
                     <li t-foreach="this.state.roster.participants" t-as="party" t-key="party.key"
                         class="border-bottom d-flex align-items-center gap-3 py-2">
-                        <i t-attf-class="fa fa-fw {{ party.muted ? 'fa-microphone-slash text-warning' : 'fa-user text-secondary' }}" aria-hidden="true"/>
+                        <i class="oi oi-filled oi-fw" t-att-class="party.muted ? 'text-warning' : 'text-secondary'" t-att-data-icon="party.muted ? 'mic_off' : 'person'" aria-hidden="true"/>
                         <div class="flex-grow-1">
                             <strong t-if="party.key === 'host'">You · Host</strong>
                             <strong t-elif="party.key === 'caller'">Caller</strong>
@@ -45,7 +45,7 @@
             </t>
             <t t-set-slot="footer">
                 <button class="btn btn-secondary" t-on-click="() => this.run()" t-att-disabled="this.state.busy or this.state.confirm">
-                    <i t-if="this.state.busy" class="fa fa-spinner fa-spin me-1"/>Refresh
+                    <i t-if="this.state.busy" class="oi oi-spin me-1" data-icon="progress_activity"/>Refresh
                 </button>
                 <button class="btn btn-secondary" t-on-click="this.props.close">Close</button>
             </t>

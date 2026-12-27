@@ -67,4 +67,5 @@ from . import test_provisioning
 from . import test_media_http
 from . import test_composers
 from . import test_exten
+from . import test_icons
 from . import test_exten_destination

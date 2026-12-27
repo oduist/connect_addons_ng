@@ -74,6 +74,11 @@ the Owl 3 form with no cross-version shims:
   `phone` field component, so its device choice stays above the other
   providers' patches in any load order. The old `phone_field.xml` files are kept empty
   so manifests stay aligned.
+- Odoo 20 loads no FontAwesome styles, and view buttons print an unknown
+  icon name as text. Telnyx addons use the names from `web/icons.py`:
+  `<i class="oi" data-icon="phone"/>` and `icon="phone"`, converted with the
+  mapping in `odoo/upgrade_code`. Its icon test checks every name and class
+  against the loaded styles.
 
 ## Consequences
 

@@ -93,10 +93,10 @@
         margin: 0 -6px;
         padding: 5px 6px;
         font-size: 13px;
-        .fa-plus { opacity: 0; color: var(--tnx-accent); font-size: 11px; }
+        .oi[data-icon="add"] { opacity: 0; color: var(--tnx-accent); font-size: 11px; }
         &:hover, &:focus-visible {
             background: #f0f4f6;
-            .fa-plus { opacity: 1; }
+            .oi[data-icon="add"] { opacity: 1; }
         }
     }
     .tnx_map {
