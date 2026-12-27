@@ -6,6 +6,7 @@ These tests exercise everything that lives inside Odoo. The standalone
 firewall service is covered separately by its own unit tests under
 connect_freeswitch/deploy/firewall/tests/.
 """
+import json
 import secrets
 from datetime import timedelta
 from unittest import mock
@@ -13,7 +14,7 @@ from unittest import mock
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
-from odoo.tests.common import TransactionCase
+from odoo.tests.common import HttpCase, TransactionCase
 
 
 @tagged("post_install", "-at_install", "connect_freeswitch", "firewall")
@@ -479,3 +480,24 @@ class TestFirewallEventUnbanAction(TransactionCase):
             ok, message = self.Agent._call_service_unban("192.0.2.42")
         self.assertFalse(ok)
         self.assertTrue(message)
+
+
+@tagged("post_install", "-at_install", "connect_freeswitch", "firewall")
+class TestFirewallHttpAPI(HttpCase):
+    def _post(self, path, body, token):
+        return self.url_open(
+            "/freeswitch/firewall/api/" + path, data=body, headers={
+                "Content-Type": "application/json", "Authorization": "Bearer " + token})
+
+    def test_service_posts_plain_json(self):
+        # Odoo 15 takes every JSON body for JSON-RPC unless post_load intervenes.
+        token = secrets.token_hex(16)
+        self.env["connect.settings"].sudo().set_param("firewall_service_token", token)
+        self.assertEqual(self._post("heartbeat", "{}", "wrong").status_code, 401)
+        self.assertEqual(self._post("heartbeat", "[]", token).status_code, 400)
+        self.assertEqual(self._post("heartbeat", "{", token).status_code, 400)
+        response = self._post("heartbeat", json.dumps({"service_version": "1.2.8"}), token)
+        self.assertEqual((response.status_code, response.json()), (200, {"ok": True}))
+        response = self._post("event", json.dumps({
+            "event_type": "auth_failure", "ip": "192.0.2.44"}), token)
+        self.assertEqual(response.status_code, 200)

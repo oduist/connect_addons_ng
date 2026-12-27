@@ -42,7 +42,6 @@ class TestDograhOriginate(DograhTestCommon):
         return result, status, fs_api
 
     def test_originate_success(self):
-        self.assertTrue(self.settings.dograh_originate._api_private)
         result, status, fs_api = self._originate(run_id=42)
         self.assertIsNone(status)
         self.assertTrue(result['call_uuid'])

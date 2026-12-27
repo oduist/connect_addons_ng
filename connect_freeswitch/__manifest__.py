@@ -54,6 +54,7 @@
         ],
     },
     'post_init_hook': 'post_init_hook',
+    'post_load': 'post_load',
     'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
