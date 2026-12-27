@@ -121,11 +121,14 @@ Infobip differs from Twilio/Telnyx in ways that break the established
     copy must be applied to connect_twilio, connect_freeswitch,
     connect_telnyx AND connect_infobip in the same commit.
 
-12. **Messaging co-installation limitation restated.**
-    `connect.message.send()`, `_compute_direction()` and the
-    `sms.composer` inherit follow the ADR-032 pattern: with several
-    messaging providers installed the last-loaded module wins. A core
-    dispatcher hook remains deferred.
+12. **Messaging co-installation (updated for ADR-031).**
+    The first version replaced the direction computation and assumed
+    that Infobip owned the composer. The shared ledger now resolves a
+    user's provider for sends and retries. Infobip contributes its
+    numbers and WhatsApp senders to `_owned_message_addresses()` so
+    a change in module order cannot turn another provider's outgoing
+    receipt into an incoming message. An identified receipt from a
+    different provider can veto a retry before any delivery attempt.
 
 13. **Access matrix mirrors Twilio/Telnyx.** connect.group_user: read
     on exten/number/outgoing_callerid/user_callflow/whatsapp_sender/

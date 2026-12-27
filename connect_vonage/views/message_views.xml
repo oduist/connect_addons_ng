@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='message_sid']" position="attributes">
-                <attribute name="string">Message UUID</attribute>
+                <attribute name="string">Message ID</attribute>
             </xpath>
         </field>
     </record>

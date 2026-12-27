@@ -273,8 +273,10 @@ class ConnectMessage(models.Model):
                 self.env['connect.settings'].connect_reload_view(res_model)
 
     def action_retry(self):
-        if self.env['connect.settings']._get_message_provider() != 'vonage':
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'vonage'):
             return super().action_retry()
+        self._check_retry_provider('vonage')
         for rec in self:
             if rec.status != 'failed':
                 continue
