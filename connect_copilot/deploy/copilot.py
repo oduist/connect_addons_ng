@@ -63,7 +63,9 @@ class Session:
             await self.changed.wait()
             await asyncio.sleep(.35)
             self.changed.clear()
-            context = json.dumps({'conversation': list(self.lines), 'previous_tip': self.tip})
+            # This JSON is itself model input. Keep non-ASCII speech readable.
+            context = json.dumps({'conversation': list(self.lines), 'previous_tip': self.tip},
+                                 ensure_ascii=False)
             payload = dict(model=os.getenv('OPENAI_MODEL', 'gpt-4.1-mini'), store=False,
                            max_completion_tokens=120, messages=[
                                {'role': 'developer', 'content': INSTRUCTIONS + self.prompt},

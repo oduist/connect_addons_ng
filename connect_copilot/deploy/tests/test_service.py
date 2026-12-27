@@ -42,7 +42,7 @@ class TestService(IsolatedAsyncioTestCase):
         await ws.prepare(request)
         async for message in ws:
             self.assertEqual(message.data, FRAME)
-            for index, text, final in [(0, 'Hello', True), (1, 'May', False), (1, 'Maybe', True)]:
+            for index, text, final in [(0, 'Hello', True), (1, 'May', False), (1, 'До пятницы?', True)]:
                 await ws.send_json(dict(type='Results', channel_index=[index, 2], is_final=final,
                                         channel={'alternatives': [{'transcript': text}]}))
         return ws
@@ -75,7 +75,8 @@ class TestService(IsolatedAsyncioTestCase):
         data = await self.wait_for('tip')
         self.assertEqual(data['tip'], 'Ask what matters.')
         self.assertEqual(data['lines'], [{'speaker': 'employee', 'text': 'Hello'},
-                                         {'speaker': 'customer', 'text': 'Maybe'}])
+                                         {'speaker': 'customer', 'text': 'До пятницы?'}])
+        self.assertIn('До пятницы?', self.received[0]['messages'][1]['content'])
         self.assertFalse(self.received[0]['store'])
         self.assertNotIn('"May"', self.received[0]['messages'][1]['content'])
         self.assertEqual((await self.client.delete(self.path, headers=HEADERS)).status, 204)
