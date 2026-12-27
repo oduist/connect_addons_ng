@@ -29,6 +29,8 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     twilio_account_sid = fields.Char(readonly=True, copy=False, index=True, groups='connect.group_admin')
+    # Every event of a root call looks for legs that arrived before it.
+    parent_sid = fields.Char(index=True)
     twilio_sequence = fields.Integer(readonly=True, copy=False)
     twilio_registered = fields.Boolean(readonly=True, copy=False)
     twilio_checked_at = fields.Datetime(readonly=True, copy=False)
