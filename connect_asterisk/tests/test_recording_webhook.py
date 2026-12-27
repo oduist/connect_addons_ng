@@ -43,8 +43,8 @@ class TestRecordingWebhook(HttpCase):
         return self.Channel.search([('sid', '=', sid)])
 
     def test_archive_playback_checks_access_expiration_and_ranges(self):
-        actor = new_test_user(self.env, login='ast-audio', password='ast-audio', groups='connect.group_user')
-        outsider = new_test_user(self.env, login='ast-out', password='ast-out', groups='connect.group_user')
+        actor = new_test_user(self.env, login='ast-audio', password='ast-audio', groups='base.group_user,connect.group_user')
+        outsider = new_test_user(self.env, login='ast-out', password='ast-out', groups='base.group_user,connect.group_user')
         audio = self.Recording.create({'call_sid': 'private-audio', 'source': 'asterisk',
                                        'asterisk_scope': 'answerer', 'called_user': actor.id})
         archive = self.env['connect.asterisk.archive'].create({
