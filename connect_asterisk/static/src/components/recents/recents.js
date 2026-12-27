@@ -62,8 +62,14 @@ export class Recents extends Component {
         })
 
         onWillStart(async () => {
-            await this._getFavorites()
-            await this._getCalls()
+            try {
+                await this._getFavorites()
+                await this._getCalls()
+            } catch (e) {
+                // Odoo removes the whole phone, and its call, when a part fails to start.
+                console.error(e)
+                this.notification.add('Could not load recent calls.', {title: 'Phone', type: 'warning'})
+            }
         })
     }
 

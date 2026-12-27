@@ -88,6 +88,8 @@ export function dialTone(key) {
         setTimeout(() => {
             oscillator1.disconnect()
             oscillator2.disconnect()
+            // Browsers limit how many contexts may stay open.
+            context.close?.()
         }, 100)
     }
 }

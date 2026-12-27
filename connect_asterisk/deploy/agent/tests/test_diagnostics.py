@@ -133,3 +133,23 @@ def test_call_log_burst_resumes_after_a_full_batch(tmp_path):
     with path.open('a') as stream:
         stream.write('0001] app_dial.c:150 test: x\n')
     assert [row['Line'] for row in logs.read()] == ['150']
+
+
+def test_large_call_log_is_read_before_truncation(tmp_path):
+    from connect_asterisk_agent.trace import CallLogs
+    path = tmp_path / 'oduist'
+    logs = CallLogs(path)
+    logs.link({'Value': '[C-00000001]', 'Uniqueid': '123.0'})
+    path.write_text(('x' * 127 + '\n') * 8192 + ''.join(
+        f'[Dec 22 19:01:02] NOTICE[1][C-00000001] app_dial.c:{n} test: x\n' for n in range(150)))
+    assert len(logs.read()) == 100
+    assert [row['Line'] for row in logs.read()] == [str(n) for n in range(100, 150)]
+    assert path.stat().st_size == 0
+    path.write_bytes(b'x' * (4 * 1024 * 1024))
+    assert logs.read() == [] and path.stat().st_size == 0
+
+
+def test_queue_rounds_are_traced():
+    from connect_asterisk_agent.trace import technical_event
+    event = dict(Event='Newexten', Uniqueid='1.1', Application='Queue', Context='rounds-700', Priority='5')
+    assert technical_event(event)['Context'] == 'rounds-700'
