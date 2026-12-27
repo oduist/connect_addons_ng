@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '16.0.2.2.9',
+    'version': '16.0.2.2.10',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -46,7 +46,9 @@
             'connect_asterisk/static/src/js/core.js',
             'connect_asterisk/static/src/widgets/phone_field/*',
         ],
-        'web.assets_web_dark': [
+        # Odoo 16 serves the styles of this bundle instead of web.assets_backend
+        # when the user's colour scheme is dark. It includes the light ones first.
+        'web.dark_mode_assets_backend': [
             'connect_asterisk/static/src/components/phone/phone.dark.scss',
         ],
     },

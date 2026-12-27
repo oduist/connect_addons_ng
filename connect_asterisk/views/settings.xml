@@ -104,7 +104,7 @@
                                     <field name="asterisk_disconnect_call_sequence" string="Cancel consultation"/>
                                 </group>
                                 <group string="Call parking">
-                                    <field name="asterisk_park_number" options="{'format': False}"/>
+                                    <field name="asterisk_park_number" options="{'type': 'number'}"/>
                                     <field name="asterisk_park_slots"/>
                                     <field name="asterisk_park_seconds"/>
                                 </group>
