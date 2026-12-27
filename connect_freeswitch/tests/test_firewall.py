@@ -169,6 +169,20 @@ class TestFirewallSettingsValidation(TransactionCase):
         with self.assertRaises(ValidationError):
             self.Settings.set_param("display_firewall_service_token", bad)
 
+    def test_ports_the_service_refuses_rejected(self):
+        for ports in ("5060;5061", "sip", "0", "70000", "5080:5060",
+                      "1:2:3", ",".join(str(5060 + i) for i in range(16))):
+            for field in ("firewall_tcp_ports", "firewall_udp_ports"):
+                with self.subTest(ports=ports, field=field), \
+                        self.assertRaises(ValidationError):
+                    self.Settings.set_param(field, ports)
+
+    def test_ports_the_service_installs_accepted(self):
+        for ports in (False, "5060", "5060, 5061,", "5060:5080,5090"):
+            self.Settings.set_param("firewall_tcp_ports", ports)
+            self.assertEqual(
+                self.Settings.get_param("firewall_tcp_ports") or False, ports)
+
     def test_token_strong_accepted(self):
         good = secrets.token_urlsafe(32)
         self.Settings.set_param("display_firewall_service_token", good)
@@ -459,6 +473,9 @@ class TestFirewallEventUnbanAction(TransactionCase):
         patched.assert_called_once()
         # action.tag should be 'display_notification' on success.
         self.assertEqual(action.get("tag"), "display_notification")
+        # Closing the action reloads the view and hides the Unban button.
+        self.assertEqual(
+            action["params"]["next"]["type"], "ir.actions.act_window_close")
 
     def test_unban_url_quotes_ipv6(self):
         """IPv6 colons must be percent-encoded in the DELETE URL path."""
