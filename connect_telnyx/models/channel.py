@@ -144,8 +144,7 @@ class Channel(models.Model):
             return None
         parent = self.parent_channel
         adapter = self.env['connect.telnyx.callflow']
-        # The recipient of a consultation talks to the operator first.
-        extension = (self.called_pbx_user if consulting else parent.caller_pbx_user).telnyx_exten.number or ''
+        extension = parent.caller_pbx_user.telnyx_exten.number or ''
         if returning:
             if not employee.active or not employee.user.active or not employee.telnyx_client_enabled or (
                     not employee.telnyx_client_username or employee._telnyx_dnd_active()):
@@ -168,10 +167,12 @@ class Channel(models.Model):
             return None
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         response = VoiceResponse()
-        caller = extension if consulting else parent.caller
+        # The web phone keeps the customer's number for the time after the transfer.
+        # The SIP leg of a consultation presents the operator who dials it.
+        caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
         response.append(adapter._build_dial(
             api_url, caller or parent.caller, uris, action, timeout=timeout,
-            extension=extension, record_calls=employee.record_calls, parent=parent))
+            extension=(caller or '') if consulting else extension, record_calls=employee.record_calls, parent=parent))
         return response
 
     @api.model

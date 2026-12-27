@@ -833,7 +833,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
 
         with patch.object(type(self.target), '_telnyx_registration_status', return_value={'registered': True}):
             self.assertEqual(shown(), ('+12025550129', 'X-From=%2B12025550129', None))
-            self.assertEqual(shown(consulting=True), ('8251', 'X-From=8251', 'Ext 8251'))
+            self.assertEqual(shown(consulting=True), ('8251', 'X-From=%2B12025550129', 'Ext 8251'))
             self.parent.write({'caller': '8252', 'caller_pbx_user': third.id})
             self.assertEqual(shown(), ('8252', 'X-From=8252', 'Ext 8252'))
             self.assertEqual(shown(returning=True), ('8252', 'X-From=8252', 'Ext 8252'))
