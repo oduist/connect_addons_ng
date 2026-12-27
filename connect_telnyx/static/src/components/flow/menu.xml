@@ -33,9 +33,9 @@
             <input t-if="n.input.includes('speech')" aria-label="Phrase" class="form-control" t-att-value="choice.speech"
                    maxlength="100" placeholder="Spoken phrase" t-on-input="e => this.choice(choice_index, 'speech', e.target)"/>
             <button class="btn btn-link text-muted ms-auto" aria-label="Remove choice" t-on-click="() => this.removeChoice(choice_index)">
-                <i class="fa fa-times"/>
+                <i class="oi" data-icon="close"/>
             </button>
         </div>
-        <button class="btn btn-link p-0" t-att-disabled="n.choices.length >= 20" t-on-click="this.addChoice"><i class="fa fa-plus me-1"/>Add choice</button>
+        <button class="btn btn-link p-0" t-att-disabled="n.choices.length >= 20" t-on-click="this.addChoice"><i class="oi me-1" data-icon="add"/>Add choice</button>
     </t>
 </templates>

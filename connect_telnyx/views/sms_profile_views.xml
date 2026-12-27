@@ -75,7 +75,7 @@
                     <separator string="SMS and MMS opt-outs"/>
                     <div class="d-flex align-items-center flex-wrap gap-3 mb-2">
                         <button name="action_import_optouts" string="Recover opt-outs" type="object"
-                                class="btn-secondary" icon="fa-refresh"
+                                class="btn-secondary" icon="refresh"
                                 invisible="mask_local or redaction != 'off' or uncertain"
                                 confirm="Read the full list of blocked recipients for this profile from Telnyx? New blocks withdraw matching reminders and scheduled messages. This cannot opt anyone back in."/>
                         <span class="text-muted" invisible="not optout_checked_at">
@@ -90,7 +90,7 @@
                     <separator string="US business texting · 10DLC"/>
                     <div class="d-flex align-items-center gap-3 mb-2">
                         <button name="action_check_ten_dlc" string="Check US 10DLC" type="object"
-                                class="btn-secondary" icon="fa-refresh"/>
+                                class="btn-secondary" icon="refresh"/>
                         <span class="text-muted" invisible="not ten_dlc_checked_at">
                             Last checked <field name="ten_dlc_checked_at" class="oe_inline"/>
                         </span>

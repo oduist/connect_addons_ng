@@ -43,7 +43,7 @@
                             <field name="telnyx_delivery_checked" invisible="not telnyx_delivery_checked"/>
                         </group>
                         <group>
-                            <button name="action_check_telnyx_delivery" string="Check delivery" icon="fa-search"
+                            <button name="action_check_telnyx_delivery" string="Check delivery" icon="search"
                                     type="object" class="btn-secondary"/>
                             <div colspan="2" class="text-muted">
                                 Check whether Telnyx received the routing instructions for the original channel.
@@ -58,7 +58,7 @@
                         </group>
                         <group>
                             <button name="action_refresh_voice_charges" string="Refresh voice charges"
-                                    icon="fa-refresh" type="object" class="btn-secondary text-nowrap" colspan="2"/>
+                                    icon="refresh" type="object" class="btn-secondary text-nowrap" colspan="2"/>
                             <div colspan="2" class="text-muted">
                                 Includes consultation attempts and web phone invitations. Excludes recording, storage and AI fees.
                                 Incomplete totals include only the amounts Telnyx reported.

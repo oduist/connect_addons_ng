@@ -14,14 +14,14 @@ class CallingDevice extends Component {
                 <button t-foreach="this.props.methods" t-as="method" t-key="method.id"
                         class="btn btn-outline-primary d-flex align-items-center gap-3 p-3 text-start"
                         t-on-click="() => this.pick(method)">
-                    <i t-att-class="method.id === 'client' ? 'fa fa-headphones fa-lg' : 'fa fa-phone fa-lg'"/>
+                    <i class="oi oi-filled oi-lg" t-att-data-icon="method.id === 'client' ? 'headphones' : 'phone'"/>
                     <span class="text-break"><b t-out="method.name"/>
                         <small class="d-block" t-if="method.id !== 'client'">Answer this phone to connect the call</small>
                     </span>
                 </button>
                 <a t-if="this.props.native" class="btn btn-outline-secondary d-flex align-items-center gap-3 p-3 text-start"
                    t-att-href="this.props.native" t-on-click="this.props.close">
-                    <i class="fa fa-mobile fa-lg"/>
+                    <i class="oi oi-lg" data-icon="smartphone"/>
                     <span>Mobile dialer<small class="d-block">Outside Connect, using your mobile plan</small></span>
                 </a>
                 <button class="btn btn-link" t-on-click="this.props.close">Cancel</button>
