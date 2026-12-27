@@ -14,6 +14,8 @@
     </template>
     <template id="phone_options" inherit_id="website.snippet_options" name="Phone schedules">
         <xpath expr="." position="inside">
+            <!-- Restricted editors may not list the phone numbers. QWeb skips these
+                 nodes, so the lookup below does not run for them. -->
             <div data-selector=".s_connect_phone_status, .s_connect_phone_opening_hours"
                  groups="website.group_website_designer">
                 <we-select string="Phone Number" data-attribute-name="numberId" data-no-preview="true">
@@ -23,12 +25,12 @@
                     </we-button>
                 </we-select>
             </div>
-            <div data-selector=".s_connect_phone_status">
+            <div data-selector=".s_connect_phone_status" groups="website.group_website_designer">
                 <we-checkbox string="Show time" data-attribute-name="showTime" data-select-data-attribute="true"/>
                 <we-checkbox string="Phone link" data-attribute-name="linkPhone" data-select-data-attribute="true"/>
                 <we-input string="Status link" data-attribute-name="linkPage" data-select-data-attribute=""/>
             </div>
-            <div data-selector=".s_connect_phone_opening_hours">
+            <div data-selector=".s_connect_phone_opening_hours" groups="website.group_website_designer">
                 <we-input string="Days ahead" data-attribute-name="days" data-select-data-attribute=""/>
                 <we-checkbox string="Show labels" data-attribute-name="showLabels" data-select-data-attribute="true"/>
                 <we-select string="Date format" data-attribute-name="dateFormat">
