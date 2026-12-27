@@ -4,8 +4,8 @@
     <!--
         Softphone icon set.
 
-        The redesigned phone draws its own icons instead of the icomoon /
-        FontAwesome glyphs the rest of the module uses: the panel needs a
+        The redesigned phone draws its own icons instead of the icomoon
+        glyphs the tray uses: the panel needs a
         single stroke weight at a single optical size, which an icon font
         cannot give us. Every icon is a 20x20 viewBox and inherits
         currentColor, so the light and dark themes need no separate copies.

@@ -24,11 +24,11 @@ class MessageAccess(models.Model):
     @api.depends('status', 'account_sid')
     def _compute_status_display(self):
         super()._compute_status_display()
-        icons = {'scheduled': 'clock-o', 'accepted': 'clock-o', 'undelivered': 'times-circle',
-                 'canceled': 'ban', 'unconfirmed': 'question-circle'}
+        icons = {'scheduled': ('oi', 'schedule'), 'accepted': ('oi', 'schedule'), 'canceled': ('oi', 'block'),
+                 'undelivered': ('oi oi-filled', 'cancel'), 'unconfirmed': ('oi oi-filled', 'help')}
         for msg in self:
             if msg.account_sid and msg.status in icons:
-                msg.status_display = '<span class="fa fa-%s" title="%s"/>' % (icons[msg.status], msg.status)
+                msg.status_display = '<span class="%s" data-icon="%s" title="%s"/>' % (*icons[msg.status], msg.status)
 
     @api.model_create_multi
     def create(self, vals_list):

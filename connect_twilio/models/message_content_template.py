@@ -197,19 +197,20 @@ class ConnectMessageContentTemplate(models.Model):
     @api.depends('status')
     def _compute_display_status(self):
         icon_map = {
-            'approved': ('fa fa-check-circle text-success', 'Approved'),
-            'pending': ('fa fa-clock-o text-warning', 'Pending'),
-            'received': ('fa fa-clock-o text-warning', 'Received'),
-            'paused': ('fa fa-pause-circle text-warning', 'Paused'),
-            'disabled': ('fa fa-ban text-danger', 'Disabled'),
-            'rejected': ('fa fa-times-circle text-danger', 'Rejected'),
-            'unsubmitted': ('fa fa-circle-o text-muted', 'Unsubmitted'),
-            'missing': ('fa fa-question-circle text-muted', 'Missing'),
+            'approved': ('check_circle', 'oi-filled text-success', 'Approved'),
+            'pending': ('schedule', 'text-warning', 'Pending'),
+            'received': ('schedule', 'text-warning', 'Received'),
+            'paused': ('pause_circle', 'oi-filled text-warning', 'Paused'),
+            'disabled': ('block', 'text-danger', 'Disabled'),
+            'rejected': ('cancel', 'oi-filled text-danger', 'Rejected'),
+            'unsubmitted': ('circle', 'text-muted', 'Unsubmitted'),
+            'missing': ('help', 'oi-filled text-muted', 'Missing'),
         }
         for rec in self:
             st = (rec.status or 'unsubmitted').lower()
-            icon, label = icon_map.get(st, ('fa fa-circle-o text-muted', st.title()))
-            rec.display_status = f"<span><i class='{icon}' style='margin-right:6px;'></i>{label}</span>"
+            icon, style, label = icon_map.get(st, ('circle', 'text-muted', st.title()))
+            rec.display_status = (
+                f"<span><i class='oi {style}' data-icon='{icon}' style='margin-right:6px;'></i>{label}</span>")
 
     @api.depends('sid', 'twilio_account_sid')
     def _compute_twilio_can_remove(self):

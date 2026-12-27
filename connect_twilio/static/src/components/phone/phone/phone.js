@@ -942,16 +942,6 @@ export class Phone extends Component {
         return this.isRecordingOn() ? 'Stop Recording' : 'Start Recording'
     }
 
-    getRecordingIconClass() {
-        if (this.state.recordingState === 'error') {
-            return 'fa fa-exclamation-triangle'
-        }
-        if (this.state.recordingBusy) {
-            return 'fa fa-spinner fa-spin'
-        }
-        return this.isRecordingOn() ? 'fa fa-stop-circle' : 'fa fa-dot-circle-o'
-    }
-
     async _onClickRecordingToggle() {
         if (this.isRecordingButtonDisabled()) {
             return
