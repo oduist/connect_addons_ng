@@ -282,6 +282,20 @@ class TestNumberOrder(TwilioTestCommon):
         self.assertEqual(order.state, 'done')
         self.assertEqual(len(self.api.changes), 1)
 
+    def test_immediate_rejection_closes_the_order_with_its_code(self):
+        order = self._queue(self._order())
+        self.api.reject = (400, 21631)
+        self._dispatch(order)
+        self.assertEqual(order.state, 'closed')
+        self.assertIn('21631', order.result)
+        self.assertNotIn('sensitive', order.result)
+        self.assertFalse(order.reservation or order.receipt_sid or order.closed_by)
+        self.api.reject = (503, 20503)
+        second = self._queue(self._order())
+        self._dispatch(second)
+        self.assertEqual(second.state, 'uncertain')
+        self.assertTrue(second.reservation)
+
     def test_provider_rejection_needs_a_case_and_unchanged_inventory(self):
         order = self._queue(self._order())
         self.api.timeout = True
