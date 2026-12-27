@@ -1,6 +1,7 @@
 """Agent configuration: env vars + optional JSON runtime cache."""
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -18,7 +19,11 @@ class AgentSettings(BaseSettings):
     filter) so the agent can boot even when Odoo is unreachable.
     """
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(
+        extra="ignore",
+        # Startup errors reach the container log and the input has the token.
+        hide_input_in_errors=True,
+    )
 
     # --- Odoo ---------------------------------------------------------
     # Base URL of the paired Odoo. The agent appends
@@ -30,7 +35,7 @@ class AgentSettings(BaseSettings):
     # Must match connect.settings.asterisk_agent_token. Used in both
     # directions: agent -> Odoo webhooks and Odoo -> agent HTTP API.
     # The agent fails fast at boot if unset.
-    agent_token: str
+    agent_token: str = Field(min_length=1)
 
     # --- Asterisk AMI ---------------------------------------------------
     # Normally pulled from Odoo /asterisk/api/config and cached; env vars
@@ -96,7 +101,14 @@ def save_runtime_cache(path: str, data: dict) -> None:
     p = Path(path)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, indent=2, sort_keys=True))
+        # The cache holds the AMI password. Create it private from the start
+        # and never leave a truncated file after a power failure.
+        temporary = p.with_name(p.name + ".tmp")
+        temporary.unlink(missing_ok=True)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            json.dump(data, stream, indent=2, sort_keys=True)
+        temporary.replace(p)
     except Exception as exc:
         logger.warning("Cannot write runtime cache %s: %s", path, exc)
 

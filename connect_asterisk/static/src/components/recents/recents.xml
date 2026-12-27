@@ -16,7 +16,7 @@
             <t t-foreach="this.days" t-as="day" t-key="day.key">
                 <div class="o_csp_daylabel" t-out="day.label"/>
                 <t t-foreach="day.calls" t-as="call" t-key="call.id">
-                    <div class="o_csp_row" t-attf-title="Call {{ call.number }}"
+                    <div class="o_csp_row" t-att-title="call.number ? 'Call ' + call.shown : false"
                          t-on-click="() => this._onClickCall(call)">
                         <img t-if="call.avatar" class="o_csp_av" alt="Avatar" t-att-src="call.avatar"
                              title="Open the call record"
@@ -42,7 +42,7 @@
                             </div>
                         </div>
                         <span class="o_csp_rowend" t-out="call.time"/>
-                        <button t-attf-class="o_csp_rowbtn {{ call.favorite ? 'o_csp_rowbtn_on' : '' }}"
+                        <button t-if="call.number" t-attf-class="o_csp_rowbtn {{ call.favorite ? 'o_csp_rowbtn_on' : '' }}"
                                 t-att-title="call.favorite ? 'Remove from Favourites' : 'Add to Favourites'"
                                 t-att-aria-pressed="call.favorite ? 'true' : 'false'"
                                 t-on-click="(ev) => this._onClickFavorite(ev, call)">
