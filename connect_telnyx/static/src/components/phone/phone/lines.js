@@ -15,6 +15,18 @@ export function microphoneConstraints(mode, audio = true) {
     return {...(typeof audio === "object" ? audio : {}), noiseSuppression: {ideal: mode === "on"}}
 }
 
+// After a microphone disappears the SDK tries only the device named "default".
+// Firefox and Safari have no such device, although another one may be available.
+export async function replaceMicrophone(call) {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true})
+    try {
+        await call.setAudioInDevice(stream.getAudioTracks()[0].getSettings().deviceId)
+    } finally {
+        stream.getTracks().forEach(track => track.stop())
+    }
+    return Boolean(call.localStream?.getAudioTracks().some(track => track.readyState === 'live'))
+}
+
 // Mutable RTC objects never enter Owl state. Each call keeps its own audio
 // element for its entire life, including a switch back from a consultation.
 export class TelnyxLine {
