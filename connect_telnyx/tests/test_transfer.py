@@ -816,3 +816,20 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'] * 3)
             webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
             self.assertEqual(service.telnyx_consultation_status(payload), 'connected')
+
+    def test_recipient_sees_the_party_on_the_line(self):
+        self.env['connect.telnyx.exten'].create({
+            'number': '8251', 'dst': f'connect.user,{self.operator.id}'})
+        third = self._create_web_phone_user('tnx_third')
+        self.env['connect.telnyx.exten'].create({'number': '8252', 'dst': f'connect.user,{third.id}'})
+
+        def shown(**kwargs):
+            dial = ElementTree.fromstring(str(self.child._telnyx_transfer_dial(self.target, **kwargs))).find('Dial')
+            return dial.get('callerId'), dial.findtext('Sip').partition('?')[2], dial.get('fromDisplayName')
+
+        with patch.object(type(self.target), '_telnyx_registration_status', return_value={'registered': True}):
+            self.assertEqual(shown(), ('+12025550129', 'X-From=%2B12025550129', None))
+            self.assertEqual(shown(consulting=True), ('8251', 'X-From=%2B12025550129', 'Ext 8251'))
+            self.parent.write({'caller': '8252', 'caller_pbx_user': third.id})
+            self.assertEqual(shown(), ('8252', 'X-From=8252', 'Ext 8252'))
+            self.assertEqual(shown(returning=True), ('8252', 'X-From=8252', 'Ext 8252'))

@@ -144,16 +144,19 @@ class Channel(models.Model):
             return None
         parent = self.parent_channel
         adapter = self.env['connect.telnyx.callflow']
+        extension = parent.caller_pbx_user.telnyx_exten.number or ''
         if returning:
             if not employee.active or not employee.user.active or not employee.telnyx_client_enabled or (
                     not employee.telnyx_client_username or employee._telnyx_dnd_active()):
                 return None
-            uris = [employee._telnyx_credential_uri(employee.telnyx_client_username)]
+            uris = [employee._telnyx_credential_uri(
+                employee.telnyx_client_username, employee._telnyx_from_header(parent.caller, extension))]
             action = 'telnyx/webhook/callaction'
             timeout = employee.telnyx_client_ring_timeout
         else:
             company = self.call._telnyx_route_company()
-            uris = adapter._get_ring_uris(employee, parent.caller, check_registration=True, company=company)
+            uris = adapter._get_ring_uris(employee, parent.caller, check_registration=True, company=company,
+                                          extension=extension)
             action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
             timeout = employee.telnyx_parallel_timeout
             if len(uris) == 1:
@@ -164,10 +167,12 @@ class Channel(models.Model):
             return None
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         response = VoiceResponse()
+        # The web phone keeps the customer's number for the time after the transfer.
+        # The SIP leg of a consultation presents the operator who dials it.
         caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
         response.append(adapter._build_dial(
             api_url, caller or parent.caller, uris, action, timeout=timeout,
-            record_calls=employee.record_calls, parent=parent))
+            extension=(caller or '') if consulting else extension, record_calls=employee.record_calls, parent=parent))
         return response
 
     @api.model

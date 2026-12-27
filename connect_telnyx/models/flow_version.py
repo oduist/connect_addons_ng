@@ -148,6 +148,8 @@ class FlowDesigner(models.Model):
 
     published_version_id = fields.Many2one(
         VERSION, readonly=True, copy=False, index=True, ondelete='set null', groups=ADMIN)
+    # Employees may view a published diagram, but not the version records.
+    has_published_version = fields.Boolean(compute='_compute_has_published_version', compute_sudo=True)
     designer_revision = fields.Integer(default=0, copy=False, readonly=True, groups=ADMIN)
     designer_company_id = fields.Many2one(
         'res.company', readonly=True, copy=False, groups=ADMIN, ondelete='restrict')
@@ -192,6 +194,11 @@ class FlowDesigner(models.Model):
 
     def _draft_version(self):
         return self.env[VERSION].search([('flow_id', '=', self.id), ('state', '=', 'draft')], limit=1)
+
+    @api.depends('published_version_id')
+    def _compute_has_published_version(self):
+        for flow in self:
+            flow.has_published_version = bool(flow.published_version_id)
 
     def action_open_designer(self):
         admin = self._check_designer()
