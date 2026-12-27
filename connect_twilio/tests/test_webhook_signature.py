@@ -7,9 +7,12 @@ validating with those counts every query parameter twice: the
 ``?done_callflows=`` marker on the ``<Dial>`` action URL made every rejected
 call answer "Invalid Twilio request!".
 """
+from unittest.mock import patch
+
 from odoo.addons.connect import compat
 from twilio.request_validator import RequestValidator
 
+from odoo.exceptions import UserError
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, tagged, new_test_user
 
@@ -157,6 +160,8 @@ class TestWebhookSignature(HttpCase):
         self.assertEqual(post('event', dict(joined, CallSid='CA' + uuid4().hex)).status_code, 403)
         self.assertEqual(post('leg/999999999', joined).status_code, 403)
         self.assertEqual(post('other', joined).status_code, 404)
+        with patch.object(type(room), '_recording_event', side_effect=UserError('not ready')):
+            self.assertEqual(post('recording', base).status_code, 503)
         settings.set_param('twilio_verify_requests', False)
         self.assertEqual(post('event', joined).status_code, 403)
 
@@ -239,7 +244,7 @@ class TestWebhookSignature(HttpCase):
                            'twilio_browser_whatsapp': True}.items():
             settings.set_param(key, value)
         set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
-        settings.invalidate_model(['api_url'])
+        settings.invalidate_cache(['api_url'])
         domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Signed WhatsApp', 'subdomain': 'signedwhatsapp'})
         sender = self.env['connect.whatsapp_sender'].create({'number': '+12025550180', 'status': 'ONLINE'})

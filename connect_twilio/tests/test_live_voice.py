@@ -76,7 +76,7 @@ class TestLiveVoice(TwilioTestCommon):
                                 twilio_region='us1', twilio_verify_requests=True, twilio_signature_mode='token'))
         cls.settings.twilio_live_enabled = True
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.actor = new_test_user(cls.env, login='live-speaker', groups='base.group_user,connect.group_user')
         cls.other = new_test_user(cls.env, login='live-reader', groups='base.group_user,connect.group_user')
 
@@ -238,6 +238,18 @@ class TestLiveVoice(TwilioTestCommon):
         self.assertNotIn('lines', self.call.twilio_live_snapshot())
         self._stop()
         self.assertFalse(session.lines or self.call.twilio_live_snapshot().get('start'))
+
+    def test_withdrawn_captions_do_not_return_on_retry(self):
+        session = self._active()
+        session._receive(utterance(session, 3))
+        self.settings.twilio_live_enabled = False
+        session._receive(utterance(session, 4))
+        self.assertFalse(session.lines)
+        self.settings.twilio_live_enabled = True
+        session._receive(utterance(session, 2))
+        self.assertFalse(session.lines)
+        session._receive(utterance(session, 5))
+        self.assertEqual([row['seq'] for row in session.lines], [5])
 
     def test_untrusted_event_and_provider_details_are_rejected(self):
         session = self._active()

@@ -5,6 +5,7 @@ Click-to-call renders the dialplan before the channel exists, so the walk
 has to survive a render without a ledger call without ringing the same
 device twice.
 """
+from odoo.addons.connect import compat
 from odoo.tests import tagged
 
 from .common import TwilioTestCommon
@@ -112,6 +113,17 @@ class TestUserCallflowWalk(TwilioTestCommon):
         done = self.env['connect.twilio.user_callflow_call'].search(
             [('call', '=', call.id)])
         self.assertIn(self.client_flow, done.mapped('callflow'))
+
+    def test_username_completes_a_phone_enabled_during_installation(self):
+        user = self._create_connect_user('walk_upgraded', voicemail_enabled=False)
+        domain = self.env['connect.twilio.domain'].create({'friendly_name': 'Walk', 'subdomain': 'walkupgraded'})
+        # Column initialization fills the switch in SQL, so no constraint runs.
+        self.env.cr.execute('UPDATE connect_user SET client_enabled = true WHERE id = %s', (user.id,))
+        compat.invalidate_recordset(user, ['client_enabled'])
+        flows = self.env['connect.twilio.user_callflow'].search([('user', '=', user.id)])
+        self.assertFalse(flows)
+        user.write({'username': 'walkupgraded', 'domain': domain.id})
+        self.assertEqual(flows.search([('user', '=', user.id)]).mapped('callflow_type'), ['client'])
 
     def test_batch_callflow_update(self):
         users = self.pbx_user | self._create_connect_user('walk_second')

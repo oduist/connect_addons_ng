@@ -20,7 +20,7 @@ class TestQueueAPI(TwilioTestCommon):
         cls.caller = 'CA' + uuid4().hex
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         settings = cls.env['connect.settings'].sudo()
-        settings.invalidate_model(['api_url'])
+        settings.invalidate_cache(['api_url'])
         for key, value in {
             'account_sid': cls.account, 'auth_token': 'local_test_token', 'twilio_auto_sync': False,
             'twilio_verify_requests': True, 'twilio_queue_management': False,

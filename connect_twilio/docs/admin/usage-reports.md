@@ -65,6 +65,9 @@ or threshold amount, remove the original first.
 
 *A threshold sends an alert. It does not stop calls or cap spending.*
 
+If Twilio rejects a new threshold, the status shows the error code and
+nothing is created. Correct the values and review again.
+
 After a lost response use **Find thresholds** to locate the exact UT SID
 and **Load threshold** to verify its configuration. Check the original
 provider request if the identity is unknown. Do not recreate the alert.

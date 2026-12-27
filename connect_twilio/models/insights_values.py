@@ -72,7 +72,7 @@ def measures(metrics):
         if isinstance(value, dict):
             value = value.get('avg', value.get('value'))
         if number(value, maximum):
-            items.append('%s %g%s' % (label, round(value, 2), unit))
+            items.append('%s %.12g%s' % (label, round(value, 2), unit))
     return ' · '.join(items)
 
 
@@ -97,7 +97,7 @@ def summary(row):
     delay = properties.get('pdd_ms')
     sip = properties.get('last_sip_response_num')
     if number(delay):
-        lines.append('Post-dial delay %g ms' % round(delay, 1))
+        lines.append('Post-dial delay %.12g ms' % round(delay, 1))
     if type(sip) is int and 100 <= sip <= 699:
         lines.append('Last SIP response %d' % sip)
     for key, label in EDGES.items():
@@ -143,5 +143,5 @@ def metric_lines(rows):
         lines.append('%s %s · %s samples' % (edge, direction, group['count']))
         for key, (title, units, aggregate) in stats.items():
             if key in group:
-                lines.append('%s %g%s' % (title, round(aggregate(group[key]), 2), units))
+                lines.append('%s %.12g%s' % (title, round(aggregate(group[key]), 2), units))
     return '\n'.join(lines) or 'No metrics returned.'

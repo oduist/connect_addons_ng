@@ -56,7 +56,7 @@ class TestHistorySearch(TwilioTestCommon):
         self.api.assert_called_once()
         self.assert_query('Calls', {
             'From': CALLER, 'To': DESTINATION, 'ParentCallSid': self.call['parent_call_sid'], 'Status': 'completed',
-            'StartTime>': '2026-12-01', 'StartTime<': '2026-12-09', 'EndTime>': '2026-12-08', 'EndTime<': '2026-12-10',
+            'StartTime>': '2026-12-01', 'StartTime<': '2026-12-09T23:59:59Z', 'EndTime>': '2026-12-08', 'EndTime<': '2026-12-10T23:59:59Z',
         })
         result = self.settings.twilio_call_search_result
         self.assertTrue(json.loads(result)['more'])
@@ -74,7 +74,7 @@ class TestHistorySearch(TwilioTestCommon):
         })
         self.settings.action_twilio_search_messages()
         self.assert_query('Messages', {
-            'From': CALLER, 'To': DESTINATION, 'DateSent>': '2026-12-01', 'DateSent<': '2026-12-09',
+            'From': CALLER, 'To': DESTINATION, 'DateSent>': '2026-12-01', 'DateSent<': '2026-12-09T23:59:59Z',
         })
         result = self.settings.twilio_search_result
         for expected in [self.message['sid'], '2026-12-09 15:11:12', 'received']:
@@ -96,7 +96,7 @@ class TestHistorySearch(TwilioTestCommon):
         self.settings.twilio_call_end_since = False
         self.assertFalse(self.settings.twilio_call_search_result)
         self.settings.action_twilio_search_calls()
-        self.assert_query('Calls', {'StartTime': day, 'EndTime<': day})
+        self.assert_query('Calls', {'StartTime': day, 'EndTime<': day + 'T23:59:59Z'})
         self.api.return_value = response({'messages': []})
         self.settings.twilio_search_day = day
         self.settings.action_twilio_search_messages()

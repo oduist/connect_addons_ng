@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 from odoo.exceptions import AccessError, UserError
-from odoo.http import request, Controller, route
+from odoo.http import request, Controller, Response, route
 from twilio.request_validator import RequestValidator
 
 
@@ -69,7 +69,7 @@ class ConnectTwilioController(Controller):
 
     @staticmethod
     def _reject():
-        return request.make_response('<Response><Say>Invalid Twilio request!</Say></Response>', status=403)
+        return Response('<Response><Say>Invalid Twilio request!</Say></Response>', status=403)
 
     @route('/twilio/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False)
     def domain_webhook(self, **kw):
@@ -112,24 +112,24 @@ class ConnectTwilioController(Controller):
     def _signed_json(settings, maximum):
         http = request.httprequest
         if http.mimetype != 'application/json':
-            return None, request.make_response('Expected JSON', status=415)
+            return None, Response('Expected JSON', status=415)
         if (http.content_length or 0) > maximum:
-            return None, request.make_response('Too large', status=413)
+            return None, Response('Too large', status=413)
         # Twilio signs the URL including bodySHA256. Validate the original
         # JSON bytes before parsing, never Odoo's merged route parameters.
         hashes = http.args.getlist('bodySHA256')
         if len(hashes) != 1 or len(hashes[0]) != 64:
-            return None, request.make_response('Forbidden', status=403)
+            return None, Response('Forbidden', status=403)
         try:
             body = http.get_data()
             if len(body) > maximum:
-                return None, request.make_response('Too large', status=413)
+                return None, Response('Too large', status=413)
             raw = body.decode('utf-8')
             if not _validate(http, settings, raw):
-                return None, request.make_response('Forbidden', status=403)
+                return None, Response('Forbidden', status=403)
             data = json.loads(raw)
         except (ValueError, RecursionError):
-            return None, request.make_response('Invalid JSON', status=400)
+            return None, Response('Invalid JSON', status=400)
         return data, None
 
     @route('/twilio/webhook/live/<int:session_id>', methods=['POST'], type='http', auth='public', csrf=False)
@@ -137,18 +137,18 @@ class ConnectTwilioController(Controller):
         http = request.httprequest
         settings = request.env['connect.settings'].sudo()
         if (http.args or not settings.get_param('twilio_verify_requests') or not self.check_signature()):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         if (http.content_length or 0) > 131072:
-            return request.make_response('Too large', status=413)
+            return Response('Too large', status=413)
         session = request.env['connect.twilio.voice.session'].with_user(
             request.env.ref('connect.user_connect_webhook')).sudo().browse(session_id).exists()
         try:
             with request.env.cr.savepoint():
                 session._receive(http.form)
         except AccessError:
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         except UserError:
-            return request.make_response('Invalid event', status=400)
+            return Response('Invalid event', status=400)
         return 'OK'
 
     @route('/twilio/webhook/streams/<int:stream_id>', methods=['POST'], type='http', auth='public', csrf=False)
@@ -156,7 +156,7 @@ class ConnectTwilioController(Controller):
         settings = request.env['connect.settings'].sudo()
         if (not settings.get_param('twilio_verify_requests')
                 or set(request.httprequest.args) != {'bodySHA256'}):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         data, error = self._signed_json(settings, 2 * 1024 * 1024)
         if error is not None:
             return error
@@ -166,70 +166,70 @@ class ConnectTwilioController(Controller):
             with request.env.cr.savepoint():
                 stream._receive(data)
         except AccessError:
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         except UserError:
-            return request.make_response('Invalid event', status=400)
+            return Response('Invalid event', status=400)
         return 'OK'
 
     @route('/twilio/webhook/batch_transcription', methods=['POST'], type='http', auth='public', csrf=False)
     def batch_transcription(self, **kw):
         settings = request.env['connect.settings'].sudo()
         if not settings.get_param('twilio_verify_requests'):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         data, error = self._signed_json(settings, 1024 * 1024)
         if error is not None:
             return error
         if not isinstance(data, dict) or data.get('accountId') != settings.get_param('account_sid'):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         try:
             with request.env.cr.savepoint():
                 accepted = request.env['connect.recording'].sudo()._twilio_batch_callback(data)
         except UserError:
-            return request.make_response('Unmatched transcription', status=400)
+            return Response('Unmatched transcription', status=400)
         if accepted is None:
-            return request.make_response('Recording not ready', status=503)
+            return Response('Recording not ready', status=503)
         if not accepted:
-            return request.make_response('Unknown transcription', status=400)
+            return Response('Unknown transcription', status=400)
         return 'OK'
 
     @route('/twilio/webhook/link_event', methods=['POST'], type='http', auth='public', csrf=False)
     def link_event_webhook(self, **kw):
         settings = request.env['connect.settings'].sudo()
         if not settings.get_param('twilio_verify_requests'):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         data, error = self._signed_json(settings, 65536)
         if error is not None:
             return error
         if not isinstance(data, dict) or data.get('account_sid') != settings.get_param('account_sid'):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         if not request.env['connect.twilio.message.event'].sudo()._ingest_link(data):
-            return request.make_response('Invalid link event', status=400)
+            return Response('Invalid link event', status=400)
         return 'OK'
 
     @route('/twilio/webhook/voice_message', methods=['POST'], type='http', auth='public', csrf=False)
     def voice_message_webhook(self, **kw):
         settings = request.env['connect.settings'].sudo()
         if not settings.get_param('twilio_verify_requests') or not settings.get_param('twilio_sdk_messages'):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         data, error = self._signed_json(settings, 16384)
         if error is not None:
             return error
         if (not isinstance(data, dict) or not data.get('AccountSid')
                 or data['AccountSid'] != settings.get_param('account_sid')):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         user = request.env.ref('connect.user_connect_webhook')
         if not request.env['connect.channel'].with_user(user).sudo()._twilio_voice_receipt(data):
-            return request.make_response('Invalid SDK acknowledgement', status=400)
+            return Response('Invalid SDK acknowledgement', status=400)
         return 'OK'
 
     @route('/twilio/webhook/amd', methods=['POST'], type='http', auth='public', csrf=False)
     def amd_webhook(self, **kw):
         data = self._signed_voice_data()
         if not data:
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         user = request.env.ref('connect.user_connect_webhook')
         if not request.env['connect.channel'].with_user(user).sudo()._twilio_amd(data):
-            return request.make_response('Invalid result', status=400)
+            return Response('Invalid result', status=400)
         return 'OK'
 
     @route('/twilio/webhook/callflow/<int:flow_id>/manager', methods=['POST'],
@@ -237,7 +237,7 @@ class ConnectTwilioController(Controller):
     def manager_webhook(self, flow_id, **kw):
         data = self._signed_voice_data()
         if not data:
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         user = request.env.ref('connect.user_connect_webhook')
         flow = request.env['connect.twilio.callflow'].with_user(user).sudo().browse(flow_id).exists()
         if not flow:
@@ -253,7 +253,7 @@ class ConnectTwilioController(Controller):
         data = request.httprequest.form.to_dict()
         if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
                 or not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         room = request.env['connect.twilio.conference'].with_user(
             request.env.ref('connect.user_connect_webhook')).sudo().browse(room_id).exists()
         if not room or room.account_sid != data['AccountSid']:
@@ -264,11 +264,16 @@ class ConnectTwilioController(Controller):
             leg = room.leg_ids.filtered(lambda line: line.id == leg_id)
             accepted = leg and room._leg_status(leg, data)
         elif action == 'recording' and not leg_id:
-            accepted = room._recording_event(data)
+            try:
+                with request.env.cr.savepoint():
+                    accepted = room._recording_event(data)
+            except UserError:
+                # Twilio retries this callback on 5xx only.
+                return Response('Recording unavailable', status=503)
         else:
             return request.not_found()
         if not accepted:
-            return request.make_response('Rejected', status=403)
+            return Response('Rejected', status=403)
         return 'OK'
 
     @route('/twilio/webhook/number', methods=['POST'], type='http', auth='public', csrf=False)
@@ -310,7 +315,7 @@ class ConnectTwilioController(Controller):
             with request.env.cr.savepoint():
                 handler(request.httprequest.form.to_dict())
         except UserError:
-            return request.make_response('Recording unavailable', status=503)
+            return Response('Recording unavailable', status=503)
         return 'OK'
 
     # Old model names may still arrive from in-flight calls or stale voice
@@ -380,13 +385,13 @@ class ConnectTwilioController(Controller):
         # This route can originate paid calls. Do not accept unsigned traffic.
         data = self._signed_voice_data()
         if not data:
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         queue = env['connect.twilio.queue'].with_user(
             env.ref('connect.user_connect_webhook')).sudo().browse(queue_id).exists()
         if not queue:
             return request.not_found()
         if not queue._queue_matches(data):
-            return request.make_response('Forbidden', status=403)
+            return Response('Forbidden', status=403)
         if action == 'render_wait_app' and not entry_id:
             result = queue._wait(data)
         elif action == 'on_action' and not entry_id:

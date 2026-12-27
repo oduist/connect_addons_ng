@@ -60,7 +60,7 @@ class TestLogPrivacy(TwilioTestCommon):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('debug_mode', True)
         set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
-        settings.invalidate_model(['api_url'])
+        settings.invalidate_cache(['api_url'])
         marker = uuid4().hex
         number = fixture_number(75)
         data = dict(Caller=number, To=number, Digits='93574196', SpeechResult=marker,

@@ -159,7 +159,13 @@ class TestInsightsReports(AudioCommon):
                 with self.assertRaises(UserError):
                     job.action_refresh()
             self.assertFalse(job.payload)
+        result['status'] = 'completed'
+        job.action_refresh()
+        self.assertTrue(job.json_file)
         self.settings.account_sid = 'AC' + uuid4().hex
+        compat.invalidate_recordset(job)
+        self.assertEqual(job.read(['name', 'json_file'])[0]['name'], job.name)
+        self.assertFalse(job.json_file)
         with self.assertRaises(ValidationError):
             job.action_refresh()
 
