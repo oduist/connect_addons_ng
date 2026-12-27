@@ -780,6 +780,11 @@ class TestCatalog(TwilioTestCommon):
         template.action_approve()
         self.assertEqual(template.status, 'received')
         self.assertEqual(self.api.changes[1][2], {'name': 'order_alert', 'category': 'UTILITY'})
+        reply = SimpleNamespace(account_sid=ACCOUNT, sid=CONTENT, status='received', category='ALERT',
+                                rejection_reason=None, allow_category_change=None)
+        with patch('odoo.addons.connect_twilio.models.message_content_template.request', return_value=reply):
+            template._twilio_submit_for_approval()
+        self.assertEqual(template.category, 'UTILITY')
         template.action_fetch_approval_status()
         self.assertEqual(template.status, 'approved')
         self.assertTrue(all(path.startswith('/v1/Content') for _, path, _, _ in self.api.calls))

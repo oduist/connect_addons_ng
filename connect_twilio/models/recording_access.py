@@ -118,7 +118,9 @@ class Recording(models.Model):
         required = (old.twilio_review_required if old and old.twilio_audio_state
                     else self.env['connect.settings'].sudo().get_param('twilio_require_redaction'))
         details = getattr(row, 'encryption_details', None)
-        key = details.get('public_key_sid') if isinstance(details, dict) else None
+        # The REST resource prefixes the names used in the recording callback.
+        key = (details.get('encryption_public_key_sid') or details.get('public_key_sid')
+               if isinstance(details, dict) else None)
         channels = str(getattr(row, 'channels', '') or '')
         error = str(getattr(row, 'error_code', '') or '')
         location = recording_location(self.env, row.media_url) if row.status == 'completed' else ''
