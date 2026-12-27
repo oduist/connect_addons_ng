@@ -246,6 +246,7 @@ class SendSMS(models.TransientModel):
             if comment_batch:
                 # Server actions pass res_ids and request a note even when mass_keep_log is off.
                 batch.mass_keep_log = True
+                # Odoo 18 does not link these notes to queue rows, so the result can be empty.
                 return batch._action_send_sms_mass().mail_message_id
             return super(SendSMS, batch)._action_send_sms()
         if self.composition_mode == 'numbers':

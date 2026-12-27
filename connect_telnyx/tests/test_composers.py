@@ -311,8 +311,10 @@ class TestTelnyxComposers(TelnyxTestCommon):
         for partner in partners:
             row = rows.filtered(lambda sms: sms.number == partner.phone)
             self.assertEqual(row.body, 'Hello ' + partner.name)
-            self.assertEqual(row.mail_message_id.res_id, partner.id)
-            self.assertIn(row.body, row.mail_message_id.body)
+            # Odoo 18 posts the note without linking it to the queue row.
+            note = self.env['mail.message'].sudo().search([
+                ('model', '=', partner._name), ('res_id', '=', partner.id), ('message_type', '=', 'sms')]).ensure_one()
+            self.assertIn(row.body, note.body)
         self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
             id='comment-' + kw['to'][1:], errors=[], media=[]))
         rows.send()
@@ -610,11 +612,15 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(row.state, 'outgoing')
         other = self.env['mailing.contact'].create({
             'name': 'Unsubscribed', 'mobile': '+12025550136', 'list_ids': [(4, audience.id)]})
+        # list_ids and subscription_ids share a table but not a cache in Odoo 18.
+        (contact | other).invalidate_recordset(['subscription_ids'])
+        self.assertEqual(len(other.subscription_ids), 1)
         other.subscription_ids.opt_out = True
         with self.assertRaisesRegex(UserError, 'change the recipient'):
             row.number = other.mobile
         self.assertEqual(row.number, self.contact.phone)
         self.sdk.messages.send.assert_not_called()
+        self.assertEqual(len(contact.subscription_ids), 1)
         contact.subscription_ids.opt_out = True
         row.send()
         self.sdk.messages.send.assert_not_called()
