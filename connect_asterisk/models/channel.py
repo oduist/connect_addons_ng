@@ -481,8 +481,11 @@ class Channel(models.Model):
             # Answer() at an IVR or a queue is not an employee answer.
             legs = channel.call.channels.filtered(
                 lambda leg: leg.parent_channel == channel and leg.asterisk_answered)
+            # A caller transferred into a queue has already spoken to an employee.
+            queue_legs = legs.filtered(
+                lambda leg: not channel.asterisk_queue_at or leg.asterisk_answered >= channel.asterisk_queue_at)
             if channel.asterisk_queue_at:
-                stop = min(legs.mapped('asterisk_answered')) if legs else _event_time(event)
+                stop = min(queue_legs.mapped('asterisk_answered')) if queue_legs else _event_time(event)
                 channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
             last_step = route.split(' → ')[-1]
             if not legs and not last_step.startswith('conference-') and (
@@ -495,7 +498,7 @@ class Channel(models.Model):
                 duration = 0
             elif legs:
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
-                    channel.asterisk_queue_result = 'ANSWERED'
+                    channel.asterisk_queue_result = 'ANSWERED' if queue_legs else 'ABANDON'
                 finished = channel.sudo().asterisk_review_at or _event_time(event)
                 duration = max(0, int((finished - min(legs.mapped('asterisk_answered'))).total_seconds()))
         if answered:
@@ -506,7 +509,7 @@ class Channel(models.Model):
         elif unanswered_route:
             status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-', 'application-'))
                       or channel.asterisk_queue_result in (
-                          'TIMEOUT', 'FULL', 'JOINEMPTY', 'LEAVEEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL')
+                          'TIMEOUT', 'ESCALATED', 'FULL', 'JOINEMPTY', 'LEAVEEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL')
                       else 'canceled')
         else:
             status = UNANSWERED_CAUSE_MAP.get(
@@ -646,8 +649,11 @@ class Channel(models.Model):
                         channel.call.direction = 'internal'
                 if value not in steps:
                     channel.asterisk_route = ' → '.join(steps + [value])
-                if value.startswith('queue-') and not channel.asterisk_queue_at:
-                    channel.asterisk_queue_at = _event_time(event)
+                if value.startswith('queue-'):
+                    # The outcome of an earlier queue does not describe this one.
+                    channel.asterisk_queue_result = False
+                    if not channel.asterisk_queue_at:
+                        channel.asterisk_queue_at = _event_time(event)
             return channel.id
         if event.get('Variable') != 'MIXMONITOR_FILENAME':
             return False

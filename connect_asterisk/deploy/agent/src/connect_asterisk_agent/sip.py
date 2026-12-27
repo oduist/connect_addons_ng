@@ -65,7 +65,10 @@ def incoming_number(name, header, strip, prepend):
         raw = '${PJSIP_PARSE_URI(${PJSIP_HEADER(read,' + HEADERS[header] + ')},user)}'
     label = name.lower()
     # Legacy alphanumeric account names can still use the catch-all route.
-    no_match = label + '-done' if header == 'request' and not (strip or prepend) else 'bad-number'
+    # A withheld or already rewritten caller ID must not reject the call.
+    optional = header == 'network' or (header == 'request' and not (strip or prepend))
+    no_match = label + '-done' if optional else 'bad-number'
+    bad_result = no_match if header == 'network' else 'bad-number'
     lines = [
         f'same => n,Set(PBX_{name}=)',
         f'same => n,Set(PBX_RAW={raw})',
@@ -74,7 +77,7 @@ def incoming_number(name, header, strip, prepend):
         'same => n,GotoIf($[${LEN(${PBX_DIGITS})}<=' + str(strip) + ']?' + no_match + ')',
         'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_DIGITS})}]?' + no_match + ')',
         'same => n,Set(PBX_RESULT=' + prepend + '${PBX_DIGITS:' + str(strip) + '})',
-        'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_RESULT})}]?bad-number)',
+        'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_RESULT})}]?' + bad_result + ')',
         f'same => n,Set(PBX_{name}=${{PBX_RESULT}})',
     ]
     if not did:
