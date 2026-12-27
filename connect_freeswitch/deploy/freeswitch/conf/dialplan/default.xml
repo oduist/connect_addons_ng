@@ -29,11 +29,13 @@
 
   </context>
   
-  <!-- Public context for unauthenticated inbound calls -->
+  <!-- Inbound trunk calls reach this only while Odoo does not answer. A
+       transfer to "default" would ask Odoo again as an internal caller, and
+       an outgoing route could dial the called number back out. -->
   <context name="public">
-    <extension name="unloop">
+    <extension name="odoo_unavailable">
       <condition field="destination_number" expression="^(.*)$">
-        <action application="transfer" data="$1 XML default"/>
+        <action application="respond" data="503"/>
       </condition>
     </extension>
   </context>
