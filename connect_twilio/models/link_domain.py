@@ -99,8 +99,11 @@ class LinkDomain:
         if self.attached and self.attached != self.domain:
             raise ValidationError('Another domain is attached. Clear the DN field to read the current association.')
         self.config = self._fetch(self.v1.domain_config, 'link configuration', CONFIG)
-        dns = self._fetch(self.v1.domain_validate_dns, 'domain DNS validation', ('is_valid',), optional=False)
-        self.dns = dns['is_valid'] is True
+        dns = request('domain DNS validation', self.v1.domain_validate_dns(self.domain).fetch)
+        # Twilio documents this response without domain_sid. The request itself names the domain.
+        if dns.domain_sid:
+            _checked(dns, self.domain)
+        self.dns = dns.is_valid is True
         self.cert = self._fetch(self.api.v2.domain_certs, 'domain certificate', CERT)
         self.by_service = {}
         if self.attached:

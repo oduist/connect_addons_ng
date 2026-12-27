@@ -193,6 +193,10 @@ class BulkExport(models.Model):
             if self.operation == 'submit':
                 result['state'] = 'uncertain'
         else:
+            if receipt.get('rejected'):
+                self._save(dict(result, reservation=False, result='Twilio rejected the export (%s). Nothing was created.'
+                                                                  % receipt['rejected']))
+                return reload_form()
             result.update(receipt, result='Accepted by Twilio')
             if self.operation in ('submit', 'cancel'):
                 result['checked'] = now

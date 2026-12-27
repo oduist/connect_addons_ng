@@ -158,6 +158,10 @@ class TestMessagingRegistration(ServiceCommon):
         self.api.brand.update(status='APPROVED', brand_type='STANDARD')
         with self.assertRaisesRegex(UserError, 'sole proprietor'):
             self.review('otp', brand=BRAND)
+        for status in ('PENDING', 'IN_PROGRESS'):
+            self.api.vetting['vetting_status'] = status
+            with self.assertRaisesRegex(UserError, 'vetting is pending'):
+                self.review('new_vetting', brand=BRAND, vetter='campaign-verify', token='private-token')
         self.api.populated = False
         method, path, body = self.send('new_vetting', brand=BRAND, vetter='campaign-verify', token='private-token')
         self.assertEqual((method, path), ('POST', VETTINGS))

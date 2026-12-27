@@ -108,3 +108,27 @@ class TestTwilioSmsComposer(TwilioTestCommon):
             self.assertFalse(wizard.twilio_can_send_sms)
             with self.assertRaisesRegex(UserError, 'Choose a provider'):
                 wizard.action_send_sms()
+
+    def test_reply_to_an_sms_received_before_accounts_were_recorded(self):
+        received = self.messages.create({
+            'message_type': 'sms', 'status': 'received', 'from_number': self.contact.phone,
+            'to_number': self.number.phone_number, 'body': 'Is it ready?',
+            'res_model': 'res.partner', 'res_id': self.contact.id})
+        self.assertFalse(received.account_sid)
+        mail = self.contact.message_post(body='Is it ready?')
+        mail.connect_message = received
+        ctx = self.messages.action_twilio_chatter_reply(mail.id)['context']
+        self.assertEqual(ctx['default_recipient_single_number_itf'], self.contact.phone)
+        self.assertEqual(ctx['default_outgoing_callerid'], self.number.phone_number)
+        received.to_number = '+12025550129'
+        with self.assertRaisesRegex(ValidationError, 'current Twilio number'):
+            self.messages.action_twilio_chatter_reply(mail.id)
+
+    def test_empty_sender_uses_the_default_caller_id(self):
+        callers = self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True)
+        callers.create({'friendly_name': 'Default', 'number': self.number.phone_number,
+                        'callerid_type': 'number', 'is_default': True})
+        self.env.user.connect_user.twilio_outgoing_callerid = False
+        with patch.object(type(self.messages), '_twilio_send') as send:
+            self.messages.send(self.contact.phone, 'Test')
+        self.assertEqual(send.call_args.args[1], self.number.phone_number)
