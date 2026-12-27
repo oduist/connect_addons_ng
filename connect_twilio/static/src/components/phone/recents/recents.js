@@ -114,11 +114,16 @@ export class Recents extends Component {
      * was with, which way it went, whether it connected, and when.
      */
     _present(call) {
+        // Someone who dials a group they belong to is on both sides of the
+        // row. They placed the call, so it is outgoing and has no single peer.
         const isIncoming = call.called_users[0] === this.user
+            && !(call.caller_user && call.caller_user[0] === this.user)
+        const calledUser = call.called_users.length && call.called_users[0] !== this.user
+            ? call.called_users : false
         const number = isIncoming ? call.caller : call.called
         const peer = isIncoming
             ? (call.partner || call.caller_user)
-            : (call.partner || (call.called_users.length ? call.called_users : false))
+            : (call.partner || calledUser)
 
         let name = Array.isArray(peer) ? peer[1] : peer
         if (call.partner && name) {
@@ -133,7 +138,7 @@ export class Recents extends Component {
         // is worked out once.
         const peerUserId = isIncoming
             ? (call.caller_user ? call.caller_user[0] : false)
-            : (call.called_users.length ? call.called_users[0] : false)
+            : (calledUser ? calledUser[0] : false)
 
         // false, not a placeholder image: the template falls back to a
         // coloured initial, because there is no default avatar file to point at.

@@ -21,6 +21,7 @@ call or hearing several phones ring does not give every operator control. If Twi
 call has already connected, Connect updates the record and skips cancellation.
 
 Use the phone's **Forward** button once the other party is connected.
+WhatsApp calls cannot be forwarded. The conversation stays connected.
 If several destinations are still ringing, wait for the other lines to
 close before transferring. For a consultation, use the conference controls.
 After an account change, the phone cannot transfer or change the recording
@@ -101,7 +102,7 @@ participant state before continuing.
 
 Tell your administrator the time of the call and which action failed. If
 you see a five-digit Twilio error code, include it. For example, code
-31202 indicates that microphone permission was denied. To protect the
+31401 indicates that microphone permission was denied. To protect the
 customer's privacy, avoid copying full browser logs or private media
 links into a support ticket.
 
