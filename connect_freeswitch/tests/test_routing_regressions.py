@@ -170,6 +170,7 @@ class TestRoutingRegressions(FsTestCommon):
             ('connect.freeswitch.exten', ['_generate_dialplan']),
             ('connect.freeswitch.template', ['_render']),
             ('connect.call', ['_on_freeswitch_cdr']),
+            ('connect.freeswitch.parking.slot', ['_on_parking_entered', '_on_parking_released']),
             ('connect.settings', ['_get_recording_webhook_url', '_get_voicemail_webhook_url']),
         ]:
             for name in names:
@@ -570,6 +571,13 @@ class TestRoutingRegressions(FsTestCommon):
             wav.writeframes(bytes(2 * 8000 * 7))
         self.assertEqual(wav_duration(audio.getvalue()), 7)
         self.assertEqual(wav_duration(b'RIFFxxxx'), 0)
+        short = io.BytesIO()
+        with wave.open(short, 'wb') as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(8000)
+            wav.writeframes(bytes(2 * 2000))
+        self.assertEqual(wav_duration(short.getvalue()), 1)
         recordings = self.env['connect.recording'].sudo().create([
             {'sid': 'fs-len__1', 'call_sid': 'fs-len', 'source': 'freeswitch', 'duration': 7},
             {'sid': 'fs-len', 'call_sid': 'fs-len', 'source': 'freeswitch'}])
@@ -643,6 +651,39 @@ class TestRoutingRegressions(FsTestCommon):
         slot.action_park_channel_uuid('own-leg')
         self.assertEqual((slot.parked_uuid, slot.parked_caller_number), ('trunk-leg', '+15552220000'))
 
+    def test_parking_a_colleague_shows_their_name(self):
+        colleague = self._create_connect_user('fs_parked_colleague')
+        self.extens.create({'number': '9821', 'model': 'connect.user', 'res_id': colleague.id})
+        slot = self.env['connect.freeswitch.parking.slot'].create({'name': 'In', 'exten': '9820'})
+        values = {'bridge_uuid': 'colleague-leg', 'caller_id_number': '9819',
+                  'caller_id_name': 'Myself', 'odoo_connect_user_id': str(colleague.id)}
+        self.api.side_effect = lambda command, args='': (
+            values.get(args.split()[1], '_undef_') if command == 'uuid_getvar' else '+OK')
+        slot.action_park_channel_uuid('own-leg')
+        self.assertEqual((slot.parked_caller_number, slot.parked_caller_name),
+                         ('9821', colleague.name))
+
+    def test_release_clears_an_archived_slot(self):
+        slot = self.env['connect.freeswitch.parking.slot'].create(
+            {'name': 'Archived', 'exten': '9817', 'parked_uuid': 'parked', 'active': False})
+        slot._on_parking_released('9817', 'parked')
+        self.assertFalse(slot.is_occupied)
+
+    def test_orphan_leg_keeps_the_dialed_number(self):
+        calls = self.env['connect.call'].sudo()
+        cdr = {'caller': '9813', 'duration': 5, 'hangup_cause': 'NORMAL_CLEARING',
+               'odoo_call_direction': 'outgoing'}
+        calls._process_cdr_locked(dict(cdr, uuid='fs-out', called='+15552220001'))
+        calls._process_cdr_locked(dict(cdr, uuid='fs-third', called='9812', other_leg_uuid='fs-trunk'))
+        call = calls.browse(calls._process_cdr_locked(
+            dict(cdr, uuid='fs-trunk', called='0015552220001', other_leg_uuid='fs-out')))
+        self.assertEqual(len(call.channels), 3)
+        self.assertEqual(call.called, '+15552220001')
+
+    def test_pasted_token_is_trimmed(self):
+        self.settings.set_param('display_freeswitch_webhook_token', ' %s\n' % ('y' * 32))
+        self.assertEqual(self.settings.get_param('freeswitch_webhook_token'), 'y' * 32)
+
     def test_ring_group_and_menu_dial_every_device(self):
         users = [self._create_connect_user('fs_multi_%d' % index, webrtc_enabled=True)
                  for index in range(2)]
@@ -667,6 +708,117 @@ class TestRoutingRegressions(FsTestCommon):
             bridge = ET.fromstring(flow._generate_dialplan({})).find(".//action[@application='bridge']")
             self.assertCountEqual(bridge.get('data').split(','), expected)
 
+    def _directory(self, login, **params):
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)), \
+                patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+            return FreeSwitchXMLController()._get_user_xml(login, 'pbx.example', params)
+
+    def test_verto_login_is_safe_in_a_dialstring(self):
+        user = self._create_connect_user("o'bri en,|@example.org", webrtc_enabled=True)
+        login = user._get_verto_login()
+        self.assertEqual(login, 'obrien%d' % user.user.id)
+        self.assertEqual(user._resolve_verto_login(login), user.user)
+
+    def test_archived_odoo_user_loses_the_web_phone(self):
+        user = self._create_connect_user('fs_left', webrtc_enabled=True)
+        self.extens.create({'number': '9816', 'model': user._name, 'res_id': user.id})
+        for active in (True, False):
+            user.user.active = active
+            for login in (user._get_verto_login(), '9816'):
+                body = self._directory(login, action='sip_auth')
+                self.assertEqual(user.webrtc_password in body, active)
+
+    def test_handset_with_its_login_as_extension_rings_alone(self):
+        owner = self._create_connect_user('fs_alone', webrtc_enabled=True)
+        desk, spare = self.env['connect.freeswitch.endpoint'].create([
+            {'name': name, 'connect_user_id': owner.id, 'auth_user': name}
+            for name in ('9817', 'fs_alone_spare')])
+        self.assertIn('fs_alone_spare', self._directory('9817'))
+        self.extens.create({'number': '9817', 'model': desk._name, 'res_id': desk.id})
+        body = self._directory('9817')
+        self.assertIn('sofia_contact(*/9817@', body)
+        self.assertNotIn(spare.auth_user, body)
+
+    def test_pattern_with_separators_stays_one_target(self):
+        user = self._create_connect_user('fs_alternatives', webrtc_enabled=True)
+        line = self.extens.create({
+            'number': '9814|9815', 'model': user._name, 'res_id': user.id})
+        alias = 'fs_user+%d+' % user.id
+        xml = ET.fromstring(line._generate_dialplan({'Caller-Destination-Number': '9815'}))
+        self.assertEqual(
+            xml.find(".//action[@application='bridge']").get('data'), 'user/%s@pbx.example' % alias)
+        self.assertEqual(
+            self.env['connect.fs_fifo']._member_dial_string('pbx.example', user=user),
+            'user/%s@pbx.example' % alias)
+        self.assertIn(user._get_verto_login(), self._directory(alias))
+        self.assertNotIn(user.webrtc_password, self._directory(alias, action='sip_auth'))
+
+    def test_user_name_cannot_expand_in_directory(self):
+        user = self._create_connect_user('fs_dir_name', webrtc_enabled=True)
+        desk = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': user.id, 'auth_user': 'fs_dir_desk'})
+        user.user.name = 'Bob $${webhook_token} $5'
+        user.webrtc_password = 'secret'
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)), \
+                patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+            full = FreeSwitchXMLController()._get_full_directory('pbx.example')
+        for body in (full, self._directory(user._get_verto_login()),
+                     self._directory('fs_ep+%d+' % desk.id)):
+            self.assertIn('Bob {webhook_token} $5', body)
+            self.assertNotIn('$${', body)
+
+    def test_running_recording_keeps_its_path(self):
+        user = self._create_connect_user('fs_rec_path', record_calls=True)
+        line = self.extens.create({'number': '9811', 'model': user._name, 'res_id': user.id})
+        group = self.flows.create({
+            'name': 'Path group', 'record_calls': True, 'ring_users': [Command.set(user.ids)]})
+        for target in (line, group):
+            self.assertIn('odoo_recording_path=', target._generate_dialplan({}))
+            xml = target._generate_dialplan({
+                'Answer-State': 'answered', 'variable_odoo_recording_state': 'on'})
+            self.assertNotIn('odoo_recording_path=', xml)
+            self.assertNotIn('execute_on_answer=', xml)
+
+    def test_queue_only_flow_records_the_call(self):
+        queue = self.env['connect.fs_fifo'].create({'name': 'Recorded queue'})
+        flow = self.flows.create({
+            'name': 'Queue entry', 'record_calls': True, 'fs_fifo_id': queue.id})
+        for state, action in (('ringing', 'execute_on_answer=record_session'),
+                              ('answered', 'application="record_session"')):
+            xml = flow._generate_dialplan({'Answer-State': state})
+            self.assertLess(xml.index(action), xml.index('fs_fifo_%d XML default' % queue.id))
+            self.assertNotIn('application="bridge"', xml)
+        flow.record_calls = False
+        self.assertNotIn('record_session', flow._generate_dialplan({}))
+
+    def test_sip_login_cannot_capture_a_web_phone(self):
+        user = self._create_connect_user('fs_web_login', webrtc_enabled=True)
+        with self.assertRaises(ValidationError):
+            self.env['connect.freeswitch.endpoint'].create({
+                'name': 'Trap', 'auth_user': user._get_verto_login()})
+
+    def test_pasted_did_matches_the_trunk_format(self):
+        numbers = self.env['connect.freeswitch.number']
+        did = numbers.create({'phone_number': '+1 (555) 222-9990'})
+        self.assertEqual(numbers._find_by_did('15552229990'), did)
+        did.phone_number = '+1 555 222.9991'
+        self.assertEqual(did.phone_number, '+15552229991')
+        did.phone_number = 'main-office'
+        self.assertEqual(did.phone_number, 'main-office')
+
+    def test_web_phone_without_extension_hides_the_name_number(self):
+        self.env['connect.freeswitch.outgoing_callerid'].search([]).write({'is_default': False})
+        gateway = self.env['connect.freeswitch.gateway'].create({'name': 'fs_anon', 'proxy': 'sip.example'})
+        routes = self.env['connect.freeswitch.outgoing_route']
+        routes.create({'name': 'Anon', 'pattern': r'^\+998\d+$', 'gateway': gateway.id, 'priority': -1})
+        user = self._create_connect_user('fs_anon_user', webrtc_enabled=True)
+        params = {'Caller-Destination-Number': '+9981234', 'variable_odoo_connect_user_id': str(user.id)}
+        self.assertIn('effective_caller_id_number=anonymous', routes._generate_dialplan(params))
+        self.extens.create({'number': '9813', 'model': user._name, 'res_id': user.id})
+        self.assertNotIn('effective_caller_id_number=', routes._generate_dialplan(params))
+
     def test_external_click_to_call_keeps_codecs_and_hides_the_name(self):
         gateway = self.env['connect.freeswitch.gateway'].create({'name': 'fs_c2c', 'proxy': 'sip.example'})
         self.env['connect.freeswitch.outgoing_route'].create({
@@ -679,3 +831,32 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertTrue(self.api.call_args[0][1].endswith(
             ' &bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number=+15550009:'
             'absolute_codec_string=PCMU,PCMA]sofia/gateway/fs_c2c/+9991234)'))
+
+    def test_pattern_extension_is_not_a_caller_id(self):
+        self.env['connect.freeswitch.outgoing_callerid'].search([]).write({'is_default': False})
+        user = self._create_connect_user('fs_pattern_cid', webrtc_enabled=True)
+        desk = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': user.id, 'auth_user': 'fs_pattern_cid_desk'})
+        self.extens.create({'number': '97[45]9', 'model': user._name, 'res_id': user.id})
+
+        def number(login):
+            return ET.fromstring(self._directory(login)).find(
+                ".//variable[@name='effective_caller_id_number']").get('value')
+
+        handset = 'fs_ep+%d+' % desk.id
+        self.assertEqual(number(handset), 'fs_pattern_cid_desk')
+        self.assertEqual(number(user._get_verto_login()), user.name)
+        # The handset's own extension reaches it, unlike its login.
+        self.extens.create({'number': '9808', 'model': desk._name, 'res_id': desk.id})
+        self.assertEqual(number(handset), '9808')
+        gateway = self.env['connect.freeswitch.gateway'].create({'name': 'fs_pat', 'proxy': 'sip.example'})
+        routes = self.env['connect.freeswitch.outgoing_route']
+        routes.create({'name': 'Pat', 'pattern': r'^\+997\d+$', 'gateway': gateway.id, 'priority': -1})
+        self.assertIn('effective_caller_id_number=anonymous', routes._generate_dialplan({
+            'Caller-Destination-Number': '+9971234', 'variable_odoo_connect_user_id': str(user.id)}))
+
+    def test_template_with_a_syntax_error_is_refused(self):
+        template = self.env.ref('connect_freeswitch.fs_template_dialplan_system')
+        for content in ('{% if x %}', '{{ x', '{{ x|no_such_filter }}'):
+            with self.assertRaises(ValidationError):
+                template.content = content

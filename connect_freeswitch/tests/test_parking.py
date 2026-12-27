@@ -4,6 +4,7 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase
+from odoo.tools import convert_file
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_parking')
@@ -70,6 +71,13 @@ class ParkingSlotTestCase(TransactionCase):
         found = self.slot_701.with_user(self.user)._find_remote_leg_uuid(self.call)
         self.assertEqual(found, 'uuid-remote-leg-xxx')
 
+    def test_upgrade_does_not_restore_a_deleted_slot(self):
+        """Its number may belong to an extension by now, which the slot would take over."""
+        # setUpClass deleted the defaults and created another slot 701.
+        convert_file(self.env.cr, 'connect_freeswitch', 'data/parking_slots.xml', {}, mode='update')
+        self.assertFalse(self.env['connect.freeswitch.parking.slot'].with_context(
+            active_test=False).search([('exten', '=', '706')]))
+
     def test_action_park_call_success(self):
         """Successful park writes slot state and calls freeswitch_api."""
         with patch.object(
@@ -92,6 +100,8 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_uuid, 'uuid-remote-leg-xxx')
         self.assertEqual(self.slot_701.parked_call, self.call)
         self.assertEqual(result['params']['type'], 'success')
+        # Closing the action reloads the view, so the button state updates.
+        self.assertEqual(result['params']['next']['type'], 'ir.actions.act_window_close')
 
     def test_action_park_already_occupied(self):
         """Parking onto an occupied slot raises UserError."""
@@ -138,7 +148,7 @@ class ParkingSlotTestCase(TransactionCase):
     # ------------------------------------------------------------------
 
     def test_webhook_entered_updates_slot(self):
-        self.Slot.on_parking_entered(
+        self.Slot._on_parking_entered(
             exten='701',
             uuid='fs-uuid-aaa',
             caller_number='+48999888777',
@@ -152,11 +162,11 @@ class ParkingSlotTestCase(TransactionCase):
 
     def test_webhook_entered_idempotent(self):
         """Replaying the same entered event is a no-op."""
-        self.Slot.on_parking_entered(
+        self.Slot._on_parking_entered(
             exten='701', uuid='fs-uuid-aaa',
             caller_number='1', caller_name='One')
         parked_at_first = self.slot_701.parked_at
-        self.Slot.on_parking_entered(
+        self.Slot._on_parking_entered(
             exten='701', uuid='fs-uuid-aaa',
             caller_number='2', caller_name='Two')
         compat.invalidate_recordset(self.slot_701)
@@ -164,9 +174,16 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_caller_number, '1')
         self.assertEqual(self.slot_701.parked_at, parked_at_first)
 
+    def test_webhook_entered_forgets_who_parked_before(self):
+        self.slot_701.write({'parked_uuid': 'stale', 'parked_by_user': self.env.user.id})
+        with patch.object(type(self.env['connect.settings']), '_freeswitch_api', return_value='<lots/>'):
+            self.Slot._on_parking_entered(exten='701', uuid='fs-uuid-new')
+        self.assertEqual(self.slot_701.parked_uuid, 'fs-uuid-new')
+        self.assertFalse(self.slot_701.parked_by_user)
+
     def test_webhook_entered_unknown_slot(self):
         """Webhook for non-existent slot returns False, doesn't error."""
-        result = self.Slot.on_parking_entered(
+        result = self.Slot._on_parking_entered(
             exten='999', uuid='fs-uuid-aaa')
         self.assertFalse(result)
 
@@ -176,7 +193,7 @@ class ParkingSlotTestCase(TransactionCase):
             'parked_caller_number': '+48999',
             'parked_caller_name': 'Someone',
         })
-        self.Slot.on_parking_released(exten='701')
+        self.Slot._on_parking_released(exten='701')
         compat.invalidate_recordset(self.slot_701)
         self.assertFalse(self.slot_701.is_occupied)
         self.assertFalse(self.slot_701.parked_uuid)
@@ -185,9 +202,9 @@ class ParkingSlotTestCase(TransactionCase):
 
     def test_old_release_does_not_clear_new_occupant(self):
         self.slot_701.parked_uuid = 'current'
-        self.Slot.on_parking_released(exten='701', uuid='previous')
+        self.Slot._on_parking_released(exten='701', uuid='previous')
         self.assertEqual(self.slot_701.parked_uuid, 'current')
-        self.Slot.on_parking_released(exten='701', uuid='current')
+        self.Slot._on_parking_released(exten='701', uuid='current')
         self.assertFalse(self.slot_701.parked_uuid)
 
     def test_retrieval_frees_slot(self):
@@ -196,7 +213,7 @@ class ParkingSlotTestCase(TransactionCase):
                 ('<lots></lots>', 'agent')]:
             self.slot_701.parked_uuid = 'parked'
             with patch.object(type(self.env['connect.settings']), '_freeswitch_api', return_value=lot):
-                self.Slot.on_parking_entered(exten='701', uuid='agent')
+                self.Slot._on_parking_entered(exten='701', uuid='agent')
             self.assertEqual(self.slot_701.parked_uuid, expected)
 
     def test_other_provider_call_cannot_be_parked(self):
@@ -217,7 +234,7 @@ class ParkingSlotTestCase(TransactionCase):
 
     def test_webhook_released_idempotent_on_empty_slot(self):
         """Releasing an already-empty slot is safe."""
-        result = self.Slot.on_parking_released(exten='701')
+        result = self.Slot._on_parking_released(exten='701')
         self.assertTrue(result)
 
 

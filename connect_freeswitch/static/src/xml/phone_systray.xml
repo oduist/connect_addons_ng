@@ -9,10 +9,11 @@
         </li>
     </t>
 
+    <!-- Owl 1 needs a root element even while the phone is hidden. -->
     <t t-name="connect_freeswitch.PhonePanel" owl="1">
-        <div t-att-class="modeClass" t-if="state.showDialpad">
-            <div class="o_phone_dialpad_overlay" t-on-click="closeDialpad"/>
-            <div class="o_fs_phone o_phone_panel_container">
+        <div t-att-class="modeClass">
+            <div t-if="state.showDialpad" class="o_phone_dialpad_overlay" t-on-click="closeDialpad"/>
+            <div t-if="state.showDialpad" class="o_fs_phone o_phone_panel_container">
                 <div class="o_phone_dialpad_header">
                     <i class="fa fa-phone" aria-hidden="true"/>
                     <strong>Phone</strong>
@@ -20,7 +21,7 @@
                         <i class="fa fa-circle" aria-hidden="true"/>
                         <t t-esc="getStateText()"/>
                     </span>
-                    <ConnectBrand t-if="state.callState === 'idle'" variant="'phone'" onNavigate.bind="closeDialpad"/>
+                    <ConnectBrand t-if="state.callState === 'idle'" variant="'phone'" onNavigate="() => this.closeDialpad()"/>
                     <button aria-label="Hide" title="Hide" t-on-click="closeDialpad">
                         <i class="fa fa-minus" aria-hidden="true"/>
                     </button>

@@ -7,6 +7,8 @@ from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
+from .exten import plain_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -136,7 +138,9 @@ class User(models.Model):
 
     @api.model
     def _verto_login_for_user(self, user):
-        local = (user.login or '').split('@', 1)[0] or 'user'
+        # The login is part of originate and bridge strings, where a space,
+        # quote or comma would break the call.
+        local = re.sub(r'[^\w.+-]', '', (user.login or '').split('@', 1)[0]) or 'user'
         if local[-1].isdigit():
             # The trailing underscore distinguishes these logins from every
             # legacy login while separating a numeric local suffix from the ID.
@@ -154,7 +158,7 @@ class User(models.Model):
         if not 0 < uid <= 2147483647:
             return users
         user = users.sudo().browse(uid).exists()
-        if user and self._verto_login_for_user(user) == login_str:
+        if user and user.active and self._verto_login_for_user(user) == login_str:
             return user
         return users
 
@@ -165,9 +169,12 @@ class User(models.Model):
         if not bridge_number:
             return ''
         number = exten._dialed_number(params) if exten else bridge_number
+        bridge_number = self._bridge_address(bridge_number)
 
         recording_url = ''
-        if self.record_calls:
+        already_recording = self.env['connect.freeswitch.exten']._already_recording(params)
+        # A running recording keeps its own path, which Stop and voicemail need.
+        if self.record_calls and not already_recording:
             recording_url = self.env['connect.settings']._get_recording_webhook_url()
 
         fs_domain = self.env['connect.settings'].sudo().get_param('freeswitch_domain') or '${domain}'
@@ -187,13 +194,25 @@ class User(models.Model):
             'record_calls': self.record_calls,
             'recording_url': recording_url,
             'record_now': self.env['connect.freeswitch.exten']._record_now(params),
-            'already_recording': self.env['connect.freeswitch.exten']._already_recording(params),
+            'already_recording': already_recording,
             'fs_domain': fs_domain,
             'voicemail_enabled': bool(voicemail_recording_url),
             'voicemail_prompt': voicemail_prompt,
             'voicemail_lang': self.language or 'en-US',
             'voicemail_recording_url': voicemail_recording_url,
         })
+
+    def _bridge_address(self, number=None):
+        """Directory name that rings this user, empty without an extension.
+
+        An extension pattern such as 1001|1002 or 10[0-9]{2,3} contains the
+        characters that separate the targets of a bridge string.
+        """
+        self.ensure_one()
+        number = number or self.freeswitch_exten_number
+        if number and re.search(r'[,|]', number):
+            return 'fs_user+{}+'.format(self.id)
+        return number or ''
 
     def _parallel_device_legs(self, fs_domain):
         """Bridge legs for the devices of this user in a call to several users.
@@ -211,10 +230,10 @@ class User(models.Model):
             targets.append(self._get_verto_login())
         # Busy lamps watch the extension, not the device. A pattern has none.
         presence = ''
-        if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
+        if plain_number(number):
             presence = '[presence_id={}@{}]'.format(number, fs_domain)
         return ['{}user/{}@{}'.format(presence, target, fs_domain)
-                for target in targets or [number]]
+                for target in targets or [self._bridge_address()]]
 
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""

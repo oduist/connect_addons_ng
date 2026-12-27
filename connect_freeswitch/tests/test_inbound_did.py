@@ -127,6 +127,9 @@ class TestInboundDidCallerName(TransactionCase):
             {"Caller-Caller-ID-Number": "+41795000992"})
         self.assertIn(
             'data="effective_caller_id_name=Ada Lovelace"', xml)
+        # mod_fifo names the caller to queue agents from the caller profile.
+        self.assertIn(
+            'application="set_profile_var" data="caller_id_name=Ada Lovelace"', xml)
 
     def test_unknown_caller_no_injection(self):
         xml = self.number._generate_dialplan(

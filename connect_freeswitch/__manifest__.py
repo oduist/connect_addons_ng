@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH',
-    'version': '15.0.2.2.13',
+    'version': '15.0.2.2.16',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

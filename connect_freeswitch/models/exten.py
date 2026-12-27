@@ -9,6 +9,14 @@ if release.version_info[0] >= 19:
 logger = logging.getLogger(__name__)
 
 
+def plain_number(number):
+    """The number, or an empty string for a dial pattern such as 98[45]9.
+
+    Nobody can call a pattern back, and a trunk may reject it as caller ID.
+    """
+    return number if re.fullmatch(r'[0-9A-Za-z*#+]+', number or '') else ''
+
+
 class Exten(models.Model):
     _name = 'connect.freeswitch.exten'
     _description = 'FreeSWITCH Extension'
