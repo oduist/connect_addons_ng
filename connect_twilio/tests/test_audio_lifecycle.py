@@ -164,8 +164,8 @@ class TestAudioLifecycle(AudioCommon):
     def test_encrypted_voicemail_no_playback_or_openai(self):
         self.settings.set_param('transcript_calls', True)
         key = 'CR' + '1' * 32
-        rec = self._record(True, source='RecordVerb', encryption_details={'public_key_sid': key,
-                                                                         'encrypted_cek': 'private'})
+        rec = self._record(True, source='RecordVerb', encryption_details={
+            'encryption_public_key_sid': key, 'encryption_cek': 'private', 'encryption_iv': 'private'})
         self.assertEqual(rec.twilio_audio_key, key)
         self.assertEqual(rec.twilio_audio_state, 'encrypted')
         self.assertFalse(self.call.voicemail_url or rec.media_url or rec.transcription_pending)

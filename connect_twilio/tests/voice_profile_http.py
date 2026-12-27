@@ -23,6 +23,20 @@ class VoiceHTTP:
         self.jobs = {}
         self.speech = []
         self.next_page = False
+        self.verbose = False
+
+    def _echo(self, row):
+        """Published responses label linked processors and may spell out unset options."""
+        row = deepcopy(row)
+        cfg = row.get('configuration')
+        if self.verbose and cfg and cfg['configurationType'] == 'Recording':
+            for key in ('features', 'mediaTransformations'):
+                cfg[key] = [dict(item, description='Label') for item in cfg.get(key) or []] or None
+            cfg['conferenceRecordingStatusCallback'] = {'url': None, 'method': None, 'events': None}
+        elif self.verbose and cfg and cfg['configurationType'] == 'Transcription':
+            cfg.setdefault('speechModel', 'twilio_managed')
+            cfg.setdefault('conversationConfigurationId', None)
+        return row
 
     def _find(self, kind, key):
         for (resource, ref), row in self.items.items():
@@ -68,12 +82,12 @@ class VoiceHTTP:
             self.items[kind, key] = deepcopy(row)
             if self.after_post:
                 raise TimeoutError('private')
-            return response(row, 201)
+            return response(self._echo(row), 201)
         item = self._find(kind, key)
         if not item:
             return response(MISSING, 404)
         if method == 'GET':
-            return response(item)
+            return response(self._echo(item))
         if red and headers.get('If-Match') != '"%d"' % item['version']:
             return response({'code': 20412}, 412)
         if method == 'DELETE':
@@ -84,7 +98,7 @@ class VoiceHTTP:
         if red:
             item['version'] += 1
         item.update(deepcopy(data))
-        return response(item)
+        return response(self._echo(item))
 
     def _batch(self, path, method, body, params):
         if method == 'POST':
@@ -103,7 +117,9 @@ class VoiceHTTP:
             first = self.next_page and not params.get('pageToken')
             return response({'transcriptions': [] if first else list(self.jobs.values()),
                              'meta': {'nextToken': 'second' if first else ''}})
-        return response(self.jobs[path.split('/')[-1]])
+        value = self.jobs[path.split('/')[-1]]
+        return response({'operationId': value['id'], 'status': value['status'],
+                         'statusUrl': 'https://voice.twilio.com' + path, 'transcription': value})
 
 
 class ProfileCommon(AudioCommon):
