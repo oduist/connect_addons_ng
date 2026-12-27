@@ -1,7 +1,8 @@
 .o_ast_tray {
   position: relative;
 
-  > .hang-up-popup {
+  // Odoo 16 styles every systray button, so the navbar class has to win here.
+  .o_main_navbar & > .hang-up-popup {
     position: absolute;
     top: calc(100% + 4px);
     // Equal negative offsets centre the button under the phone icon in both text directions.

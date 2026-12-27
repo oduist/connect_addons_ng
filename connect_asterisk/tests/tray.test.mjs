@@ -60,4 +60,6 @@ test("the tray styles apply to the wrapper the template renders", () => {
     const wrapper = template.match(/t-name="connect_asterisk\.menu"[^>]*class="([^"]*)"/)[1]
     assert.ok(styles.startsWith(`.${wrapper} {`))
     assert.notEqual(wrapper, "connect-tray")
+    // `.o_main_navbar .o_menu_systray > * > button` beats two classes.
+    assert.ok(styles.includes(".o_main_navbar & > .hang-up-popup {"))
 })

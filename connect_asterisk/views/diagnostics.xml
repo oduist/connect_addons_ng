@@ -52,7 +52,8 @@
         <field name="model">connect.asterisk.health</field>
         <field name="arch" type="xml">
             <graph type="line" string="Health history" sample="0">
-                <field name="observed_at" interval="hour"/>
+                <!-- This web client knows no interval shorter than a day and refuses to open the chart. -->
+                <field name="observed_at" interval="day"/>
                 <field name="peer"/>
                 <field name="latency_ms" type="measure"/>
             </graph>

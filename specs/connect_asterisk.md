@@ -538,7 +538,8 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`).
   During a call with the panel hidden, the tray shows a hang-up button below
   the phone icon. Its styles are scoped to `.o_ast_tray`, because other
-  providers ship `.connect-tray`;
+  providers ship `.connect-tray`, and to `.o_main_navbar`, because Odoo 16
+  styles all systray buttons;
 - `components/recents/` — searchable history grouped by day, backed by
   `connect.call.get_widget_calls`, with redial, call details and favourites;
 - `widgets/phone_field/` — web phone for users selecting Asterisk,
