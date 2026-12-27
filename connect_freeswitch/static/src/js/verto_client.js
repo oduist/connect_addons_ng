@@ -28,6 +28,8 @@ export class VertoClient {
         this.onStateChange = options.onStateChange || (() => {});
         this.onCallStateChange = options.onCallStateChange || (() => {});
         this.onError = options.onError || (() => {});
+        // Returns { login, password } or nothing.
+        this.refreshCredentials = options.refreshCredentials || (async () => null);
         
         this.state = 'disconnected';
         this.callState = 'idle';
@@ -38,6 +40,7 @@ export class VertoClient {
         this.reconnectTimer = null;
         this.baseReconnectDelay = 1000;
         this.maxReconnectDelay = 30000;
+        this.loginRetryTimer = null;
         
         // Heartbeat settings
         this.heartbeatTimer = null;
@@ -51,8 +54,15 @@ export class VertoClient {
         // ICE settings
         this.iceGatheringTimeout = 2000;
 
-        this.iceServers = options.iceServers?.length
-            ? options.iceServers
+        // RTCPeerConnection rejects the whole list when a TURN server has no
+        // credentials, and the settings cannot carry any.
+        const iceServers = (options.iceServers || []).filter(
+            ({ urls, username, credential }) => (username && credential) || !/^turns?:/i.test(urls));
+        if (iceServers.length !== (options.iceServers || []).length) {
+            console.warn('[Verto] Ignoring TURN servers without credentials');
+        }
+        this.iceServers = iceServers.length
+            ? iceServers
             : [{ urls: 'stun:stun.l.google.com:19302' }];
     }
 
@@ -72,9 +82,35 @@ export class VertoClient {
             this.password = password;
         }
         if (this.state === 'error' && this._isSocketOpen()) {
+            this._clearLoginRetryTimer();
+            this._setState('connecting');
             // _login() reports the failure.
             this._startSession().catch(() => {});
         }
+    }
+
+    _clearLoginRetryTimer() {
+        clearTimeout(this.loginRetryTimer);
+        this.loginRetryTimer = null;
+    }
+
+    _scheduleLoginRetry() {
+        // FreeSWITCH keeps the socket open after a rejected login, so nothing
+        // else would repeat it. The password may have been rotated while this
+        // browser was offline, or Odoo was not serving the directory yet.
+        this._clearLoginRetryTimer();
+        this.loginRetryTimer = setTimeout(async () => {
+            const waiting = () => this.state === 'error' && this._isSocketOpen();
+            if (!waiting()) return;
+            let credentials = null;
+            try {
+                credentials = await this.refreshCredentials();
+            } catch (error) {
+                console.warn('[Verto] Could not refresh credentials:', error);
+            }
+            // The refreshed password can also arrive over the bus first.
+            if (waiting()) this.updateCredentials(credentials || {});
+        }, this.maxReconnectDelay);
     }
 
     _isSocketOpen() {
@@ -184,6 +220,8 @@ export class VertoClient {
                         this._cleanupCall();
                     } else {
                         this._setState('disconnected');
+                        // FreeSWITCH ends unanswered calls with the socket.
+                        if (this.callState === 'incoming') this._cleanupCall();
                         this._scheduleReconnect();
                     }
                 };
@@ -197,6 +235,7 @@ export class VertoClient {
     disconnect() {
         this.intentionalDisconnect = true;
         this._clearReconnectTimer();
+        this._clearLoginRetryTimer();
         this._stopHeartbeat();
         
         if (this.currentCall) {
@@ -330,7 +369,9 @@ export class VertoClient {
             setTimeout(() => {
                 if (this.pendingRequests.has(id)) {
                     this.pendingRequests.delete(id);
-                    reject(new Error('Request timeout'));
+                    const error = new Error('Request timeout');
+                    error.timeout = true;
+                    reject(error);
                 }
             }, 30000);
         });
@@ -361,15 +402,23 @@ export class VertoClient {
             });
             
             console.log('[Verto] Login successful');
+            this._clearLoginRetryTimer();
             this._setState('registered');
             return result;
         } catch (error) {
             // A closed socket is already being reconnected.
             if (!this._isSocketOpen()) throw error;
+            // No answer means a dead socket, and the heartbeat that would
+            // detect it starts only after a login. Closing it reconnects.
+            if (error.timeout) {
+                this.ws.close();
+                throw error;
+            }
             // Another tab rotated the password while this login was pending.
             if (this.password !== password) return this._login();
             console.error('[Verto] Login failed:', error);
             this._setState('error');
+            this._scheduleLoginRetry();
             this.onError('Login failed');
             throw error;
         }
@@ -492,6 +541,8 @@ export class VertoClient {
         try {
             await this._answerOffer(call, params.sdp, muted, 'verto.attach');
         } catch (error) {
+            // The connection dropped again. The next login offers the call anew.
+            if (!this._isSocketOpen()) return;
             if (this.currentCall === call) {
                 this.onError('Call recovery failed');
                 await this.hangup();
@@ -701,7 +752,8 @@ export class VertoClient {
             throw new Error('Not registered');
         }
         
-        if (this.callState !== 'idle') {
+        // An auto-answered call stays idle until its media is ready.
+        if (this.currentCall || this.callState !== 'idle') {
             throw new Error('Call already in progress');
         }
         

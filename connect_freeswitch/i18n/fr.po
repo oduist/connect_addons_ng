@@ -1982,6 +1982,12 @@ msgid "Template key must be unique!"
 msgstr "La clé du modèle doit être unique !"
 
 #. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+msgid "The call could not be connected. Check your microphone and the phone status."
+msgstr "L'appel n'a pas pu être établi. Vérifiez votre microphone et l'état du téléphone."
+
+#. module: connect_freeswitch
 #: model:ir.model.constraint,message:connect_freeswitch.constraint_connect_freeswitch_exten_number_uniq
 msgid "This extension number is already defined!"
 msgstr "Ce numéro d'extension est déjà défini !"

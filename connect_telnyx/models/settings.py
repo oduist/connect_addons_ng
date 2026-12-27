@@ -677,7 +677,8 @@ class Settings(models.Model):
         except Exception as e:
             status = getattr(e, 'status_code', None)
             text = str(e)
-            if status == 401 or 'Authentication failed' in text or '401' in text:
+            # Error text can quote IDs and phone numbers with the same digits.
+            if status == 401 or status is None and ('Authentication failed' in text or '401' in text):
                 raise ValidationError(
                     'Error authenticating requests to the Telnyx API! '
                     'Check your API key!'
@@ -930,7 +931,10 @@ class Settings(models.Model):
                     self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
             except Exception as e:
-                if reviewed or ('not found' not in str(e).lower() and '404' not in str(e)):
+                status = getattr(e, 'status_code', None)
+                # Without a status only the text is left. Otherwise it can quote an ID containing 404.
+                if reviewed or status not in (None, 404) or (
+                        status is None and 'not found' not in str(e).lower() and '404' not in str(e)):
                     raise
                 debug(self, 'Messaging profile {} not found, recreating.'.format(
                     profile_id))

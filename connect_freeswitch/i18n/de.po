@@ -62,6 +62,12 @@ msgstr "Es klingelt..."
 #. module: connect_freeswitch
 #. odoo-javascript
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+msgid "The call could not be connected. Check your microphone and the phone status."
+msgstr "Der Anruf konnte nicht verbunden werden. Prüfen Sie Ihr Mikrofon und den Telefonstatus."
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Incoming call"
 msgstr "Eingehender Anruf"
 

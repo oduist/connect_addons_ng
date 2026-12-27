@@ -100,7 +100,8 @@ class FirewallWhitelist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:
@@ -154,7 +155,8 @@ class FirewallBlacklist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:
@@ -459,6 +461,8 @@ class FirewallAgent(models.Model):
         returned — the service must already know it (the very same
         token authenticated this request).
         """
+        # Settings are read with sudo() below, so check the caller here.
+        self.browse().check_access("read")
         settings = self.env["connect.settings"].sudo()
         keys = [
             "firewall_enabled",

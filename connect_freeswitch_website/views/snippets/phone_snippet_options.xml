@@ -2,7 +2,9 @@
 <odoo>
     <template id="phone_snippet_options" inherit_id="website.snippet_options">
         <xpath expr="//div[@data-js='Box']" position="before">
-            <div data-js="ConnectPhoneStatus" data-selector=".s_connect_phone_status">
+            <!-- Restricted editors may not list the phone numbers. -->
+            <div data-js="ConnectPhoneStatus" data-selector=".s_connect_phone_status"
+                 groups="website.group_website_designer">
                 <we-select string="Phone Number"
                            data-name="phone_number_opt"
                            data-attribute-name="numberId"/>
@@ -20,7 +22,8 @@
                               data-select-data-attribute=""
                               data-attribute-name="linkPage"/>
             </div>
-            <div data-js="ConnectPhoneOpeningHours" data-selector=".s_connect_phone_opening_hours">
+            <div data-js="ConnectPhoneOpeningHours" data-selector=".s_connect_phone_opening_hours"
+                 groups="website.group_website_designer">
                 <we-select string="Phone Number"
                            data-name="phone_number_opt"
                            data-attribute-name="numberId"/>

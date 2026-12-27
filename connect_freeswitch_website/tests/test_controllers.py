@@ -145,6 +145,20 @@ class TestScheduleEndpoints(HttpCase):
         with self.assertRaises(AccessError):
             model.with_user(self.env.ref('base.public_user')).website_schedule_numbers()
 
+    def test_restricted_editor_gets_no_number_picker(self):
+        for group, visible in (('website.group_website_designer', True),
+                               ('website.group_website_restricted_editor', False)):
+            login = 'options_%s' % visible
+            new_test_user(
+                self.env, login=login, password=login, groups='base.group_user,' + group)
+            self.authenticate(login, login)
+            # The website editor loads its snippets and options with this call.
+            html = self.make_jsonrpc_request('/web/dataset/call_kw', {
+                'model': 'ir.ui.view', 'method': 'render_public_asset',
+                'args': ['website.snippets', {}], 'kwargs': {}})
+            for option in ('ConnectPhoneStatus', 'ConnectPhoneOpeningHours'):
+                self.assertEqual(option in html, visible)
+
     def test_website_builder_registers_both_inner_snippets(self):
         arch = self.env.ref('website.snippets')._get_combined_arch()
         snippets = arch.xpath("//snippets[@id='snippet_content']/t/@t-snippet")
