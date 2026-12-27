@@ -160,6 +160,8 @@ class TestTelnyxSyncErrors(TransactionCase):
             'The number *** is not yours. (10015, /from); Authentication failed for *** and *** (10009)')
         self.assertEqual(carrier_detail([{'loc': ['body', 'voice'], 'msg': 'field required'}]),
                          'field required (body.voice)')
+        self.assertEqual(carrier_detail([{'code': '10005', 'title': 'Not found', 'source': {'pointer': '/'}}]),
+                         'Not found (10005)')
         self.assertEqual(carrier_detail({'provider': ['is invalid']}), 'provider: is invalid')
         self.assertEqual(carrier_detail('Connection 1293384261075731499 not found'),
                          'Connection 1293384261075731499 not found')

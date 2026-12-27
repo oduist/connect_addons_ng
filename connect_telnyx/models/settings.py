@@ -102,7 +102,7 @@ def _carrier_texts(item):
         place = source.get('pointer') if isinstance(source, dict) else None
         if not place and isinstance(item.get('loc'), list):
             place = '.'.join(map(str, item['loc']))
-        notes = ', '.join(str(note) for note in (item.get('code'), place) if note)
+        notes = ', '.join(str(note) for note in (item.get('code'), place) if note and note != '/')
         for line in _carrier_texts(text):
             yield '{} ({})'.format(line, notes) if notes else line
     elif item not in (None, ''):
