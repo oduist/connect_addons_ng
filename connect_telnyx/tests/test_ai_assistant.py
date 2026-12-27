@@ -240,6 +240,24 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertTrue(values['language_switch_allowed'])
         self.assertEqual(values['odoo_initial_greeting'], self.assistant.greeting)
 
+    def test_edited_greeting_is_spoken_in_the_agent_language(self):
+        russian = self.env['res.lang']._activate_lang('ru_RU')
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=True)
+        assistant.write({
+            'default_lang': russian.id, 'language_mode': 'fixed',
+            'greeting': 'Сервис велосипедов, слушаю вас.'})
+        values = assistant._partner_values(self.env['res.partner'])
+        self.assertEqual(values['odoo_initial_greeting'], assistant.greeting)
+
+    def test_company_contact_is_greeted_by_their_own_name(self):
+        company = self.env['res.partner'].create({'name': 'Bike Fleet', 'is_company': True})
+        person = self.env['res.partner'].create({
+            'name': 'Dana Rider', 'parent_id': company.id, 'lang': 'en_US'})
+        values = self.assistant._partner_values(person)
+        self.assertEqual(values['customer_name'], 'Dana Rider')
+        self.assertEqual(values['company_name'], 'Bike Fleet')
+        self.assertNotIn('Bike Fleet', values['odoo_initial_greeting'])
+
     def test_imported_assistant_payload_omits_the_hangup_tool(self):
         """Telnyx keeps the hangup tool an imported assistant already has
         and rejects a second one."""
@@ -582,7 +600,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         settings_model = type(self.env['connect.settings'])
         with patch.object(
                     assistant_model, '_update_remote', autospec=True,
-                    side_effect=RuntimeError('Unsupported model')), patch.object(
+                    side_effect=RuntimeError('<b>Unsupported</b> model')), patch.object(
                         settings_model, 'connect_notify', autospec=True
                     ) as notify_mock:
             self.env['connect.telnyx.ai_assistant'].sync()
@@ -592,6 +610,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             if call.kwargs.get('title') == 'AI Assistant Sync Warning'
         )
         self.assertTrue(warning_call.kwargs.get('sticky'))
+        self.assertIn('&lt;b&gt;Unsupported', warning_call.args[1])
 
     def test_create_respects_auto_sync_disabled(self):
         settings = self.env['connect.settings'].sudo()
@@ -758,6 +777,9 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
                 'phone': '+15550002222', 'note': 'Requested a callback.'})
         self.assertTrue(result['ok'])
         self.assertTrue(partner.message_ids)
+        with self.assertRaises(ValidationError):
+            self.assistant._execute_tool(
+                'add_contact_note', {'phone': '+15550002222', 'note': ' '})
 
     def test_agent_can_register_a_qualified_call_request(self):
         call = self.env['connect.call'].create({
@@ -1672,3 +1694,12 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
                 with self.subTest(action=action.__name__), self.assertRaises(AccessError):
                     action()
             request.assert_not_called()
+
+    def test_duplicate_does_not_share_the_extension(self):
+        exten = self.env['connect.telnyx.exten'].create({
+            'number': '7391', 'dst': '%s,%s' % (self.assistant._name, self.assistant.id)})
+        self.assertEqual(self.assistant.exten, exten)
+        duplicate = self.assistant.copy()
+        self.assertFalse(duplicate.exten)
+        self.assertFalse(duplicate.exten_number)
+        self.assertEqual(exten.dst, self.assistant)

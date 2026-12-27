@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 18.0.1.6.30
+- **Version:** 18.0.1.6.32
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -184,7 +184,9 @@ assistant-level fallback through `dynamic_variables`. The signed variables
 webhook overrides the greeting and conversation-language variables from the
 strictly matched partner's `lang`; ambiguous matches expose neither identity
 nor contact language. Russian and Polish standard receptionist greeting
-translations ship with the module. TTS language coverage remains a property
+translations ship with the module. They replace only the standard text: an
+edited greeting is spoken unchanged to unknown callers in the assistant
+language. Greetings use the contact's own name without the company. TTS language coverage remains a property
 of the selected Telnyx voice ([ADR-164](decisions/164-telnyx-ai-assistant-contact-language.md)). Supported multilingual voices may use
 `language_boost=auto` or an explicit language hint. Expressive mode must only
 be enabled for voices whose provider supports it, such as Telnyx Ultra.
@@ -562,7 +564,9 @@ message ID of at most 255 characters. The private nullable field
 by `_create_telnyx_inbound()` in the same savepoint as the ORM create.
 Only the winner can create or post to a contact or CRM record. A masked
 copy uses the same claim without retaining the text. A failure rolling
-back the request releases the key. Neither a data rewrite nor a global
+back the request releases the key. Contact creation and chatter posts use
+their own savepoints, so a database error there keeps the received or
+accepted message in the ledger. Neither a data rewrite nor a global
 unique constraint on `message_sid` is required (ADR-032).
 
 Normalize native WhatsApp `to`, `body.from` and nested text before checking
@@ -948,7 +952,8 @@ Meta-approved templates synced from `GET whatsapp/message_templates`
 `_as_message_template()` / `_ordered_variable_values()` build the
 send-time payload from a JSON object in numeric `{{n}}` order. Sync can
 adopt a local draft only when exactly one matches the business account,
-name and language.
+name and language. Carrier states without a local equivalent are stored
+as Disabled, and an appeal as Pending, so neither can be sent.
 
 ### rcs_agent.py - `connect.telnyx.rcs_agent` (ADR-033)
 
@@ -965,7 +970,11 @@ Adds `RCS` to `mail.message.message_type` and
 
 ### texml.py - `connect.telnyx.texml`
 
-TeXML templates render in Jinja2's sandbox. Authoring `texpy` or
+TeXML templates and user voicemail prompts render in Jinja2's sandbox. Voicemail
+prompts can read record fields, but not call ORM methods or reach the
+environment.
+Templates XML-escape webhook values. Local template edits do not update the
+remote application. Authoring `texpy` or
 `model_method` applications requires `base.group_system` or superuser mode.
 TeXPy executes trusted Python with the TeXML builder and Odoo environment.
 CRUD synchronizes with `texml_applications` (`sid` = app id).
@@ -973,7 +982,10 @@ CRUD synchronizes with `texml_applications` (`sid` = app id).
 ### domain.py - `connect.telnyx.domain`
 
 Each domain retains its selected application. A constraint prevents two
-domains sharing that application's single SIP subdomain. Disable linked
+domains sharing that application's single SIP subdomain. Telnyx keeps a
+subdomain unique across applications, so moving a domain to another
+application first releases it from our previous, now unused one and returns
+it there if the move fails. Disable linked
 Telnyx phones before deleting a domain, including those of archived users.
 Shared PBX users survive deletion. Only a 404 from the credential connection
 update triggers replacement. A missing TeXML application neither triggers
@@ -1115,7 +1127,7 @@ Later events preserve the original choice.
 
 Access matrix mirrors connect_twilio (ADR-032 §13): PBX config models —
 user read / admin full / webhook read; `user_callflow(_call)` — user
-read / admin full; `message_configuration` — admin only;
+reads only their own records / admin full; `message_configuration` — admin only;
 `outgoing_callerid` webhook has **no write** row (no validation
 callback); WhatsApp senders — user R / admin CRUD / webhook R;
 WhatsApp templates and RCS agents — user R / admin CRUD; the WhatsApp
@@ -1211,6 +1223,8 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   once with a fresh token (`_recoverTelnyxConnection()`); only if that
   fails too does the user get one sticky error, which `telnyx.ready`
   closes again, and the browser `online` event triggers another rebuild.
+  If the token request loses its connection to Odoo, `updateToken()` retries
+  every 30 seconds. An error returned by Odoo is not retried.
   `notifyError()` never stacks a sticky error that is already on screen.
   Odoo's error-handler registry consumes only the SDK's expected
   `StaleRequestError` cancellation when a background tab resumes and the
@@ -1414,7 +1428,9 @@ callback at `/telnyx/webhook/vm_recordingstatus` accepts the bound leg
 only, ignores caller-supplied mailbox IDs, sets the report flag and creates
 one `connect.telnyx.voicemail` per call and provider recording. The
 optional mail queue runs in the same transaction. The Record action
-ends the call. Unconfigured legacy voicemail stays on the call.
+ends the call. Unconfigured legacy voicemail stays on the call. Every
+Record sets an action, because Telnyx otherwise requests the current
+document again and repeats the prompt.
 
 Connect users can read their own and assigned shared mailboxes in selected
 companies. Extension visibility follows the same membership. Administrators
@@ -2558,7 +2574,11 @@ ID. Ordinary channel composers reject connected AI senders before SDK calls.
 ### Operator handover (ADR-089)
 
 The `connect_telnyx.live_chats` Owl action opens from the connected
-administrator profile or **My Chats**. The second entry point delegates
+administrator profile or **My Chats**. Like the call flow designer and the
+queue dispatch board, it stores its record ID with `updateActionState`:
+after a page reload Odoo passes only the URL state as action parameters.
+The chat page then reads its name and employee filter again through
+`action_open_chats()`. The second entry point delegates
 all RPCs to the local assignment model. The administrator's employee picker
 checks active internal users in the profile company against effective Connect
 group membership, including inherited access. A private bus event for the affected
@@ -2570,7 +2590,8 @@ background tab also checks the assignment list using local record rules. Transcr
 memory. A change of address, channel or ownership invalidates the draft.
 The existing administrator profile implements `list_assistant_chats`,
 `read_assistant_chat`, `set_assistant_chat_mode` and `reply_assistant_chat`.
-List at most 50 recent conversations per selected address. Require matched
+List at most 50 recent conversations per selected address. **My Chats** reads
+up to ten such pages, so an assigned chat stays listed on a busy sender. Require matched
 assistant, native channel, agent address, E.164 customer, inactivity window
 and any declared profile. Compare the detail with a fresh filtered list.
 Only one live match can be opened. **My Chats** skips assignments for
@@ -2780,7 +2801,8 @@ retry cannot log a conflicting statement containing customer numbers.
 SMS send/retry, assistant image sends and scheduled SMS use the same scope.
 Scheduled events snapshot `sms_profile_sid`. STOP clears draft permission
 and sets `sms_revoked` on pending and uncertain events. Reuse verified
-cancellation during sync. Unconfirmed outcomes go to review.
+cancellation during sync. Unconfirmed outcomes go to review. A failed read
+sends no cancellation, so sync retries it until the scheduled time.
 
 An administrator may use `action_import_optouts` on the bound SMS profile
 or an active, company-scoped assistant MMS profile. Check the carrier
@@ -2832,7 +2854,13 @@ A signed per-file GET under `/telnyx/media/mms/` expires in 900 seconds.
 An authenticated download under `/telnyx/mms/` enforces ledger access and
 masking. The one-minute job clears temporary data and fetches ordinary
 inbound MMS using bounded authenticated requests to the Telnyx media host.
-It exposes no partial collection. Assistant photo routing retains priority.
+It exposes no partial collection. Connection errors, HTTP 429 and 5xx are
+retried for one hour after receipt. Other fetch errors are final.
+Assistant photo routing retains priority.
+
+Load Pillow's WebP plugin explicitly, since Odoo registers only basic image
+formats. Multi-picture JPEGs keep the main picture. Animated PNG and WebP
+files are rejected.
 
 Ordinary MMS receipts use `message_type=mms` and share SMS reply threading.
 Use Odoo's SMS notification type in chatter. The single-recipient composer

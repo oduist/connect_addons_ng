@@ -9,7 +9,9 @@ application. Check the existing number's incoming route and working hours.
 
 1. Open **Connect → Telnyx → Configuration → Settings → Website Calls**.
    Choose **Create guest connection**. To reuse a dedicated connection,
-   enter its ID and choose **Verify connection**.
+   enter its ID and choose **Verify connection**. If Odoo reports that a
+   new connection was created but not verified, choose **Verify connection**
+   once Telnyx is reachable.
 2. Open the incoming Telnyx number. Set **Inbound company** and select
    the sites in **Call from website**. Save to publish the button and
    the public phone link. Each site can have one number.
@@ -24,6 +26,8 @@ the assignment so you can publish a replacement number on the same site.
 After switching Telnyx accounts, create or verify a guest connection in the
 new account and assign the site to a new number. Odoo clears the old
 connection ID locally and leaves the previous account's resources intact.
+Temporary guest phones left on the old account expire on their own and do
+not block the switch.
 
 Keep the guest connection dedicated to visitors. Odoo checks that SIP URI
 calling is unrestricted, outbound
