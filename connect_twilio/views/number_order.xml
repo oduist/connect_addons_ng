@@ -190,7 +190,7 @@
                         </group>
                         <group><field name="result" nolabel="1"/></group>
                     </group>
-                    <group string="Confirmed rejection" attrs="{'invisible': ['|', ('state', 'not in', ['submitted', 'uncertain', 'closed']), ('receipt_sid', '!=', False)]}">
+                    <group string="Confirmed rejection" attrs="{'invisible': ['|', '|', ('state', 'not in', ['submitted', 'uncertain', 'closed']), ('receipt_sid', '!=', False), '&amp;', ('state', '=', 'closed'), ('case_reference', '=', False)]}">
                         <group>
                             <field name="case_reference" attrs="{'readonly': [('state', '=', 'closed')]}"/>
                             <field name="closed_by" attrs="{'invisible': [('state', '!=', 'closed')]}"/>

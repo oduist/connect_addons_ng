@@ -37,7 +37,7 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt" attrs="{'invisible': [('voicemail_enabled', '=', False)]}"/>
+                            <field name="voicemail_prompt" attrs="{'invisible': [('voicemail_enabled', '=', False)], 'required': [('voicemail_enabled', '!=', False)]}"/>
                         </group>
                     </group>
                     <group attrs="{'invisible': [('gather_input', '=', False)]}">
