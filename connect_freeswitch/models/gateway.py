@@ -74,7 +74,9 @@ class FreeSwitchGateway(models.Model):
 
     def write(self, vals):
         result = super().write(vals)
-        self._reload_sofia_profile()
+        # Restarting the profile disturbs live traffic. Inbound IPs only feed the ACL.
+        if set(vals) - {'inbound_ips'}:
+            self._reload_sofia_profile()
         if 'inbound_ips' in vals or 'active' in vals:
             self._reload_acl()
         return result

@@ -22,19 +22,24 @@ export class EndpointPasswordField extends Component {
 
     setup() {
         this.notification = useService("notification")
-        this.state = proxy({revealed: false})
+        this.state = proxy({revealedRecordId: null})
     }
 
     get value() {
         return this.props.record.data[this.props.name] || ""
     }
 
+    // The form keeps this component when the pager moves to another endpoint.
+    get revealed() {
+        return this.state.revealedRecordId === this.props.record.id
+    }
+
     toggleReveal() {
-        this.state.revealed = !this.state.revealed
+        this.state.revealedRecordId = this.revealed ? null : this.props.record.id
     }
 
     get revealToggleLabel() {
-        return this.state.revealed ? _t("Hide password") : _t("Show password")
+        return this.revealed ? _t("Hide password") : _t("Show password")
     }
 
     async copyToClipboard() {
