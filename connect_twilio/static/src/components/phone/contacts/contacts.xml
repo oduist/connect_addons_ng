@@ -13,7 +13,9 @@
         Colleagues and customers are kept apart because they are reached
         differently: an extension on one side, a number on the other.
     -->
+    <!-- OWL 1 needs one root node. A comment counts as a node. -->
     <t t-name="connect_twilio.contacts" owl="1">
+      <div class="o_csp_screen">
         <div t-if="state.isContactMode" class="o_csp_search">
             <t t-call="connect_twilio.icon_search"/>
             <input t-ref="contact-input" placeholder="Name, number or extension"
@@ -28,7 +30,7 @@
             <!-- Colleagues -->
             <t t-if="state.users.length">
                 <div class="o_csp_sectionhead">
-                    Colleagues <span class="o_csp_count" t-out="state.users.length"/>
+                    Colleagues <span class="o_csp_count" t-esc="state.users.length"/>
                 </div>
                 <t t-foreach="state.users" t-as="pbxUser" t-key="pbxUser.id">
                     <div class="o_csp_row" t-att-title="pbxUser.exten_number ? actionLabel + ' ' + pbxUser.exten_number : 'No extension'"
@@ -38,8 +40,8 @@
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
                                 <t t-foreach="highlight(pbxUser.name)" t-as="part" t-key="part_index">
-                                    <mark t-if="part.match" t-out="part.text"/>
-                                    <t t-else="" t-out="part.text"/>
+                                    <mark t-if="part.match" t-esc="part.text"/>
+                                    <t t-else="" t-esc="part.text"/>
                                 </t>
                             </div>
                             <div class="o_csp_m">
@@ -59,7 +61,7 @@
             <!-- Customers -->
             <t t-if="state.partners.length">
                 <div class="o_csp_sectionhead">
-                    Customers <span class="o_csp_count" t-out="state.partners.length"/>
+                    Customers <span class="o_csp_count" t-esc="state.partners.length"/>
                 </div>
                 <t t-foreach="state.partners" t-as="partner" t-key="partner.id">
                     <t t-set="number" t-value="partnerNumber(partner)"/>
@@ -71,11 +73,11 @@
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
                                 <t t-foreach="highlight(partner.name)" t-as="part" t-key="part_index">
-                                    <mark t-if="part.match" t-out="part.text"/>
-                                    <t t-else="" t-out="part.text"/>
+                                    <mark t-if="part.match" t-esc="part.text"/>
+                                    <t t-else="" t-esc="part.text"/>
                                 </t>
                             </div>
-                            <div t-if="number" class="o_csp_m" t-out="number"/>
+                            <div t-if="number" class="o_csp_m" t-esc="number"/>
                             <div t-else="" class="o_csp_m">No phone number</div>
                         </div>
                         <button t-if="number" class="o_csp_callbtn"
@@ -101,11 +103,12 @@
 
             <div t-if="!state.users.length and !state.partners.length and !isForward" class="o_csp_empty">
                 <t t-if="searchQuery">
-                    Nobody matches “<t t-out="searchQuery"/>”.
+                    Nobody matches “<t t-esc="searchQuery"/>”.
                 </t>
                 <t t-else="">Type a name, a number or an extension.</t>
             </div>
         </div>
+      </div>
     </t>
 
 </templates>

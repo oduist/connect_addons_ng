@@ -23,6 +23,7 @@ export class CallDashboard extends Component {
         this.action = useService("action")
         this.scope = this.props.action?.params?.scope || "all"
         this.panel = panels.get(this.scope, null)
+        this.open = this.open.bind(this)
         this.request = 0
         this.state = useState({
             report: null, days: 7, start: "", end: "", loading: true, error: "", company: false,
@@ -51,6 +52,8 @@ export class CallDashboard extends Component {
             ...(this.panel?.selectors(this.state.report) || []),
         ]
     }
+    // OWL 1 resolves a dynamic component by its tag name.
+    get Panel() { return this.panel?.component }
     get title() { return this.panel?.title || _t("Call dashboard") }
     get filterCount() { return Object.values(this.state.filters).filter(Boolean).length }
     get metric() { return this.metrics.find(row => row.key === this.state.key) }

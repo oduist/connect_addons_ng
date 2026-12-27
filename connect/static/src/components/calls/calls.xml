@@ -42,9 +42,9 @@
             </t>
             <div class="o_phone_call_details flex-column">
                 <img alt="Avatar" class="o_partner_avatar" t-att-src="avatar"/>
-                <span t-if="caller_id" class="o_partner_name"><t t-out="caller_id"/></span>
-                <span class="o_partner_name"><t t-out="caller"/></span>
-                <span t-if="state.call.duration_human" class="o_partner_name"><t t-out="state.call.duration_human"/></span>
+                <span t-if="caller_id" class="o_partner_name"><t t-esc="caller_id"/></span>
+                <span class="o_partner_name"><t t-esc="caller"/></span>
+                <span t-if="state.call.duration_human" class="o_partner_name"><t t-esc="state.call.duration_human"/></span>
                 <div class="text-center action-container" title="Customer" t-if="!(state.call.called_users.length > 0 and state.call.caller_user)">
                     <button t-if="state.call.partner" class="btn  p-3 border rounded-circle" t-on-click="_openPartner">
                         <i aria-label="Customer" class="fa fa-fw fa-lg fa-user"/>
@@ -63,7 +63,9 @@
     </t>
 
     <!-- Calls -->
+    <!-- OWL 1 needs one root node. A comment counts as a node. -->
     <t t-name="connect.calls" owl="1">
+      <div>
         <div t-attf-class="{{ state.call ? 'o_hide' : '' }} o_history_list">
             <t t-if="state.calls">
                 <table class="o_history_table">
@@ -110,7 +112,7 @@
                                      t-att-title="call.has_contact_number ? 'Call to ' + caller : ''">
                                     <div>
                                         <div class="card-identifier">
-                                            <t t-out="caller_id"/>
+                                            <t t-esc="caller_id"/>
                                         </div>
                                     </div>
                                     <div class="card-date">
@@ -120,11 +122,11 @@
                                         <t t-else="">
                                             <span class="icon-call_made me-2"/>
                                         </t>
-                                        <t t-out="call.started_at"/>
+                                        <t t-esc="call.started_at"/>
                                     </div>
                                     <div class="card-date">
                                         <span class="icon-call"/>
-                                        <t t-out="caller"/>
+                                        <t t-esc="caller"/>
                                     </div>
                                 </div>
                                 <div class="o_favorite" t-if="call.has_contact_number">
@@ -145,6 +147,7 @@
             </div>
             <CallDetail call="state.call"/>
         </div>
+      </div>
     </t>
 
 </templates>

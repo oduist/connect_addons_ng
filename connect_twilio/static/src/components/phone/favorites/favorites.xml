@@ -29,10 +29,10 @@
                             t-on-click="() => this._onClickContactCall(favorite.phone_number)">
                         <img t-if="avatar" class="o_csp_av o_csp_av_md" alt="Avatar" t-att-src="avatar"/>
                         <span t-else="" class="o_csp_av o_csp_av_md o_csp_av_ph"
-                              t-attf-style="background:{{ tone(caller_id) }}" t-out="initial(caller_id)"/>
+                              t-attf-style="background:{{ tone(caller_id) }}" t-esc="initial(caller_id)"/>
                         <div>
-                            <div class="o_csp_n" t-out="caller_id"/>
-                            <div class="o_csp_favsub" t-out="favorite.phone_number"/>
+                            <div class="o_csp_n" t-esc="caller_id"/>
+                            <div class="o_csp_favsub" t-esc="favorite.phone_number"/>
                         </div>
                         <span class="o_csp_rowbtn o_csp_favdel" role="button"
                               aria-label="Remove from Favourites" title="Remove from Favourites"
@@ -46,7 +46,7 @@
                 No favourites yet. Star a call in Recent to keep the number here.
             </div>
             <div t-if="props.callerId" class="o_csp_callerid">
-                Calls you place show <b t-out="props.callerId"/>.
+                Calls you place show <b t-esc="props.callerId"/>.
             </div>
         </div>
     </t>
