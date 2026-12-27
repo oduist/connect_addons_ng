@@ -508,7 +508,7 @@ test("click-to-call uses the web phone and leaves other users to the server", ()
     const services = {}, placed = [], server = []
     runInNewContext(read("widgets/phone_field/phone_field.js"), {
         ConnectPhone: {include: (value) => { methods = value }},
-        owl: {Component: {env: {services}}},
+        webClient: {services},
     })
     const click = (field = {}) => {
         let prevented = false
