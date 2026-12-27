@@ -8,6 +8,7 @@ from odoo.exceptions import UserError, ValidationError
 
 from .number_catalog import CURRENCY
 from .recording_control import UUID
+from .utils import has_errors
 
 ADMIN = 'connect.group_admin'
 ORDER_CONDITIONS = {
@@ -192,12 +193,12 @@ class AccountMonitor(models.Model):
                     'GET', 'pay_connectors', params={'filter[mode]': mode, 'page[size]': 1}, timeout=7)
                 rows = body.get('data') if isinstance(body, dict) else None
                 meta = body.get('meta') if isinstance(body, dict) else None
-                if (not isinstance(rows, list) or not isinstance(meta, dict) or len(rows) > 1
+                if (has_errors(body) or not isinstance(rows, list) or not isinstance(meta, dict) or len(rows) > 1
                         or not rows and ('end_cursor' not in meta or meta['end_cursor'])):
                     raise ValueError()
                 if rows:
                     row = rows[0]
-                    if (not isinstance(row, dict) or row.get('mode') != mode
+                    if (has_errors(row) or row.get('mode') != mode
                             or row.get('record_type') != 'pay_connector'
                             or not isinstance(row.get('id'), str) or not UUID.fullmatch(row['id'])):
                         raise ValueError()

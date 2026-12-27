@@ -1,7 +1,11 @@
 from copy import deepcopy
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
+from psycopg2.errors import UniqueViolation
+
+from odoo.tools.misc import mute_logger
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
@@ -56,8 +60,10 @@ class TestNumberPort(TelnyxTestCommon):
             return {'data': [self.check]}
         if method == 'GET' and path in ('porting_orders', 'phone_numbers'):
             rows = ([self.order] if self.exists else []) if path == 'porting_orders' else self.inventory
+            if path == 'porting_orders' and params['params'].get('include_phone_numbers') != 'true':
+                rows = [dict(row, phone_numbers=None) for row in rows]
             return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
-        if (method, path) == ('GET', 'porting_orders/case-120'):
+        if (method, path) == ('GET', 'porting_orders/' + self.order['id']):
             return {'data': deepcopy(self.order)}
         if (method, path) == ('GET', 'porting_orders/case-120/allowed_foc_windows'):
             return {'data': self.windows}
@@ -103,6 +109,52 @@ class TestNumberPort(TelnyxTestCommon):
         self.assertEqual(len(self.port.event_ids), 2)
         with self.assertRaises(AccessError):
             self.port.event_ids[0].write({'label': 'Changed'})
+
+    def test_cancelled_case_keeps_history_and_releases_phone_for_new_order(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        self.assertEqual(self.port.state, 'cancelled')
+        self.order.update(id='case-121', status={'value': 'draft'})
+        replacement = self.Phone.create({'phone': self.phone, 'lookup_sid': 'case-121'})
+        replacement.action_refresh()
+        self.assertEqual(replacement.carrier_id, 'case-121')
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertEqual(self.port.event_ids.state, 'cancelled')
+        replacement.flush_recordset(['reserved_phone'])
+        with mute_logger('odoo.sql_db'), self.assertRaises(UniqueViolation), self.env.cr.savepoint():
+            self.Phone.create({'phone': self.phone}).flush_recordset(['reserved_phone'])
+
+    def test_replacement_filters_only_confirmed_cancellations(self):
+        self.order['status'] = {'value': 'cancelled'}
+        self.port.action_refresh()
+        previous = self.port
+        self.port = self.Phone.create({'phone': self.phone})
+        self.port.action_refresh()
+        self.assertFalse(self.port.carrier_id)
+        self.port.lookup_sid = previous.carrier_id
+        with self.assertRaisesRegex(UserError, 'already tracked'):
+            self.port.action_refresh()
+        self.port.lookup_sid = False
+        self.port.action_portability()
+        self.enable()
+        for status in ({'value': 'draft'}, {'value': 'cancel-pending'}, {'value': 'cancelled', 'error': 'stale'}):
+            with patch.dict(self.order, status=status), self.assertRaises(UserError):
+                self.reviewed().action_create_draft()
+        self.assertNotIn(('POST', 'porting_orders'), self.api)
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+
+        def provider(method, path, **params):
+            if (method, path) == ('POST', 'porting_orders'):
+                self.order.update(id='case-121', status={'value': 'draft'})
+            return self.provider(method, path, **params)
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=provider):
+            self.port._send_once(reference, 'draft', {'phone_numbers': [self.phone], 'customer_reference': reference})
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+        self.assertEqual(self.port.carrier_id, 'case-121')
+        self.assertEqual(previous.carrier_id, 'case-120')
+        self.assertEqual(previous.event_ids.state, 'cancelled')
 
     def test_status_issues_dates_and_replay(self):
         self.order['status'] = {'value': 'exception', 'details': [{
@@ -156,11 +208,22 @@ class TestNumberPort(TelnyxTestCommon):
         self.inventory[0]['connection_id'] = self.app.sid
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'local')
-        self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+        number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
             'phone_number': self.phone, 'sid': 'owned-port', 'routing_company_id': self.env.company.id,
             'destination': 'user', 'user': self.employee.id})
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'ready')
+        self.employee.user.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Port assistant', 'instructions': 'Help callers.', 'sid': 'assistant-test'})
+        number.write({'destination': 'ai_assistant', 'ai_assistant': assistant.id})
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'ready')
+        assistant.active = False
+        self.port.action_check_route()
+        self.assertEqual(self.port.route, 'local')
         self.assertTrue(all(method == 'GET' for method, _ in self.api))
 
     def enable(self):
@@ -174,6 +237,30 @@ class TestNumberPort(TelnyxTestCommon):
     def form(self, task):
         action = self.reviewed(task).action_change()
         return self.env[action['res_model']].with_user(self.admin).browse(action['res_id'])
+
+    def test_portability_and_draft_reject_errors_inside_rows(self):
+        self.exists = False
+        for error in ({'error': 'uncertain'}, {'errors': ['uncertain']}):
+            with patch.dict(self.check, error), self.assertRaises(UserError):
+                self.port.action_portability()
+            self.assertFalse(self.port.available)
+        self.port.action_portability()
+        self.enable()
+        self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+        data = {'phone_numbers': [self.phone], 'customer_reference': reference}
+        self.order['errors'] = ['uncertain']
+        with self.assertRaises(UserError):
+            self.port._send_once(reference, 'draft', data)
+        self.assertEqual(self.port.pending, 'draft')
+        self.assertFalse(self.port.carrier_id)
+        with self.assertRaises(UserError):
+            self.port.action_refresh()
+        self.order.pop('errors')
+        self.port.action_refresh()
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
 
     def test_create_once_and_recover_missing_draft_response(self):
         self.exists = False
@@ -219,6 +306,116 @@ class TestNumberPort(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.reviewed().action_submit_port()
         self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
+
+    def _stage_subscriber(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('subscriber')
+        wizard.write({
+            'entity': 'Workshop', 'signer': 'Sam Jones', 'billing_phone': self.phone,
+            'account_number': 'ACC-123', 'street': '10 Bridge Road', 'city': 'London',
+            'region': 'Greater London', 'postal_code': 'SE1 2AB', 'country_id': self.env.ref('base.uk').id,
+        })
+        payload = wizard._payload()
+        wizard.action_send()
+        self.assertFalse(wizard.exists())
+        self.assertEqual(self.port.pending, 'subscriber')
+        return payload
+
+    def test_newer_port_order_with_stale_postcode_needs_review(self):
+        self.order['end_user']['location'] = {'postal_code': 'SE1 2AA'}
+        payload = self._stage_subscriber()
+
+        def stale(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'PATCH':
+                result['data']['updated_at'] = '2026-03-20T14:01:00Z'
+                result['data']['end_user']['location']['postal_code'] = 'SE1 2AA'
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=stale):
+            with self.assertRaises(UserError):
+                self.port._send_once(self.port.request_ref, 'subscriber', payload)
+        self.assertEqual(self.port.pending, 'subscriber')
+        self.assertTrue(self.port.request_ref)
+        self.assertEqual(self.api.count(('PATCH', 'porting_orders/case-120')), 1)
+
+    def test_matching_port_subscriber_details_can_include_carrier_fields(self):
+        payload = self._stage_subscriber()
+
+        def confirmed(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'PATCH':
+                result['data']['end_user']['admin']['id'] = 'provider-admin'
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=confirmed):
+            self.port._send_once(self.port.request_ref, 'subscriber', payload)
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.api.count(('PATCH', 'porting_orders/case-120')), 1)
+
+    def _check_conflicting_port_receipt(self, task):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form(task)
+        if task == 'reply':
+            wizard.body = 'Please check the invoice.'
+        else:
+            wizard.document = 'JVBERi0xLjQ='
+        payload = wizard._payload()
+        wizard.action_send()
+        reference = self.port.request_ref
+
+        def conflict(method, path, **kwargs):
+            result = self.provider(method, path, **kwargs)
+            if method == 'POST':
+                result['errors'] = [{'code': 'unconfirmed'}]
+            return result
+
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=conflict):
+            with self.assertRaises(UserError):
+                self.port._send_once(reference, task, payload)
+        self.assertEqual(self.port.pending, task)
+        self.assertEqual(self.port.request_ref, reference)
+        self.assertFalse(self.port.staged_loa or self.port.staged_invoice)
+        self.assertFalse(any(label.startswith('Verified') for label in self.port.event_ids.mapped('label')))
+        with self.assertRaises(UserError):
+            self.port._stage(task, payload)
+        self.assertEqual(sum(method == 'POST' for method, path in self.api), 1)
+
+    def test_unconfirmed_authorization_needs_review(self):
+        self._check_conflicting_port_receipt('loa')
+
+    def test_unconfirmed_invoice_needs_review(self):
+        self._check_conflicting_port_receipt('invoice')
+
+    def test_unconfirmed_reply_needs_review(self):
+        self._check_conflicting_port_receipt('reply')
+
+    def test_preflight_change_does_not_leave_an_unsent_reply_pending(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('reply')
+        wizard.body = 'Please check the cutover'
+        payload = wizard._payload()
+        wizard.action_send()
+        self.order['status']['value'] = 'exception'
+        self.port._send_once(self.port.request_ref, 'reply', payload)
+        self.assertNotIn(('POST', 'porting_orders/case-120/comments'), self.api)
+        self.assertFalse(self.port.pending or self.port.request_ref or self.port.request_digest)
+        self.port.action_refresh()
+        self.assertTrue(self.form('reply').can_send)
+
+    def test_neutralization_removes_unsubmitted_port_documents(self):
+        self.enable()
+        self.port.action_refresh()
+        wizard = self.form('loa')
+        wizard.document = 'JVBERi0xLjQ='
+        self.env.flush_all()
+        self.env.cr.execute((Path(__file__).parents[1] / 'data' / 'neutralize.sql').read_text())
+        self.env.invalidate_all()
+        self.assertFalse(wizard.exists())
+        self.assertTrue(self.port.exists())
 
     def test_documents_and_windows(self):
         self.enable()

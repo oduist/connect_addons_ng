@@ -56,8 +56,11 @@
         <!-- TelnyxRTC attaches the remote audio stream to this element. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
+        <!-- Owl 3 evaluates handlers on the event, so bind the guard to the rendered line here. -->
+        <t t-set="guard" t-value="this.guardLineAction"/>
         <div t-attf-class="{{this.state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone o_tnx_phone {{this.state.remote ? 'o_tnx_remote_active' : ''}}"
-             t-att-data-role="this.state.health.role" t-ref="this.phoneRoot">
+             t-att-data-role="this.state.health.role" t-ref="this.phoneRoot"
+             t-on-click.capture="guard" t-on-keydown.capture="guard" t-on-keyup.capture="guard">
             <!--Header-->
             <div class="o_header_phone" t-ref="this.phoneHeader">
                 <div class="o_header_content">
@@ -118,7 +121,7 @@
                                 <t t-if="line.held">Resume</t><t t-else="">Hold</t>
                             </button>
                         </div>
-                        <button t-if="line.two and !line.consultation" class="btn btn-outline-primary" t-att-disabled="line.pending"
+                        <button t-if="line.two and !line.consultation and !line.joining" class="btn btn-outline-primary" t-att-disabled="line.pending"
                                 t-on-click="() => this.peers.command('switch')">
                             <t t-if="line.waiting">Hold and answer</t><t t-else="">Switch calls</t>
                         </button>
@@ -324,7 +327,7 @@
                         <span t-if="this.state.callerId.partnerId" class="o_partner_name o_tnx_caller"><t t-out="this.state.callerId.partnerName"/></span>
                         <span class="o_partner_name"><t t-out="this.state.callerId.phoneNumber"/></span>
                         <span class="o_tnx_timer"><t t-out="this.state.callDurationTime"/></span>
-                        <div class="text-center" title="Customer">
+                        <div t-if="!this.state.callerId.partnerId" class="text-center" title="Customer">
                             <button class="btn p-3 border rounded-circle" t-on-click="this._createPartner">
                                 <i aria-label="Customer" class="fa fa-fw fa-lg fa-user-plus"/>
                             </button>

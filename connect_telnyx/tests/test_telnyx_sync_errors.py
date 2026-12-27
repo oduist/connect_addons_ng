@@ -34,10 +34,27 @@ class TestTelnyxSyncErrors(TransactionCase):
         cls.Settings = cls.env['connect.settings']
         # telnyx_sync() guards on a set API key and a secure api_url.
         cls.Settings.set_param('telnyx_api_key', 'KEYtest')
-        set_system_param(cls.env,
+        cls.Settings.set_param('telnyx_account_sid', False)
+        cls.Settings.set_param('telnyx_outbound_voice_profile_id', False)
+        cls.env['ir.config_parameter'].sudo().set_str(
             'connect.api_url', 'https://example.odoo.com')
         cls.env['ir.config_parameter'].sudo().set_str(
             'connect_telnyx.provisioning_binding', cls.Settings._telnyx_installation_key())
+
+    def setUp(self):
+        super().setUp()
+        # Account discovery precedes the sync step whose failure we exercise.
+        responses = {
+            'whoami': {'organization_id': 'test-org'},
+            'outbound_voice_profiles': [{'id': 'voice-test', 'enabled': True}],
+            'outbound_voice_profiles/voice-test': {'whitelisted_destinations': []},
+        }
+
+        def discovery(method, path, **kwargs):
+            self.assertEqual(method, 'GET')
+            return {'data': responses[path]}
+
+        self.startPatcher(patch.object(Settings, '_telnyx_api_request', side_effect=discovery))
 
     def test_not_authorized_maps_to_friendly_error(self):
         # A 403 raised anywhere in the sync (here: the first sub-step) must
@@ -117,6 +134,8 @@ class TestTelnyxSyncErrors(TransactionCase):
 
             self.Settings.telnyx_sync()
 
+        self.assertEqual(self.Settings.get_param('telnyx_account_sid'), 'test-org')
+        self.assertEqual(self.Settings.get_param('telnyx_outbound_voice_profile_id'), 'voice-test')
         self.assertFalse(self.env['connect.telnyx.whatsapp_sender'].search(
             [('number', '=', '+12025550129')]))
         warning_call = next(

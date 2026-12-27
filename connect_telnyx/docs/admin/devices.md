@@ -96,6 +96,9 @@ Transcription can incur Telnyx charges. Test that the route forwards the
 Check for `IsFinal=true`, `Transcript` and an inbound or outbound
 `TranscriptionTrack` while the call is in progress. Do not copy speech,
 the callback URL or the signed request into support logs.
+Odoo masks both `Transcript` and `TranscriptionText` in debug logs. Caption
+updates sent to the call status URL are ignored. Check that they reach the
+dedicated transcription URL.
 A route that only delivers a transcript after hangup cannot show live text.
 The phone only reads the last 12 final fragments. Odoo clears this buffer
 when the employee disconnects and sweeps abandoned buffers after an hour.

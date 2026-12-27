@@ -66,4 +66,5 @@ class OrderCase(SalesCase):
         return self.assistant._execute_tool('check_order_status', {}, self.leg.sid)
 
     def approve(self):
-        return self.own._voice_decide('approve', self.check()['pairing_code'])
+        code = self.check()['pairing_code']
+        return self.own._voice_decide('approve', code, self.own._voice_panel()['binding'])

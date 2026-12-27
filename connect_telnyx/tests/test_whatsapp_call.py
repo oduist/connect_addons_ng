@@ -165,6 +165,18 @@ class TestWhatsAppCalling(TelnyxTestCommon):
         self.assertEqual(permission_state(result), 'expired')
         self.assertEqual(permission_state({}), 'unknown')
 
+    def test_conflicting_call_receipts_require_review(self):
+        for result in ({'data': {'sid': 'wa-call'}, 'errors': ['failed']},
+                       {'data': {'sid': 'wa-call', 'error': 'uncertain'}}):
+            wiz = self.wizard()
+            wiz.action_check_voice_permission()
+            self.delivery = result
+            wiz.action_start_voice()
+            self.assertEqual(wiz.voice_state, 'review')
+            with self.assertRaises(UserError):
+                wiz.action_start_voice()
+            self.assertFalse(self.env['connect.channel'].search([('sid', '=', 'wa-call')]))
+
     def test_no_retry_or_change_of_contact(self):
         wiz = self.wizard()
         wiz.action_check_voice_permission()

@@ -94,6 +94,24 @@ class TestTelnyxOperatorChat(MessagingCase):
         with self.assertRaises(UserError):
             self.profile.read_assistant_chat('../conversation-a')
 
+    def test_recent_history_spans_a_short_last_page_in_either_order(self):
+        turns = [{'role': 'user', 'text': str(i), 'sent_at': (self.now - timedelta(seconds=100 - i)).isoformat()}
+                 for i in range(101)]
+
+        def history(method, path, **kwargs):
+            if path != self.path + '/messages':
+                return self.carrier(method, path, **kwargs)
+            start = (kwargs['params']['page[number]'] - 1) * 50
+            return {'data': turns[start:start + 50], 'meta': {'total_pages': 3}}
+
+        self.request.side_effect = history
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                if reverse:
+                    turns.reverse()
+                chat = self.profile.read_assistant_chat('conversation-a')
+                self.assertEqual([m['text'] for m in chat['messages']], list(map(str, range(71, 101))))
+
     def test_foreign_detail_or_second_live_chat_blocks_handover(self):
         self.provider['ai/conversations'].append(dict(self.wa_chat, id='second-chat'))
         with self.assertRaises(UserError):
@@ -103,6 +121,66 @@ class TestTelnyxOperatorChat(MessagingCase):
         with self.assertRaises(UserError):
             self.take()
         self.assertFalse(self.writes)
+
+    def test_partial_address_search_blocks_takeover(self):
+        info = self.profile.read_assistant_chat('conversation-a')
+
+        def partial(method, path, **kwargs):
+            if path == 'ai/conversations':
+                return {'data': [self.wa_chat], 'meta': {'total_pages': 2, 'total_results': 2}}
+            return self.carrier(method, path, **kwargs)
+
+        self.request.side_effect = partial
+        with self.assertRaises(UserError):
+            self.profile.set_assistant_chat_mode(info['id'], info['revision'], 'mine')
+        self.assertFalse(self.writes)
+
+    def test_error_in_chat_or_window_blocks_delivery(self):
+        info = self.take()
+        for item in (self.wa_chat, self.provider[self.window]):
+            item['errors'] = ['unavailable']
+            with self.assertRaises(UserError):
+                self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+            item.pop('errors')
+        self.assertEqual(len(self.writes), 1)
+
+    def test_chat_search_errors_prevent_receipt_and_delivery_at_both_checks(self):
+        info = self.take()
+        self.writes.clear()
+
+        def carrier(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == 'ai/conversations' and next(fail):
+                (result['data'][0] if nested else result)[key] = ['unavailable']
+            return result
+
+        self.request.side_effect = carrier
+        messages = self.env['connect.message'].sudo()
+        for checks in ((True,), (False, True)):
+            for nested in (False, True):
+                for key in ('error', 'errors'):
+                    fail = iter(checks)
+                    with self.assertRaises(UserError):
+                        self.profile.reply_assistant_chat(info['id'], info['revision'], 'Reply')
+                    self.assertFalse(list(fail))
+                    self.assertFalse(messages.search_count([('telnyx_operator_conversation', '=', info['id'])]))
+                    self.assertFalse(self.writes)
+
+    def test_sender_errors_prevent_operator_delivery(self):
+        chat = self.take()
+        sender = 'whatsapp/phone_numbers/' + self.wa.number
+
+        def carrier(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == sender:
+                (result['data'] if nested else result)['errors'] = ['unavailable']
+            return result
+
+        self.request.side_effect = carrier
+        for nested in (False, True):
+            with self.assertRaisesRegex(UserError, 'WhatsApp sender'):
+                self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Reply')
+        self.assertEqual(len(self.writes), 1)
 
     def test_provider_must_confirm_local_operator(self):
         self.noop = True
@@ -149,6 +227,22 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(self.request.call_args.kwargs['params'], {'destination_number': self.customer})
         self.assertEqual(len(self.writes), 1)
 
+    def test_operator_cannot_claim_calendar_receipt(self):
+        chat = self.take()
+        messages = self.env['connect.message'].sudo()
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.customer, False)):
+            result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday')
+        self.assertEqual(result, {'status': 'unconfirmed'})
+        self.assertFalse(messages.search([('message_sid', '=', 'whatsapp-receipt')]))
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
+    def test_single_carrier_error_cannot_confirm_operator_reply(self):
+        chat = self.take()
+        self.provider['messages/whatsapp']['error'] = 'rejected'
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Friday'),
+                         {'status': 'unconfirmed'})
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
     def test_operator_reply_sent_once_and_appended_without_inference(self):
         chat = self.take()
         text = 'Friday at 10 works.'
@@ -176,6 +270,12 @@ class TestTelnyxOperatorChat(MessagingCase):
             'to': [{'phone_number': self.customer, 'status': 'queued'}],
         })
         self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'RCS only')
+        receipt = self.env['connect.message'].sudo().search([
+            ('message_sid', '=', self.provider['messages/rcs']['id'])])
+        self.assertEqual(receipt.status, 'queued')
+        self.assertEqual(receipt.telnyx_sms_profile_sid, self.profile.profile_sid)
+        self.assertFalse(receipt._chat_delivery('message.finalized', {
+            'messaging_profile_id': 'wrong', 'to': [{'status': 'delivered'}]}, 'delivered'))
         self.assertEqual(self.writes[1][1], 'messages/rcs')
         self.assertEqual(self.writes[1][2], {
             'type': 'RCS', 'messaging_profile_id': self.profile.profile_sid, 'agent_id': self.rcs.agent_id,
@@ -363,6 +463,21 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual([op[1] for op in self.writes],
                          [self.path, 'messages/whatsapp', self.path + '/message', self.path])
 
+    def test_lost_reply_blocks_resend_after_admin_takeover(self):
+        employee = self._chat_employee('handover_receipt')
+        assignment = self._assign(employee).with_user(employee)
+        chat = assignment.read_assistant_chat()
+        taken = assignment.set_assistant_chat_mode(chat['revision'], 'mine')
+        self.provider['messages/whatsapp'] = {}
+        self.assertEqual(assignment.reply_assistant_chat(taken['revision'], 'Hello'),
+                         {'status': 'unconfirmed'})
+        assignment.set_assistant_chat_mode(taken['revision'], 'ai')
+        admin = self.take()
+        self.assertEqual(self.profile.read_assistant_chat(admin['id'])['receipt'], 'check')
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(admin['id'], admin['revision'], 'Hello')
+        self.assertEqual(sum(path == 'messages/whatsapp' for _, path, _ in self.writes), 1)
+
     def test_employee_rcs_reply_uses_the_bound_agent_without_profile_access(self):
         employee = self._chat_employee('take_rcs')
         assignment = self._assign(employee, 'conversation-b').with_user(employee)
@@ -465,6 +580,62 @@ class TestTelnyxOperatorChat(MessagingCase):
             self._assign(outsider)
         self.assertEqual(assignment.user_id, employee)
         self.assertFalse(self.writes)
+
+    def test_pending_review_does_not_strand_another_profiles_paused_chat(self):
+        employee = self._chat_employee('operator_two_profiles')
+        assigned = self._assign(employee).with_user(employee)
+        info = assigned.read_assistant_chat()
+        assigned.set_assistant_chat_mode(info['revision'], 'mine')
+
+        agent = self.Assistant.create({'name': 'Second agent', 'sid': 'second-agent'})
+        sender = self.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'second-rcs', 'agent_name': 'Second chat', 'profile_id': 'second-profile',
+            'enabled': True})
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Second profile', 'assistant_id': agent.id,
+            'profile_sid': 'second-profile', 'rcs_id': sender.id})
+        remote = self.provider['ai/assistants/second-agent'] = {
+            'id': agent.sid, 'version_id': 'v1', 'enabled_features': ['telephony'],
+            'privacy_settings': {'data_retention': True}}
+        self.provider['messaging_profiles/second-profile'] = {'id': profile.profile_sid, 'enabled': True}
+        self.provider['messaging_profiles/second-profile/phone_numbers'] = []
+        self.provider['messaging/rcs/agents'].append({
+            'agent_id': sender.agent_id, 'profile_id': profile.profile_sid, 'enabled': True})
+        profile.action_review()
+        profile.action_prepare()
+        profile.action_connect()
+        chat = self.chat('conversation-c', 'rcs_chat', sender.agent_id)
+        chat['metadata'].update(assistant_id=agent.sid, messaging_profile_id=profile.profile_sid)
+        self.provider['ai/conversations'].append(chat)
+        self.provider['ai/conversations/conversation-c'] = chat
+        self.provider['ai/conversations/conversation-c/messages'] = [{'role': 'user', 'text': 'Help'}]
+        info = profile.read_assistant_chat(chat['id'])
+        profile.assign_assistant_chat(chat['id'], info['revision'], employee.id, False)
+        self.assertEqual(len(assigned.list_assistant_chats()), 2)
+
+        remote['version_id'] = 'v3'
+        rows = assigned.list_assistant_chats()
+        self.assertEqual([(row['id'], row['mode']) for row in rows], [(assigned.id, 'mine')])
+        self.assertEqual(assigned.set_assistant_chat_mode(rows[0]['revision'], 'ai')['mode'], 'ai')
+        self.provider['ai/assistants/assistant-test']['version_id'] = 'v3'
+        with self.assertRaisesRegex(UserError, 'could not be verified'):
+            assigned.list_assistant_chats()
+
+    def test_archived_assistant_skipped_without_breaking_my_chats(self):
+        employee = self._chat_employee('archived_chat')
+        assignment = self._assign(employee).with_user(employee)
+        chat = assignment.read_assistant_chat()
+        assignment.set_assistant_chat_mode(chat['revision'], 'mine')
+        self.settings.set_param('telnyx_auto_sync', True)
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=False)
+        count = self.request.call_count
+        assistant.action_archive()
+        self.assertEqual(assignment.list_assistant_chats(), [])
+        assistant.action_unarchive()
+        self.assertEqual(self.request.call_count, count)
+        restored = assignment.list_assistant_chats()
+        self.assertEqual([(row['id'], row['mode']) for row in restored], [(assignment.id, 'mine')])
+        self.assertEqual(assignment.set_assistant_chat_mode(restored[0]['revision'], 'ai')['mode'], 'ai')
 
     def test_disconnect_clears_grants_without_touching_chat_history(self):
         staff = self._chat_employee('disconnect_chat')

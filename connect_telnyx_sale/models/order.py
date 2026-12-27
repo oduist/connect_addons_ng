@@ -53,7 +53,11 @@ class OrderChannel(models.Model):
             data = leg.telnyx_order_check
             if (data.get('state') in ('waiting', 'approved') and (
                     leg.telnyx_forward_status or leg.parent_sid or leg.parent_channel
-                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call.answered_user
+                    or not leg.call or not leg.call.telnyx_ai_assistant or leg.call._telnyx_ai_closed()
+                    or leg.call.caller_user or leg.call.answered_user
+                    or leg.call.channels.filtered(
+                        lambda child: child.parent_channel == leg and child.status == 'in-progress')
+                    or (leg.call.telnyx_call_sid and leg.call.telnyx_call_sid != leg.sid)
                     or data.get('binding') != leg._order_binding(leg.call.telnyx_ai_assistant))):
                 leg._store_order_check({'state': 'blocked'})
 
@@ -80,11 +84,22 @@ class OrderChannel(models.Model):
         partner, count = source._strict_partner_match(self.caller, company)
         if count != 1 or partner != call.partner:
             return False
-        active = self.env['connect.call'].sudo().search_count([
-            ('telnyx_logged', '=', True), ('direction', '=', 'incoming'), ('status', '=', 'in-progress'),
+        # A failed child Dial can also hide a second live call for this buyer.
+        others = self.env['connect.call'].sudo().search([
+            ('id', '!=', call.id), ('telnyx_logged', '=', True), ('direction', '=', 'incoming'),
             '|', ('partner', '=', partner.id), ('caller', '=', self.caller),
-        ], limit=2)
-        return active == 1
+            '|', ('status', '=', 'in-progress'),
+                 '&', ('status', 'in', CALL_END_STATUSES), ('channels.status', '=', 'in-progress'),
+        ])
+        settings = self.env['connect.settings'].sudo()
+        for other in others:
+            if not other._telnyx_ai_line_active():
+                continue
+            roots = other.channels.filtered(lambda leg: not leg.parent_channel and not leg.parent_sid)
+            if (len(roots) != 1 or roots.sid != other.telnyx_call_sid
+                    or not settings._telnyx_confirm_ended(roots.sid, other.started_at)):
+                return False
+        return True
 
     def _order_current(self, assistant, now):
         data = self.telnyx_order_check
@@ -138,10 +153,15 @@ class OrderCall(models.Model):
     def write(self, vals):
         result = super().write(vals)
         if vals.get('status') in CALL_END_STATUSES:
-            self.sudo().mapped('channels').filtered('telnyx_order_check')._store_order_check(False, False)
-        elif {'partner', 'routing_company_id', 'caller', 'answered_user', 'telnyx_ai_assistant',
-              'telnyx_flow_version', 'telnyx_ai_fallback_company', 'telnyx_mailbox_id'}.intersection(vals):
+            paired = self.sudo().mapped('channels').filtered('telnyx_order_check')
+            ended = paired.filtered(lambda leg: not leg.call._telnyx_ai_line_active())
+            ended._store_order_check(False, False)
+        if {'partner', 'routing_company_id', 'caller', 'caller_user', 'answered_user',
+            'telnyx_call_sid', 'telnyx_ai_assistant', 'telnyx_ai_ended_at', 'telnyx_keypad_state',
+            'telnyx_flow_version', 'telnyx_ai_fallback_company', 'telnyx_mailbox_id'}.intersection(vals):
             self.sudo().mapped('channels')._invalidate_order_check()
+        elif vals.get('status') == 'in-progress':
+            self.sudo().filtered('telnyx_ai_assistant').mapped('channels')._invalidate_order_check()
         return result
 
 
@@ -178,22 +198,52 @@ class SaleOrder(models.Model):
             return False
         return leg
 
+    def _voice_binding(self, leg):
+        data = leg.telnyx_order_check
+        return tools.hmac(self.sudo().env, 'connect.telnyx.sales.consent',
+                          (self.id, self.env.uid, data['binding'], data['nonce']))
+
     def _voice_panel(self):
-        leg = self._voice_channel()
-        if not leg:
+        if not self._voice_owner():
             return {}
-        return {'state': leg.telnyx_order_check['state'],
+        for candidate in self.env['connect.channel'].sudo().search([
+                ('call.partner', '=', self.partner_id.id), ('status', '=', 'in-progress'),
+                ('telnyx_order_until', '>', fields.Datetime.now())]):
+            approval = candidate.telnyx_order_check or {}
+            # Withdrawal only removes a grant. It remains possible while
+            # the original call is live, even if its settings changed.
+            if (approval.get('state') == 'approved' and approval.get('order') == self.id
+                    and approval.get('user') == self.env.uid):
+                return {'state': 'approved', 'delivery': approval.get('delivery', False)}
+        leg = self._voice_channel()
+        if not leg or leg.telnyx_order_check.get('state') != 'waiting':
+            return {}
+        return {'state': leg.telnyx_order_check['state'], 'binding': self._voice_binding(leg),
                 'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled()}
 
-    def _voice_decide(self, action, code):
+    def _voice_decide(self, action, code, binding=None):
+        # Withdrawing a specific approval never grants access. A second
+        # live call must not prevent the buyer revoking the first one.
+        if action == 'revoke' and self._voice_owner():
+            legs = self.env['connect.channel'].sudo().search([
+                ('call.partner', '=', self.partner_id.id),
+                ('telnyx_order_until', '>', fields.Datetime.now())], order='id')
+            revoked = False
+            for candidate in legs:
+                candidate._consult_lock()
+                approval = candidate.telnyx_order_check or {}
+                if (approval.get('state') == 'approved' and approval.get('user') == self.env.uid
+                        and approval.get('order') == self.id):
+                    candidate._store_order_check({'state': 'revoked'})
+                    revoked = True
+            return 'revoked' if revoked else 'unavailable'
         leg = self._voice_channel(lock=True)
         if not leg:
             return 'unavailable'
         data = leg.telnyx_order_check
-        if action == 'revoke' and data['state'] == 'approved' and data.get('user') == self.env.uid:
-            leg._store_order_check({'state': 'revoked'})
-            return 'revoked'
-        if action != 'approve' or data['state'] != 'waiting':
+        if (action != 'approve' or data['state'] != 'waiting'
+                or not isinstance(binding, str) or not binding.isascii()
+                or not hmac.compare_digest(binding, self._voice_binding(leg))):
             return 'unavailable'
         if (not isinstance(code, str) or not re.fullmatch('[0-9]{6}', code)
                 or not hmac.compare_digest(code, leg._order_code(data))):
@@ -203,5 +253,6 @@ class SaleOrder(models.Model):
             leg._store_order_check(dict(data, mistakes=data['mistakes'] + 1))
             return 'incorrect'
         leg._store_order_check({'state': 'approved', 'binding': data['binding'],
+                                'delivery': leg.call.telnyx_ai_assistant._order_delivery_enabled(),
                                 'order': self.id, 'user': self.env.uid})
         return 'approved'

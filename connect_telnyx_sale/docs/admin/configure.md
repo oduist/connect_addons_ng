@@ -23,7 +23,14 @@ different company can prevent answers. Correct the list before retesting.
 The product's currency applies even for a shared item. Customer pricelists,
 order details and cost prices stay private. The assistant uses its initial
 language or the language of a uniquely matched contact when configured.
+If the number moves to another contact while the call is still linked
+to the original contact, catalog lookups use the assistant's default
+language. The mismatch also blocks order checks, even after approval.
 Protected calls and calls answered by staff are excluded.
+An unanswered employee connection can leave the call history showing
+**No answer** while the customer is still speaking to the assistant.
+Price and order checks remain available on the original verified line.
+Another live call from the same buyer still blocks order approval.
 
 ## Authorize one spoken order status
 
@@ -32,8 +39,9 @@ sales company. You can leave price questions off. Save and push the
 assistant, then use a dedicated portal customer and phone number to test.
 
 Only the signed-in buyer can choose a confirmed or cancelled order in the
-portal. Verify the buyer can open it in **My Orders** after signing in
-without a share link. On Odoo 18, also check the customer subscription
+portal. **My Orders** lists confirmed orders. For a cancelled order,
+check access after sign-in using the buyer's original order link. If the
+buyer cannot reach the order, offer a salesperson. On Odoo 18, also check the customer subscription
 on the order if portal access is missing. The call must match that exact
 contact and company. Check for
 duplicate contacts and simultaneous calls. A staff account, a shared link
@@ -63,3 +71,11 @@ zero days and oldest first by default.
 For browser calls enable quotation listing and calling on a Website PIN
 employee assistant. Use a valid external caller ID. The email tool is
 available only with Phone and SMS sign-in.
+
+## Withdrawing permission
+
+Only the login that confirmed the order can withdraw approval. That login can still withdraw an unused approval during its three-minute window if sharing settings change. Other logins for the same contact can still open the order.
+
+If a previous call still appears active past its duration limit,
+Connect asks the carrier to confirm its end before allowing a new
+order code. A missing or conflicting answer keeps verification blocked.

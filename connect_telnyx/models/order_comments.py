@@ -8,6 +8,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import UserError
 
 from .number_order import ORDER, REF
+from .utils import complete_page, has_errors
 
 RECORD_TYPE = 'advanced_number_order'
 OPEN = ('submitted', 'requirements', 'partial', 'review')
@@ -17,7 +18,7 @@ STALE = 'The conversation or order has changed. Refresh and review it before rep
 
 def _comment(row, carrier_id):
     """Keep author addresses out of the browser and do not render markup."""
-    if (not isinstance(row, dict) or row.get('comment_record_type') != RECORD_TYPE
+    if (has_errors(row) or row.get('comment_record_type') != RECORD_TYPE
             or row.get('comment_record_id') != carrier_id
             or not isinstance(row.get('id'), str) or not REF.fullmatch(row['id'])
             or row.get('commenter_type') not in ('user', 'admin')
@@ -53,9 +54,9 @@ class OrderCorrespondence(models.Model):
         try:
             response = settings._telnyx_api_request('GET', 'comments', timeout=12, params={
                 'filter[comment_record_type]': RECORD_TYPE, 'filter[comment_record_id]': self.carrier_id})
-            data, meta = response.get('data'), response.get('meta') or {}
-            if (not isinstance(data, list) or len(data) > 200 or meta.get('total_pages', 1) not in (0, 1)
-                    or meta.get('total_results', len(data)) != len(data)):
+            data = response.get('data')
+            if (has_errors(response) or not isinstance(data, list) or len(data) > 200
+                    or not complete_page(response, data)):
                 raise ValueError('Incomplete comment thread')
             rows = [_comment(item, self.carrier_id) for item in data]
             if len({item['id'] for item in rows}) != len(rows):
@@ -117,7 +118,7 @@ class OrderCorrespondence(models.Model):
             response = settings._telnyx_api_request('POST', 'comments', timeout=12, payload={
                 'comment_record_type': RECORD_TYPE, 'comment_record_id': self.carrier_id, 'body': body})
             ack = _comment(response['data'], self.carrier_id)
-            if ack['carrier'] or ack['body'] != body:
+            if has_errors(response) or ack['carrier'] or ack['body'] != body:
                 return False
         except (UserError, KeyError, ValueError, AttributeError, TypeError, OverflowError):
             # Leave the committed claim in place even if the request timed out.
