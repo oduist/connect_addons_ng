@@ -34,7 +34,7 @@ export class Supervision extends Component {
         const refresh = () => {
             if (document.hidden) return
             if (this.state.busy) this.dirty = true
-            else this.run()
+            else this.run(null)
         }
         bus.subscribe(SIGNAL, refresh)
         useListener(document, "visibilitychange", refresh)
@@ -49,6 +49,7 @@ export class Supervision extends Component {
         })
     }
 
+    // A null command is a background refresh. It must not hide a failed request.
     async run(command, ...args) {
         const s = this.state
         if (s.busy || this.closed) return
@@ -63,17 +64,21 @@ export class Supervision extends Component {
             if (this.closed) return
             if (current && !result.current) s.notice = _t("Session closed in Odoo. Check the log for the outcome.")
             s.board = result
-            s.error = ""
+            if (command !== null || !this.requestFailed) {
+                s.error = ""
+                this.requestFailed = false
+            }
         } catch (error) {
             if (this.closed) return
             s.error = error.data?.message || _t("Could not check supervision. Refresh before requesting assistance.")
             s.board = null
+            this.requestFailed = Boolean(command)
         } finally {
             if (!this.closed) {
                 s.busy = false
                 if (this.dirty) {
                     this.dirty = false
-                    this.run()
+                    this.run(null)
                 }
             }
         }

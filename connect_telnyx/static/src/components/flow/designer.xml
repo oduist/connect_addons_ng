@@ -147,7 +147,7 @@
         <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2">
             <div class="d-flex gap-1">
                 <input class="form-control" aria-label="Field name" maxlength="40" placeholder="order_id" t-att-value="a.name"
-                       t-on-input="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
+                       t-on-change="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
                 <select class="form-select" aria-label="Answer type" t-on-change="e => this.gatherAnswer(a_index, 'type', e.target.value)">
                     <option value="string" t-att-selected="a.type === 'string'">Text</option>
                     <option value="integer" t-att-selected="a.type === 'integer'">Integer</option>
