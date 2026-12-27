@@ -26,6 +26,23 @@ _RE_LIST_ENTRY = re.compile(
 )
 
 
+# Limits of the ipset CLI: it refuses the whole command when exceeded.
+MAX_TIMEOUT = 2147483
+MAX_COMMENT_BYTES = 255
+
+
+def _clean_comment(comment: str) -> str:
+    """Make free text acceptable to ipset.
+
+    A double quote or an overlong comment makes ``ipset add`` fail. The
+    text includes the remote User-Agent, so without this a scanner could
+    avoid being banned by putting a quote in that header.
+    """
+    text = comment.replace('"', "'")
+    text = "".join(c if c.isprintable() else " " for c in text).strip()
+    return text.encode("utf-8", "ignore")[:MAX_COMMENT_BYTES].decode("utf-8", "ignore")
+
+
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     """Run an ipset command. Stderr is captured for the caller to inspect."""
     return subprocess.run(
@@ -64,6 +81,7 @@ def add_entry(
     args = ["ipset", "add", "-exist", name, entry]
     if timeout is not None:
         args.extend(["timeout", str(timeout)])
+    comment = _clean_comment(comment or "")
     if comment:
         args.extend(["comment", comment])
     res = _run(args)

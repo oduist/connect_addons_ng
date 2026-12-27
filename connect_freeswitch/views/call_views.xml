@@ -11,7 +11,8 @@
                         type="object"
                         string="Park"
                         class="btn-secondary"
-                        invisible="status in ('completed','busy','failed','no-answer','canceled') or fs_parked_slot"/>
+                        invisible="status in ('completed','busy','failed','no-answer','canceled') or fs_parked_slot or not fs_call"/>
+                <field name="fs_call" invisible="1"/>
                 <field name="fs_parked_slot"
                        readonly="1"
                        invisible="not fs_parked_slot"/>
