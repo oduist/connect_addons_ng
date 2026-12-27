@@ -401,6 +401,28 @@ class TestConference(TwilioTestCommon):
         self.assertEqual(self.room.state, 'live')
         self.assertFalse(self.room.issue)
 
+    def test_abandoned_call_stops_the_ringing_operator(self):
+        self._incoming()
+        self._join(self.room.customer_id)
+        agent = self.room.operator_id
+        self.assertTrue(self._event(self.room.customer_id, 'conference-end'))
+        self.assertEqual(self.room.state, 'completed')
+        canceled = [path for method, path, body in self.api.sent
+                    if method == 'POST' and body.get('Status') == 'canceled']
+        self.assertEqual(canceled, ['Calls/' + agent.sid])
+
+    def test_late_invitation_is_canceled_after_the_room_ended(self):
+        self._incoming()
+        self.api.timeout = True
+        with self.assertLogs('odoo.addons.connect_twilio.models.conference', 'WARNING'):
+            self._join(self.room.customer_id)
+        agent, late = self.room.operator_id, key('CA')
+        self._event(self.room.customer_id, 'conference-end')
+        self.assertFalse(agent.sid)
+        self.assertTrue(self.room._leg_status(agent, dict(
+            CallSid=late, AccountSid=self.account, CallStatus='ringing')))
+        self.assertIn(('POST', 'Calls/' + late, {'Status': 'canceled'}), self.api.sent)
+
     def test_end_unbridged_waiting_caller_on_agent_busy(self):
         self._incoming()
         self._join(self.room.customer_id)

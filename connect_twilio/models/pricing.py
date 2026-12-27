@@ -28,6 +28,14 @@ def display(value, size=130):
     return value.strip()
 
 
+def entered(value, size):
+    """Explain a rejected form value instead of blaming the provider's data."""
+    try:
+        return display(value, size)
+    except UserError:
+        raise ValidationError('Enter 1 to %d printable characters on a single line.' % size) from None
+
+
 def amount(price):
     if price is None:
         return UNAVAILABLE

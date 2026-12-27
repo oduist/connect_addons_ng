@@ -82,7 +82,8 @@ class ConnectWhatsappSender(models.Model):
             raise ValidationError('Unexpected WhatsApp sender profile or properties.')
         vals = {
             'sid': data.get('sid'),
-            'status': data.get('status'),
+            # Twilio keeps an online sender in service while it applies a profile change.
+            'status': 'ONLINE' if data.get('status') == 'ONLINE:UPDATING' else data.get('status'),
             'offline_reasons': json.dumps(data.get('offline_reasons')) if isinstance(data.get('offline_reasons'), (dict, list)) else data.get('offline_reasons'),
             'profile_name': profile.get('name'),
             'profile_about': profile.get('about'),
