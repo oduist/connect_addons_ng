@@ -68,6 +68,13 @@ class AsteriskAgentAPIController(http.Controller):
                         headers=[('Cache-Control', 'no-store')])
 
     @staticmethod
+    def _dialplan_number(number):
+        """An unescaped + from the dialplan CURL() arrives as a leading space."""
+        number = number or ''
+        digits = number.replace(' ', '')
+        return '+' + digits if number.startswith(' ') and digits.isdecimal() else digits
+
+    @staticmethod
     def _find_partner(number):
         """Partner of a dialed or calling number. Short internal extensions
         are not searchable phone numbers and would raise a UserError."""
@@ -93,7 +100,7 @@ class AsteriskAgentAPIController(http.Controller):
     def get_caller_name(self, number=None, **_):
         if not self._check_token():
             return self._unauthorized()
-        number = (number or '').replace(' ', '')
+        number = self._dialplan_number(number)
         if not number:
             return self._text('')
         partner = self._find_partner(number)
@@ -107,7 +114,7 @@ class AsteriskAgentAPIController(http.Controller):
         so the dialplan can route the caller to their manager."""
         if not self._check_token():
             return self._unauthorized()
-        number = (number or '').replace(' ', '')
+        number = self._dialplan_number(number)
         if not number:
             return self._text('')
         partner = self._find_partner(number)
@@ -131,8 +138,8 @@ class AsteriskAgentAPIController(http.Controller):
         """Resolve a DID to the user's dialstring for dialplan routing."""
         if not self._check_token():
             return self._unauthorized()
-        # An unescaped + arrives as a space. Match either stored form.
-        did = (did or '').replace(' ', '').lstrip('+')
+        # Match either stored form.
+        did = self._dialplan_number(did).lstrip('+')
         if not did:
             return self._text('')
         number = request.env['connect.asterisk.number'].sudo().search(

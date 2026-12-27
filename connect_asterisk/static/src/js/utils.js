@@ -32,6 +32,15 @@ export function cleanNumber(number) {
     return number ? number.replace(/[^0-9+]/g, '') : ''
 }
 
+/** Drop the formatting of a written number; leave SIP user names alone. */
+export function cleanDialled(phone) {
+    const text = String(phone || '').trim()
+    if (!/^[+\d\s()./*#-]+$/.test(text)) return text
+    // "+44 (0)20" shows a trunk zero that is not dialled after a country
+    // code, except in Italy and San Marino, where it belongs to the number.
+    return text.replace(/^(\+(?!39|378)[\d\s.-]+)\(0\)/, '$1').replace(/[\s()./-]/g, '')
+}
+
 export function maskNumber(phoneNumber) {
     const halfNumberLength = Math.floor(phoneNumber.length / 2)
     return phoneNumber.substring(0, halfNumberLength - 1) + '**' + phoneNumber.substring(halfNumberLength + 1)
