@@ -53,6 +53,9 @@ ESL_SUBSCRIPTIONS = (
     "sofia::wrong_call_state",
 )
 
+# How often the heartbeat loop checks whether the next report is due.
+HEARTBEAT_POLL_SECONDS = 5.0
+
 
 def setup_logging(level: str) -> None:
     logging.basicConfig(
@@ -101,7 +104,11 @@ async def heartbeat_loop(settings: ServiceSettings, odoo: OdooClient,
             await odoo.post("/heartbeat", payload)
         except Exception as exc:
             logger.debug("Heartbeat failed: %s", exc)
-        await asyncio.sleep(max(15, settings.firewall_heartbeat_interval))
+        # Sleep in short steps: a shorter interval saved in Odoo must apply now,
+        # not after the old one ends, or Odoo shows the agent as offline.
+        sent_at = time.monotonic()
+        while time.monotonic() - sent_at < max(15, settings.firewall_heartbeat_interval):
+            await asyncio.sleep(HEARTBEAT_POLL_SECONDS)
 
 
 async def run(settings: ServiceSettings) -> None:
@@ -148,7 +155,8 @@ async def run(settings: ServiceSettings) -> None:
         app,
         host=settings.http_bind_host,
         port=settings.http_bind_port,
-        log_level=settings.log_level.lower(),
+        # Uvicorn refuses level names it does not know, such as "WARN".
+        log_level=logger.getEffectiveLevel(),
         access_log=False,
         timeout_graceful_shutdown=5,
     )

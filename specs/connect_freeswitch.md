@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 19.0.2.2.11
+- **Version:** 19.0.2.2.12
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -205,6 +205,10 @@ queue answers. A voicemail prompt can read record fields but not call methods,
 and a prompt that fails to render is skipped. Queue voicemail uses the
 recipient's prompt, stamps `odoo_called_user_id`, and uploads through
 the shared voicemail callback using the dialplan `record` application.
+The queue timeout uses the reserved `_continue_` orbit extension of `mod_fifo`,
+so the caller runs the timeout action. Without a name, `mod_fifo` transfers the
+caller to an extension called `service`. A recording keeps the length of its own
+audio, and takes the leg's duration only when the uploaded file is not PCM WAV.
 
 Changes to a queue member's extension, SIP login or active status,
 deletion of a member, and domain edits schedule the same post-commit
@@ -213,7 +217,7 @@ covers renumbering and reassignment (ADR-049).
 
 For click-to-call and queue endpoint members, the directory resolves each
 `fs_ep+<id>+` alias to the selected SIP endpoint alone. Internal destinations use the extension's XML
-dialplan. External calls and transfers use `_matching_route()`, which skips
+dialplan, including extension patterns. External calls and transfers use `_matching_route()`, which skips
 inactive gateways and invalid legacy expressions. Route writes validate
 the pattern, and transfers prefer `Hunt-Destination-Number`. The phone field
 executes any returned Odoo action for the user's selected provider.
@@ -370,7 +374,9 @@ Verto owns one dialog at a time. Overlapping invites receive busy and
 stale dialog events are ignored. Cancelling during microphone or ICE setup
 prevents an invitation. The client gathers candidates until completion or
 timeout, treats early media as a provisional answer and preserves mute on
-recovery. The timer follows the active dialog's answer time.
+recovery. Firefox lacks provisional answers, so there the early media SDP is
+applied as the final answer. FreeSWITCH does not send another one. The timer
+follows the active dialog's answer time.
 
 Each browser tab uses its own Verto session ID because `mod_verto` drops the
 previous socket of a reused ID. The ID survives a page reload. After a
@@ -383,7 +389,8 @@ credentials and retries every 30 seconds, because FreeSWITCH keeps the socket
 open. A login without any answer closes the socket so the phone reconnects.
 The heartbeat reconnects only when an echo stays unanswered, because browsers
 slow down the timers of hidden tabs and elapsed time alone proves nothing.
-A connection lost again during recovery keeps the call for the next login.
+A connection lost again during recovery keeps the call for the next login, and
+the newer recovery replaces the unfinished one.
 A lost connection stops an incoming call that is still ringing. Hidden tabs delay auto-answer so
 the visible tab takes a click-to-call leg. Reconnecting continues at 30-second
 intervals for as long as the server is unreachable.
@@ -397,7 +404,7 @@ after an unanswered bridge, the CDR parser uses the failed
 
 ### Softphone recording controls
 
-The Verto phone widget exposes a recording toggle while a call is active. It
+The Verto phone widget enables a recording toggle once a call is active. It
 calls the core `connect.channel` softphone recording RPCs with provider
 `freeswitch` and the live Verto UUID. The provider handler:
 
@@ -418,9 +425,9 @@ itself, because Odoo-originated click-to-call legs do not start
 `record_session`. Failed start/stop attempts reset the live state out of
 `starting` / `stopping` so the softphone can retry.
 
-The phone renders `off` as a purple circular badge with a white dot and `REC`
-label, and `on` as a purple `fa-stop-circle` active action; transitions use a
-spinner. The button exposes a dynamic accessible label and `aria-pressed`;
+The phone renders `off` as **Record** with a dot icon and `on` as a highlighted
+**Stop recording** with `fa-stop-circle`; transitions use a spinner. The button
+exposes a dynamic accessible label and `aria-pressed`;
 disabling automatic recording does not remove the manual start action.
 
 ---
@@ -612,7 +619,8 @@ ipset refuses fails the sync after the remaining entries are applied.
 Since version 1.2.6 a sync rewrites only list entries whose comment changed.
 An unreadable set or a malformed `/config` reply fails the sync, and the
 dashboard shows the last sync error. A refused ban is reported to Odoo at most
-once a minute.
+once a minute. Since version 1.2.7 a changed heartbeat interval applies without
+waiting for the previous one to end.
 
 The original six-table / iptables design is captured in
 **`specs/decisions/014-freeswitch-firewall-service.md`**; the shift
@@ -631,6 +639,9 @@ Operational guide for admins lives in **`docs/admin/firewall.md`**.
 `controllers/freeswitch_cdr.py` receives `mod_xml_cdr` POSTs at
 `/freeswitch/webhook/cdr`, parses the XML into a dict, and hands it to
 `connect.call.on_freeswitch_cdr`.
+
+Each delivery attempt is limited to 30 seconds and there are two attempts, so a
+stalled Odoo cannot hold ended sessions indefinitely.
 
 The CDR handler takes a chain lock followed by a channel lock, and the
 upload handler takes the same channel lock. Both refresh the snapshot after

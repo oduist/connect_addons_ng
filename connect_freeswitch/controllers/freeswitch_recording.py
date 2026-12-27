@@ -1,5 +1,7 @@
 import base64
+import io
 import logging
+import wave
 
 from odoo import http
 from odoo.http import request, Response
@@ -11,6 +13,18 @@ logger = logging.getLogger(__name__)
 # Upper bound for a single recording upload: over two hours of stereo WAV at
 # 8 kHz / 16 bit. Odoo 16 has no request size limit of its own.
 MAX_RECORDING_BYTES = 256 * 1024 * 1024
+
+
+def wav_duration(data):
+    """Length of PCM WAV audio in seconds, or 0 when it cannot be read."""
+    try:
+        with wave.open(io.BytesIO(data)) as audio:
+            frame_size = audio.getnchannels() * audio.getsampwidth()
+            # An interrupted recording can keep a placeholder frame count.
+            frames = min(audio.getnframes(), len(data) // frame_size)
+            return round(frames / audio.getframerate())
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return 0
 
 
 class FreeSwitchRecordingController(http.Controller):
@@ -128,12 +142,14 @@ class FreeSwitchRecordingController(http.Controller):
             'source': source,
             'recording_attachment': base64.b64encode(file_data),
             'recording_filename': filename,
+            # A menu or queue can answer the caller long before the audio starts.
+            'duration': wav_duration(file_data),
         }
         if channel:
             vals['call'] = channel.call.id if channel.call else False
             vals['channel'] = channel.id
             vals['partner'] = channel.partner.id if channel.partner else False
-            vals['duration'] = channel.duration
+            vals['duration'] = vals['duration'] or channel.duration
             vals['caller_number'] = channel.caller_number
             vals['called_number'] = channel.called_number
 

@@ -1,4 +1,6 @@
 """Cross-check XML routing, click-to-call and callback transaction boundaries."""
+import io
+import wave
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 from xml.etree import ElementTree as ET
@@ -8,6 +10,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from ..controllers.freeswitch_cdr import FreeSwitchCDRController
+from ..controllers.freeswitch_recording import wav_duration
 from ..controllers.freeswitch_xml import FreeSwitchXMLController
 from ..models.call import Call
 from .common import FsTestCommon
@@ -47,14 +50,15 @@ class TestRoutingRegressions(FsTestCommon):
         })
         slot = self.env['connect.freeswitch.parking.slot'].create({
             'name': 'Pickup', 'exten': '9849', 'parked_uuid': 'remote',
-            'parked_caller_number': '+123', 'parked_caller_name': 'Bob,[]',
+            'parked_caller_number': '+123', 'parked_caller_name': 'Bob,[]:_:sofia/gateway/x/1',
         })
         self.api.reset_mock()
         slot.with_user(owner).action_unpark()
         self.api.assert_called_once()
         command, args = self.api.call_args[0]
         self.assertEqual(command, 'originate')
-        self.assertIn("origination_caller_id_name='Bob'", args)
+        self.assertIn("origination_caller_id_name='Bob_sofia/gateway/x/1'", args)
+        self.assertNotIn(':_:', args)
         self.assertIn("verto_h_auto_answer=true]user/%s@pbx.example" % caller._get_verto_login(), args)
         self.assertTrue(args.endswith("'&valet_park(default 9849)'"))
         self.assertFalse(slot.parked_uuid)
@@ -217,6 +221,43 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertEqual(url.count(' '), 1)
         self.assertNotIn('${caller_id_name}', xml)
 
+    def test_parking_slot_with_feature_code(self):
+        self.env['connect.freeswitch.parking.slot'].create({'name': 'Star', 'exten': '*9847#'})
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)):
+            xml = ET.fromstring('<x>%s</x>' % FreeSwitchXMLController()._route_internal('*9847#', {}))
+        slot = xml.find("extension[@name='connect_valet_parking_*9847#']")
+        self.assertRegex('*9847#', slot.find('condition').get('expression'))
+        self.assertIn('slot=%2A9847%23&', slot.find(".//action[@application='curl']").get('data'))
+
+    def test_queue_timeout_continues_in_the_dialplan(self):
+        # mod_fifo transfers to "service" when the orbit extension is empty.
+        queue = self.env['connect.fs_fifo'].create({'name': 'Orbit', 'max_wait_time': 45})
+        self.assertIn('data="fifo_orbit_exten=_continue_:45"', queue.generate_dialplan({}))
+
+    def test_did_caller_lookup_has_a_company(self):
+        # The XML route has no user, so national numbers had no country.
+        did = self.env['connect.freeswitch.number'].create({'phone_number': '+15552229997'})
+        partners = self.env['res.partner']
+        with patch.object(type(partners), 'get_partner_by_number', autospec=True,
+                          return_value=partners) as lookup:
+            did.generate_dialplan({'Caller-Caller-ID-Number': '0791234567'})
+        env = lookup.call_args.args[0].env
+        self.assertEqual((env.user, env.su), (self.env.ref('connect.user_connect_webhook'), True))
+        self.assertTrue(env.company)
+
+    def test_click_to_call_reaches_extension_pattern(self):
+        caller = self._create_connect_user('fs_pattern_caller')
+        self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': caller.id, 'auth_user': 'fs_pattern_desk'})
+        self.extens.create({'number': '98[45]8'})
+        self.env['connect.call'].with_user(caller.user).originate_call('98.48')
+        command, args = self.api.call_args.args
+        self.assertEqual(command, 'originate')
+        self.assertTrue(args.endswith(' 9848 XML default'))
+        with self.assertRaises(UserError):
+            self.env['connect.call'].with_user(caller.user).originate_call('9848/9858')
+
     def test_click_to_call_quotes_headers_and_cleans_names(self):
         caller = self._create_connect_user('fs_quoted')
         self.env['connect.freeswitch.endpoint'].create({
@@ -346,6 +387,19 @@ class TestRoutingRegressions(FsTestCommon):
         xml = ET.fromstring(body)
         self.assertTrue(xml.find(".//param[@name='password']").get('value'))
 
+    def test_disabled_web_phone_password_is_not_served(self):
+        owner = self._create_connect_user('fs_web_off', webrtc_enabled=True)
+        self.extens.create({'number': '9826', 'model': 'connect.user', 'res_id': owner.id})
+        for enabled in (True, False):
+            owner.webrtc_enabled = enabled
+            with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                       SimpleNamespace(env=self.env)), \
+                    patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+                body = FreeSwitchXMLController()._get_user_xml(
+                    '9826', 'pbx.example', {'action': 'sip_auth'})
+            password = ET.fromstring(body).find(".//param[@name='password']").get('value')
+            self.assertEqual(password == owner.webrtc_password, enabled)
+
     def test_dialed_number_cannot_expand_in_outgoing_route(self):
         routes = self.env['connect.freeswitch.outgoing_route']
         routes.search([]).write({'active': False})
@@ -353,7 +407,8 @@ class TestRoutingRegressions(FsTestCommon):
             'name': 'fs_safe', 'proxy': 'sip.example'})
         routes.create({'name': 'Open', 'gateway': gateway.id, 'pattern': '^09'})
         self.assertIn('fs_safe/0912', routes.generate_dialplan({'Caller-Destination-Number': '0912'}))
-        for number in ('0912${system(id)}', '0912,sofia/gateway/other/1'):
+        for number in ('0912${system(id)}', '0912,sofia/gateway/other/1',
+                       '0912:_:sofia/gateway/other/1'):
             self.assertFalse(routes.generate_dialplan({'Caller-Destination-Number': number}))
 
     def test_user_name_cannot_expand_in_voicemail_prompt(self):
@@ -491,6 +546,23 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertEqual((data['odoo_call_direction'], data['caller']), ('inbound', '+15550001'))
         data = self._cdr(**variables)
         self.assertEqual((data['odoo_call_direction'], data['caller']), ('outgoing', '+15559999'))
+
+    def test_recording_duration_is_the_audio_length(self):
+        audio = io.BytesIO()
+        with wave.open(audio, 'wb') as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(8000)
+            wav.writeframes(bytes(2 * 8000 * 7))
+        self.assertEqual(wav_duration(audio.getvalue()), 7)
+        self.assertEqual(wav_duration(b'RIFFxxxx'), 0)
+        recordings = self.env['connect.recording'].sudo().create([
+            {'sid': 'fs-len__1', 'call_sid': 'fs-len', 'source': 'freeswitch', 'duration': 7},
+            {'sid': 'fs-len', 'call_sid': 'fs-len', 'source': 'freeswitch'}])
+        self.env['connect.call'].sudo()._process_cdr_locked({
+            'uuid': 'fs-len', 'caller': '+15550004', 'called': '9833', 'duration': 60,
+            'hangup_cause': 'NORMAL_CLEARING'})
+        self.assertEqual(recordings.mapped('duration'), [7, 60])
 
     def test_queue_stops_the_ring_group_recording_before_voicemail(self):
         user = self._create_connect_user('fs_hook')
