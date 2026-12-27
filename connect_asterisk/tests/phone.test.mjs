@@ -503,18 +503,39 @@ test("a colleague opens as their own contact", async () => {
     assert.equal(phone.state.callerId.partnerId, 12)
 })
 
-test("click-to-call links the record that owns the phone field", async () => {
-    let patched
+test("click-to-call uses the web phone and leaves other users to the server", () => {
+    let methods
+    const services = {}, placed = [], server = []
+    const FieldPhone = {}, ConnectPhone = {include: (value) => { methods = value }}
+    // Odoo 15 adds its standard widgets after the shared one registered itself.
+    const registry = new Map([["phone", FieldPhone]])
+    registry.add = registry.set
     runInNewContext(read("widgets/phone_field/phone_field.js"), {
-        PhoneField: class {}, useService() {}, patch: (target, methods) => { patched = methods },
+        ConnectPhone, basicFields: {FieldPhone}, fieldRegistry: registry,
+        webClient: {services},
     })
-    const calls = []
-    await patched._onClickCallButton.call({
-        props: {name: "phone", record: {resModel: "res.partner", resId: 9, data: {phone: "101"},
-                                        model: {config: {resModel: "res.partner", resId: 1}}}},
-        env: {services: {}, model: {orm: {call: async (...args) => { calls.push(args[2]) }}}},
-    }, {preventDefault() {}})
-    assert.equal(JSON.stringify(calls), '[["101","res.partner",9]]')
+    assert.equal(registry.get("phone"), ConnectPhone)
+    const click = (field = {}) => {
+        let prevented = false
+        methods._onClickConnectCall.call({
+            mode: "readonly", value: "101", model: "res.partner", res_id: 9,
+            _super: () => server.push("originate"), ...field,
+        }, {preventDefault() { prevented = true }})
+        return prevented
+    }
+    click()
+    assert.deepEqual([server.length, placed.length], [1, 0])
+    services.connect_asterisk_phone = {trigger: (...args) => placed.push(args)}
+    assert.equal(click(), true)
+    assert.equal(server.length, 1)
+    assert.equal(JSON.stringify(placed), '[["busPhoneMakeCall",{"phone":"101","resModel":"res.partner","resId":9}]]')
+    click({mode: "edit"})
+    assert.deepEqual([server.length, placed.length], [2, 1])
+})
+
+test("the click-to-call widget is part of the backend assets", () => {
+    const manifest = readFileSync(new URL("../__manifest__.py", import.meta.url), "utf8")
+    assert.match(manifest, /'connect_asterisk\/static\/src\/widgets\/phone_field\/\*\.js'/)
 })
 
 test("a slow contact lookup does not keep the phone silent", async () => {
@@ -590,6 +611,23 @@ test("recent calls that fail to load do not take the phone down", async () => {
     new Recents({bus: {addEventListener() {}}}).setup()
     await start()
     assert.equal(notices.length, 1)
+})
+
+test("a recent call is starred with the single record Odoo 15 accepts", async () => {
+    const Recents = runInNewContext(read("js/utils.js") + read("components/recents/recents.js") + "\nRecents", {
+        owl: owl(class { constructor(props) { this.props = props } }), user: {userId: 7},
+    })
+    const list = new Recents({bus: {}}), created = [], sent = []
+    Object.assign(list, {
+        bus: {trigger: (name) => sent.push(name)}, notification: {add() {}}, _getFavorites: async () => {},
+        orm: {search: async () => [], create: async (model, state) => {
+            if (typeof state !== "object" || Array.isArray(state)) throw new Error("state should be an object")
+            created.push([model, state])
+        }},
+    })
+    await list._onClickFavorite({stopPropagation() {}}, {number: "+12025550101", partnerId: 4})
+    assert.equal(JSON.stringify(created), '[["connect.favorite",{"phone_number":"+12025550101","partner":4}]]')
+    assert.deepEqual(sent, ["busCallsGetFavorites"])
 })
 
 test("the recent list masks customer numbers and keeps redial and extensions intact", () => {
