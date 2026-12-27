@@ -1,5 +1,6 @@
 # Tests for connect_asterisk module.
 from . import test_agent_api
+from . import test_assets
 from . import test_endpoint
 from . import test_originate
 from . import test_phone_config
