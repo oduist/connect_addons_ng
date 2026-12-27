@@ -210,7 +210,7 @@ export class Phone extends Component {
         this.choosingDevice = false
         this.action = useService('action')
         this.notification = useService("notification")
-        const notices = useService("bus_service")
+        const notices = this.env.services.bus_service
         const refreshAssistance = () => {
             for (const line of this.lines.lines.values()) checkSupervision(this, line)
         }

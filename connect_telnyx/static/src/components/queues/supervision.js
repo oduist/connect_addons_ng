@@ -28,7 +28,7 @@ export class Supervision extends Component {
             ending: _t("Stop requested. Hang up your line. Disconnection has not been confirmed."),
             unknown: _t("Connection not confirmed. Check your web phone. Do not redial."),
         }
-        const bus = useService("bus_service")
+        const bus = this.env.services.bus_service
         const refresh = () => {
             if (document.hidden) return
             if (this.state.busy) this.dirty = true
