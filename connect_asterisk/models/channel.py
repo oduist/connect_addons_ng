@@ -13,12 +13,14 @@ logger = logging.getLogger(__name__)
 # Q.850 hangup causes → core call status vocabulary, for channels that were
 # never answered. An answered channel always ends 'completed'.
 UNANSWERED_CAUSE_MAP = {
+    '0': 'no-answer',    # Dial() or Queue() stopped ringing without a cause.
     '16': 'canceled',    # Normal Clearing before answer: caller gave up.
     '17': 'busy',
     '18': 'no-answer',   # No User Responding
     '19': 'no-answer',   # No Answer
     '21': 'busy',        # Call Rejected
     '26': 'canceled',    # Answered elsewhere (call pickup / queue)
+    '127': 'canceled',   # PJSIP reports a caller's CANCEL (487) as Interworking.
 }
 
 
@@ -652,8 +654,13 @@ class Channel(models.Model):
                 if value.startswith('queue-'):
                     # The outcome of an earlier queue does not describe this one.
                     channel.asterisk_queue_result = False
-                    if not channel.asterisk_queue_at:
-                        channel.asterisk_queue_at = _event_time(event)
+                    entered, previous = _event_time(event), channel.asterisk_queue_at
+                    # An overflow continues the same wait. A transfer by the employee
+                    # who answered the earlier queue starts a new one.
+                    if not previous or channel.call.channels.filtered(
+                            lambda leg: leg.parent_channel == channel and leg.asterisk_answered
+                            and previous <= leg.asterisk_answered < entered):
+                        channel.asterisk_queue_at = entered
             return channel.id
         if event.get('Variable') != 'MIXMONITOR_FILENAME':
             return False

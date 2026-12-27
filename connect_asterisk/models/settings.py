@@ -336,7 +336,7 @@ class Settings(models.Model):
             raise ValidationError("Asterisk is disabled.")
         managed = self.sudo().get_param("asterisk_managed")
         # A leading plus and zeros are significant parts of a managed dial string.
-        number = re.sub(r"[\s()\-]", "", str(number or "")) if managed else strip_number(number)
+        number = re.sub(r"[\s()./\-]", "", str(number or "")) if managed else strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")
         user = user or self.env.user

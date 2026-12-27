@@ -17,7 +17,7 @@
         <div t-if="state.isContactMode" class="o_csp_search">
             <t t-call="connect_asterisk.icon_search"/>
             <input t-ref="contact-input" placeholder="Name, number or extension"
-                   autocomplete="off" t-on-keyup="_onSearchContact"/>
+                   autocomplete="off" t-on-input="_onInputContact" t-on-keyup="_onEnterContact"/>
             <button t-if="searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear"
                     t-on-click="_onClickClearSearchContact">
                 <t t-call="connect_asterisk.icon_close"/>

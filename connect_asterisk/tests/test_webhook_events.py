@@ -236,6 +236,34 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual((channel.asterisk_wait, channel.asterisk_queue_result), (30, 'ABANDON'))
         self.assertEqual(channel.status, 'completed')
 
+    def test_transfer_between_queues_starts_a_new_wait(self):
+        self.Settings.set_param('asterisk_managed', True)
+        start = 1700000000
+        for sid, answered, expected in (('q-lost', False, (30, 'ABANDON')), ('q-won', True, (10, 'ANSWERED'))):
+            with self.subTest(sid=sid):
+                root = self._ami_event('Newchannel', sid, channel='PJSIP/provider-1-0001',
+                                       caller='+15551234567', exten='700', event_time=start)
+                first, second = (self._ami_event('Newchannel', sid + leg, linkedid=sid, event_time=start)
+                                 for leg in ('-1', '-2'))
+                enter = dict(root, Variable='PBX_DEST', Value='queue-701', EventTime=start + 60)
+                self.Channel._on_ami_new_channel(root)
+                self.Channel._on_ami_var_set(dict(enter, Value='queue-700', EventTime=start))
+                self.Channel._on_ami_new_state(dict(root, ChannelStateDesc='Up'))
+                self.Channel._on_ami_new_channel(first)
+                self.Channel._on_ami_new_state(dict(first, ChannelStateDesc='Up', EventTime=start + 5))
+                self.Channel._on_ami_hangup(dict(first, Cause='16', EventTime=start + 60))
+                self.Channel._on_ami_var_set(enter)
+                if answered:
+                    self.Channel._on_ami_new_channel(second)
+                    self.Channel._on_ami_new_state(dict(second, ChannelStateDesc='Up', EventTime=start + 70))
+                    # A replayed batch must not move the entry time.
+                    self.Channel._on_ami_var_set(enter)
+                    self.Channel._on_ami_hangup(dict(second, Cause='16', EventTime=start + 90))
+                self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=start + 90))
+                channel = self.Channel._asterisk_get(sid)
+                self.assertEqual((channel.asterisk_wait, channel.asterisk_queue_result), expected)
+                self.assertEqual(channel.status, 'completed')
+
     def test_newstate_non_up_ignored(self):
         self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-ns', caller='+15551234567', exten='101',
@@ -253,6 +281,8 @@ class TestAmiAdapters(AsteriskTestCommon):
             ('19', 'no-answer'),
             ('16', 'canceled'),   # never answered, caller gave up
             ('34', 'failed'),
+            ('0', 'no-answer'),   # ring timeout
+            ('127', 'canceled'),  # SIP CANCEL from the caller
         ]
         for idx, (cause, expected) in enumerate(cases):
             sid = 'uid-cause-%s' % idx
