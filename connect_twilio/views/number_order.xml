@@ -202,7 +202,7 @@
                         </group>
                         <group><field name="result" nolabel="1"/></group>
                     </group>
-                    <group string="Confirmed rejection" invisible="state not in ('submitted','uncertain','closed') or receipt_sid">
+                    <group string="Confirmed rejection" invisible="state not in ('submitted','uncertain','closed') or receipt_sid or (state == 'closed' and not case_reference)">
                         <group>
                             <field name="case_reference" readonly="state == 'closed'"/>
                             <field name="closed_by" invisible="state != 'closed'"/>

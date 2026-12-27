@@ -33,7 +33,9 @@ Reserve one active session per call leg. Commit the reservation and
 claim dispatch once before starting at the provider. Give each attempt
 an opaque name that can be used to stop a resource even if its initial
 response is lost. An uncertain attempt cannot initiate an automatic
-second stream. Bind signed callbacks under
+second stream. A definite refusal starts nothing and frees the reservation.
+So does a stop for a resource that Twilio does not have, but no earlier than
+two minutes after an unconfirmed start. Bind signed callbacks under
 `/twilio/webhook/live/<session_id>` to account, call, resource type
 and provider ID. Replayed events cannot reopen a closed stream.
 

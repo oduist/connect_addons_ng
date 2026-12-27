@@ -32,6 +32,12 @@ class TestMessageEvents(TwilioTestCommon):
                         'From': 'whatsapp:' + self.number, 'To': 'whatsapp:' + self.sender.number,
                         'Body': 'VOICE_CALL_REQUEST', 'ButtonPayload': 'ACCEPTED'}
 
+    def test_callback_lookups_use_an_index(self):
+        for table, column in (('connect_message', 'message_sid'), ('connect_channel', 'parent_sid')):
+            self.env.cr.execute('SELECT 1 FROM pg_indexes WHERE tablename = %s AND indexdef LIKE %s',
+                                (table, '%(' + column + ')%'))
+            self.assertTrue(self.env.cr.fetchone(), '%s.%s' % (table, column))
+
     def test_early_and_late_receipts(self):
         data = {'AccountSid': 'ACtest', 'MessageSid': 'SM' + '0' * 32, 'MessageStatus': 'delivered'}
         self.assertFalse(self.events._ingest(dict(data, AccountSid='ACforeign')))
