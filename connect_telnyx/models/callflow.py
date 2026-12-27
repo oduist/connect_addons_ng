@@ -340,7 +340,7 @@ class CallFlow(models.Model):
         dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
-            dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
+            dial.sip(uri, statusCallbackEvent='initiated answered completed', statusCallback=status_url)
         return dial
 
     def _render_standard_flow(self, request, invalid_input=False, attempt=1, silence=False):
@@ -364,6 +364,8 @@ class CallFlow(models.Model):
                 input=self.gather_input_type,
                 language=self.language,
                 hints=self._get_gather_hints(),
+                # The default terminator would discard the # key instead of selecting it.
+                finishOnKey='' if any('#' in (c.choice_digits or '') for c in self.choices) else None,
             )
             if has_prompt:
                 self.get_prompt_message(gather)

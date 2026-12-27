@@ -181,6 +181,13 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertNotIn('X-Partner', uri)
         self.assertNotIn('X-CallerName', uri)
 
+    def test_inline_call_does_not_borrow_a_contact(self):
+        call = self.env['connect.call'].create({'partner': self.contact.id, 'direction': 'incoming'})
+        self.env['connect.channel'].create({'call': call.id})
+        uri = self.operator._telnyx_client_uri({'Caller': '1001'}, {})
+        self.assertNotIn('X-Partner', uri)
+        self.assertNotIn('X-CallerName', uri)
+
     def test_non_operator_and_blank_query(self):
         self.assertFalse(self.directory.telnyx_directory('*72*2688')['users'])
         self.assertFalse(self.directory.telnyx_directory('  ')['partners'])
