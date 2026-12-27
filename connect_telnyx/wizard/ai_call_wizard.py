@@ -45,7 +45,9 @@ class TelnyxAICallWizard(models.TransientModel):
         self.assistant._check_outbound_assistant(self.env.company)
         if not self.caller_id.active or not self.caller_id.number:
             raise ValidationError('Select a valid Telnyx caller ID.')
-        number = self.to_number.strip()
+        # Accept the separators of a number copied from a contact. A trunk
+        # prefix such as (0) is not dialed internationally and stays invalid.
+        number = re.sub(r'[\s.-]|\((?!0\))|(?<!\(0)\)', '', self.to_number)
         if not number.startswith('+'):
             number = '+{}'.format(number)
         if not E164.fullmatch(number):

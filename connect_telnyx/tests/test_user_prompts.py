@@ -65,7 +65,7 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         self.assertTrue(self.user.exists())
 
     def test_broken_voicemail_prompt_still_records(self):
-        for prompt in ('{{ user.name', '{{ user.sudo() }}'):
+        for prompt in ('{{ user.name', '{{ user.sudo() }}', '{{ user.name + 1 }}', '{{ 1 / 0 }}'):
             self.user.voicemail_prompt = prompt
             response = VoiceResponse()
             with self.subTest(prompt=prompt), self.assertLogs(

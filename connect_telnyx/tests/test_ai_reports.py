@@ -248,6 +248,23 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         result = quality_values(dict(partial, task_success=False), 'qa-conv', self.assistant.sid)
         self.assertEqual(result['telnyx_ai_task'], 'failure')
 
+    def test_failed_transfer_does_not_hide_the_quality_report(self):
+        calls = self.env['connect.call']
+        root = {'CallSid': 'qa-failed-dial', 'From': '+12025550183', 'To': '+12025550182'}
+        call = calls.browse(calls._on_telnyx_call_status(
+            dict(root, CallStatus='in-progress', Direction='inbound')))
+        call.write({'telnyx_ai_assistant': self.assistant.id, 'telnyx_ai_conversation_id': 'qa-failed'})
+        calls._on_telnyx_call_status({'CallSid': 'qa-failed-child', 'ParentCallSid': root['CallSid'],
+                                      'CallStatus': 'no-answer', 'From': root['From'], 'To': 'sip:agent@example.test'})
+        report = dict(self.quality, conversation_id='qa-failed')
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': report}) as api:
+            self.assertFalse(call._telnyx_read_quality())
+            api.assert_not_called()
+            calls._on_telnyx_call_status(dict(root, CallStatus='completed', CallDuration='90'))
+            self.assertEqual(call.status, 'no-answer')
+            self.assertTrue(call._telnyx_read_quality())
+        self.assertTrue(call.telnyx_quality_at)
+
     def test_quality_unavailable_and_invalid_records(self):
         for changes in [{'assistant_id': 'other'}, {'conversation_id': 'other'}, {'error_count': -1},
                         {'loop_detected': 'true'}, {'response_latency_p95_ms': True}]:

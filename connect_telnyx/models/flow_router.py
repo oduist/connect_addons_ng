@@ -199,7 +199,11 @@ class FlowRouting(models.Model):
             entry = dict(From=request.get('From') or request.get('Caller') or parent.caller,
                          To=request.get('To') or request.get('Called') or parent.called,
                          AccountSid=request.get('AccountSid'), ConnectionId=request.get('ConnectionId'))
-            keys = [name for name, value in entry.items() if value]
+            # A Dial action reports the dialed phone as To. The next request names
+            # the original line again, so bind only what the call itself confirms.
+            direct = entry['To'] in (parent.to, parent.called)
+            trusted = {'To': direct, 'From': direct or entry['From'] == parent.caller}
+            keys = [name for name, value in entry.items() if value and trusted.get(name, True)]
             origin = {'keys': keys, 'stamp': _origin_stamp(parent, entry, keys)}
         for _ in range(len(nodes)):
             node = nodes.get(key)

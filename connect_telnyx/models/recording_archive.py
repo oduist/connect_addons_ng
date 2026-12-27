@@ -250,8 +250,10 @@ class ArchiveRecording(models.Model):
 
     def action_telnyx_remove_archive(self):
         self._archive_admin()
-        if self.telnyx_archive_state != 'stored':
-            raise UserError('Select a stored archive copy.')
+        if self.telnyx_archive_state not in ('stored', 'failed'):
+            raise UserError('Select a stored or failed archive copy.')
+        # An explicit removal does not depend on the automatic cleanup settings.
+        self.with_context(telnyx_archive_internal=INTERNAL).telnyx_archive_purge = False
         self._archive_write('removing')
 
     def _archive_audio(self):

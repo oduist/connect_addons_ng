@@ -486,6 +486,25 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         with self.assertRaises(AccessError):
             calls.with_context(default_telnyx_ai_ended_at=False).create({})
 
+    def test_analysis_event_does_not_change_a_transferred_call(self):
+        # Telnyx reports the analysis minutes after the assistant left the
+        # line, while the caller may still be talking to an employee.
+        calls = self.env['connect.call']
+        root = {'CallSid': 'v3:analyzed-root', 'From': '+15550008888', 'To': '+15550009999'}
+        event = {'CallSid': root['CallSid'], 'CallStatus': 'analyzed', 'ConversationId': 'analyzed-chat',
+                 'ConversationInsights': '[]', 'Recordings': '[]'}
+        self.assertFalse(calls._on_telnyx_call_status(event))
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', root['CallSid'])]))
+        call = calls.browse(calls._on_telnyx_call_status(
+            dict(root, CallStatus='in-progress', Direction='inbound')))
+        calls._on_telnyx_call_status(dict(root, CallStatus='conversation_ended', Reason='normal',
+                                          ConversationId='analyzed-chat'))
+        self.assertEqual(calls._on_telnyx_call_status(event), call.id)
+        self.assertEqual((call.status, call.channels.status), ('in-progress', 'in-progress'))
+        calls._on_telnyx_call_status(dict(root, CallStatus='completed', CallDuration='900'))
+        self.assertEqual(calls._on_telnyx_call_status(event), call.id)
+        self.assertEqual((call.status, call.duration), ('completed', 900))
+
     def test_failed_ai_conversation_marks_the_call_with_an_error(self):
         call = self.env['connect.call'].create({
             'caller': '+15550008888',
@@ -765,9 +784,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         wizard = self.env['connect.telnyx.ai_call_wizard'].create({
             'assistant': self.assistant.id,
             'caller_id': caller_id.id,
-            'to_number': '15550008888',
+            'to_number': '+44 (0)20 7946 0958',
             'partner': partner.id,
         })
+        with patch.object(Settings, '_telnyx_api_request') as send:
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+            send.assert_not_called()
+        wizard.to_number = '1 (555) 000-8888'
 
         def api_response(_settings, method, path, **kwargs):
             self.assertEqual(method, 'POST')

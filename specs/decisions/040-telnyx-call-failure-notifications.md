@@ -33,6 +33,9 @@ and confirm the balance case server-side (option B below).
    (`USER_BUSY` → busy, `CALL_REJECTED` → rejected,
    `UNALLOCATED_NUMBER` / `INVALID_NUMBER_FORMAT` → number not found,
    otherwise a generic "Call failed: <cause> (SIP <code>)").
+   The SDK also reports `USER_BUSY` for every local teardown before the
+   answer. Stay silent when the employee ended the call or its error is
+   already shown, and use the generic message after a lost connection.
 2. **Server (`connect.settings.telnyx_check_call_failure()`)** — when
    the failure looks like the billing case (`sipCode == 404` or cause
    `UNALLOCATED_NUMBER`), the client additionally calls this model

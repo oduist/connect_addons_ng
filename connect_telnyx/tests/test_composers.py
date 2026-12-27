@@ -137,6 +137,24 @@ class TestTelnyxComposers(TelnyxTestCommon):
             self.template.create_in_telnyx()
         self.api.assert_called_once()
 
+    def test_template_examples_are_text_and_complete(self):
+        self.api.return_value = {'data': {'id': 'telnyx-template'}}
+        for values in ('{"1": "Sam"}', '{"1": "Sam", "2": null}', '{"1": "Sam", "2": " "}'):
+            self.template.variables = values
+            with self.assertRaisesRegex(ValidationError, 'sample value'):
+                self.template.create_in_telnyx()
+        self.api.assert_not_called()
+        self.template.variables = '{"1": "Sam", "2": 42}'
+        self.template.create_in_telnyx()
+        component = self.api.call_args.kwargs['payload']['components'][0]
+        self.assertEqual(component['example'], {'body_text': [['Sam', '42']]})
+
+    def test_composer_shows_placeholders_without_defaults(self):
+        self.template.variables = '{"1": "Sam"}'
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        self.assertEqual(json.loads(composer.template_variables), {'1': 'Sam', '2': ''})
+
     def test_invalid_or_rejected_template_stays_local(self):
         for vals in ({'variables': 'not JSON'}, {'name': 'Invalid name'}):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
