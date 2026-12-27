@@ -784,6 +784,57 @@ test('a new client forgets the previous page and recovers from a silent server d
     assert.equal(recoveries, 1)
 })
 
+test('the bundled SDK starts a fresh session and reports a server disconnect to the phone', async t => {
+    const saved = new Map(Object.entries({
+        'telnyx-voice-sdk-id': 'previous-page', 'telnyx-voice-sdk-session-id': 'old',
+        'telnyx-voice-sdk-session-id-stored-at': String(Date.now()),
+    }))
+    const sockets = []
+    // A local transport. No request leaves this process.
+    class WebSocket {
+        constructor(url) { Object.assign(this, {url, readyState: 0, sent: []}); sockets.push(this) }
+        send(text) { this.sent.push(JSON.parse(text)) }
+        close() {
+            this.readyState = 2
+            setImmediate(() => { this.readyState = 3; this.onclose({code: 1000}) })
+        }
+    }
+    const sandbox = {
+        performance, crypto, URL, WebSocket, atob, setTimeout, clearTimeout, setInterval, clearInterval,
+        sessionStorage: {getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value),
+            removeItem: key => saved.delete(key)},
+        addEventListener() {}, removeEventListener() {}, navigator: {userAgent: 'test'}, HTMLMediaElement: class {}, DOMException,
+        document: {getElementById: () => null, addEventListener() {}, removeEventListener() {}},
+        console: {info() {}, debug() {}, log() {}, warn() {}, error() {}},
+    }
+    sandbox.window = sandbox
+    runInNewContext(readFileSync(new URL('../static/src/lib/telnyx-webrtc.js', import.meta.url), 'utf8'), sandbox)
+    const p = phone()
+    const page = Phone.prototype.initUserAgent.constructor('return globalThis')()
+    page.TelnyxWebRTC = sandbox.TelnyxWebRTC
+    Object.assign(page.window, {RTCPeerConnection: class {}, isSecureContext: true, TelnyxWebRTC: page.TelnyxWebRTC})
+    let recoveries = 0
+    Object.assign(p, {token: 'jwt', setIncomingVolume() {}, _scheduleRecovery() { recoveries++ }})
+    p.state.isActive = true
+    p.initUserAgent()
+    t.after(() => { clearTimeout(p.registrationTimer); return p.userAgent.disconnect() })
+    const [socket] = sockets
+    assert.ok(!socket.url.includes('previous-page'))
+    socket.readyState = 1
+    socket.onopen({})
+    await new Promise(setImmediate)
+    assert.equal(socket.sent[0].method, 'login')
+    assert.equal(socket.sent[0].params.sessid, undefined)
+    socket.onmessage({data: JSON.stringify({jsonrpc: '2.0', id: socket.sent[0].id, result: {sessid: 'new'}})})
+    await new Promise(setImmediate)
+    p.sipRegistered = true
+    socket.onmessage({data: JSON.stringify({jsonrpc: '2.0', id: 'punt', method: 'telnyx_rtc.punt', params: {}})})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(p.sipRegistered, false)
+    assert.equal(recoveries, 1)
+    assert.equal(sockets.length, 1)
+})
+
 test('an unplugged microphone moves the answered call to the remaining device', async () => {
     global.document = {getElementById: id => ({id})}
     const errors = []
@@ -810,6 +861,17 @@ test('an unplugged microphone moves the answered call to the remaining device', 
     p._onTelnyxError(lost)
     await new Promise(setImmediate)
     assert.equal(errors.length, 1)
+    // The SDK reports the failed replacement with its own code. One message is enough.
+    media.getUserMedia = async () => {
+        const track = {getSettings: () => ({deviceId: 'busy'}), stop() {}}
+        return {getAudioTracks: () => [track], getTracks: () => [track]}
+    }
+    call.setAudioInDevice = async () => {
+        p._onTelnyxError({callId: 'c', error: {code: 42003, name: 'MEDIA_GET_USER_MEDIA_FAILED', message: 'In use'}})
+    }
+    p._onTelnyxError(lost)
+    await new Promise(setImmediate)
+    assert.deepEqual(errors.slice(1), [errors[0]])
 })
 
 test('closing number details while the same line rings restores the answer buttons', async () => {
@@ -1633,6 +1695,13 @@ test('favorites show the own name of a contact, including names with a comma', a
     await favorites.getFavorites()
     assert.deepEqual(favorites.state.favorites.map(row => row.partnerName),
         ['Acme, Inc.', 'Bob', 'Acme, Inc., Invoice', undefined])
+    const read = favorites.orm.searchRead
+    favorites.orm.searchRead = async (model, ...args) => {
+        if (model === 'res.partner') throw new Error('offline')
+        return read(model, ...args)
+    }
+    await favorites.getFavorites()
+    assert.equal(favorites.state.favorites[1].partnerName, 'Acme, Inc., Bob')
 })
 
 test('choosing a contact during a call explains how to add a second person', async () => {

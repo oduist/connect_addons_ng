@@ -756,9 +756,9 @@ export class Phone extends Component {
         const isCallError = Boolean(envelope && envelope.callId)
         const speaking = isCallError && this.lines.lines.get(envelope.callId)
         // A failure to start the media carries `recoverable` and ends the call.
-        if (speaking?.accepted && !speaking.replacingMicrophone && envelope.recoverable === undefined &&
-            TELNYX_MICROPHONE_ERRORS.includes(code)) {
-            this._replaceMicrophone(speaking, envelope)
+        if (speaking?.accepted && envelope.recoverable === undefined && TELNYX_MICROPHONE_ERRORS.includes(code)) {
+            // The running replacement reports its own failure once.
+            if (!speaking.replacingMicrophone) this._replaceMicrophone(speaking, envelope)
             return
         }
         if (!isCallError && TELNYX_RECONNECTING_ERRORS.includes(code) && !error.fatal) {

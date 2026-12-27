@@ -20,7 +20,11 @@ export function microphoneConstraints(mode, audio = true) {
 export async function replaceMicrophone(call) {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true})
     try {
-        await call.setAudioInDevice(stream.getAudioTracks()[0].getSettings().deviceId)
+        const {deviceId} = stream.getAudioTracks()[0].getSettings()
+        // The public method hangs up the call if the device cannot be opened.
+        // The SDK's own recovery uses this flag to report the error and keep the call.
+        if (call._setAudioInDevice) await call._setAudioInDevice(deviceId, undefined, true)
+        else await call.setAudioInDevice(deviceId)
     } finally {
         stream.getTracks().forEach(track => track.stop())
     }

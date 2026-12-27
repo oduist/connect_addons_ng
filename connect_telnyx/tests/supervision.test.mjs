@@ -166,9 +166,11 @@ test("a background refresh keeps the reason a supervision request failed", async
     const Board = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") + "\nSupervision",
         {owl: {Component: class {}, hooks: {}, tags: {xml: () => ""}}, _t: text => text, registry: {category: () => ({add() {}})}})
     let denied = true
+    let offline = false
     const page = Object.assign(Object.create(Board.prototype), {
         state: {board: {}, busy: false, error: "", notice: ""},
         orm: {async call(_, method) {
+            if (method === "supervision_board" && offline) throw new Error("offline")
             if (method === "request_supervision" && denied) throw {data: {message: "The call ended."}}
             return {employees: []}
         }},
@@ -177,6 +179,13 @@ test("a background refresh keeps the reason a supervision request failed", async
     await page.run(null)
     assert.equal(page.state.error, "The call ended.")
     assert.ok(page.state.board)
+    offline = true
+    await page.run(null)
+    assert.equal(page.state.error, "The call ended.")
+    assert.equal(page.state.board, null)
+    offline = false
+    await page.run(null)
+    assert.equal(page.state.error, "The call ended.")
     await page.run()
     assert.equal(page.state.error, "")
     denied = false
