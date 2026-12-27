@@ -161,6 +161,10 @@ class Recording(models.Model):
         if (params.get('RecordingTrack') in ('inbound', 'outbound', 'both')
                 and self.env['connect.settings'].get_param('twilio_verify_requests')):
             data['twilio_audio_track'] = params['RecordingTrack']
+        if channel.call.twilio_paused_sid == sid:
+            # A finished recording can no longer be resumed. Allow the call's
+            # next recording to be paused.
+            channel.call.twilio_paused_sid = False
         try:
             with self.env.cr.savepoint():
                 old._twilio_save_audio(data)

@@ -8,7 +8,7 @@ import string
 from urllib.parse import urljoin
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from twilio.jwt.access_token import AccessToken
@@ -519,8 +519,9 @@ class User(models.Model):
         self.ensure_one()
         try:
             voicemail_prompt = self.render_voicemail_prompt()
-        except TemplateError as exc:
-            # A broken prompt must not cost the caller their message.
+        except (TemplateError, UserError, ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as exc:
+            # A broken prompt must not cost the caller their message. Jinja
+            # passes expression errors through, such as text plus an empty field.
             logger.error('Voicemail prompt of Connect user %s failed (%s)', self.id, type(exc).__name__)
             voicemail_prompt = ''
         if not voicemail_prompt.strip():
