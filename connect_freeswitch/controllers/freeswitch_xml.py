@@ -15,6 +15,9 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 _logger = logging.getLogger(__name__)
 
+# Archiving a Connect user must also stop the owned handsets from registering.
+ACTIVE_OWNER = ['|', ('connect_user_id', '=', False), ('connect_user_id.active', '=', True)]
+
 
 class FreeSwitchXMLController(http.Controller):
     """
@@ -93,7 +96,8 @@ class FreeSwitchXMLController(http.Controller):
         # cannot collide with SIP auth names or canonical Verto logins.
         handset = re.fullmatch(r'fs_ep\+([0-9]+)\+', user)
         if handset and params.get('action') != 'sip_auth':
-            endpoint = Endpoint.browse(int(handset.group(1))).exists()
+            endpoint = Endpoint.search([
+                ('id', '=', int(handset.group(1))), *ACTIVE_OWNER], limit=1)
             if endpoint and endpoint.active and endpoint.auth_user:
                 return self._directory_for_endpoint(endpoint, user, actual_domain)
             return self._not_found()
@@ -102,6 +106,7 @@ class FreeSwitchXMLController(http.Controller):
         endpoint = Endpoint.search([
             ('auth_user', '=', user),
             ('active', '=', True),
+            *ACTIVE_OWNER,
         ], limit=1)
 
         if endpoint:
@@ -141,6 +146,7 @@ class FreeSwitchXMLController(http.Controller):
         endpoint = Endpoint.search([
             ('exten_number', '=', user),
             ('active', '=', True),
+            *ACTIVE_OWNER,
         ], limit=1)
         if endpoint:
             return self._directory_for_endpoint(endpoint, user, actual_domain)
@@ -281,6 +287,7 @@ class FreeSwitchXMLController(http.Controller):
             ('active', '=', True),
             ('auth_user', '!=', False),
             ('auth_password', '!=', False),
+            *ACTIVE_OWNER,
         ])
         for endpoint in endpoints:
             connect_user = endpoint.connect_user_id

@@ -19,7 +19,10 @@ export class ParkingPanel extends Component {
     };
 
     setup() {
-        this.orm = useService("orm");
+        // useService() never settles a request of a destroyed component, and a
+        // retrieval answered here switches to the dialer. slotActionPending
+        // would then block every slot until the page is reloaded.
+        this.orm = this.env.services.orm;
         this.notification = useService("notification");
         this.state = useState({
             slots: [],
