@@ -63,3 +63,23 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
             with self.subTest(prompt=prompt), self.assertRaises(SecurityError):
                 self.user.telnyx_render_voicemail_prompt()
         self.assertTrue(self.user.exists())
+
+    def test_broken_voicemail_prompt_still_records(self):
+        for prompt in ('{{ user.name', '{{ user.sudo() }}'):
+            self.user.voicemail_prompt = prompt
+            response = VoiceResponse()
+            with self.subTest(prompt=prompt), self.assertLogs(
+                    'odoo.addons.connect_telnyx.models.user', level='ERROR'):
+                self.user.telnyx_render_voicemail(response, {}, {})
+            self.assertEqual([element.tag for element in response.element], ['Record'])
+
+    def test_script_functions_see_imports_and_the_request(self):
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Script', 'code_type': 'texpy', 'texpy': (
+                'import json\n'
+                'def greeting():\n'
+                '    return json.dumps(request.get("From", ""))\n'
+                'response = texml.VoiceResponse()\n'
+                'response.say(greeting())\n'
+                'self.texml = response\n')})
+        self.assertIn('+12025550129', app._render_python({'From': '+12025550129'}))

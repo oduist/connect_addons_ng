@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from jinja2.exceptions import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 import logging
 import re
@@ -617,9 +618,11 @@ class User(models.Model):
             partner = partner.with_user(self.user).with_context(allowed_company_ids=[self.user.company_id.id])
             if not partner.has_access('read'):
                 return self._telnyx_credential_uri(self.telnyx_client_username)
+        # An address contact can have no name of its own.
         return self._telnyx_credential_uri(
             self.telnyx_client_username,
-            [('X-CallerName', caller_name or partner.name or ''), ('X-Partner', partner.id or '')])
+            [('X-CallerName', caller_name or partner.name or partner.display_name or ''),
+             ('X-Partner', partner.id or '')])
 
     def _telnyx_dial_phones(self, response, request, params, devices, timeout):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
@@ -698,7 +701,12 @@ class User(models.Model):
 
     def get_telnyx_voicemail_prompt(self, response):
         self.ensure_one()
-        voicemail_prompt = self.telnyx_render_voicemail_prompt()
+        try:
+            voicemail_prompt = self.telnyx_render_voicemail_prompt()
+        except TemplateError as exc:
+            # A broken prompt must not cost the caller their message.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)', self.id, type(exc).__name__)
+            voicemail_prompt = ''
         if not voicemail_prompt.strip():
             # A cleared prompt still records after the tone.
             return
