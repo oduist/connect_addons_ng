@@ -83,6 +83,19 @@
         <field name="code">records.action_reset()</field>
     </record>
 
+    <record id="view_fs_parking_slot_search" model="ir.ui.view">
+        <field name="name">connect.freeswitch.parking.slot.search</field>
+        <field name="model">connect.freeswitch.parking.slot</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="exten"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_fs_parking_slot" model="ir.actions.act_window">
         <field name="name">Parking Slots</field>
         <field name="res_model">connect.freeswitch.parking.slot</field>

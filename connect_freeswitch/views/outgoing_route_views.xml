@@ -41,6 +41,20 @@
         </field>
     </record>
 
+    <record id="view_freeswitch_outgoing_route_search" model="ir.ui.view">
+        <field name="name">connect.freeswitch.outgoing_route.search</field>
+        <field name="model">connect.freeswitch.outgoing_route</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="pattern"/>
+                <field name="gateway"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_freeswitch_outgoing_route" model="ir.actions.act_window">
         <field name="name">Outgoing Routes</field>
         <field name="res_model">connect.freeswitch.outgoing_route</field>
