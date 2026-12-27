@@ -335,5 +335,6 @@ if __name__ == '__main__':
     settings = AgentSettings()
     if not settings.managed_pbx or len(settings.agent_token) < 24:
         raise SystemExit('Oduist PBX requires managed mode and a configured token')
-    logging.basicConfig(level=settings.log_level.upper())
+    from .__main__ import setup_logging
+    setup_logging(settings.log_level)
     asyncio.run(supervise(settings))
