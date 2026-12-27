@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import re
 
+from markupsafe import escape
+
 from odoo import api, models
 
 from twilio.twiml.voice_response import VoiceResponse
@@ -57,17 +59,15 @@ class Call(models.Model):
         if error_data and channel.call:
             user = channel.caller_user or channel.call.caller_user
             if channel.call.direction == 'outgoing' and user:
-                if 'No International Permission' in params.get(
-                    'ErrorMessage', ''
-                ):
+                # The notification renders its message as trusted HTML.
+                message_text = str(escape(params.get('ErrorMessage') or ''))
+                if 'No International Permission' in message_text:
                     message_text = re.sub(
                         r'(https?://\S+)',
                         r'<strong><a target="_blank" href="\1">'
                         r'your Twilio Console</a></strong>',
-                        params.get('ErrorMessage', ''),
+                        message_text,
                     )
-                else:
-                    message_text = params.get('ErrorMessage', '')
                 self.env['connect.settings'].connect_notify(
                     notify_uid=user.id,
                     title="Call Error",

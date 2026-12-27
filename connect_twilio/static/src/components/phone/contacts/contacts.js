@@ -2,6 +2,7 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_twilio/js/utils"
+import {DIALABLE} from "@connect_twilio/components/phone/phone/dial_number"
 import {Component, useState, useRef, useEffect, onWillStart} from "@odoo/owl"
 
 const searching = {
@@ -33,6 +34,7 @@ export class Contacts extends Component {
         super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
+        this.notification = useService('notification')
         this.contactInput = useRef('contact-input')
         this.state = useState({
             isContactMode: false,
@@ -115,9 +117,11 @@ export class Contacts extends Component {
     _onSearchContact(ev) {
         if (ev.key === "Enter") {
             this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
         }
+    }
+
+    _onInputSearchContact(ev) {
+        this._contactSearchQuery({searchQuery: ev.target.value})
     }
 
     _onClickClearSearchContact(ev) {
@@ -130,6 +134,9 @@ export class Contacts extends Component {
 
     _contactSearchQuery({searchQuery = ''}) {
         this.state.searchQuery = searchQuery
+        // Enter dials a single match, so never leave the previous query's rows.
+        this.state.partners = []
+        this.state.users = []
         this.searchUser()
         this.searchPartner()
     }
@@ -146,9 +153,21 @@ export class Contacts extends Component {
                 phoneNumber = this.state.users[0].exten_number
             }
         } else {
-            phoneNumber = this.state.searchQuery
+            this._onClickTyped()
+            return
         }
         this._onClickContact(phoneNumber)
+    }
+
+    /** A typed name is a search. Only a number can be called or forwarded to. */
+    _onClickTyped() {
+        const typed = this.state.searchQuery.trim()
+        if (typed && !DIALABLE.test(typed)) {
+            this.notification.add('Pick a contact or enter a number.',
+                {title: 'Connect', type: 'warning'})
+            return
+        }
+        this._onClickContact(typed)
     }
 
     /** One entry point for a picked result; the mode decides what it means. */
@@ -177,6 +196,8 @@ export class Contacts extends Component {
                 ['id', 'name', 'email', 'phone_sanitized', 'phone', 'mobile'],
                 {order: 'name asc', limit: 10}
             ).then((records) => {
+                // A slower answer to an earlier query must not replace this one.
+                if (self.state.searchQuery !== query) return
                 self.state.partners = records
             })
         } else {
@@ -194,6 +215,7 @@ export class Contacts extends Component {
             // themselves. search_directory hands back name + extension for
             // everyone, and nothing else off the model.
             self.orm.call("connect.user", "search_directory", [query, 10]).then((records) => {
+                if (self.state.searchQuery !== query) return
                 self.state.users = records
             })
         } else {

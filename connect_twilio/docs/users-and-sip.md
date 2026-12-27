@@ -196,7 +196,8 @@ Press the keys, or just type. The two behave differently on purpose:
 - **Typing on your keyboard** searches, and the matches take the keypad's
   place — **Colleagues** (reached on their extension) above **Customers**
   (reached on their number). For a number or extension, select **Call** or
-  press <kbd>Enter</kbd> even when no contact matches.
+  press <kbd>Enter</kbd> even when no contact matches. A name is only a
+  search: pick a contact to call it.
 
 !!! note "What colleagues can see of each other"
     Any Connect user can look a colleague up by name or extension and dial
@@ -221,7 +222,8 @@ call** returns without dropping anything.
 
 Picking someone hands the call straight over and drops you out of it — there is
 no announcement first. Colleagues are reached on their extension and anyone
-else on their number, exactly as if you had dialled them.
+else on their number, exactly as if you had dialled them. If the transfer is
+refused, the phone shows the reason and you stay on the call.
 
 ### After a call
 
@@ -267,6 +269,9 @@ The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
 users cannot register, verify the Account SID and both key fields. During
 setup Odoo skips token generation until all three values are available.
+
+The phone renews the token every hour. If Odoo is unreachable at that moment,
+the phone tries again every 30 seconds. A reload is not needed.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.

@@ -15,7 +15,10 @@ caller filter, media encryption and header mappings when changing IPs.
 With the Twilio bridge, **Twilio ingress** defaults to SIP. Alternatively,
 **Register call** asks ElevenLabs for TwiML for the authenticated call and
 returns it to Twilio. This requires an active provider channel and the
-appropriate number and account permissions.
+appropriate number and account permissions. If ElevenLabs rejects the
+registration or does not answer within a few seconds, the caller hears
+"The assistant is unavailable. Please try again later." and the call ends.
+The Connect call history keeps the attempt.
 
 Use **Open session** for a text conversation or a microphone session.
 Starting a session uses ElevenLabs credits and may execute the agent's

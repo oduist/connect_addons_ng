@@ -1,10 +1,13 @@
 """Stateful Twilio SDK transport and multi-user conference scenarios."""
 
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree
+
+from psycopg2.errors import SerializationFailure
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo import SUPERUSER_ID, release
@@ -33,6 +36,7 @@ class VoiceTransport:
         self.name = None
         self.members = {}
         self.sent = []
+        self.reject_status = 400
         self.timeout = self.reject = self.reject_hold = self.reject_release = False
         self.done = False
         self.audio = dict(sid=key('RE'), account_sid=account, conference_sid=self.sid, duration='31',
@@ -71,7 +75,7 @@ class VoiceTransport:
             if self.timeout:
                 raise TimeoutError('no acknowledgement')
             if self.reject:
-                return response({'code': 21211, 'message': 'Invalid destination'}, 400)
+                return response({'code': 21211, 'message': 'Invalid destination'}, self.reject_status)
             return response(self.participant(
                 key('CA'), body['Label'], muted=flag(body.get('Muted')), status='ringing',
                 coaching=flag(body.get('Coaching')), call_sid_to_coach=body.get('CallSidToCoach'),
@@ -105,6 +109,59 @@ class VoiceTransport:
 
     def invitations(self):
         return [data for method, path, data in self.sent if method == 'POST' and path.endswith('/Participants')]
+
+
+class RoomCursor:
+    """Run post-commit work in the test transaction."""
+
+    def __init__(self, cr):
+        self.cr = cr
+
+    def __enter__(self):
+        return self.cr
+
+    def __exit__(self, *exc):
+        return False
+
+
+@tagged('at_install', '-post_install')
+class TestConferencePostCommit(TwilioTestCommon):
+    def _run(self, lock_errors, method):
+        account = key('AC')
+        root = self.env['connect.channel'].sudo().create({
+            'sid': key('CA'), 'status': 'ringing', 'technical_direction': 'inbound',
+            'twilio_account_sid': account, 'called': '+12025550129', 'caller': '+12025550128'})
+        self.env['connect.call'].sudo().process_call_event(root)
+        room = self.env['connect.twilio.conference'].sudo().create({
+            'root_id': root.id, 'customer_id': root.id, 'account_sid': account,
+            'call_id': root.call.id, 'caller_id': root.called})
+        self.env.flush_all()
+        hooks = []
+        with (patch.object(self.env.cr, 'postcommit', SimpleNamespace(add=hooks.append)),
+              patch.object(type(self.env.registry), 'cursor', lambda registry: RoomCursor(self.env.cr)),
+              patch.object(type(room), '_lock', side_effect=lock_errors)):
+            room._after_commit(method)
+            hooks[0]()
+
+    def test_conflict_before_the_lock_is_retried(self):
+        ran = []
+
+        def work(room):
+            ran.append(room.id)
+
+        self._run([SerializationFailure(), None], work)
+        self.assertEqual(len(ran), 1)
+
+    def test_work_is_never_replayed_after_the_lock(self):
+        ran = []
+
+        def work(room):
+            ran.append(room.id)
+            raise SerializationFailure()
+
+        with self.assertLogs('odoo.addons.connect_twilio.models.conference', 'WARNING'):
+            self._run([None, None], work)
+        self.assertEqual(len(ran), 1)
 
 
 @tagged('at_install', '-post_install')
@@ -422,6 +479,14 @@ class TestConference(TwilioTestCommon):
         self.assertEqual(leg.sid, late)
         self.assertEqual(self.room.state, 'consulting')
         self.assertFalse(self._event(leg, CallSid=key('CA')))
+
+    def test_request_timeout_is_not_a_rejection(self):
+        alice = self._live()
+        self.api.reject, self.api.reject_status = True, 408
+        alice.action_consult('8412')
+        self.assertTrue(self.room.consult_id.twilio_dispatched)
+        self.assertFalse(self.room.consult_id.twilio_left_at)
+        self.assertIn('unconfirmed', self.room.issue)
 
     def test_failed_release_and_foreign_member_remain_held(self):
         alice = self._live()
