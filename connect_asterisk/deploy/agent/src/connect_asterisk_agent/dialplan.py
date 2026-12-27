@@ -533,7 +533,10 @@ def generate(s, directory):
     s.features.write(directory)
     users = {d.number: '&'.join(f'PJSIP/{p.login}' for p in d.peers)
              for d in s.destinations if d.kind == 'user'}
-    start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
+    # A transferred caller enters from-internal with its first MixMonitor still
+    # running. Opening the same file again would truncate the earlier audio.
+    start = ('ExecIf($["${MIXMONITOR_FILENAME}"=""]?'
+             'MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b))'
              if s.record else 'NoOp(Oduist PBX)')
     if s.selective:
         start = 'Set(__PBX_FROM_RECORD=${PBX_DEVICE_RECORD})'
