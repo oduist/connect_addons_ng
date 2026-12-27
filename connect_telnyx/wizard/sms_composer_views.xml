@@ -50,7 +50,8 @@
                 </div>
             </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
-                <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
+                <!-- Odoo 15 applies the widget of the last copy of a field to all of them. -->
+                <field name="body" widget="sms_widget" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
             </xpath>
             <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
                 <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False), ('composition_mode', 'not in', ['comment', 'numbers']), ('recipient_single_valid', '=', False)]}</attribute>

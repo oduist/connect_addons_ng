@@ -2,6 +2,8 @@
 import {webClient} from "@connect/utils/client"
 import {ConnectPhone} from "@connect/utils/phone"
 import fieldRegistry from "web.field_registry"
+// Odoo registers its own fields here. Loaded later, it would replace this one.
+import "web._field_registry"
 
 // Keep the phone actions independent of the legacy field's DOM and lifecycle.
 export const formPhoneField = {component: class PhoneActions {}}
@@ -22,7 +24,8 @@ fieldRegistry.add("phone", ConnectPhone.extend({
         const {services} = webClient
         const record = {
             resModel: this.model, resId: this.res_id, data: this.recordData,
-            model: {mutex: {getUnlockedDef: () => Promise.resolve()}},
+            // A readonly form has no pending edits.
+            askChanges: () => Promise.resolve(),
             // Readonly values are already persisted by the form controller.
             save: () => Boolean(this.res_id && this.mode === "readonly"),
             load: () => this.trigger_up("reload"),

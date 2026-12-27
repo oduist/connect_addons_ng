@@ -81,7 +81,12 @@ export class FlowDesigner extends Component {
         useExternalListener(window, "pointerup", () => this.finishDrag())
         useExternalListener(window, "pointercancel", () => this.finishDrag())
         useSetupAction({
-            beforeLeave: () => !this.state.dirty || this.confirm(_t("Leave without saving this draft?"), _t("Leave")),
+            beforeLeave: async () => {
+                if (this.state.dirty && !(await this.confirm(_t("Leave without saving this draft?"), _t("Leave")))) {
+                    // Odoo 15 ignores a returned false. Only a pending answer keeps this page open.
+                    await new Promise(() => {})
+                }
+            },
         })
         // The action hook of Odoo 15 has no beforeUnload.
         useExternalListener(window, "beforeunload", ev => {

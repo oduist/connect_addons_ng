@@ -683,10 +683,16 @@ test("the flow designer edits, previews and saves a graph", mounted, async () =>
     await env.type(sample, "B2")
     await env.click("button", "Trace path")
     assert.deepEqual(env.called("designer_preview").at(-1)[3], {menu: "", ask: '{"order":"B2"}', queue: "timeout"})
-    const leaving = env.window.leave()
+    let left = false
+    const leave = () => env.window.leave().then(() => { left = true })
+    leave()
     await flush()
     await env.click(".modal .close")
-    assert.equal(await leaving, false)
+    assert.equal(left, false, "Odoo 15 leaves the page as soon as the answer arrives")
+    leave()
+    await flush()
+    await env.click("footer button", "Leave")
+    assert.equal(left, true)
     await env.click("button", "Save draft")
     assert.equal(env.called("designer_save").length, 1)
     assert.equal(designer.state.dirty, false)
@@ -736,4 +742,43 @@ test("the website widget opens, starts and ends a call", mounted, async () => {
     await env.click(".o_tnx_action", "End call")
     assert.match(env.texts(".o_tnx_panel")[0], /Call ended.*Call again/)
     assert.deepEqual(env.errors, [])
+})
+
+test("the website loads its template and survives a failed load", mounted, async () => {
+    for (const broken of [false, true]) {
+        const env = page({}, [])
+        const requests = []
+        env.window.fetch = async url => {
+            requests.push(url)
+            if (broken) throw new Error("offline")
+            return {text: async () => read(url.slice(1))}
+        }
+        env.load("@connect_telnyx_website/widget/call_widget")
+        const widget = env.load("web.public.widget").default.registry.ConnectCallWidget
+        const el = env.window.document.createElement("div")
+        el.setAttribute("props", '{"inline": true, "desk": true}')
+        env.window.document.body.append(el)
+        const config = env.window.document.createElement("div")
+        config.id = "o_telnyx_website_call"
+        env.window.document.body.append(config)
+        await Object.assign(Object.create(widget), {el, _super: async () => {}}).start()
+        assert.equal(requests.length, 1)
+        assert.equal(env.window.document.querySelectorAll("#desk-pin").length, broken ? 0 : 1)
+        assert.equal(env.errors.length, broken ? 1 : 0)
+    }
+})
+
+test("the phone registers once when Odoo starts its service twice", mounted, async () => {
+    const env = page({telnyx_phone_context: {scope: "one"}})
+    const {phoneService} = env.load("@connect_telnyx/js/main")
+    await Promise.all([phoneService.start({}, env.services), phoneService.start({}, env.services)])
+    assert.equal(env.called("telnyx_phone_context").length, 1)
+    const {registry} = env.load("@web/core/registry")
+    assert.ok(registry.category("main_components").get("connectTelnyxPhone"))
+    assert.ok(registry.category("systray").get("connectTelnyxPhoneSysTray"))
+})
+
+test("the phone field replaces the one of Odoo", () => {
+    // Without this import Odoo registers its own phone field after this one.
+    assert.match(read("connect_telnyx/static/src/widgets/phone_field/legacy.js"), /^import "web\._field_registry"$/m)
 })

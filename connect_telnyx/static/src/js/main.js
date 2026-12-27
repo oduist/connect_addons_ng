@@ -29,9 +29,17 @@ registry.category("error_handlers").add(
     {sequence: 96},
 )
 
+let started
+
 export const phoneService = {
     dependencies: ["orm"],
-    async start(env, {orm}) {
+    start(env, {orm}) {
+        // Odoo 15 starts a service again if another one is registered while
+        // this request is pending. A second phone would fail to register.
+        started ||= this.startPhone(orm)
+        return started
+    },
+    async startPhone(orm) {
         const pathname = document.location.pathname
         if (pathname.startsWith("/web")) {
             const token_data = await orm.call('connect.user', 'telnyx_phone_context')

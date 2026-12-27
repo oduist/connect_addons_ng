@@ -23,6 +23,29 @@ port a change from 19.0:
 Stock quantities read the `warehouse` context key, not `warehouse_id`, and cron
 jobs have no progress API: call `_trigger()` when a backlog remains.
 
+The web client runs OWL 1.4.11. `tests/owl1.test.mjs` finds the first four
+items below, and mounts the phone, the dialogs and the screens if you follow
+the installation note in `tests/owl1.mjs`. Run it with `NODE_PATH`, because
+templates that compile can still fail when they render.
+
+- Write `t-esc` and `t-on-click="() => this.go()"`. There is no `t-out`,
+  `t-portal`, `.bind`, `.translate` or `new` in a template.
+- Give a component one root node that is always rendered. Comments count.
+- Use `t-model` only with `state.name`. It keeps the first object it saw.
+- Put everything in `setup()`. It runs before a subclass constructor continues.
+- If a handler fails with "utils is not defined", add `t-att-class="{}"` to an
+  element of that template.
+- A dialog extends `Dialog` with `bodyTemplate` and `footerTemplate`. Use
+  `js/dialogs.js` for confirmations and `@connect/utils/dialogs` for records.
+- A component does not see changes that another component makes to a shared
+  state. Send an event, as the phone does for Phone checks.
+- An unfinished service starts again if another one is registered. Return the
+  first promise. `beforeLeave` stops navigation only while its promise is pending.
+- Pages of the website load templates for old widgets only. Fetch them.
+- If a form repeats a field, repeat its widget. The last copy decides for all.
+- A field that replaces one of Odoo imports `web._field_registry` first.
+- `scss/bootstrap5.scss` supplies the Bootstrap 5 names that the views use.
+
 ## Debugging a call
 
 A Telnyx call leaves three independent trails: the Odoo ledger, the Odoo debug

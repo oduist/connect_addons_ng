@@ -47,3 +47,11 @@ $tnx-spaces: (0: 0, 1: .25rem, 2: .5rem, 3: 1rem, 4: 1.5rem, 5: 3rem);
 .badge.bg-primary { color: #fff; }
 .text-bg-warning { background-color: #ffac00; color: #212529; }
 .text-bg-light { background-color: #e9ecef; color: #212529; }
+// The secondary color of Odoo 15 is white, so an outlined button would be invisible.
+[class*="tnx_"], [class*="telnyx_"], .o_dialog {
+    .btn-outline-secondary {
+        color: #495057;
+        border-color: #adb5bd;
+        &:hover { color: #212529; background-color: #e9ecef; }
+    }
+}

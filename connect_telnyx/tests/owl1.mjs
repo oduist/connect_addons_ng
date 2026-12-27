@@ -50,7 +50,11 @@ const {Component, hooks, tags} = owl
 const store = {}
 const registry = {category: name => store[name] ||= new (class {
     entries = {}
-    add(key, value) { this.entries[key] = value; return this }
+    add(key, value) {
+        if (key in this.entries) throw new Error(key + " already exists")
+        this.entries[key] = value
+        return this
+    }
     get(key, value) { return this.entries[key] ?? value }
 })()}
 function useService(name) {

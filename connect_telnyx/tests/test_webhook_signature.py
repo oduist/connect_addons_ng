@@ -2,15 +2,17 @@
 from odoo.addons.connect import compat
 import base64
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from odoo import fields, release
+from odoo import fields, http, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.tools import mute_logger
 from .common import PatcherCase
 
 from ..models.utils import format_telnyx_debug_payload
@@ -107,12 +109,12 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
     def test_every_webhook_accepts_plain_json(self):
         # Odoo 15 hands application/json to its JSON-RPC layer unless the
         # request factory of this module takes the request first.
-        rules = [rule for rule in self.env['ir.http'].routing_map().iter_rules()
-                 if rule.rule.startswith('/telnyx/webhook/')]
+        rules = [rule[0] for rule in http._generate_routing_rules(sorted(self.registry._init_modules), False)
+                 if rule[0].startswith('/telnyx/webhook/')]
         self.assertGreater(len(rules), 20)
         body = json.dumps({'data': {'event_type': 'test.unknown', 'payload': {}}})
         for rule in rules:
-            path = re.sub(r'<int:[^>]+>', '1', re.sub(r'<string:[^>]+>', 'unknown', rule.rule))
+            path = re.sub(r'<int:[^>]+>', '1', re.sub(r'<string:[^>]+>', 'unknown', rule))
             with self.subTest(path=path), mute_logger('odoo.http', 'odoo.addons.connect_telnyx'):
                 response = self._post_body(path, body, content_type='application/json')
                 self.assertNotIn('jsonrpc', response.text)
