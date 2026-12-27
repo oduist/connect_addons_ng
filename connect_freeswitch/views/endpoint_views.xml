@@ -22,7 +22,8 @@
             <form>
                 <header>
                     <button name="create_extension" type="object" string="Extension"
-                            class="btn btn-primary" attrs="{'invisible': [('connect_user_id', '!=', False)]}"/>
+                            class="btn btn-primary" attrs="{'invisible': [('connect_user_id', '!=', False)]}"
+                            groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -32,17 +33,22 @@
                         </h1>
                         <label for="connect_user_id"/>
                         <h2>
-                            <field name="connect_user_id" placeholder="Connect User"/>
+                            <field name="connect_user_id" placeholder="Connect User"
+                                   groups="connect.group_admin"/>
+                            <field name="connect_user_id" readonly="1"
+                                   groups="!connect.group_admin"/>
                         </h2>
                     </div>
                     <group attrs="{'invisible': [('connect_user_id', '!=', False)]}">
                         <field name="exten" readonly="1"/>
                     </group>
                     <group string="Authentication">
-                        <field name="auth_user"/>
+                        <field name="auth_user" groups="connect.group_admin"/>
+                        <field name="auth_user" readonly="1" groups="!connect.group_admin"/>
                         <label for="auth_password"/>
                         <div class="d-flex align-items-center">
-                            <field name="auth_password" widget="endpoint_password" nolabel="1"/>
+                            <field name="auth_password" widget="endpoint_password"
+                                   force_save="1" nolabel="1"/>
                             <button name="action_regenerate_auth_password" type="object"
                                     string="Regenerate" class="btn-link ms-2"
                                     icon="fa-refresh" attrs="{'invisible': [('id', '=', False)]}"/>

@@ -6,6 +6,10 @@ TLS_DIR=/usr/local/freeswitch/etc/freeswitch/tls
 ACME_FILE=/etc/traefik/acme.json
 
 download_sounds() {
+    # The fallback hold music stream needs its folder even when downloads
+    # fail: mod_fifo drops the caller if the stream does not exist.
+    mkdir -p "$SOUNDS_DIR/music/16000"
+
     SRATES=$(echo "$SOUND_RATES" | sed -e 's/:/ /g')
     STYPES=$(echo "$SOUND_TYPES" | sed -e 's/:/ /g')
 
@@ -23,9 +27,15 @@ download_sounds() {
                 continue
             fi
             echo "Downloading $fname..."
-            if wget -q "${BASEURL}/${fname}"; then
-                tar xzf "$fname" -C "$SOUNDS_DIR"/
-                touch "${SOUNDS_DIR}/.${fname}.done"
+            # Bound the wait: FreeSWITCH starts only after this step.
+            if wget -q --timeout=30 --tries=2 -O "$fname" "${BASEURL}/${fname}"; then
+                # Mark as done only after a complete extraction so a
+                # truncated download is retried on the next start.
+                if tar xzf "$fname" -C "$SOUNDS_DIR"/; then
+                    touch "${SOUNDS_DIR}/.${fname}.done"
+                else
+                    echo "Warning: failed to extract $fname"
+                fi
                 rm -f "$fname"
             else
                 echo "Warning: failed to download $fname"
@@ -153,8 +163,13 @@ apply_esl_password() {
         echo "No password param in $CONF; skipping ESL password substitution." >&2
         return
     fi
-    sed -i 's|<param name="password" value="[^"]*"/>|<param name="password" value="'"$FS_ESL_PASSWORD"'"/>|' "$CONF"
-    echo "Applied FS_ESL_PASSWORD to event_socket.conf.xml"
+    # Escape the characters sed treats specially in the replacement.
+    ESCAPED=$(printf '%s' "$FS_ESL_PASSWORD" | sed 's/[\\|]/\\&/g')
+    if sed -i 's|<param name="password" value="[^"]*"/>|<param name="password" value="'"$ESCAPED"'"/>|' "$CONF"; then
+        echo "Applied FS_ESL_PASSWORD to event_socket.conf.xml"
+    else
+        echo "Failed to apply FS_ESL_PASSWORD to $CONF" >&2
+    fi
 }
 
 check_webhook_token() {

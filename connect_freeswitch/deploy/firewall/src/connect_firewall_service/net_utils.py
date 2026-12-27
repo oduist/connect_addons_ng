@@ -28,6 +28,8 @@ def normalize_entry(value: str) -> tuple[str, int]:
     Raises ``ValueError`` when the value is not a valid IP or CIDR.
     """
     text = str(value).strip()
+    if "%" in text:
+        raise ValueError("IPv6 zone identifiers are not supported by ipset")
     # Unwrap a bare IPv4-mapped IPv6 address before network parsing.
     try:
         addr = ipaddress.ip_address(text)
@@ -49,6 +51,8 @@ def normalize_entry(value: str) -> tuple[str, int]:
             "{}/{}".format(net.network_address.ipv4_mapped, net.prefixlen - 96),
             strict=False,
         )
+    if net.prefixlen == 0:
+        raise ValueError("ipset cannot store a zero-length prefix")
     if net.prefixlen == net.max_prefixlen:
         return str(net.network_address), net.version
     return str(net), net.version
