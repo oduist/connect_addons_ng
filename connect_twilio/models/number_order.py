@@ -13,7 +13,7 @@ from .number_inventory import TYPES, Inventory, describe
 from .number_plan import ACTIONS, NumberPlan, ownership
 from .port_plan import PortPlan, port_result, port_unchanged
 from .porting import PORTS, PortStatus, directory, inspect_transfer, portability
-from .twilio_api import account_sid, reload_form, require_admin, require_us1, valid_sid
+from .twilio_api import account_sid, rejection, reload_form, require_admin, require_us1, valid_sid
 
 _logger = logging.getLogger(__name__)
 ORDER = 'connect.twilio.number.order'
@@ -370,7 +370,12 @@ class NumberOrder(models.Model):
         try:
             sid = plan.submit(credentials) if self.operation == 'port' else plan.submit()
             self._finish(*self._result(plan.inv, sid))
-        except (UserError, AttributeError, TypeError, ValueError):
+        except (UserError, AttributeError, TypeError, ValueError) as exc:
+            if not sid and rejection(exc):
+                self._save(dict(state='closed', reservation=False, checked=fields.Datetime.now(),
+                                result='Twilio rejected the request (%s). Nothing was changed. '
+                                       'Correct the cause in a new order.' % rejection(exc)))
+                return
             # Keep a positive receipt even when the readback has an unexpected shape.
             self._save(dict(state='uncertain', checked=fields.Datetime.now(), receipt_sid=sid,
                             result='Twilio did not confirm the requested state. Reconcile without resubmitting.'))

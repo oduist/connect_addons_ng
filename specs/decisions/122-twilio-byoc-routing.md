@@ -27,7 +27,8 @@ Apply one reviewed operation at a time using a fresh remote comparison.
 Re-read exact identities, dependencies and applicable target sets. Refuse
 a disabled final active target, a destructive change to an imported
 resource, or retirement with unresolved dependencies. An unconfirmed write
-requires reconciliation. Do not equate name matching with resource identity.
+requires reconciliation. A definite 4xx refusal (except 404, 408 and 409)
+changed nothing and leaves an active trunk in service. Do not equate name matching with resource identity.
 
 Selecting the account's outbound trunk requires its own review of an existing
 trunk and viable policy. Disablement is explicit. Never silently reroute
