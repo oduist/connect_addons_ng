@@ -192,7 +192,7 @@ class Callback(models.Model):
             rec.pending_key = f"{rec.queue}/{(rec.number or '').lstrip('+')}" if rec.state == 'open' else False
 
     @api.model
-    def _finish(self, channel):
+    def _finish(self, channel, at=None):
         if (channel.parent_channel or channel.status not in CALL_END_STATUSES
                 or not (channel.asterisk_channel or '').startswith('PJSIP/provider-')
                 or not re.fullmatch(r'\+?[0-9]{7,15}', channel.caller or '')):
@@ -209,7 +209,7 @@ class Callback(models.Model):
         owner = plan.get('members', {}).get(plan.get('callback'), {}).get('owner')
         if not owner or not self.env['res.users'].browse(owner).exists():
             return
-        values = dict(call_id=channel.call.id, last_request=fields.Datetime.now())
+        values = dict(call_id=channel.call.id, last_request=at or fields.Datetime.now())
         if task:
             if task.call_id != channel.call:
                 task.write(dict(values, requests=task.requests + 1))
