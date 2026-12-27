@@ -818,3 +818,32 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertTrue(self.api.call_args[0][1].endswith(
             ' &bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number=+15550009:'
             'absolute_codec_string=PCMU,PCMA]sofia/gateway/fs_c2c/+9991234)'))
+
+    def test_pattern_extension_is_not_a_caller_id(self):
+        self.env['connect.freeswitch.outgoing_callerid'].search([]).write({'is_default': False})
+        user = self._create_connect_user('fs_pattern_cid', webrtc_enabled=True)
+        desk = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': user.id, 'auth_user': 'fs_pattern_cid_desk'})
+        self.extens.create({'number': '97[45]9', 'model': user._name, 'res_id': user.id})
+
+        def number(login):
+            return ET.fromstring(self._directory(login)).find(
+                ".//variable[@name='effective_caller_id_number']").get('value')
+
+        handset = 'fs_ep+%d+' % desk.id
+        self.assertEqual(number(handset), 'fs_pattern_cid_desk')
+        self.assertEqual(number(user._get_verto_login()), user.name)
+        # The handset's own extension reaches it, unlike its login.
+        self.extens.create({'number': '9808', 'model': desk._name, 'res_id': desk.id})
+        self.assertEqual(number(handset), '9808')
+        gateway = self.env['connect.freeswitch.gateway'].create({'name': 'fs_pat', 'proxy': 'sip.example'})
+        routes = self.env['connect.freeswitch.outgoing_route']
+        routes.create({'name': 'Pat', 'pattern': r'^\+997\d+$', 'gateway': gateway.id, 'priority': -1})
+        self.assertIn('effective_caller_id_number=anonymous', routes.generate_dialplan({
+            'Caller-Destination-Number': '+9971234', 'variable_odoo_connect_user_id': str(user.id)}))
+
+    def test_template_with_a_syntax_error_is_refused(self):
+        template = self.env.ref('connect_freeswitch.fs_template_dialplan_system')
+        for content in ('{% if x %}', '{{ x', '{{ x|no_such_filter }}'):
+            with self.assertRaises(ValidationError):
+                template.content = content

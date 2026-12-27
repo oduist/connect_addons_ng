@@ -11,6 +11,7 @@ from odoo.http import request, Response
 from odoo.addons.connect.models.settings import debug, get_system_param
 
 from ..constants import FREESWITCH_XMLRPC_INTERNAL_PORT, FREESWITCH_XMLRPC_USER
+from ..models.exten import plain_number
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 _logger = logging.getLogger(__name__)
@@ -26,6 +27,13 @@ def literal_name(value):
     webhook token to the people its owner calls.
     """
     return re.sub(r'\$+(?=\{)', '', value or '')
+
+
+def handset_number(endpoint):
+    """Caller ID number of a handset: its owner's extension, its own or its login."""
+    return (plain_number(endpoint.connect_user_id.freeswitch_exten_number)
+            or plain_number(endpoint.exten_number)
+            or endpoint.auth_user)
 
 
 class FreeSwitchXMLController(http.Controller):
@@ -183,7 +191,7 @@ class FreeSwitchXMLController(http.Controller):
             auth_user=endpoint.auth_user, domain=domain)
 
         cid_name = connect_user.name if connect_user else endpoint.auth_user
-        cid_num = (connect_user.freeswitch_exten_number if connect_user else endpoint.exten_number) or endpoint.auth_user
+        cid_num = handset_number(endpoint)
 
         return self._render_directory_user(
             xml_user_id=xml_user_id,
@@ -210,7 +218,7 @@ class FreeSwitchXMLController(http.Controller):
         cid_name = connect_user.name
         # Avoid surfacing the internal user.id as caller-id-number; fall back
         # to the user's name so the called party sees something meaningful.
-        cid_num = connect_user.freeswitch_exten_number or connect_user.name or xml_user_id
+        cid_num = plain_number(connect_user.freeswitch_exten_number) or connect_user.name or xml_user_id
 
         return self._render_directory_user(
             xml_user_id=xml_user_id,
@@ -249,7 +257,8 @@ class FreeSwitchXMLController(http.Controller):
         dial_string = ",".join(dial_parts)
 
         cid_name = connect_user.name
-        cid_num = connect_user.freeswitch_exten_number or (endpoints[0].auth_user if endpoints else '')
+        cid_num = plain_number(connect_user.freeswitch_exten_number) or (
+            endpoints[0].auth_user if endpoints else '')
 
         # A login by extension number is checked against this password too, so a
         # disabled web phone or Odoo user must not leave its old password valid.
@@ -316,7 +325,7 @@ class FreeSwitchXMLController(http.Controller):
                 'auth_user': endpoint.auth_user,
                 'password': endpoint.auth_password,
                 'cid_name': literal_name(connect_user.name) if connect_user else endpoint.auth_user,
-                'cid_num': (connect_user.freeswitch_exten_number if connect_user else endpoint.exten_number) or endpoint.auth_user,
+                'cid_num': handset_number(endpoint),
                 'connect_user_id': str(connect_user.id) if connect_user else '',
                 'endpoint_id': str(endpoint.id),
                 'odoo_user_id': str(connect_user.user.id) if connect_user and connect_user.user else '',
@@ -339,7 +348,8 @@ class FreeSwitchXMLController(http.Controller):
                 'auth_user': verto_login,
                 'password': wu.webrtc_password,
                 'cid_name': literal_name(wu.name),
-                'cid_num': wu.freeswitch_exten_number or literal_name(wu.name) or verto_login,
+                'cid_num': (plain_number(wu.freeswitch_exten_number)
+                            or literal_name(wu.name) or verto_login),
                 'connect_user_id': str(wu.id),
                 'endpoint_id': '',
                 'odoo_user_id': str(wu.user.id),
