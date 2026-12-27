@@ -311,7 +311,14 @@ Requires a real Twilio number + public URL.
 When ingesting a phone conversation, use metadata.start_time_unix_secs
 in UTC for a newly created ledger row's create_date and recording start.
 Keep the ORM date if the timestamp is absent. Never redate an existing
-leg when reconciling a delivery or recovering history.
+leg when reconciling a delivery or recovering history. A conversation
+recovered while its status is `initiated` or `in-progress` is stored without
+linking or completing its call, so the agent's tools keep working until the
+conversation ends. The next delivery or recovery links the call.
+
+Caller lookup searches the received number, its E.164 form for the agent
+company's country and `phone_sanitized`. One match is used. Several matches
+disclose no contact.
 
 The HTTP handler authenticates the raw body and rejects stale timestamps
 or a mismatched owner. The admin-only connect.elevenlabs_event inbox inserts
@@ -364,7 +371,10 @@ created in this database. An unrestricted source range requires explicit
 opt-in. Authenticated trunks retain their provider-side configuration.
 The Twilio bridge defaults
 to the existing SIP route and accepts opt-in register-call TwiML only for
-a known channel. Browser chat sessions bind the agent and conversation to
+a known channel. Registration is limited to 8 seconds per read inside
+Twilio's 15-second webhook window. A provider error, a timeout, a missing
+key or an empty answer returns a spoken unavailable message. The call is
+never redirected to SIP. Browser chat sessions bind the agent and conversation to
 an authenticated Odoo session. For voice, Odoo validates the signed WSS
 endpoint, token and agent before returning the URL, formats and neutral
 prompt variables. Browser sessions carry no customer or phone-leg IDs.
