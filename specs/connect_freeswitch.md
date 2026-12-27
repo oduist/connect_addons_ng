@@ -726,6 +726,11 @@ routes. The `post_load` hook passes POST requests to `/freeswitch/firewall/api/*
 through as plain HTTP. The web client loads only terms whose catalog comment
 contains `openerp-web`, so web terms carry it next to `odoo-javascript`.
 
+The web client uses Owl 1.4.11, which compiles a template on first use. Its
+components need one unconditional root element, and `t-out`, `t-portal` and
+`.bind` props do not exist. `tests/owl_templates.test.mjs` checks the loaded
+templates and hooks for this.
+
 ## Tests
 
 `test_routing_regressions.py` covers non-admin dialing, Verto login
