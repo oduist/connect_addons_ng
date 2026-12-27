@@ -123,6 +123,15 @@ class TestTelnyxAssistantVoice(TelnyxTestCommon):
 
         self.assertFalse(assistant.voice)
 
+    def test_new_form_keeps_the_default_voice_before_the_catalog_is_fetched(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_tts_voices', False)
+        spec = {'name': {}, 'voice': {}, 'voice_language': {}, 'voice_provider': {}}
+        value = self.Assistant.onchange({}, [], spec)['value']
+        self.assertEqual(value['voice'], 'AWS.Polly.Joanna-Neural')
+        assistant = self.Assistant.new(dict(value, name='Voice Assistant', voice_provider='telnyx'))
+        assistant._onchange_voice_filters()
+        self.assertFalse(assistant.voice)
+
     def test_expressive_mode_is_offered_for_ultra_voices_only(self):
         ultra = self._create_assistant(voice=CATALOG[0]['id'])
         polly = self._create_assistant(voice='AWS.Polly.Joanna-Neural')

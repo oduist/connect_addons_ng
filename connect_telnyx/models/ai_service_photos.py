@@ -80,7 +80,9 @@ def fetch_photo(item):
         if len(data) != item['size']:
             raise ValueError('Incomplete media response.')
     with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[item['content_type']]]) as image:
-        if image.width * image.height > MAX_PIXELS or getattr(image, 'n_frames', 1) != 1:
+        # A phone JPEG may embed a preview or depth map as an extra frame.
+        if (image.width * image.height > MAX_PIXELS
+                or (item['content_type'] != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
             raise ValueError('Expected a single service photo.')
         # Discard metadata, including original GPS coordinates and camera serial number.
         clean = ImageOps.exif_transpose(image).convert('RGB')

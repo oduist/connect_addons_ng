@@ -278,6 +278,12 @@ msgstr "ID гостевого подключения"
 #. module: connect_telnyx_website
 #. odoo-python
 #: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Guest connection created but not verified. Choose Verify connection."
+msgstr "Гостевое подключение создано, но не проверено. Выберите «Проверить подключение»."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
 msgid "Guest connection verified. Assign a website on the Telnyx number."
 msgstr "Гостевое подключение проверено. Выберите сайт в настройках номера Telnyx."
 

@@ -106,6 +106,43 @@ test('a phone left unregistered by a network loss during a call recovers after h
     assert.equal(refreshed, 1)
 })
 
+test('losing Odoo during a token refresh retries, but a server error does not', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']})
+    const p = phone()
+    p.userAgent = {async disconnect() {}}
+    let failure = Error('connection lost'), started = 0
+    p.orm = {async call(model, method) {
+        if (failure) throw failure
+        return method === 'telnyx_phone_context' ? {scope: 'alice'} : {token: 'new', scope: 'alice'}
+    }}
+    p.initUserAgent = () => { started++ }
+    await p.updateToken(true)
+    assert.equal(p.state.health.status, 'error')
+    failure = null
+    t.mock.timers.tick(30000)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(started, 1)
+    failure = {data: {message: 'Access denied'}}
+    await p.updateToken(true)
+    failure = null
+    t.mock.timers.tick(30000)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(started, 1)
+})
+
+test('a second caller reopens the phone and updates the tray', () => {
+    const p = phone()
+    const events = []
+    p.lines.active = {accepted: true, call: {}}
+    p.lines.attach = () => ({headers: new Map()})
+    p._ringAlert = p._showLines = p._resolveCaller = () => {}
+    p.tabs = {phone: 'phone'}
+    p.bus = {trigger: (name, detail) => events.push([name, detail.isDisplay, detail.inCall])}
+    p._handleIncoming({hangup() { throw Error('rejected') }})
+    assert.equal(p.state.isDisplay, true)
+    assert.deepEqual(events, [['busTraySetState', true, true]])
+})
+
 test('one failed status read does not report an unfinished transfer', async t => {
     t.mock.timers.enable({apis: ['setTimeout']})
     const p = phone()

@@ -81,6 +81,24 @@ test("an unfinished recording change is checked again", async t => {
     assert.equal(p.state.capture.state, "off")
 })
 
+test("a slow recording change is watched until Odoo confirms it", async t => {
+    t.mock.timers.enable({apis: ["setTimeout"]})
+    const p = phone()
+    p.session.capture = p.state.capture = {state: "starting", supported: true, revision: 4}
+    let state = "starting", reads = 0
+    p.orm.call = async () => {
+        reads++
+        return {state, supported: true, revision: 4}
+    }
+    await watchRecording(p, p.session, 5)
+    state = "on"
+    t.mock.timers.tick(12000)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 2)
+    assert.equal(p.state.capture.state, "on")
+    clearTimeout(p.session.captureTimer)
+})
+
 test("no recording RPC for a practice phone", async () => {
     const p = phone()
     p.practice = true

@@ -2,6 +2,8 @@
 import logging
 import re
 
+from markupsafe import escape
+
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
 
@@ -463,7 +465,8 @@ class Call(models.Model):
             self.env['connect.settings'].connect_notify(
                 notify_uid=user.id,
                 title="Call Error",
-                message=error_data.get('error_message') or '',
+                # The notification renders its message as trusted HTML.
+                message=str(escape(error_data.get('error_message') or '')),
                 warning=True,
             )
 

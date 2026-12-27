@@ -3,7 +3,7 @@ import time
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, MpoImagePlugin  # noqa: F401
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -106,6 +106,23 @@ class TestTelnyxMms(TelnyxTestCommon):
         buf = BytesIO()
         Image.new('RGB', (4, 4), 'red').save(buf, format='JPEG', exif=b'Exif\x00\x00secret-gps')
         self.assertNotIn(b'secret-gps', normalize(buf.getvalue(), 'image/jpeg'))
+
+    def test_phone_jpeg_with_an_embedded_preview_keeps_only_the_main_picture(self):
+        photo, preview = Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue')
+        data = BytesIO()
+        photo.save(data, format='MPO', save_all=True, append_images=[preview])
+        with Image.open(BytesIO(normalize(data.getvalue(), 'image/jpeg'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
+            self.assertGreater(clean.getpixel((4, 4))[0], 200)
+
+    def test_still_webp_is_accepted_and_animation_is_rejected(self):
+        photo, still, animated = Image.new('RGB', (8, 8), 'red'), BytesIO(), BytesIO()
+        photo.save(still, format='WEBP')
+        photo.save(animated, format='WEBP', save_all=True, append_images=[Image.new('RGB', (8, 8), 'blue')])
+        with Image.open(BytesIO(normalize(still.getvalue(), 'image/webp'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('WEBP', (8, 8)))
+        with self.assertRaises(ValidationError):
+            normalize(animated.getvalue(), 'image/webp')
 
     def test_ordinary_composer_batch_one_submission_and_private_vault(self):
         wizard = self.env['sms.composer'].with_user(self.user).create({

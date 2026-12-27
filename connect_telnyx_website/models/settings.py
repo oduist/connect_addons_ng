@@ -25,6 +25,11 @@ class Settings(models.Model):
             ('installation', '=', previous), ('credential_id', '!=', False)]).write({'installation': current})
 
     def _telnyx_reset_bindings(self):
+        # The old key may be revoked, so cleanup could never release these guests.
+        # They expire at the provider within ten minutes. Drop only the local
+        # reference, otherwise it prevents deleting the old account's numbers.
+        self.env['connect.telnyx.website.session'].sudo().search([
+            ('credential_id', '!=', False)]).write({'credential_id': False})
         result = super()._telnyx_reset_bindings()
         self.telnyx_website_connection = False
         return result
@@ -63,7 +68,8 @@ class Settings(models.Model):
         settings = self.sudo()
         if not settings._website_application_sid():
             raise UserError(_('Authorize this database and configure HTTPS, signed webhooks and Number Calls.'))
-        if not self.telnyx_website_connection:
+        created = not self.telnyx_website_connection
+        if created:
             # One connection per installation. Never adopt or patch an employee connection.
             settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', [self.id])
             name = 'Odoo website ' + secrets.token_hex(6)
@@ -78,7 +84,19 @@ class Settings(models.Model):
             if not isinstance(data, dict) or not re.fullmatch(r'[0-9]{1,32}', str(data.get('id'))):
                 raise UserError(_('Check the guest connection in Telnyx before trying again.'))
             self.telnyx_website_connection = data['id']
-        settings._check_guest_connection()
+        try:
+            settings._check_guest_connection()
+        except UserError:
+            if not created:
+                raise
+            # Rolling back would lose the only reference to the new connection
+            # and create another one on retry. Each guest call checks it again.
+            return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                'title': _('Website calls'),
+                'message': _('Guest connection created but not verified. Choose Verify connection.'),
+                'type': 'warning', 'sticky': True,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            }}
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': _('Website calls'),
             'message': _('Guest connection verified. Assign a website on the Telnyx number.'),
