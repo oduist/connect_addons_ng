@@ -177,6 +177,17 @@ class TestVoiceInsights(AudioCommon):
         with self.assertRaises(UserError):
             reviewed.action_twilio_insights_apply()
 
+    def test_rejected_feature_change_keeps_the_choice(self):
+        self.settings.write({'twilio_iv_advanced': 'off', 'twilio_iv_trace': 'on',
+                             'twilio_iv_approval': 'Privacy review 855'})
+        self.settings.action_twilio_insights_check()
+        self.service.reject = 400
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)'):
+            self.settings.with_context(
+                twilio_review_revision=self.settings.twilio_iv_review_revision).action_twilio_insights_apply()
+        self.assertEqual(self.settings.twilio_iv_advanced, 'off')
+        self.assertTrue(self.settings.twilio_iv_approval)
+
     def test_switching_accounts_disables_all_writes(self):
         self.settings.action_twilio_insights_check()
         self.settings.account_sid = 'AC' + uuid4().hex
@@ -211,6 +222,16 @@ class TestVoiceInsights(AudioCommon):
         self.assertFalse(self.leg.twilio_iv_note_revision)
         self.assertEqual(self.service.requests[-1][2]['Spam'], 'false')
         self.assertEqual(sum(m == 'POST' for m, *_ in self.service.requests), 1)
+
+    def test_rejected_annotation_keeps_the_feedback(self):
+        self.settings.twilio_insights_annotations = True
+        self.leg.twilio_iv_score = '3'
+        self.leg.action_twilio_review_annotation()
+        self.service.reject = 400
+        with self.assertRaisesRegex(UserError, 'rejected the annotation .20001.'):
+            self.leg.with_context(
+                twilio_review_revision=self.leg.twilio_iv_note_revision).action_twilio_annotate()
+        self.assertEqual(self.leg.twilio_iv_score, '3')
 
     def test_reject_unsafe_feedback_and_unknown_result(self):
         for key, value in [('twilio_iv_comment', 'Email admin@example.org'),
