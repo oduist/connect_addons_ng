@@ -75,7 +75,7 @@ class ByocRoute(models.Model):
     kind = fields.Selection([(k, v[1]) for k, v in KINDS.items()], 'Resource', required=True, default='policy')
     account_sid = fields.Char('Account SID', required=True, readonly=True, copy=False,
                               default=lambda self: account_sid(self.env))
-    region = fields.Char(required=True, readonly=True, default='us1')
+    region = fields.Char(required=True, readonly=True, copy=False, default='us1')
     sid = fields.Char('Resource SID', readonly=True, copy=False)
     lookup = fields.Char('Existing SID', copy=False)
     state = fields.Selection([('draft', 'Draft'), ('linked', 'Linked'), ('uncertain', 'Check Twilio'),

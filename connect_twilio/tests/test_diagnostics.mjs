@@ -10,6 +10,7 @@ test("Only a local explanation and a numeric Twilio code reach the console", () 
         assert.equal(JSON.stringify(diagnostic).includes(marker), false)
         assert.equal(diagnostic.code, [31202, 51000].includes(code) ? code : undefined)
     }
-    assert.match(voiceDiagnostic({code: 31202}).reason, /Microphone permission denied/)
+    assert.match(voiceDiagnostic({code: 31202}).reason, /signature rejected/)
+    assert.match(voiceDiagnostic({code: 31401}).reason, /Microphone permission denied/)
     assert.equal(typeof voiceDiagnostic(null).reason, "string")
 })

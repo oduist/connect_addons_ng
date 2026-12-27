@@ -31,7 +31,7 @@
                         <field name="twilio_started_at" attrs="{'invisible': [('twilio_started_at', '=', False)]}"/>
                         <field name="twilio_checked_at" attrs="{'invisible': [('twilio_checked_at', '=', False)]}"/>
                         <field name="twilio_answered_by" attrs="{'invisible': [('twilio_answered_by', '=', False)]}"/>
-                        <field name="twilio_detection_ms" attrs="{'invisible': [('twilio_detection_ms', '=', False)]}"/>
+                        <field name="twilio_detection_ms" attrs="{'invisible': [('twilio_detection_ms', 'in', [False, 0])]}"/>
                     </group>
                     <group string="Voice quality" groups="connect.group_user" attrs="{'invisible': [('twilio_iv_card', '=', False)]}">
                         <field name="twilio_iv_card" nolabel="1" colspan="2"/>

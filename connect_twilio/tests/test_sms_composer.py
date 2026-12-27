@@ -1,6 +1,8 @@
 import re
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import Form, tagged
 
@@ -56,15 +58,28 @@ class TestTwilioSmsComposer(TwilioTestCommon):
             wizard.action_send_sms()
         send.assert_not_called()
 
-    def test_view_modifiers_compare_lists_with_lists(self):
-        """The client evaluates an empty x2many as [], which never equals False."""
+    def test_view_modifiers_do_not_compare_lists_or_numbers_with_false(self):
+        """The client compares strictly. Neither [] nor 0 equals False there."""
         data = self.env['ir.model.data'].search([('module', '=', 'connect_twilio'), ('model', '=', 'ir.ui.view')])
-        lists = {name for model in self.env.values() for name, field in model._fields.items()
-                 if field.type in ('one2many', 'many2many') and field._module == 'connect_twilio'} | {'recording_ids'}
-        self.assertIn('twilio_upload_ids', lists)
+
+        def check(node, model):
+            for name in re.findall(r"\('(\w+)', '!?=', (?:False|True)\)", node.get('attrs') or node.text or ''):
+                field = model._fields.get(name)
+                # The client evaluates the ID of a new record as False.
+                if field and name != 'id':
+                    checked.append(name)
+                    self.assertNotIn(field.type, ('one2many', 'many2many', 'integer', 'float'), name)
+            field = model._fields.get(node.get('name')) if node.tag == 'field' else None
+            for child in node.iterchildren(etree.Element):
+                nested = field and field.relational and child.tag in ('tree', 'form', 'kanban')
+                check(child, self.env[field.comodel_name] if nested else model)
+
+        checked = []
         for view in self.env['ir.ui.view'].with_context(active_test=False).browse(data.mapped('res_id')):
-            compared = re.findall(r"\('(\w+)', '!?=', (?:False|True)\)", view.arch_db)
-            self.assertFalse(lists.intersection(compared), view.name)
+            if view.model in self.env:
+                with self.subTest(view=view.name):
+                    check(etree.fromstring(view.arch_db), self.env[view.model])
+        self.assertIn('twilio_use_rcs', checked)
 
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',

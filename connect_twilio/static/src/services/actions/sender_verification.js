@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useRef, useState, xml } from "@odoo/owl"
+import { Component, useEffect, useRef, useState, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps } from "@web/views/fields/standard_field_props"
@@ -20,6 +20,11 @@ class SenderVerification extends Component {
         this.orm = useService("orm")
         this.code = useRef("code")
         this.state = useState({ valid: false, busy: false })
+        // The pager reuses this component. A code belongs to one sender only.
+        useEffect(() => {
+            this.code.el.value = ""
+            this.state.valid = false
+        }, () => [this.props.record.resId])
     }
 
     validate() {
