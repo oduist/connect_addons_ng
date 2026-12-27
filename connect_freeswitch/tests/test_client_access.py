@@ -3,7 +3,7 @@
 import json
 
 from odoo.exceptions import AccessError
-from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.tests import Form, HttpCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch')
@@ -46,6 +46,26 @@ class TestClientAccess(HttpCase):
             for user, visible in ((self.user, False), (admin, True)):
                 arch = self.env[view.model].with_user(user).get_view(form.id, 'form')['arch']
                 self.assertEqual('name="%s"' % button in arch, visible)
+
+    def test_forms_require_what_freeswitch_needs(self):
+        admin = new_test_user(
+            self.env, login='fs_client_forms',
+            groups='base.group_user,connect.group_admin')
+        gateway = Form(self.env['connect.freeswitch.gateway'].with_user(admin))
+        gateway.name = 'client-form-gw'
+        gateway.proxy = 'sip.example.com'
+        with self.assertRaisesRegex(AssertionError, 'username'):
+            gateway.save()
+        gateway.register = False
+        gateway.save()
+
+        flow = Form(self.env['connect.freeswitch.callflow'].with_user(admin))
+        flow.name = 'Client form'
+        flow.voicemail_enabled = True
+        with self.assertRaisesRegex(AssertionError, 'voicemail_prompt'):
+            flow.save()
+        flow.voicemail_prompt = 'Leave a message.'
+        flow.save()
 
     def test_routing_works_without_model_access(self):
         route = self.env['connect.freeswitch.outgoing_route'].with_user(
