@@ -20,6 +20,10 @@ You can park a call from three places:
 
 ### From the `connect.call` form
 
+**Park** appears only for a FreeSWITCH call that Odoo still shows as active.
+Calls are normally recorded when they end, so use the phone widget for a
+live call.
+
 1. Open the active call record in Odoo.
 2. Click **Park** in the header. The call goes into the first free
    slot; the slot number is shown next to the call status.

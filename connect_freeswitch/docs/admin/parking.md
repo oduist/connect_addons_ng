@@ -59,7 +59,10 @@ When a channel enters or leaves a slot, FreeSWITCH posts to Odoo:
 
 Include the parked channel UUID on release so a delayed callback cannot
 clear the next occupant. Older custom templates can still send just the
-slot number. The base URL is taken from
+slot number. Odoo fills in the encoded caller number and name. If you customised
+the **Dialplan - Valet Parking** template, replace `${caller_id_number}` and
+`${caller_id_name}` with `{{ caller_number }}` and `{{ caller_name }}`, or reset it to the
+default: FreeSWITCH can execute commands placed in a caller name. The base URL is taken from
 `web.base.url`, so ensure that system parameter is set to the
 externally reachable Odoo URL — the same constraint that already
 applies to call recording (ADR-005).
@@ -91,4 +94,4 @@ End-to-end test:
 | BLF lamp never lights up | Phone not subscribed to `<slot>@<fs_domain>` or sofia profile missing presence params — reload profile and re-register the phone |
 | Parked call card stays empty in the widget | Webhook URL unreachable from the FreeSWITCH container — check that `web.base.url` resolves from inside the FS container |
 | "Slot is already occupied" when parking | Previous park did not get a `released` event; check FreeSWITCH logs and retrieve the slot manually via **Unpark** in the slot form |
-| `connect.call` form shows no Park button | The call's `status` is already in an end state (`completed`/`failed`/…) or the slot is already linked |
+| `connect.call` form shows no Park button | The call's `status` is already in an end state (`completed`/`failed`/…), the call belongs to another provider, or the slot is already linked. FreeSWITCH calls normally reach Odoo when they end, so park live calls from the phone widget |

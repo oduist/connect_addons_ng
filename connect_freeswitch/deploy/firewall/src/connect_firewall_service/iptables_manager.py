@@ -48,7 +48,10 @@ FAMILIES = (
 
 
 def _run(args: list[str], *, check: bool = False) -> subprocess.CompletedProcess:
-    return subprocess.run(args, check=check, text=True, capture_output=True)
+    # Wait for the xtables lock: Docker and other firewall tools share it.
+    return subprocess.run(
+        [args[0], "-w", "5", *args[1:]], check=check, text=True, capture_output=True,
+    )
 
 
 def _family_available(binary: str) -> bool:
@@ -67,15 +70,37 @@ def _family_available(binary: str) -> bool:
     return True
 
 
-def _detach_input(binary: str) -> None:
-    """Remove only our own hooks, including stale or duplicated port lists."""
-    rules = _run([binary, "-S", "INPUT"], check=True)
-    for line in rules.stdout.splitlines():
+def _owned_hooks(listing: str) -> list[list[str]]:
+    """Our INPUT rules from ``-S INPUT`` output, split into arguments."""
+    hooks = []
+    for line in listing.splitlines():
         rule = shlex.split(line)
         if rule[:2] != ["-A", "INPUT"] or rule[-2:] != ["-j", IPTABLES_CHAIN]:
             continue
         if "--dports" in rule and "multiport" in rule:
-            _run([binary, "-D", *rule[1:]], check=True)
+            hooks.append(rule)
+    return hooks
+
+
+def _detach_input(binary: str) -> None:
+    """Remove only our own hooks, including stale or duplicated port lists."""
+    rules = _run([binary, "-S", "INPUT"], check=True)
+    for rule in _owned_hooks(rules.stdout):
+        _run([binary, "-D", *rule[1:]], check=True)
+
+
+def hooks_installed(tcp_ports: str, udp_ports: str) -> bool:
+    """False when another tool flushed our INPUT hooks from a usable family."""
+    expected = bool(tcp_ports) + bool(udp_ports)
+    for binary, _set_suffix in FAMILIES:
+        try:
+            rules = _run([binary, "-S", "INPUT"])
+        except FileNotFoundError:
+            continue
+        if rules.returncode == 0 and len(_owned_hooks(rules.stdout)) < expected:
+            logger.warning("%s hooks are missing", binary)
+            return False
+    return True
 
 
 def _ensure_chain(binary: str) -> None:
@@ -97,22 +122,23 @@ def _attach_input(binary: str, tcp_ports: str, udp_ports: str) -> None:
         ], check=True)
 
 
-def _populate_chain(binary: str, set_suffix: str) -> None:
-    """Fill the chain with the policy rules in order."""
-    for set_name, target in _SET_RULES:
-        _run([
-            binary, "-A", IPTABLES_CHAIN,
-            "-m", "set", "--match-set", set_name + set_suffix, "src",
-            "-j", target,
-        ])
-    for ua in UA_BLACKLIST:
-        _run([
-            binary, "-A", IPTABLES_CHAIN,
-            "-m", "string", "--string", ua,
-            "--algo", "bm", "--to", "65535",
-            "-j", "DROP",
-        ])
-    _run([binary, "-A", IPTABLES_CHAIN, "-j", "ACCEPT"])
+def _populate_chain(binary: str, set_suffix: str) -> list[str]:
+    """Fill the chain with the policy rules in order; return any errors."""
+    rules = [
+        ["-m", "set", "--match-set", set_name + set_suffix, "src", "-j", target]
+        for set_name, target in _SET_RULES
+    ]
+    rules += [
+        ["-m", "string", "--string", ua, "--algo", "bm", "--to", "65535", "-j", "DROP"]
+        for ua in UA_BLACKLIST
+    ]
+    rules.append(["-j", "ACCEPT"])
+    errors = []
+    for rule in rules:
+        res = _run([binary, "-A", IPTABLES_CHAIN, *rule])
+        if res.returncode != 0:
+            errors.append("{} {}: {}".format(binary, " ".join(rule), res.stderr.strip()))
+    return errors
 
 
 def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
@@ -131,17 +157,21 @@ def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
                 for port in bounds
             ) or int(bounds[0]) > int(bounds[-1]):
                 raise ValueError("Invalid multiport list")
+    errors = []
     for binary, set_suffix in FAMILIES:
         if not _family_available(binary):
             continue
         _detach_input(binary)
         _ensure_chain(binary)
-        _populate_chain(binary, set_suffix)
+        errors += _populate_chain(binary, set_suffix)
         _attach_input(binary, tcp_ports, udp_ports)
         logger.info(
             "%s chain %s installed (tcp=%s udp=%s)",
             binary, IPTABLES_CHAIN, tcp_ports, udp_ports,
         )
+    if errors:
+        # Rules that did load stay active; report the gap so the caller retries.
+        raise RuntimeError("Incomplete firewall chain: " + "; ".join(errors))
 
 
 def teardown() -> None:

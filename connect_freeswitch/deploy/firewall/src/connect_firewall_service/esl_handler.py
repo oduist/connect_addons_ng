@@ -124,6 +124,8 @@ def _extract_account(event: Mapping[str, str]) -> str:
         or event.get("from_user")
         or event.get("From-User")
         or event.get("sip_from_user")
+        # register_failure only names the account in to-user.
+        or event.get("to-user")
         or ""
     )
 
@@ -137,9 +139,12 @@ def _auth_result(event: Mapping[str, str]) -> Optional[str]:
 
 
 def _is_success(event: Mapping[str, str]) -> bool:
-    """Best-effort detection of a successful register on register_attempt."""
+    """True when register_attempt carries accepted credentials.
+
+    mod_sofia reports SUCCESS or RENEWED (nonce reuse) here.
+    """
     r = _auth_result(event)
-    return r in ("AUTHENTICATED", "OK")
+    return r in ("SUCCESS", "RENEWED", "AUTHENTICATED", "OK")
 
 
 def _is_auth_failure(event: Mapping[str, str]) -> bool:
@@ -215,6 +220,13 @@ class ESLHandler:
             )
             ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
             ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip)
+            if subclass != "sofia::register":
+                # Sofia also emits register_attempt for authenticated INVITEs,
+                # and right before sofia::register. Extend trust here, but
+                # report only registrations to keep the audit log free of
+                # duplicates.
+                logger.debug("AUTH OK %s (user=%s, %s)", ip, account, subclass)
+                return
             self.odoo.enqueue_event(
                 {"event_type": "auth_success", "ip": ip,
                  "user_agent": ua, "account_id": account,

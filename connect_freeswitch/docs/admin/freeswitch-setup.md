@@ -219,6 +219,11 @@ Each PBX user needs at least one endpoint to make and receive calls.
 | **SIP Enabled** | Enable SIP phone registration for this endpoint. |
 | **WebRTC Enabled** | Enable browser-based Verto calling. |
 
+Each active endpoint needs its own **Auth User**. It can equal the extension of
+the same user, but not the extension of someone else. Users can rename their own
+endpoints, change the click-to-call options and regenerate the password. Other
+changes require a Connect administrator.
+
 ### SIP Gateways
 
 Navigate to **Connect > FreeSWITCH > Configuration > SIP Gateways** to configure PSTN trunks.

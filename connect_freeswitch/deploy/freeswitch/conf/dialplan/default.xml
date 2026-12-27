@@ -1,16 +1,6 @@
 <include>
   <context name="default">
     
-    <!-- Local calls between users -->
-    <extension name="local_extension">
-      <condition field="destination_number" expression="^(\d+)$">
-        <action application="set" data="call_timeout=30"/>
-        <action application="set" data="hangup_after_bridge=true"/>
-        <action application="set" data="continue_on_fail=true"/>
-        <action application="bridge" data="user/$1@$${domain}"/>
-      </condition>
-    </extension>
-
     <!-- Echo test -->
     <extension name="echo">
       <condition field="destination_number" expression="^9196$">
@@ -24,6 +14,16 @@
       <condition field="destination_number" expression="^9664$">
         <action application="answer"/>
         <action application="playback" data="$${hold_music}"/>
+      </condition>
+    </extension>
+
+    <!-- Local calls between users; last, because it matches any number -->
+    <extension name="local_extension">
+      <condition field="destination_number" expression="^(\d+)$">
+        <action application="set" data="call_timeout=30"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="set" data="continue_on_fail=true"/>
+        <action application="bridge" data="user/$1@$${domain}"/>
       </condition>
     </extension>
 
