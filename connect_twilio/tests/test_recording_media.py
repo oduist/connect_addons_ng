@@ -7,7 +7,7 @@ the credentials have to reach Twilio, and only Twilio.
 """
 from lxml import etree
 
-from odoo.tests import tagged
+from odoo.tests import TransactionCase, tagged
 
 from .common import TwilioTestCommon
 
@@ -67,6 +67,11 @@ class TestRecordingMedia(TwilioTestCommon):
         url = 'https://api.twilio.com/recording'
         self.assertIsNone(self.settings.with_user(self.env.ref('connect.user_connect_webhook')).get_media_auth(url))
         self.assertIsNone(self.settings.get_media_auth('http://api.twilio.com/recording'))
+
+
+# While modules load, Odoo leaves out views that have no external identifier.
+@tagged('post_install', '-at_install')
+class TestSharedButtons(TransactionCase):
 
     def test_shared_buttons_keep_the_conditions_of_another_provider(self):
         for xmlid, button in (('connect.view_connect_recording_form', 'get_transcript'),
