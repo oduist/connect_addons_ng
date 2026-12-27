@@ -102,6 +102,16 @@ class TestVoiceControl(TwilioTestCommon):
         self.assertEqual(call.duration, 17)
         self.assertFalse(call.twilio_control)
 
+    def test_error_notification_escapes_callback_text(self):
+        root = self._originate()
+        root.call.direction = 'outgoing'
+        text = 'No International Permission <img src=x> https://console.twilio.com/geo?a=1&b=2'
+        with patch.object(type(self.settings), 'connect_notify') as notify:
+            self._event('failed', ErrorCode='13227', ErrorMessage=text)
+        message = notify.call_args.kwargs['message']
+        self.assertNotIn('<img', message)
+        self.assertIn('href="https://console.twilio.com/geo?a=1&amp;b=2"', message)
+
     def test_unrelated_user_and_forged_callback(self):
         root = self._originate()
         with self.assertRaises(AccessError):

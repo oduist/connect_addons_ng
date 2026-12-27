@@ -165,7 +165,9 @@ class OutgoingCallerID(models.Model):
         if self.env.context.get('skip_validation'):
             return super().create(vals_list)
         for vals in vals_list:
-            if vals.get('callerid_type') == 'outgoing_callerid':
+            callerid_type = (vals.get('callerid_type') or self.env.context.get('default_callerid_type')
+                             or 'outgoing_callerid')
+            if callerid_type == 'outgoing_callerid':
                 vals['status'] = 'not validated'
         return super().create(vals_list)
 

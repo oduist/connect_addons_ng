@@ -166,7 +166,13 @@ class Settings(models.Model):
                     "prefix. Allow s3:CreateBucket on 'arn:aws:s3:::%s*'.\n\n%s"
                     % (bucket, prefix, prefix, e)
                 )
-            if code not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+            if code == "BucketAlreadyExists":
+                # Bucket names are global. This one belongs to somebody else.
+                raise ValidationError(
+                    "The bucket name '%s' is taken by another AWS account. "
+                    "Choose a different name." % bucket
+                ) from e
+            if code != "BucketAlreadyOwnedByYou":
                 raise ValidationError("S3 create_bucket failed: %s" % e)
         s3.put_public_access_block(
             Bucket=bucket,

@@ -77,9 +77,13 @@ class Report(models.Model):
                 raise UserError('A submitted job cannot be changed. Create a new request.')
         return super().write(dict(vals, **review_values(self, 'review', False, False)))
 
+    def _account_matches(self):
+        settings = self.env['connect.settings']
+        return self.account_sid == settings.get_param('account_sid') and self.region == region(self.env) == 'us1'
+
     def _account(self):
         self.ensure_one()
-        if self.account_sid != account_sid(self.env) or self.region != region(self.env) or self.region != 'us1':
+        if not self._account_matches():
             raise ValidationError('Use the same US1 account as this report.')
 
     def _compute_can_submit(self):
@@ -92,8 +96,10 @@ class Report(models.Model):
         require_admin(self, 'read')
         for rec in self:
             rec.json_file = rec.csv_file = rec.csv_name = rec.json_name = False
-            if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()):
-                rec._account()
+            # Withhold files after an account or region change without
+            # blocking access to the rest of the form.
+            if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()
+                    and rec._account_matches()):
                 rec.json_file = binary_value(rec.payload.encode())
                 rec.json_name = rec.report_id + '.json'
                 if rec.kind != 'account':

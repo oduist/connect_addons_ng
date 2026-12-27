@@ -23,6 +23,13 @@ class TestTwilioOutgoingCallerid(TwilioTestCommon):
         self.assertTrue(cid.id)
         self.assertIn('+15550001111', cid.name)
 
+    def test_default_type_starts_unvalidated(self):
+        cid = self.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'External', 'number': '+15550006666', 'status': 'validated',
+        })
+        self.assertEqual(cid.callerid_type, 'outgoing_callerid')
+        self.assertEqual(cid.status, 'not validated')
+
     def test_number_e164_constraint(self):
         with self.assertRaises(ValidationError):
             self.Cid.create({
