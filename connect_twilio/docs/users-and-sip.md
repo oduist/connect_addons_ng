@@ -285,6 +285,11 @@ A user or default outgoing caller ID and verified webhooks are required.
 The route skips WhatsApp, a number already on the call and local Twilio
 numbers. Disable the option to remove the step.
 
+Connect records the mobile leg as that user's device. The user appears
+under dialled users and, after answering, as the answering user. The
+contact on the call remains the customer who called. The mobile number is
+not matched against contacts.
+
 **SIP Auto Answer** requests automatic pickup on the operator's own SIP
 device for click-to-call. Enable only on a trusted handset with support
 for the X-AUTOANSWER header. Incoming calls ring normally.

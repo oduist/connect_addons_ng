@@ -134,6 +134,18 @@ class Channel(models.Model):
         return True
 
     @api.model
+    def _twilio_mobile_agent(self, data, parent):
+        """The operator whose mobile fallback this leg rings, on a customer's inbound call."""
+        agents = self.env['connect.user']
+        called = data.get('Called')
+        if (not called or data.get('Direction') != 'outbound-dial'
+                or parent.technical_direction != 'inbound' or parent.caller_pbx_user):
+            return agents
+        agents = agents.search([('twilio_mobile_fallback', '=', True),
+                                ('twilio_mobile_number', '=', called)], limit=2)
+        return agents if len(agents) == 1 else agents.browse()
+
+    @api.model
     def _twilio_status(self, data):
         sid = data.get('CallSid')
         status = data.get('CallStatus')
@@ -149,6 +161,7 @@ class Channel(models.Model):
         parent_sid = data.get('ParentCallSid')
         if parent_sid and (parent_sid == sid or (previous.parent_sid and previous.parent_sid != parent_sid)):
             return self.browse()
+        parent = self.browse()
         if parent_sid and account:
             parent = self.search([('sid', '=', parent_sid)], limit=1)
             if parent.twilio_account_sid and parent.twilio_account_sid != account:
@@ -169,7 +182,15 @@ class Channel(models.Model):
                     or (sequence and sequence <= previous.twilio_sequence)):
                 return self.browse()
         early_amd = previous and not previous.status and previous.twilio_answered_by
-        channel = self.process_channel_event(self._map_twilio_params(data))
+        params = self._map_twilio_params(data)
+        agent = self._twilio_mobile_agent(data, parent) if not previous else self.env['connect.user']
+        if agent:
+            params['called_pbx_user_id'] = agent.id
+        channel = self.process_channel_event(params)
+        if agent:
+            # Both numbers on a mobile fallback leg belong to the company.
+            # The customer is the one already found on the inbound parent.
+            channel.partner = parent.partner
         if early_amd:
             channel.partner = channel._find_partner(
                 channel.caller_pbx_user, channel.called_pbx_user, channel.caller,
@@ -211,7 +232,9 @@ class Channel(models.Model):
         # independent of the permissions of a user refreshing the call.
         self = self.with_user(SUPERUSER_ID)
         leg = self.search([('sid', '=', snapshot.sid)], limit=1)
-        if leg and leg.twilio_account_sid != snapshot.account_sid:
+        # A leg recorded from an unverified callback carries no account yet.
+        # The authenticated snapshot identifies it. Refuse only another account.
+        if leg.twilio_account_sid and leg.twilio_account_sid != snapshot.account_sid:
             raise UserError('A channel outside the current Twilio account already uses this SID.')
         data = {
             'AccountSid': snapshot.account_sid, 'CallSid': snapshot.sid,
@@ -240,7 +263,7 @@ class Channel(models.Model):
 
     @api.model
     def _twilio_recover(self, client, sid):
-        """Read a specific call and its direct dial legs, including missed callbacks."""
+        """Read a specific call, its direct dial legs and known transfer legs, including missed callbacks."""
         requested = self._twilio_fetch(client, sid)
         snapshot = self._twilio_fetch(client, requested.parent_call_sid) if requested.parent_call_sid else requested
         if snapshot.parent_call_sid:
@@ -263,6 +286,18 @@ class Channel(models.Model):
         # complete conversation even when the entire call was missed.
         for child in reversed(children):
             self._twilio_apply_snapshot(child)
+        # A blind transfer places its new leg below a dial leg, outside the
+        # list above. Refresh the unfinished ones this ledger already knows.
+        deeper = self.sudo().search([
+            ('parent_sid', 'in', [child.sid for child in children]),
+            ('twilio_account_sid', '=', snapshot.account_sid),
+            ('status', 'not in', CALL_END_STATUSES)], order='id', limit=20)
+        for leg in deeper:
+            try:
+                with self.env.cr.savepoint():
+                    self._twilio_apply_snapshot(self._twilio_fetch(client, leg.sid))
+            except UserError:
+                _logger.warning('Unable to refresh Twilio transfer leg %s', leg.id)
         return self._twilio_apply_snapshot(snapshot)
 
     @api.model
@@ -284,7 +319,8 @@ class Channel(models.Model):
         seen = set()
         for leg in legs:
             sid = leg.sid if leg.twilio_queue_entry_id or leg.twilio_room_id else (leg.parent_sid or leg.sid)
-            if sid in seen:
+            # An earlier recovery in this run may already have settled the leg.
+            if sid in seen or (leg.status in CALL_END_STATUSES and leg.call):
                 continue
             seen.add(sid)
             try:
@@ -293,9 +329,15 @@ class Channel(models.Model):
                         leg._twilio_apply_snapshot(leg._twilio_fetch(client, leg.sid))
                     else:
                         leg._twilio_recover(client, sid)
-            except UserError:
+            except Exception as exc:
+                # One unreadable leg must not stop the rest of the batch.
                 leg.twilio_checked_at = now
-                _logger.warning('Unable to reconcile Twilio channel %s', leg.id)
+                _logger.warning('Unable to reconcile Twilio channel %s (%s)', leg.id, type(exc).__name__)
+            else:
+                # Recovery can leave this leg untouched, for example beyond
+                # the transfer leg limit. Rotate it out of the next batch.
+                if not leg.twilio_checked_at or leg.twilio_checked_at < now:
+                    leg.twilio_checked_at = now
 
 
 class Call(models.Model):
@@ -313,7 +355,10 @@ class Call(models.Model):
 
     def register_call(self, channel, params):
         result = super().register_call(channel, params)
-        root = (channel.parent_channel or channel).sudo()
+        # Mark the same root that process_call_event asks for readiness. A
+        # transferred leg's parent is itself a child.
+        legs = channel.call.sudo().channels.sorted('id')
+        root = (legs.filtered(lambda leg: not leg.parent_channel)[:1] or legs[:1] or channel).sudo()
         if self.env.su and root.twilio_account_sid:
             root.twilio_registered = True
         return result

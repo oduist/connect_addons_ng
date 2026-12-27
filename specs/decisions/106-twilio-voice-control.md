@@ -41,6 +41,15 @@ operator may request auto-answer, with an X-prefixed header. AMD on the
 external Number uses its own signed POST endpoint. All new routing,
 detection and polling options are opt-in. No new Odoo model is needed.
 
+A mobile fallback leg has the office caller ID and the operator's own
+mobile as its parties. Attribute it in the status adapter. A new
+outbound-dial leg under an external inbound parent, called at exactly one
+user's fallback number, belongs to that user and takes the parent's
+partner. Do not resolve the mobile in `get_user_by_uri`. That would turn
+the operator's own calls from that phone into outgoing PBX calls. Do not
+mark the leg in its callback URL either. A REST snapshot has no URL, so
+recovery would attribute the same leg differently.
+
 [Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource) ·
 [Number and AMD](https://www.twilio.com/docs/voice/twiml/number) ·
 [SIP headers](https://www.twilio.com/docs/api/errors/13252)

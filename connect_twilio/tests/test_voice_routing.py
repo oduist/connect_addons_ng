@@ -110,10 +110,47 @@ class TestVoiceRouting(TwilioTestCommon):
             self.assertEqual(number.get('amdStatusCallbackMethod'), 'POST')
 
     def test_detection_requires_verified_webhooks(self):
-        self.settings.set_param('twilio_verify_requests', False)
         self.settings.set_param('twilio_amd', 'Enable')
         with self.assertRaises(ValidationError):
-            self.settings._twilio_number_options('https://pbx.example.com/')
+            self.settings.set_param('twilio_verify_requests', False)
+        # Settings saved before that check must not stop a customer call.
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE connect_settings SET twilio_verify_requests = FALSE')
+        self.env.invalidate_all()
+        with self.assertLogs('odoo.addons.connect_twilio.models.settings', 'WARNING'):
+            options = self.settings._twilio_number_options('https://pbx.example.com/')
+            xml = self.settings.get_external_call_route(
+                self.data['Caller'], self.data['Called'], 'https://pbx.example.com/')
+        self.assertEqual(options['status_callback'], 'https://pbx.example.com/')
+        self.assertFalse({'machine_detection', 'amd_status_callback'} & set(options))
+        self.assertNotIn('machineDetection', xml)
+        self.assertEqual(ElementTree.fromstring(xml).find('Dial/Number').text, self.data['Caller'])
+
+    def test_mobile_leg_belongs_to_the_agent_not_to_a_contact(self):
+        self.settings.set_param('fetch_call_prices', False)
+        self.agent.write({'twilio_mobile_number': '+12025550127', 'twilio_mobile_fallback': True})
+        # Neither the operator's own contact nor the office caller ID is the customer.
+        self.env['res.partner'].create([{'name': 'Agent at home', 'phone': '+12025550127'},
+                                        {'name': 'Office', 'phone': '+12025550129'}])
+        inbound = dict(self.data, Caller='+12025550143')
+        account = self.settings.get_param('account_sid')
+        calls = self.env['connect.call'].sudo()
+        root, leg = 'CA' + 'e' * 32, 'CA' + 'f' * 32
+        mobile = dict(AccountSid=account, CallSid=leg, ParentCallSid=root, Direction='outbound-dial',
+                      Caller='+12025550129', Called='+12025550127', To='+12025550127')
+        calls.on_call_status(dict(inbound, AccountSid=account, CallSid=root, CallStatus='ringing'))
+        calls.on_call_status(dict(mobile, CallStatus='in-progress'))
+        channel = self.env['connect.channel'].sudo().search([('sid', '=', leg)])
+        self.assertEqual((channel.called_pbx_user, channel.called_user), (self.agent, self.agent.user))
+        self.assertFalse(channel.partner)
+        self.assertFalse(channel.call.partner)
+        self.assertIn(self.agent.user, channel.call.called_users)
+        calls.on_call_status(dict(mobile, CallStatus='completed', CallDuration='9'))
+        calls.on_call_status(dict(inbound, AccountSid=account, CallSid=root, CallStatus='completed',
+                                  CallDuration='12'))
+        self.assertEqual(channel.call.answered_user, self.agent.user)
+        self.assertEqual((channel.call.direction, channel.call.status), ('incoming', 'completed'))
+        self.assertFalse(channel.call.partner)
 
     def test_unique_manager_one_attempt_then_ivr(self):
         self.assertIn('<Gather', str(self.flow.render(self.data)))

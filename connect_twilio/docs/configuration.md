@@ -142,4 +142,8 @@ device, internal calls, mobile fallback and WhatsApp. Choose **Identify who
 answered** for an early classification or **Detect the end of the greeting**
 to wait for a beep, silence or another end signal. Timeout is 3–60 seconds
 (default 30). Twilio may charge for detection. The result appears on the
-call without changing the route. See [Twilio Number](https://www.twilio.com/docs/voice/twiml/number).
+call without changing the route. Connect does not accept detection without
+request verification, and verification cannot be switched off while
+detection is on. If the selected webhook credentials are missing at call
+time, the call is placed without detection and a warning is logged.
+See [Twilio Number](https://www.twilio.com/docs/voice/twiml/number).

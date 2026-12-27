@@ -174,19 +174,34 @@ and SID to the server so stale selections cannot import a different record.
 
 The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
 `_twilio_recover` verifies the account and parent relationship before
-applying up to 100 direct legs and their root. With `twilio_reconcile_calls`
+applying up to 100 direct legs and their root. It also fetches up to 20
+unfinished local legs below a direct leg (a blind transfer), each on its
+own savepoint. `_twilio_apply_snapshot` adopts a local leg with no account
+and rejects only a leg bound to another account. With `twilio_reconcile_calls`
 enabled, `_cron_twilio_reconcile` runs every five minutes for up to 20
 unfinished or unlinked legs from the last 72 hours, idle for two minutes.
+Each selected leg gets `twilio_checked_at` whether or not it changed, and
+any exception is confined to that leg. `register_call` sets
+`twilio_registered` on the oldest parentless leg, the one
+`process_call_event` asks for readiness.
 The REST adapter issues no write on a changed state and never retries a
 write after an uncertain result.
 
 External customer Number verbs support `twilio_amd` (off, Enable or
-DetectMessageEnd) and `twilio_amd_timeout` (3–60 seconds). A call flow
+DetectMessageEnd) and `twilio_amd_timeout` (3–60 seconds).
+`_check_twilio_detection` rejects detection without
+`twilio_verify_requests`. `_twilio_number_options` omits detection and
+logs a warning when `verified_callbacks` fails, so the call still
+proceeds. A call flow
 may set `ring_contact_manager`, `ring_contact_manager_timeout` and
 `ring_contact_manager_prompt` to try the unambiguous contact's salesperson
 once before normal IVR. Per-user `twilio_mobile_fallback` inserts a mobile
 step at priority 5 using `twilio_mobile_number` and `twilio_mobile_timeout`.
-It excludes WhatsApp and local DIDs. `twilio_sip_auto_answer` adds the
+It excludes WhatsApp and local DIDs. `_twilio_mobile_agent` recognizes the
+new outbound-dial leg under an external inbound parent whose `Called` is
+exactly one user's fallback number. The adapter sets that user as the
+called PBX user and copies the parent's partner instead of looking up
+either company number. `twilio_sip_auto_answer` adds the
 X-AUTOANSWER request only to the click-to-call SIP operator leg.
 
 ---

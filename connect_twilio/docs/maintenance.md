@@ -119,12 +119,18 @@ call**. You can also enter the SID manually under **Recover a call** in
 the main settings. Selecting a row does not start the import. Confirm
 **Recover Call** to proceed. This fetches the root and up to
 100 direct dial legs in the configured account. A larger call is rejected.
+A blind transfer dials its new leg below a dial leg. A refresh or recovery
+also updates up to 20 such unfinished legs that Connect already knows. A
+leg recorded without an account while request verification was off is
+assigned to the configured account once Twilio confirms its SID.
 Normal call logging and CRM actions can run for a recovered call. The
 Twilio start time is shown separately from the local creation time.
 
 To check recent unfinished calls, enable **Reconcile calls automatically**.
 Every five minutes Connect selects up to 20 known legs created in the last
-72 hours and unchanged for two minutes. This requires read access to
+72 hours and unchanged for two minutes. A leg that cannot be read is
+skipped until the next run and does not stop the others. This requires
+read access to
 [Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource).
 A call with no local events needs manual recovery. Polling never places
 a call or repeats an earlier cancel or hangup request.

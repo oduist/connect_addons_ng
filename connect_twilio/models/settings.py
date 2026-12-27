@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import logging
 import re
 from functools import lru_cache
 from urllib.parse import urljoin, urlparse
@@ -13,6 +14,8 @@ from .twilio_api import (
 
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .whatsapp import dial_whatsapp
+
+_logger = logging.getLogger(__name__)
 
 
 MAX_EXTEN_LEN = 4
@@ -254,19 +257,32 @@ class Settings(models.Model):
         suffix = '?X-AUTOANSWER=TRUE' if agent.twilio_sip_auto_answer else ''
         return 'sip:%s%s' % (agent.uri, suffix)
 
-    @api.constrains('twilio_amd', 'twilio_amd_timeout')
+    @api.constrains('twilio_amd', 'twilio_amd_timeout', 'twilio_verify_requests')
     def _check_twilio_detection(self):
         for rec in self:
-            if rec.twilio_amd and rec.twilio_amd != 'off' and not 3 <= rec.twilio_amd_timeout <= 60:
+            if not rec.twilio_amd or rec.twilio_amd == 'off':
+                continue
+            if not 3 <= rec.twilio_amd_timeout <= 60:
                 raise ValidationError('Twilio detection timeout must be between 3 and 60 seconds.')
+            if not rec.twilio_verify_requests:
+                raise ValidationError('Enable request verification before using answering machine detection.')
+
+    def _twilio_detection_ready(self):
+        # Settings saved before the check above, or a credential removed
+        # later, must not stop every customer call. Skip the billed option.
+        try:
+            verified_callbacks(self.env)
+        except ValidationError:
+            _logger.warning('Twilio answering machine detection skipped: request verification is not configured.')
+            return False
+        return True
 
     def _twilio_number_options(self, status_url, destination=None):
         options = {'status_callback': status_url,
                    'status_callback_event': 'initiated ringing answered completed'}
         options.update(self._twilio_byoc(destination))
         mode = self.get_param('twilio_amd')
-        if mode and mode != 'off':
-            verified_callbacks(self.env)
+        if mode and mode != 'off' and self._twilio_detection_ready():
             options.update(
                 machine_detection=mode, machine_detection_timeout=self.get_param('twilio_amd_timeout'),
                 amd_status_callback=urljoin(self.get_param('api_url'), 'twilio/webhook/amd#e=%s&rp=ct,rt,5xx&rc=2'

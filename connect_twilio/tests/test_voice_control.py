@@ -15,6 +15,7 @@ from .common import TwilioTestCommon
 ACCOUNT = 'AC' + uuid4().hex
 ROOT = 'CA' + uuid4().hex
 CHILD = 'CA' + uuid4().hex
+DEEP = 'CA' + uuid4().hex
 
 
 def snapshot(status, sid=ROOT, parent=None, **extra):
@@ -58,6 +59,20 @@ class TestVoiceControl(TwilioTestCommon):
         return self.calls.on_call_status(dict(dict(
             AccountSid=ACCOUNT, CallSid=ROOT, CallStatus=status, Direction='outbound-api',
             Caller='+12025550129', Called='client:operator', To='client:operator'), **changes))
+
+    def _remote_calls(self, *snapshots, broken=()):
+        by_sid = {item.sid: item for item in snapshots}
+
+        def call(sid):
+            if sid in broken:
+                return MagicMock(fetch=MagicMock(side_effect=TimeoutError()))
+            return MagicMock(fetch=MagicMock(return_value=by_sid[sid]))
+        self.client.calls.side_effect = call
+
+    def _age(self, legs):
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE connect_channel SET write_date = %s WHERE id IN %s',
+                            (fields.Datetime.now() - timedelta(minutes=6), tuple(legs.ids)))
 
     def test_early_callback_keeps_progress_and_gains_origin_context(self):
         self._event('ringing', SequenceNumber='1')
@@ -230,4 +245,50 @@ class TestVoiceControl(TwilioTestCommon):
         self.assertEqual(root.call.status, 'busy')
         self.channels._cron_twilio_reconcile()
         self.remote.fetch.assert_called_once()
+        self.remote.update.assert_not_called()
+
+    def test_refresh_adopts_leg_without_account(self):
+        root = self._originate()
+        # A callback received without request verification carries no account.
+        self._event('in-progress', CallSid=CHILD, ParentCallSid=ROOT, AccountSid=None,
+                    Called='+12025550128', Direction='outbound-dial')
+        child = root.call.channels - root
+        self.assertFalse(child.twilio_account_sid)
+        self.remote.fetch.return_value = snapshot('completed')
+        self.client.calls.list.return_value = [snapshot('completed', CHILD, ROOT)]
+        root.call.with_user(self.owner).action_twilio_refresh()
+        self.assertEqual(child.twilio_account_sid, ACCOUNT)
+        self.assertEqual((child.status, root.call.status), ('completed', 'completed'))
+        child.twilio_account_sid = 'ACother'
+        with self.assertRaises(UserError):
+            root.call.with_user(self.owner).action_twilio_refresh()
+
+    def test_reconcile_reaches_a_transfer_leg(self):
+        root = self._originate()
+        self._event('in-progress')
+        dial = dict(Called='+12025550128', Direction='outbound-dial')
+        self._event('in-progress', CallSid=CHILD, ParentCallSid=ROOT, **dial)
+        # A blind transfer dials its new leg below the customer leg.
+        self._event('in-progress', CallSid=DEEP, ParentCallSid=CHILD, **dial)
+        deep = self.channels.search([('sid', '=', DEEP)])
+        self.assertEqual(deep.call, root.call)
+        child = snapshot('completed', CHILD, ROOT)
+        self.client.calls.list.return_value = [child]
+        self.settings.twilio_reconcile_calls = True
+        self._age(root.call.channels)
+        self._remote_calls(snapshot('completed'), child, broken=(DEEP,))
+        with self.assertLogs('odoo.addons.connect_twilio.models.voice', 'WARNING'):
+            self.channels._cron_twilio_reconcile()
+        self.assertEqual((root.status, deep.status), ('completed', 'in-progress'))
+        # An unreachable leg leaves the head of the next batch.
+        self.assertTrue(deep.twilio_checked_at)
+        self.assertFalse(root.twilio_registered)
+        self._age(deep)
+        self._remote_calls(snapshot('completed'), child, snapshot('completed', DEEP, CHILD))
+        self.channels._cron_twilio_reconcile()
+        self.assertEqual(deep.status, 'completed')
+        self.assertTrue(root.twilio_registered)
+        with patch.object(type(self.calls), 'register_call') as register:
+            root.call.action_twilio_refresh()
+            register.assert_not_called()
         self.remote.update.assert_not_called()
