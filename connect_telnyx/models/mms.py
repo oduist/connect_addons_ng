@@ -8,7 +8,8 @@ from io import BytesIO
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-from PIL import Image, ImageOps
+# Odoo registers only basic image formats. This import enables WebP.
+from PIL import Image, ImageOps, WebPImagePlugin  # noqa: F401
 import requests
 
 from markupsafe import Markup
@@ -49,7 +50,10 @@ def normalize(data, mime):
         return data
     try:
         with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[mime]]) as image:
-            if image.width * image.height > 12500000 or getattr(image, 'n_frames', 1) != 1:
+            # Phone cameras embed a preview or depth map as an extra JPEG frame.
+            # Only the main picture is saved below. PNG and WebP frames are animations.
+            if (image.width * image.height > 12500000
+                    or (mime != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
                 raise ValidationError('Choose a still image up to 12 megapixels.')
             clean = ImageOps.exif_transpose(image).convert(
                 'RGBA' if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info)

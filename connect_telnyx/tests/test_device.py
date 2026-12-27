@@ -144,6 +144,14 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertEqual(self.first.telnyx_client_credential_sid, 'browser-id')
         self.assertFalse(self.phone.sudo()._claim(signature))
 
+    def test_invalid_api_url_does_not_block_revoking_an_invitation(self):
+        self.phone.action_invite()
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'http://odoo.example.test/')
+        self.env.invalidate_all()
+        self.assertFalse(self.phone.read(['qr_code'])[0]['qr_code'])
+        self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'revoked')
+
     def test_limit_expiry_and_neutralization(self):
         self.settings.set_param('telnyx_device_limit', 1)
         self.phone.action_invite()

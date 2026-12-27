@@ -39,6 +39,19 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         self.assertIn('voice="Polly.Lea"', xml)
         self.assertIn('Leave a message for', xml)
 
+    def test_voicemail_ends_after_one_message(self):
+        response = VoiceResponse()
+        self.user.telnyx_render_voicemail(response, {}, {})
+        record = response.element.find('Record')
+        self.assertTrue(record.get('action').endswith('/telnyx/webhook/callaction'))
+        self.assertEqual(record.get('method'), 'POST')
+
+    def test_blank_voicemail_prompt_only_records(self):
+        self.user.voicemail_prompt = False
+        response = VoiceResponse()
+        self.user.telnyx_render_voicemail(response, {}, {})
+        self.assertEqual([element.tag for element in response.element], ['Record'])
+
     def test_voicemail_prompt_cannot_reach_python_internals(self):
         self.user.voicemail_prompt = '{{ user.write.__globals__["x"] }}'
         with self.assertRaises(SecurityError):

@@ -1,5 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { runInNewContext } from "node:vm"
 import { availableAgent, keepSelections } from "../static/src/components/queues/dispatch_selection.js"
 
 const row = {id: 42, index: 0, agents: [{id: 21}, {id: 22}]}
@@ -17,4 +19,31 @@ test("refresh preserves a choice for the same attempt and available agent only",
     for (const next of [[], [{...row, index: 1}], [{...row, id: 43}], [{...row, agents: [{id: 21}]}]]) {
         assert.deepEqual(keepSelections([row], next, choice), {})
     }
+})
+
+test("a reloaded waiting list still knows its queue", async () => {
+    const source = readFileSync(new URL("../static/src/components/queues/dispatch.js", import.meta.url), "utf8")
+    const hooks = {}, queues = []
+    const DispatchBoard = runInNewContext(source.replace(/^import .*$/gm, "").replace("export class", "class") +
+        "\nDispatchBoard", {
+        Component: class {}, registry: { category: () => ({ add() {} }) }, useState: state => state,
+        useService: () => ({ call: async (model, method, args) => {
+            queues.push(args[0][0])
+            return { name: "Support", rows: [], interval: 5 }
+        } }),
+        onWillStart: callback => { hooks.start = callback }, onMounted: callback => { hooks.mounted = callback },
+        onWillUnmount() {}, setInterval() {}, document: { addEventListener() {} }, duration() {},
+        availableAgent, keepSelections, _t: text => text,
+    })
+    const open = async params => {
+        const view = new DispatchBoard(), saved = {}
+        view.props = { action: { params }, updateActionState: state => Object.assign(saved, state) }
+        view.setup()
+        await hooks.start()
+        hooks.mounted()
+        return saved
+    }
+    const saved = await open({ queue_id: 9 })
+    await open({ action: "connect_telnyx.dispatch_board", ...saved })
+    assert.deepEqual(queues, [9, 9])
 })

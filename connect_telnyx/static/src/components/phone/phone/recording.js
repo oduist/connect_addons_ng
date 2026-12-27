@@ -40,7 +40,10 @@ export async function watchRecording(phone, line, attempt = 0) {
     const ringing = result?.state === "waiting" || !known && old?.state === "waiting"
     const recording = result?.state === "on" || !known && ["on", "error"].includes(old?.state)
     const automatic = result?.state === "automatic" || !known && old?.state === "automatic"
-    if (awaitingVoice || !known || attempt < 5 && transient || ringing || recording || automatic) {
+    // Odoo can still be waiting for Telnyx after the quick checks. Stopping here
+    // would leave the line without a control for a running recording.
+    const changing = ["starting", "stopping"].includes(result?.state)
+    if (awaitingVoice || !known || attempt < 5 && transient || ringing || recording || automatic || changing) {
         line.captureTimer = setTimeout(() => watchRecording(phone, line, attempt + 1),
             awaitingVoice ? 2000 : ringing ? 1350 : attempt < 5 && transient ? 600 + 250 * attempt : 12000)
     }
