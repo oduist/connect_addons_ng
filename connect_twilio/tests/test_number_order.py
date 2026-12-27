@@ -9,6 +9,7 @@ from odoo.tests import new_test_user, tagged
 from .common import TwilioTestCommon
 from .number_http import ADDRESS, BUNDLE, IDENTITY, NUMBER, PHONE, NumberHTTP
 from ..models.catalog import CALLER, NUMBER as PBX_NUMBER
+from ..models.number_address import label as address_label
 from ..models.number_inventory import TYPES
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
@@ -211,6 +212,27 @@ class TestNumberOrder(TwilioTestCommon):
         self._review(order).action_confirm()
         self.assertEqual((number.friendly_name, number.destination), ('Office', 'user'))
         self.assertFalse(self.api.changes)
+
+    def test_linked_number_keeps_its_phone_number(self):
+        number = self.env[PBX_NUMBER].create(dict(phone_number=PHONE, sid=NUMBER))
+        with self.assertRaises(ValidationError):
+            number.phone_number = '+12025550199'
+        number.write(dict(phone_number=PHONE, friendly_name='Office'))
+        self.assertEqual(number.friendly_name, 'Office')
+
+    def test_submission_keeps_the_reviewed_companies(self):
+        company = self.env['res.company'].create({'name': 'Second office'})
+        self.reviewer.company_ids += company
+        self.settings.twilio_buy_numbers = True
+        order = self._order().with_context(allowed_company_ids=[company.id])
+        with patch('odoo.addons.connect_twilio.models.number_order.dispatch') as worker:
+            self._review(order).action_confirm()
+            self.env.cr.postcommit.run()
+        self.assertEqual(worker.call_args.args[-1], {'allowed_company_ids': [company.id]})
+
+    def test_long_address_label_explains_its_limit(self):
+        with self.assertRaisesRegex(ValidationError, 'label'):
+            address_label(self._order(label='A' * 64))
 
     def test_release_checks_local_and_provider_dependencies(self):
         self.api.seed(trunk_sid='TK' + uuid4().hex, emergency_status='Active',

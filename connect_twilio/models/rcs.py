@@ -131,7 +131,7 @@ class RcsMessage(models.Model):
         for msg in self - other:
             if not msg.sudo().twilio_rcs_route:
                 raise ValidationError('Reopen the original RCS receipt.')
-            self.env['connect.settings']._rcs_route(
+            self.env['connect.settings'].with_company(msg.twilio_company_id)._rcs_route(
                 msg.twilio_company_id, media=msg.sudo().twilio_rcs_media, expected=msg.sudo().twilio_rcs_route)
 
     def _rcs_reply_service(self):

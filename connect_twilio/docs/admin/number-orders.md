@@ -153,8 +153,8 @@ an existing transfer.
    Confirm that the carrier port date is more than 72 hours away.
    After cancellation refresh both orders. Canceling is an intermediate
    state. Check for **canceled** on the individual number. A canceled
-   transfer or a cancellation overtaken by a completed transfer is marked
-   **Not fulfilled**. The receipt shows the actual carrier result.
+   or expired transfer and a cancellation overtaken by a completed transfer
+   are marked **Not fulfilled**. The receipt shows the actual carrier result.
 
 This workflow uses manual refresh. It does not configure Twilio's
 account-wide porting webhook or cancel existing transfers automatically.
