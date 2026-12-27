@@ -254,7 +254,9 @@ on the same SIP or RTP ports needs a dedicated server.
    Without a matching rule the call is rejected.
 7. Open **Status and Publication → Oduist PBX**. Set **Phone codes** and
    **Call parking** here. Use distinct codes, starting with * or #, that
-   do not prefix each other or the echo test `*43`. Parking reserves the
+   do not prefix each other or the echo test `*43`. The consultation abort
+   code cannot start with `*2`, `*3` or `*4`, which Asterisk uses to complete,
+   merge or swap the calls. Parking reserves the
    chosen extension plus the next 1–100 numbers. Set a return time of
    5–3600 seconds. A call rings back if nobody retrieves it in time.
    Under **Extensions**, assign each employee a pickup group from 0 to 63
