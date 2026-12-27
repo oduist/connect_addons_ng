@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import SQL
 
 from .content_types import initial_values
-from .message_content_template import approval_updates, utc
+from .message_content_template import approval_updates, listed_approval, utc
 from .twilio_api import account_sid, messaging_client, read_pages, require_admin, revision, valid_sid
 from .whatsapp import is_phone
 
@@ -195,6 +195,17 @@ class Catalog:
             self._plan(SENDER, 'WhatsApp sender', values, 'number')
         self._absent(SENDER, 'number', 'WhatsApp sender', rows)
 
+    def _fits(self, values):
+        """Skip a template our checks refuse. Its creation would undo the whole import."""
+        draft = self.env[TEMPLATE].new(values)
+        try:
+            draft._check_type_json()
+            draft._check_actions_json()
+            draft._check_variables_json()
+        except ValidationError:
+            return False
+        return True
+
     def _templates(self, client):
         rows = read_pages(client.content.v1.content_and_approvals, 'Content templates', deadline=self.deadline)
         for row in check_rows(rows, 'HX', self.account, 'Content template'):
@@ -205,11 +216,15 @@ class Catalog:
             if not language:
                 self._line('Unknown language', 'Content template', row.sid)
                 continue
-            channel = (row.approval_requests or {}).get('whatsapp') or {}
-            metadata = approval_updates(channel)
+            try:
+                metadata = approval_updates(listed_approval(row.approval_requests))
+            except ValidationError:
+                # One unfamiliar approval must not block the other catalogs.
+                self._line('Unknown approval', 'Content template', row.sid)
+                continue
             metadata.update(sid=row.sid, date_created=utc(row.date_created), date_updated=utc(row.date_updated))
             initial = initial_values(row, language)
-            if not initial:
+            if not initial or not self._index(TEMPLATE, None)[0].get(row.sid) and not self._fits(initial):
                 self._line('Unsupported', 'Content template', row.sid)
                 continue
             self._plan(TEMPLATE, 'Content template', metadata, create_only=initial)

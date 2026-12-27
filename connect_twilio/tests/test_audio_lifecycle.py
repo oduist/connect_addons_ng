@@ -80,6 +80,16 @@ class TestAudioLifecycle(AudioCommon):
         with self.assertRaises(UserError):
             rec.sync()
 
+    def test_finished_recording_clears_its_pause(self):
+        self.call.twilio_paused_sid = 'RE' + '1' * 32
+        self._record()
+        self.assertTrue(self.call.twilio_audio_paused)
+        self.sid = 'RE' + '1' * 32
+        self.form = dict(self.form, RecordingSid=self.sid)
+        self.audio = dict(self.audio, sid=self.sid)
+        self._record()
+        self.assertFalse(self.call.twilio_audio_paused)
+
     def test_empty_voicemail_gives_way_to_a_message(self):
         empty = 'RE' + '1' * 32
         self.assertTrue(self.webhook._twilio_completion(
