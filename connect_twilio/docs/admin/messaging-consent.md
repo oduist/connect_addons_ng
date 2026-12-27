@@ -50,7 +50,9 @@ Select up to 25 rows and choose **Export consent**. For re-opt-in after
 a service STOP, record renewed evidence and export both service and
 sender decisions. An opt-in may override a Twilio STOP. Check every
 row. An incomplete or failed response keeps the affected route blocked.
-Confirm external state before repeating an uncertain update.
+Confirm external state before repeating an uncertain update. If Twilio
+rejects the whole request, for example because the account has no access
+to the API, Connect shows the error code and leaves the records unchanged.
 
 **Export contacts** sends the recipient number, country and postal code
 with a correlation ID. Choose one row per recipient. Contact export never

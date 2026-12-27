@@ -31,12 +31,15 @@ class AccessHTTP(CatalogHTTP):
         }
         self.resources = {LIST: self.mapping, SECOND: self.secondary, ACL: self.acl}
         self.direct_domain = DOMAIN
-        self.timeout = self.lost = self.paged = self.broken = False
+        self.timeout = self.lost = self.paged = self.broken = self.rejected = False
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
         data = kwargs.get('data') or {}
         self.calls.append((method, path, data, kwargs.get('params') or {}))
+        if self.rejected and method != 'GET':
+            return response({'code': 21409, 'message': 'secret'}, 400)
+
         def page(key, items):
             if not self.paged:
                 return response({key: items})
@@ -179,6 +182,17 @@ class TestSipAccess(TwilioTestCommon):
         self.assertIn('unconfirmed', self.domain.twilio_sip_result)
         self.assertEqual([x[0] for x in self.api.changes], ['POST', 'DELETE', 'POST'])
         self.assertTrue(all('/Auth/Calls/' in x[1] for x in self.api.changes))
+
+    def test_rejected_mapping_keeps_the_review(self):
+        self.api.rejected = True
+        review = self._review(target=ACL)
+        with self.assertRaisesRegex(UserError, r'rejected the change \(21409\)'):
+            review.action_twilio_sip_apply()
+        self.assertEqual(self.domain.twilio_sip_target, ACL)
+        self.assertFalse(self.domain.twilio_sip_result)
+        self.api.rejected = False
+        self._review(target=ACL).action_twilio_sip_apply()
+        self.assertIn('Verified', self.domain.twilio_sip_result)
 
     def test_compatibility_writes_only_direct_domain_endpoints(self):
         for target in (SECOND, ACL):
