@@ -74,8 +74,9 @@ class TestRecordingMedia(TwilioTestCommon):
 class TestSharedButtons(TransactionCase):
 
     def test_shared_buttons_keep_the_conditions_of_another_provider(self):
-        for xmlid, button in (('connect.view_connect_recording_form', 'get_transcript'),
-                              ('connect.view_connect_message_form', 'action_retry')):
+        for xmlid, button, conditions in (
+                ('connect.view_connect_recording_form', 'get_transcript', ('twilio_audio_state', 'twilio_batch_state')),
+                ('connect.view_connect_message_form', 'action_retry', ('twilio_exclusion_notice',))):
             view = self.env.ref(xmlid)
             # Applied before the Twilio extension, as an earlier provider would be.
             self.env['ir.ui.view'].create({
@@ -83,7 +84,9 @@ class TestSharedButtons(TransactionCase):
                 'arch': '<button name="%s" position="attributes"><attribute name="attrs">'
                         "{'invisible': [('status', '=', 'other_provider')]}</attribute></button>" % button})
             node = etree.fromstring(view.get_combined_arch()).xpath("//button[@name='%s']" % button)[0]
-            # attrs cannot be extended on Odoo 16. The container holds the
-            # Twilio condition, and both apply.
+            # attrs cannot be extended on Odoo 16. Containers hold the Twilio
+            # conditions, and all of them apply.
             self.assertIn('other_provider', node.get('attrs'))
-            self.assertIn('twilio_', node.getparent().get('attrs'))
+            containers = ' '.join(parent.get('attrs') or '' for parent in node.iterancestors('div'))
+            for condition in conditions:
+                self.assertIn(condition, containers)
