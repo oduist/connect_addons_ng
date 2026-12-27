@@ -42,7 +42,7 @@ class TestTelnyxStock(OrderCase):
         other = self.env['stock.warehouse'].create({'name': 'Annex', 'code': 'TNXA'})
         self._stock(35, other)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
-        override = self.assistant.with_context(warehouse_id=other.id, location=other.lot_stock_id.id)
+        override = self.assistant.with_context(warehouse=other.id, location=other.lot_stock_id.id)
         self.assertEqual(override._execute_tool(
             'lookup_catalog_product', {'reference': 'CH-42'}, self.leg.sid)['availability'], 'unavailable')
         self._stock(1)
@@ -57,7 +57,7 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(self.lookup()['availability'], 'available')
         order = self._confirm()
         order.picking_ids.action_assign()
-        self.assertEqual(self.product.with_context(warehouse_id=self.warehouse.id).qty_available, 3)
+        self.assertEqual(self.product.with_context(warehouse=self.warehouse.id).qty_available, 3)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
         self._consent(order)
         order.picking_ids.action_cancel()

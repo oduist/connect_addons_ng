@@ -111,7 +111,7 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         calls = self.call.with_user(self.owner)
         # The regular Calls action does not specify a view ID. Exercise the
         # same default selection as the actual menu, including search.
-        ledger = etree.fromstring(calls.get_view(view_type='list')['arch'])
+        ledger = etree.fromstring(calls.get_view(view_type='tree')['arch'])
         self.assertTrue(ledger.xpath("//field[@name='caller']"))
         self.assertTrue(ledger.xpath("//field[@name='called']"))
         self.assertTrue(ledger.xpath("//field[@name='duration_human']"))

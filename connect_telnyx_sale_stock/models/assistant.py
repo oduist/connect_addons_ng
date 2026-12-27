@@ -87,7 +87,8 @@ class Assistant(models.Model):
         # dates, owners and lots. Keep the approved company and this warehouse only.
         # A direct quant adjustment can leave the computed quantity in this
         # transaction's cache without a corresponding stock move.
-        product = product.with_context(warehouse_id=self.sales_warehouse_id.id)
+        # Before Odoo 18 stock reads the 'warehouse' context key, not 'warehouse_id'.
+        product = product.with_context(warehouse=self.sales_warehouse_id.id)
         product.invalidate_recordset(['free_qty'])
         available = product.free_qty
         if math.isfinite(available):
