@@ -193,7 +193,7 @@ class Registration:
             self.lines.append('No vettings returned.')
         for row in rows:
             self._seen(row, self._vetting_row(row))
-            if self.op == 'new_vetting' and row.vetting_status == 'PENDING':
+            if self.op == 'new_vetting' and row.vetting_status in ('PENDING', 'IN_PROGRESS'):
                 raise UserError('A vetting is pending. Check its result first.')
         if self.op == 'new_vetting':
             if not filters:
