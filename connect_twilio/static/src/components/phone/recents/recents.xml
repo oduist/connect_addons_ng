@@ -6,7 +6,9 @@
         way it went and whether it connected. Clicking the row calls back;
         the avatar opens the call record; the star keeps the number.
     -->
+    <!-- OWL 1 needs one root node. A comment counts as a node. -->
     <t t-name="connect_twilio.recents" owl="1">
+      <div class="o_csp_screen">
         <div class="o_csp_search">
             <t t-call="connect_twilio.icon_search"/>
             <input placeholder="Search calls" autocomplete="off"
@@ -14,7 +16,7 @@
         </div>
         <div class="o_csp_scroll">
             <t t-foreach="days" t-as="day" t-key="day.key">
-                <div class="o_csp_daylabel" t-out="day.label"/>
+                <div class="o_csp_daylabel" t-esc="day.label"/>
                 <t t-foreach="day.calls" t-as="call" t-key="call.id">
                     <div class="o_csp_row" t-attf-title="Call {{ call.number }}"
                          t-on-click="() => this._onClickCall(call)">
@@ -24,9 +26,9 @@
                         <span t-else="" class="o_csp_av o_csp_av_ph" t-attf-style="background:{{ call.tone }}"
                               title="Open the call record"
                               t-on-click="(ev) => this._onClickDetail(ev, call)"
-                              t-out="call.initial"/>
+                              t-esc="call.initial"/>
                         <div class="o_csp_rowmain">
-                            <div class="o_csp_n" t-out="call.name"/>
+                            <div class="o_csp_n" t-esc="call.name"/>
                             <div class="o_csp_m">
                                 <!-- Green for a call taken, red for one that
                                      never connected, plain for one placed. The
@@ -36,12 +38,12 @@
                                 <span t-attf-class="{{ call.connected ? (call.isIncoming ? 'o_csp_in' : '') : 'o_csp_miss' }}">
                                     <t t-if="call.isIncoming" t-call="connect_twilio.icon_in"/>
                                     <t t-else="" t-call="connect_twilio.icon_out"/>
-                                    <t t-out="call.outcome"/>
+                                    <t t-esc="call.outcome"/>
                                 </span>
-                                <t t-if="call.duration">· <t t-out="call.duration"/></t>
+                                <t t-if="call.duration">· <t t-esc="call.duration"/></t>
                             </div>
                         </div>
-                        <span class="o_csp_rowend" t-out="call.time"/>
+                        <span class="o_csp_rowend" t-esc="call.time"/>
                         <button t-attf-class="o_csp_rowbtn {{ call.favorite ? 'o_csp_rowbtn_on' : '' }}"
                                 t-att-title="call.favorite ? 'Remove from Favourites' : 'Add to Favourites'"
                                 t-att-aria-pressed="call.favorite ? 'true' : 'false'"
@@ -53,10 +55,11 @@
                 </t>
             </t>
             <div t-if="!days.length" class="o_csp_empty">
-                <t t-if="state.query">No call matches “<t t-out="state.query"/>”.</t>
+                <t t-if="state.query">No call matches “<t t-esc="state.query"/>”.</t>
                 <t t-else="">No calls yet. The ones you place and take show up here.</t>
             </div>
         </div>
+      </div>
     </t>
 
 </templates>

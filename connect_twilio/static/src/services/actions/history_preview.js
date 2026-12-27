@@ -10,7 +10,7 @@ class HistoryPreview extends Component {
     static props = { ...standardFieldProps }
     static template = xml`
         <div class="mt-3 mb-2">
-            <t t-set="page" t-value="this.preview"/>
+            <t t-set="page" t-value="preview"/>
             <span t-if="!page" class="text-muted">Run the search again to display the results.</span>
             <t t-else="">
                 <div t-if="page.rows.length" class="table-responsive" style="max-height: 23rem">
@@ -22,7 +22,7 @@ class HistoryPreview extends Component {
                                 <th>Direction</th>
                                 <th>Status</th>
                                 <th t-if="calls">Parent Call SID</th>
-                                <th class="text-end">Recovery</th>
+                                <th class="text-right">Recovery</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -31,9 +31,9 @@ class HistoryPreview extends Component {
                                 <td class="font-monospace user-select-all" t-esc="row.sid"/>
                                 <td t-esc="row.time"/>
                                 <td t-esc="row.direction"/>
-                                <td><span class="badge rounded-pill text-bg-secondary" t-esc="row.status"/></td>
+                                <td><span class="badge badge-pill badge-secondary" t-esc="row.status"/></td>
                                 <td t-if="calls" class="font-monospace user-select-all" t-esc="row.parent"/>
-                                <td class="text-end">
+                                <td class="text-right">
                                     <button type="button" class="btn btn-link btn-sm"
                                         t-if="row.selectable" t-att-disabled="selected === row.sid"
                                         t-on-click.stop="() => this.select(row)">

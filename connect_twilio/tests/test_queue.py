@@ -103,6 +103,29 @@ class TestQueue(TwilioTestCommon):
         self.assertIn('Hangup', self.queue._wait(self.data))
         self.assertEqual(self.client.calls.create.call_count, 2)
 
+    def test_agent_sees_the_extension_of_a_colleague(self):
+        self.queue.agents = self.alice
+        self.env['connect.twilio.exten'].create({'number': '7374'})
+        self.queue._wait(dict(self.data, From='+7374'))
+        self.assertEqual(self.queue._entry(self.data).channel_ids.caller, '7374')
+        self.assertEqual(self.client.calls.create.call_args.kwargs['from_'], '7374')
+        self.assertEqual(self.client.calls.create.call_args.kwargs['to'],
+                         'client:%s?From=7374' % self.alice.get_client_identity())
+
+    def test_whatsapp_caller_reaches_an_agent_over_a_voice_leg(self):
+        self.queue.agents = self.alice
+        self.queue._wait(dict(self.data, From='whatsapp:+12025550129'))
+        options = self.client.calls.create.call_args.kwargs
+        endpoint = 'client:' + self.alice.get_client_identity()
+        self.assertEqual(options['from_'], '+12025550129')
+        self.assertEqual(options['to'], endpoint + '?From=whatsapp%3A%2B12025550129')
+        entry = self.queue._entry(self.data)
+        leg = entry.channel_ids
+        entry._leg_status(leg, {
+            'AccountSid': self.account, 'CallSid': leg.sid, 'CallStatus': 'ringing', 'Direction': 'outbound-api',
+            'Caller': '+12025550129', 'Called': options['to'], 'To': options['to']})
+        self.assertEqual((leg.status, leg.to, leg.called), ('ringing', endpoint, endpoint))
+
     def test_round_robin_and_no_repeat_after_unknown_outcome(self):
         self.queue.strategy = 'round_robin'
         self.queue._wait(self.data)

@@ -30,6 +30,7 @@ class InsightsHTTP:
                            metrics={'outbound': {'jitter': {'avg': 12}, 'packet_loss_percentage': 0.3}})
         self.requests = []
         self.timeout = False
+        self.reject = None
         self.jobs = {}
         self.empty = False
         self.meta_url = None
@@ -54,6 +55,8 @@ class InsightsHTTP:
     def _post(self, row, status=200):
         if self.timeout:
             raise TimeoutError('secret')
+        if self.reject:
+            return response({'code': 20001, 'message': 'secret'}, self.reject)
         return response(row, status)
 
     def __call__(self, method, url, **kwargs):

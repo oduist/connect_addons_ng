@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_review, review_values
 from .insights_exports import ID, TYPES, filters, phone_csv, report_result, submit_report
 from .insights_settings import ADMIN, insights_client
-from .twilio_api import account_sid, paid_request, region, reload_form, require_admin, revision
+from .twilio_api import account_sid, paid_request, region, rejection, reload_form, require_admin, revision
 
 INPUTS = {'name', 'kind', 'start', 'end', 'size', 'filter_text', 'approval'}
 UNIQUE = 'UNIQUE(account_sid, region, report_id)'
@@ -153,7 +153,11 @@ class Report(models.Model):
         try:
             receipt = paid_request(self.env, 'VoiceInsightsReport', digest, body,
                                    lambda: submit_report(client, self.kind, self.account_sid, body))
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                # No report was ordered. Keep the draft for a correction.
+                raise UserError('Twilio rejected the report (%s). Nothing was ordered. Correct it and review it again.'
+                                % rejection(exc)) from None
             receipt = {'state': 'uncertain'}
         super().write(dict(review_values(self, 'review', False, False), submitted=now, expires=now + LIFETIME,
                            **receipt))

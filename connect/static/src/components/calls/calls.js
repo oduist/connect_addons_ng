@@ -15,16 +15,13 @@ class CallDetail extends Component {
         call: Object
     }
 
-    constructor() {
-        super(...arguments)
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         this.user = uid
         this.state = useState({
             call: this.props.call,
         })
-    }
-
-    setup() {
-        super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
 
@@ -87,13 +84,10 @@ export class Calls extends Component {
     }
     static components = {CallDetail}
 
-    constructor() {
-        super(...arguments)
-        this.bus = this.props.bus
-    }
-
     setup() {
         super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
+        this.bus = this.props.bus
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService('notification')

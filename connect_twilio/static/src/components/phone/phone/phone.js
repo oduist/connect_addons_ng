@@ -48,8 +48,9 @@ export class Phone extends Component {
 
     static components = {ConnectBrand, Recents, Contacts, Favorites}
 
-    constructor() {
-        super(...arguments)
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         this.bus = this.props.bus
         this.token = this.props.token_data.token
         this.edge = this.props.token_data.edge
@@ -161,10 +162,6 @@ export class Phone extends Component {
         this.windows = [this.id]
         this.sipSessions = []
         this.suppressBroadcastChannel = false
-    }
-
-    setup() {
-        super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService("notification")
@@ -178,6 +175,8 @@ export class Phone extends Component {
             }
         }
 
+        // OWL 1 has no .bind suffix for component props.
+        this.closeFromBrand = () => this._onClickClose()
         this.debounceEnterPhoneNumber = (ev) => this._onEnterPhoneNumber(ev)
 
         onWillStart(async () => {
@@ -1536,6 +1535,11 @@ export class Phone extends Component {
                 // Enter on a name search must not dial the letters.
                 this.notification.add('Pick a contact or enter a number to call.',
                     {title: 'Connect', type: 'warning'})
+                return
+            }
+            if (!dialNumber(this.state.phoneNumber.trim())) {
+                // Separators alone, such as "-", name no contact and no number.
+                this.notification.add('Enter a number to call.', {title: 'Connect', type: 'warning'})
                 return
             }
             // Checked before the field is cleared, so the number is not lost.
