@@ -69,8 +69,9 @@ export class Supervision extends Component {
             }
         } catch (error) {
             if (this.closed) return
-            s.error = error.data?.message || _t("Could not check supervision. Refresh before requesting assistance.")
             s.board = null
+            if (command === null && this.requestFailed) return
+            s.error = error.data?.message || _t("Could not check supervision. Refresh before requesting assistance.")
             this.requestFailed = Boolean(command)
         } finally {
             if (!this.closed) {
