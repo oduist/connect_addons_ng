@@ -27,6 +27,22 @@ class ConnectFreeswitchWebsite(http.Controller):
             raise NotFound()
         return number
 
+    def _get_closing_time(self, schedule, until):
+        """Local end of the current opening, joined across adjacent windows
+        such as consecutive shifts and midnight. None without a closing time
+        in the coming week.
+
+        A calendar day ends at 23:59:59.999999 or 23:59, hence the tolerance.
+        """
+        until = pytz.utc.localize(until).astimezone(
+            pytz.timezone(schedule.calendar_id.tz or 'UTC'))
+        horizon = until + timedelta(days=7)
+        for day in schedule.get_day_data(until.date(), 9):
+            for start, stop in day['windows']:
+                if start - timedelta(minutes=1) <= until < stop:
+                    until = stop
+        return until if until < horizon else None
+
     @http.route('/freeswitch/schedule/status/<int:number_id>',
                 type='http', auth='public', website=True, methods=['GET'])
     def schedule_status(self, number_id, **kwargs):
@@ -45,8 +61,9 @@ class ConnectFreeswitchWebsite(http.Controller):
             return format_date(env, date, date_format=pattern)
 
         status_text = ''
-        if status['available'] and status['until']:
-            until = local(status['until'])
+        until = status['available'] and status['until'] and \
+            self._get_closing_time(schedule, status['until'])
+        if until:
             time_str = format_time(env, until.time(), time_format='short')
             if until.date() == today:
                 status_text = _('available until %s', time_str)
