@@ -40,7 +40,7 @@
                     </div>
                     <field name="twilio_rcs_template_id"
                            options="{'no_open': True, 'no_create': True}" placeholder="Write a message or select Content"
-                           domain="[('twilio_for_rcs', '=', True), ('sender_id', '=', False), ('sid', '!=', False), ('twilio_account_sid', '=', twilio_rcs_account), ('model_name', 'in', [False, res_model])]" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_upload_ids', '!=', False)]}"/>
+                           domain="[('twilio_for_rcs', '=', True), ('sender_id', '=', False), ('sid', '!=', False), ('twilio_account_sid', '=', twilio_rcs_account), ('model_name', 'in', [False, res_model])]" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_upload_ids', '!=', [])]}"/>
                     <field name="twilio_rcs_variables" widget="twilio_rcs_variables" attrs="{'invisible': ['|', '|', ('twilio_use_rcs', '=', False), ('twilio_rcs_template_id', '=', False), ('twilio_rcs_variables', '=', False)]}"/>
                     <field name="twilio_rcs_preview" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_rcs_template_id', '=', False)]}"/>
                     <field name="twilio_rcs_alternatives" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_rcs_template_id', '=', False)]}"/>
@@ -54,11 +54,11 @@
                            options="{'number_of_files': 10}" attrs="{'invisible': ['|', '|', '|', '|', ('twilio_use_rcs', '!=', False), ('twilio_delivery_options', '!=', False), ('twilio_can_upload', '=', False), ('twilio_send_at', '!=', False), ('twilio_feedback', '!=', False)]}"/>
                     <field name="twilio_upload_ids" widget="many2many_binary" string="RCS image"
                            options="{'number_of_files': 1, 'accepted_file_extensions': '.jpg,.jpeg,.png,.gif'}" attrs="{'invisible': ['|', '|', ('twilio_use_rcs', '=', False), ('twilio_can_upload', '=', False), ('twilio_rcs_template_id', '!=', False)]}"/>
-                    <field name="twilio_send_at" attrs="{'invisible': ['|', '|', '|', '|', '|', '|', ('twilio_use_rcs', '!=', False), ('twilio_as_mms', '!=', False), ('twilio_can_schedule', '=', False), ('twilio_upload_ids', '!=', False), ('twilio_feedback', '!=', False), ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)]}"/>
-                    <field name="twilio_feedback" attrs="{'invisible': ['|', '|', '|', '|', '|', ('twilio_use_rcs', '!=', False), ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', False), ('twilio_send_at', '!=', False), ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)]}"/>
+                    <field name="twilio_send_at" attrs="{'invisible': ['|', '|', '|', '|', '|', '|', ('twilio_use_rcs', '!=', False), ('twilio_as_mms', '!=', False), ('twilio_can_schedule', '=', False), ('twilio_upload_ids', '!=', []), ('twilio_feedback', '!=', False), ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)]}"/>
+                    <field name="twilio_feedback" attrs="{'invisible': ['|', '|', '|', '|', '|', ('twilio_use_rcs', '!=', False), ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', []), ('twilio_send_at', '!=', False), ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)]}"/>
                     <field name="twilio_can_text_mms" invisible="1"/>
                     <field name="twilio_can_redact" invisible="1"/>
-                    <field name="twilio_delivery_options" force_save="1" attrs="{'readonly': ['|', ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)], 'invisible': ['|', '|', '|', ('twilio_sms_region', '!=', 'us1'), ('twilio_use_rcs', '!=', False), ('twilio_upload_ids', '!=', False), ('composition_mode', '=', 'mass')]}"/>
+                    <field name="twilio_delivery_options" force_save="1" attrs="{'readonly': ['|', ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)], 'invisible': ['|', '|', '|', ('twilio_sms_region', '!=', 'us1'), ('twilio_use_rcs', '!=', False), ('twilio_upload_ids', '!=', []), ('composition_mode', '=', 'mass')]}"/>
                     <field name="twilio_hide_text" attrs="{'invisible': ['|', '|', '|', '|', '|', ('twilio_can_redact', '=', False), ('twilio_delivery_options', '=', False), ('twilio_as_mms', '!=', False), ('twilio_feedback', '!=', False), ('twilio_send_at', '!=', False), ('twilio_shorten_urls', '!=', False)]}"/>
                     <field name="twilio_mask_recipient" attrs="{'invisible': ['|', '|', '|', '|', '|', ('twilio_can_redact', '=', False), ('twilio_delivery_options', '=', False), ('twilio_as_mms', '!=', False), ('twilio_feedback', '!=', False), ('twilio_send_at', '!=', False), ('twilio_shorten_urls', '!=', False)]}"/>
                     <div class="text-muted" colspan="2" attrs="{'invisible': ['!', '|', ('twilio_hide_text', '!=', False), ('twilio_mask_recipient', '!=', False)]}">
@@ -80,17 +80,17 @@
                 </group>
             </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="replace">
-                <div class="d-inline-block" attrs="{'invisible': ['|', ('twilio_use_rcs', '!=', False), '&amp;', ('twilio_can_send_sms', '!=', False), '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', False)]}">$0</div>
+                <div class="d-inline-block" attrs="{'invisible': ['|', ('twilio_use_rcs', '!=', False), '&amp;', ('twilio_can_send_sms', '!=', False), '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', [])]}">$0</div>
             </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="replace">
-                <div class="d-inline-block" attrs="{'invisible': ['|', ('twilio_use_rcs', '!=', False), '&amp;', ('twilio_can_send_sms', '!=', False), '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', False)]}">$0</div>
+                <div class="d-inline-block" attrs="{'invisible': ['|', ('twilio_use_rcs', '!=', False), '&amp;', ('twilio_can_send_sms', '!=', False), '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', [])]}">$0</div>
             </xpath>
 
             <xpath expr="//field[@name='mass_keep_log']" position="before">
                 <field name="body"
                        placeholder="Write the RCS message and SMS fallback text…" attrs="{'invisible': ['|', ('twilio_use_rcs', '=', False), ('twilio_rcs_template_id', '!=', False)]}"/>
                 <field name="body"
-                       placeholder="Write an MMS message…" attrs="{'invisible': ['|', '|', ('twilio_can_send_sms', '=', False), ('twilio_use_rcs', '!=', False), '!', '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', False)]}"/>
+                       placeholder="Write an MMS message…" attrs="{'invisible': ['|', '|', ('twilio_can_send_sms', '=', False), ('twilio_use_rcs', '!=', False), '!', '|', ('twilio_as_mms', '!=', False), ('twilio_upload_ids', '!=', [])]}"/>
             </xpath>
         </field>
     </record>

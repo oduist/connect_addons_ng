@@ -156,6 +156,8 @@ def compatible_payload(current, intent):
     if not isinstance(current, dict):
         return False
     original = {k: v for k, v in current.items() if k not in ('version', 'id') and v is not None}
+    if not original.get('description'):
+        original.pop('description', None)
     if 'configuration' in original:
         cfg = original['configuration'] = dict(original['configuration'])
         if cfg.get('transcriptionEngine') == 'twilio_managed' and cfg.get('speechModel') == 'twilio_managed':

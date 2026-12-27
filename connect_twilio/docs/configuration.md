@@ -69,7 +69,8 @@ IDs and skips verified external caller IDs, WhatsApp and Content. This check
 creates no records or webhooks.
 
 Except for IE1 SMS, REST prefers the Auth Token, then the API key pair
-and Account SID. WhatsApp sender import and routing require the account
+and Account SID. Playback of protected recordings follows the same order.
+WhatsApp sender import and routing require the account
 Auth Token because sender responses omit the account SID. With a key
 pair alone choose another import scope. Configure [webhook verification](webhooks-security.md#signature-validation)
 separately. Browser phones still require an API key pair.
