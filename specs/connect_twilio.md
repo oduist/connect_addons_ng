@@ -299,6 +299,7 @@ identity, status and document links from operator edits. The core message
 rule still applies. An additional global rule restricts company scope and
 reserves ambiguous threads for administrators. Matching uses the account,
 channel, address pair and quoted SID or a single unambiguous linked target.
+The quoted SID can be a send or a matched message from the same customer.
 Receipts without a company or a document (older history, web phone sends)
 do not compete with that target. Two documents or two companies do.
 The CRM bridge rejects competing open leads. Recovered messages use
@@ -452,7 +453,8 @@ the colleague's availability before removing the original operator.
 Resume requires a confirmed pair. If customer hold drops during a
 consultation, recheck, restore hold or cancel the consultation. If a
 conference cannot be closed before its first bridge, verify and stop the
-remaining reserved call by SID. The separate supervisor option calls
+remaining reserved call by SID. Once the room ends, cancel invitations
+that never joined, including one whose SID arrives later. The separate supervisor option calls
 the administrator's own endpoint for listen, coach or barge. No supervisor
 can join a private consultation. The admin can reconcile by exact name,
 inspect participants, end the room and manage its optional recording.
@@ -500,7 +502,9 @@ callflow emits `<Dial record='record-from-answer-dual'>` on the inbound leg
 while the softphone holds the client child leg; without it a recorded callflow
 call reports `off`. `_softphone_recording_stop_twilio` resolves the same way, so
 stop targets the leg that actually carries the recording and falls back to
-`channel.sid` + `Twilio.CURRENT` only when no live recording is found. Lookup
+the stored reference or `Twilio.CURRENT` on `channel.sid` only when no live
+recording is found. A stored recording that has finished, or a 404 there, means
+the other party already stopped it, so the state becomes `off`. Lookup
 failures leave the idle widget off and block a stop command. Never select
 the first of several active recordings. Validate the company and account
 before control and check recording responses against a bound leg. Reuse
@@ -531,7 +535,10 @@ Recording* for a call that was being recorded. Two mechanisms cover the window:
   is however long the phone rings) and overwrites that optimistic state only
   once Twilio gives a real answer. An `off` with no recording reference counts
   as *not yet settled* and keeps polling; anything else ends the loop. The
-  error state is reported only when no CallSid ever arrived.
+  error state is reported only when no CallSid ever arrived. A click on the
+  button ends the polling, because its own answer is newer. A failed stop keeps
+  the state `on`, so the next click stops the recording instead of starting
+  another one.
 
 `_twilio_active_recording()` accepts the three non-terminal statuses, not just
 `in-progress`: on a live call Twilio reports a running recording as
@@ -582,7 +589,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
 | `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` ([ADR-058](decisions/058-caller-id-fallback.md)) |
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
-| `render_voicemail()` | Generate TwiML `<Record>` for voicemail |
+| `render_voicemail()` | Generate TwiML `<Record>` for voicemail. Its action continues the walk, otherwise Twilio posts the finishing key to the current document, such as an IVR gather |
 | `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, [ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
 | `get_client_identity()` | Return SIP identity string |
@@ -618,7 +625,7 @@ extension) with Twilio SID, webhook URLs, sync and call routing.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `phone_number` | Char | Required (no uniqueness constraint) |
+| `phone_number` | Char | Required (no uniqueness constraint). Read-only once `sid` is set |
 | `friendly_name` | Char | |
 | `destination` | Selection | `user`, `callflow`, `twiml`, `queue` |
 | `queue` | Many2one | `connect.twilio.queue` |
@@ -697,7 +704,7 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | Method | Description |
 |--------|-------------|
 | `render()` | Generate TwiML `<Gather>` with `<Say>` prompt. A ring group called from a SIP or browser phone presents the active account's default caller ID |
-| `gather_action()` | Webhook: match DTMF or a case-insensitive speech phrase, route to extension |
+| `gather_action()` | Webhook: match DTMF or the longest case-insensitive speech phrase, route to extension |
 | `_render_voicemail()` | Voicemail prompt and `<Record>`. Its action ends the call, otherwise Twilio requests the same document again |
 | `_get_gather_action_url()` | Compute gather action webhook URL |
 | `on_call_action()` | Handle call action from gather input |
@@ -876,7 +883,7 @@ Twilio SIP domain management for SIP trunking.
 |--------|-------------|
 | `get_domain_app()` | Find the domain handler or create a local draft |
 | `action_twilio_create_domain()` | Explicit provisioning of the domain, empty list and REGISTER and INVITE mappings |
-| `action_twilio_link_domain()` | Link an exact name and SD SID, verify a single common CL and bind matching enabled users |
+| `action_twilio_link_domain()` | Link an exact name and SD SID, verify a single common CL and bind matching enabled users. Also binds a legacy domain that has a SID without `twilio_account_sid` |
 | `action_twilio_retire_domain()` | Remove only an unused, unprotected Connect-created domain and mappings. Optional empty list cleanup in an isolated account |
 | `sync()` | Show the read-only account probe. Local saves and unlink never provision or remove remote domains |
 | `route_call()` | Route incoming SIP call to user extension; inbound WhatsApp falls back to `connect.twilio.number` |
@@ -1509,7 +1516,8 @@ receipt and document access and selects the customer for both directions.
 For a service-selected sender, the reply omits a prefilled caller ID.
 The message action adapter supports Odoo 18 `onClick` and Odoo 19
 `onSelected` for SMS, WhatsApp and RCS. All three actions open a composer
-through `connect.message.action_twilio_chatter_reply`.
+through `connect.message.action_twilio_chatter_reply`. An SMS stored by an
+older release without an account is matched by its current Twilio number.
 
 `models/sms_region.py` extends the reviewed settings route workflow with
 `sms_number_region` and `sms_short_region`. V3 reads and writes run only
@@ -1583,7 +1591,8 @@ same choice again at file submission and manual retry.
 ### Short links
 
 `models/link_domain.py` extends the Messaging Service. Link domain reads
-check DNS, v2 TLS metadata and per-service configuration. Reviewed writes
+check DNS, v2 TLS metadata and per-service configuration. The DNS response
+may omit its domain SID. Reviewed writes
 require management switches and domain-level acknowledgement. The
 customer-managed deletion path checks both v1 and v2 certificate identities.
 A supplied PEM is restricted to the matching worker secret. See ADR-111.
@@ -1612,6 +1621,10 @@ and the other variants. `models/content_types.py` validates publication
 for 15 schema types. The operator preview exposes a display title without
 providing raw type properties. Separate v1 inventory and legacy lookup,
 plus filtered v2 reads with or without approvals, leave the catalog alone.
+`ContentAndApprovals` returns a flat `approval_requests` object, unlike the
+`whatsapp` key of a single approval fetch. Read both. Map the former
+TRANSACTIONAL and OTP categories. List a template with an unknown approval
+status or a representation refused locally and import the others.
 
 Edits detach the original. For an account-bound unsubmitted template the
 previous SID can be used in a reviewed PUT that preserves the full set of
@@ -1628,7 +1641,8 @@ default. See [ADR-112](decisions/112-twilio-content.md).
 `models/sender_admin.py` extends `connect.whatsapp_sender`. Use the
 authenticated account for the Channels API, check the WABA and existing
 numbers, then verify the XE and channel address. Profile changes have their
-own reviewed request and leave routes untouched. Only an owned XE can
+own reviewed request and leave routes untouched. Store the transitional
+`ONLINE:UPDATING` status as ONLINE so messaging continues. Only an owned XE can
 be deleted after rechecking dependent records and remote service membership.
 The protected ownership marker is independent of import. An XE snapshot
 on new messages (`twilio_wa_registration`) scopes sessions, replies,
@@ -1836,7 +1850,9 @@ An older negative event cannot displace completed audio.
 `action_twilio_pause_audio` and `action_twilio_resume_audio` use the active call
 participant gate and one verified live recording across authorized legs.
 `action_twilio_recover_audio` uses account recording history filtered by call SID and
-a per-leg track lookup. Administrator-only removal uses a fresh call recording for
+a per-leg track lookup.
+An absent or failed voicemail gives way to a later completed one, and the call
+card skips recordings without audio when an earlier one exists. Administrator-only removal uses a fresh call recording for
 ordinary calls, an account recording for voicemail and a separate room operation.
 Independent S3 copies survive. The recording cost combines amount and currency for administrators. Recording charges stay under the core pricing ACL.
 See [recording controls](../connect_twilio/docs/admin/recordings.md).
@@ -1864,7 +1880,8 @@ allows a refresh to mark it removed. Other failures leave it pending.
 
 `connect.recording` stores a unique job per account, profile ID, state, error code,
 external media fingerprint, optional conversation and the review reference.
-`action_twilio_start_batch` submits once with an idempotency key. A timeout
+`action_twilio_start_batch` submits once with an idempotency key. A definite
+4xx rejection leaves the recording untouched. A timeout, 408, 409 or 17534
 requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
 expected or existing job. `POST /twilio/webhook/batch_transcription` validates
 signed JSON and account, region, job, configuration, call and recording before
@@ -1979,6 +1996,8 @@ trunk. The reviewed return to the default is local only. It also works
 when the selected trunk has an unconfirmed remote update.
 The telephone customer gets the BYOC trunk via Dial/Number or the conference
 participant option. The initial employee invitation has no BYOC argument.
+Imported target URIs can have a SIP user or other parameters. A password is
+never stored. Targets entered in Connect stay limited to host, port and transport.
 `twilio_byoc_sid` is private on channel records. The call projects the
 boolean `twilio_byoc_requested` to readers without granting registry access.
 
@@ -2082,6 +2101,9 @@ the model. The same request passes them in memory to postcommit dispatch.
 No credentials are stored for retry. The account/number is reserved while
 `state=tracking`. `action_reconcile` reads the carrier status, checks the
 bill, time and number on recovery and verifies ownership on completion.
+An empty or unknown number type or country is accepted until Twilio evaluates
+portability. An unknown status is never final and blocks a cancellation.
+A canceled or expired parent request ends a number with a stale status.
 Single-number cancellation and removal from a larger request share a
 separate reservation per KW SID. Neither starts another transfer.
 A terminal provider outcome opposite to the instruction closes it as
@@ -2128,7 +2150,8 @@ change. The current administrator must present the reviewed revision.
 A unique reservation protects equal active account/resource/range tuples.
 Recover an unconfirmed POST by its generated reference and scope. No
 external notification endpoint is provisioned. Completed and canceled
-jobs release their reservation. A confirmed absence after eight days
+jobs release their reservation, as does a definite 4xx rejection other
+than 408, which returns to draft. A confirmed absence after eight days
 can retire an unconfirmed submission without assuming success.
 
 `action_files` reads Day metadata. `action_compare` compares account

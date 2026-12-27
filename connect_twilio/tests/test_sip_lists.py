@@ -26,7 +26,7 @@ class ListsHTTP:
         self.row = dict(account_sid=ACCOUNT, sid=LIST, friendly_name='Regional gateways')
         self.rows = {IP: dict(account_sid=ACCOUNT, sid=IP, friendly_name='Main office', ip_address='192.0.2.0',
                               ip_access_control_list_sid=LIST, cidr_prefix_length=28)}
-        self.linked = self.trunk = False
+        self.linked = self.direct = self.trunk = self.lost = False
         self.timeout = self.incomplete = self.noop = False
         self.changes = []
         self.visits = []
@@ -56,11 +56,15 @@ class ListsHTTP:
                 return response({'code': 20404}, 404)
             if method == 'POST':
                 self.row.update(friendly_name=data['FriendlyName'])
+            elif self.lost:
+                raise TimeoutError('secret')
             return response(self.row)
         if path == BASE + 'Domains.json':
             return response({'domains': [dict(account_sid=ACCOUNT, sid=DOMAIN)]})
         if path == BASE + 'Domains/' + DOMAIN + '/Auth/Calls/IpAccessControlListMappings.json':
             return response({'contents': [self.row] if self.linked else []})
+        if path == BASE + 'Domains/' + DOMAIN + '/IpAccessControlListMappings.json':
+            return response({'ip_access_control_list_mappings': [dict(self.row, domain_sid=DOMAIN)] if self.direct else []})
         if path == '/v1/Trunks':
             return response({'trunks': [dict(account_sid=ACCOUNT, sid=TRUNK)],
                              'meta': {'key': 'trunks', 'next_page_url': None}})
@@ -216,6 +220,27 @@ class TestSipLists(TwilioTestCommon):
         self.assertFalse(self.rec.created_here)
         self.assertEqual(len(self.api.changes), 1)
 
+    def test_created_list_with_a_lost_readback_can_be_retired(self):
+        self.api.lost = True
+        self._review('save').action_apply()
+        self.assertEqual((self.rec.state, self.rec.sid), ('uncertain', LIST))
+        self.api.lost = False
+        self.rec.action_refresh()
+        self._review('retire').action_apply()
+        self.assertEqual(self.rec.state, 'removed')
+
+    def test_unnamed_address_can_be_changed(self):
+        self.api.rows[IP]['friendly_name'] = None
+        self._link()
+        self._review('change', address_id=self.rec.address_ids.id, network='192.0.2.0/28', address_name='Main')
+
+    def test_direct_domain_mapping_protects_the_last_address(self):
+        self._link()
+        self.api.direct = True
+        with self.assertRaises(ValidationError):
+            self._review('remove', address_id=self.rec.address_ids.id)
+        self.assertIn(DOMAIN, self._review('save', name='Renamed').review_preview)
+
     def test_readback_and_settings_disable(self):
         self._link()
         rec = self._review('add', network='192.0.2.64/26', address_name='VPN')
@@ -228,3 +253,11 @@ class TestSipLists(TwilioTestCommon):
         self.assertEqual(self.rec.state, 'uncertain')
         self.assertEqual(len(self.rec.address_ids), 1)
         self.assertEqual(len(self.api.changes), 1)
+
+    def test_existing_entry_with_host_bits_can_be_removed(self):
+        self.api.rows[IP].update(ip_address='192.0.2.5')
+        self._link()
+        self.assertEqual(self.rec.address_ids.network, '192.0.2.0/28')
+        self._review('remove', address_id=self.rec.address_ids.id).action_apply()
+        self.assertEqual(self.rec.state, 'linked')
+        self.assertFalse(self.rec.address_ids)

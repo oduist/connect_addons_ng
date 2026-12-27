@@ -24,15 +24,34 @@ def language_subtag(code):
     return re.split('[_@]', code or 'en')[0]
 
 
+def approval_updates(whatsapp):
+    """Twilio reports no category before submission. Keep the local choice."""
+    values = approval_values(whatsapp)
+    if not values['category']:
+        del values['category']
+    return values
+
+
+def listed_approval(requests):
+    """ContentAndApprovals lists the approval itself. ApprovalRequests nests it under the channel."""
+    data = requests or {}
+    return (data['whatsapp'] or {}) if isinstance(data, dict) and 'whatsapp' in data else data
+
+
 def approval_values(whatsapp):
     if not isinstance(whatsapp, dict):
         raise ValidationError('Invalid WhatsApp approval response.')
     status = str(whatsapp.get('status') or 'unsubmitted').lower()
+    if status not in dict(WHATSAPP_STATUSES):
+        raise ValidationError('Unknown WhatsApp approval status.')
+    # Approvals from before 2023 keep the former names. A category without a
+    # local equivalent must not block the status of the template.
     category = str(whatsapp.get('category') or '').upper()
-    if status not in dict(WHATSAPP_STATUSES) or category and category not in dict(WHATSAPP_CATEGORIES):
-        raise ValidationError('Unknown WhatsApp approval status or category.')
+    category = FORMER_CATEGORIES.get(category, category)
+    if category not in dict(WHATSAPP_CATEGORIES):
+        category = False
     return {
-        'status': status, 'category': category or False,
+        'status': status, 'category': category,
         'allow_category_change': whatsapp.get('allow_category_change') is True,
         'rejection_reason': whatsapp.get('rejection_reason') or False,
     }
@@ -54,6 +73,7 @@ WHATSAPP_CATEGORIES = [
     ('AUTHENTICATION', 'Authentication'),
     ('MARKETING', 'Marketing')
 ]
+FORMER_CATEGORIES = {'TRANSACTIONAL': 'UTILITY', 'OTP': 'AUTHENTICATION'}
 
 
 class ConnectMessageContentTemplate(models.Model):
@@ -333,5 +353,5 @@ class ConnectMessageContentTemplate(models.Model):
         row = request('WhatsApp approval status', self._content().approval_fetch().fetch)
         if row.account_sid != account_sid(self.env) or row.sid != self.sid:
             raise UserError('Twilio returned an unexpected Content approval.')
-        self.with_context(skip_check=True).write(approval_values(row.whatsapp or {}))
+        self.with_context(skip_check=True).write(approval_updates(row.whatsapp or {}))
         return True

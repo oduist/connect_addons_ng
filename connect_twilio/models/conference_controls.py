@@ -1,6 +1,7 @@
 """Guarded operations on live Twilio conference participants."""
 
 from odoo.addons.connect import compat
+import logging
 import re
 
 from odoo import SUPERUSER_ID, api, fields, models
@@ -9,6 +10,8 @@ from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
 from .conference import ADMIN, Conference
 from .twilio_api import reload_form, request, require_admin, valid_sid, verified_callbacks
+
+_logger = logging.getLogger(__name__)
 
 
 class ConferenceControl(models.Model):
@@ -24,7 +27,7 @@ class ConferenceControl(models.Model):
     is_closing = fields.Boolean(compute='_compute_controls')
 
     @api.depends_context('uid', 'company')
-    @api.depends('active_user_ids', 'operator_id', 'supervisor_id', 'consult_id', 'closing', 'ended_at',
+    @api.depends('active_user_ids', 'operator_id', 'supervisor_id', 'consult_id', 'closing', 'ended_at', 'connected_at',
                  'leg_ids.twilio_mute', 'leg_ids.twilio_joined_at', 'leg_ids.twilio_left_at')
     def _compute_controls(self):
         uid = self.env.uid
@@ -359,6 +362,21 @@ class ConferenceControl(models.Model):
             self.issue = 'End not confirmed. Check Twilio and refresh the conference.'
             self._reload()
 
+    def _cancel_invitations(self, leg_ids):
+        """Stop calls that never joined a room which has already ended."""
+        if not self.ended_at or not self._account_matches():
+            return
+        client = self.env['connect.settings'].get_client()
+        for leg in self.leg_ids.filtered(
+                lambda line: line.id in leg_ids and line.sid and not line.twilio_joined_at):
+            try:
+                current = leg._twilio_fetch(client, leg.sid)
+                if current.status not in CALL_END_STATUSES:
+                    status = 'completed' if current.status == 'in-progress' else 'canceled'
+                    request('invitation cancellation', client.calls(leg.sid).update, status=status)
+            except UserError:
+                _logger.warning('Could not cancel conference leg %s', leg.id)
+
     def _close_unbridged(self):
         # Twilio can reject a conference update before two parties have
         # bridged (16001). Do not strand the other party in the waiting room.
@@ -379,7 +397,13 @@ class ConferenceControl(models.Model):
     def action_end(self):
         admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)
         room = self._control_room(operator=not admin, admin=admin, closing=True)
-        room._end()
+        try:
+            room._end()
+        except UserError:
+            if room.connected_at:
+                raise
+            # Twilio rejects the end of a room before the first bridge.
+            room._close_unbridged()
         return room._open_call()
 
     def action_refresh(self):

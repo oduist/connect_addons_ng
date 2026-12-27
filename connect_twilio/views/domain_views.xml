@@ -27,7 +27,8 @@
         <field name="arch" type="xml">
             <form>
                 <header groups="connect.group_admin">
-                    <button name="action_twilio_link_domain" type="object" string="Link existing domain" confirm="Link this domain and matching enabled employees to the existing Twilio credential list?" attrs="{'invisible': ['|', ('sid', '!=', False), ('twilio_link_sid', '=', False)]}"/>
+                    <field name="twilio_account_sid" invisible="1"/>
+                    <button name="action_twilio_link_domain" type="object" string="Link existing domain" confirm="Link this domain and matching enabled employees to the existing Twilio credential list?" attrs="{'invisible': ['|', '&amp;', ('sid', '!=', False), ('twilio_account_sid', '!=', False), '&amp;', ('sid', '=', False), ('twilio_link_sid', '=', False)]}"/>
                     <button name="action_twilio_create_domain" type="object" string="Create in Twilio" confirm="Create this SIP domain and a new credential list with REGISTER and INVITE mappings in Twilio?" attrs="{'invisible': ['|', ('sid', '!=', False), ('twilio_link_sid', '!=', False)]}"/>
                     <button name="action_twilio_retire_domain" type="object" string="Retire in Twilio" confirm="Delete this unused SIP domain and both mappings in Twilio? The empty credential list is also deleted if selected. This cannot be undone." attrs="{'invisible': ['|', ('twilio_provisioned', '=', False), ('delete_protection', '!=', False)]}"/>
                 </header>

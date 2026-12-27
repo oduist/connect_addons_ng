@@ -101,6 +101,8 @@ class ConnectWhatsappComposer(models.TransientModel):
                 self.content_template_id.is_call_request or self.content_template_id.is_contact_request):
             self.twilio_send_at = False
         if self.content_template_id:
+            # The file field is hidden for a template, which cannot carry uploads.
+            self.twilio_upload_ids = False
             tmpl_vars_json = (self.content_template_id.variables or '').strip()
             parsed = None
             if tmpl_vars_json:

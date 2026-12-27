@@ -5,10 +5,9 @@ from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
 from odoo.exceptions import UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
 
 from .catalog import check_rows
-from .twilio_api import callback_url, read_pages, request, revision, valid_sid, verified_callbacks
+from .twilio_api import REST_ERRORS, callback_url, read_pages, request, revision, valid_sid, verified_callbacks
 from .usage_records import category_code, scalar
 
 RECUR = [('daily', 'Daily'), ('monthly', 'Monthly'), ('yearly', 'Yearly'), ('alltime', 'Once')]
@@ -118,7 +117,7 @@ class TriggerPlan:
                 return self.resource(self.sid).update(**body)
             try:
                 return self.resource.create(**body)
-            except TwilioRestException as exc:
+            except REST_ERRORS as exc:
                 # A definite rejection created nothing, so there is no UT SID
                 # to recover. A timeout or server error stays unconfirmed.
                 if 400 <= (exc.status or 0) < 500 and exc.status != 408:
