@@ -78,7 +78,9 @@ class TestTelnyxQueue(TelnyxTestCommon):
         reply = self.choose_callback(From='+12025550008', user_id=self.outside.user.id)
         self.assertIn(self.queue.callback_confirmation, reply)
         self.assertIn('<Hangup', reply)
-        self.assertIn('<Hangup', self.choose_callback())
+        self.assertEqual(self.choose_callback(), reply)
+        self.assertNotIn(self.queue.callback_confirmation, self.choose_callback(digit='9'))
+        self.assertNotIn(self.queue.callback_confirmation, self.choose_callback(CallStatus='completed'))
         self.assertEqual(call.telnyx_queue_state, 'callback')
         self.assertFalse(self.queue._waiting(fields.Datetime.now()))
         requests = self.env['connect.telnyx.callback']
@@ -161,6 +163,9 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.queue.paused = False
         self.queue.offer_waiting_call(call.id, 0, self.second.id)
         self.assertEqual(self.second.telnyx_reserved_call, call)
+        # The offer outlives the spoken callback prompt of this turn.
+        self.assertGreater(self.second.telnyx_reserved_until,
+                           fields.Datetime.now() + timedelta(seconds=self.queue.retry + 15))
         self.choose_callback()
         self.assertEqual(call.telnyx_queue_state, 'callback')
         self.assertFalse(self.second.telnyx_reserved_call)

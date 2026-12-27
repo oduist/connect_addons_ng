@@ -341,7 +341,8 @@ class Supervision(models.Model):
         if self._remote_state(stop=True) in FINAL:
             self._transition('ended')
         elif now >= self.deadline:
-            self._transition('unverified')
+            # Telnyx rejects a hangup of a leg that its time limit already ended.
+            self._transition('ended' if self._remote_state() in FINAL else 'unverified')
         else:
             self.next_check = now + timedelta(seconds=8)
 

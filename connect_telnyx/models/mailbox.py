@@ -217,7 +217,10 @@ class Voicemail(models.Model):
                 continue
             base = self.env['ir.config_parameter'].sudo().get_param('web.base.url')
             action = self.env.ref('connect_telnyx.action_voicemails')
-            url = urljoin(base, f'/odoo/action-{action.id}/{self.id}')
+            url = urljoin(base, f'/web#action={action.id}&id={self.id}&model={self._name}&view_type=form')
+            # The webhook user has its own language. Translations read it from this
+            # local name before Odoo 18.
+            context = {'lang': user.lang}  # noqa: F841
             body = Markup('<p>%s</p><p><a href="%s">%s</a></p>') % (
                 translate('A new voicemail is available in %s.', box.name),
                 url, translate('Open in Odoo'))

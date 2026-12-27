@@ -9,6 +9,8 @@ Keep the page open during the call. Use **Mute** to turn off your microphone,
 **Keypad** to respond to a voice menu and **End call** to disconnect.
 Minimize the floating card to continue reading. Its timer reopens the call.
 Leaving the page ends the call.
+If you unplug your headset, the call continues on another available microphone.
+The browser may ask for access to it.
 
 You can also use your keyboard. With the card focused, type digits,
 `*` or `#` for the voice menu. **Escape** closes the keypad first,
