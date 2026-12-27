@@ -172,15 +172,24 @@ class MessageAccess(models.Model):
                 return False
             values['parent_message'] = previous.id
         else:
-            groups = ['twilio_company_id', 'res_model', 'res_id']
-            targets = messages._read_group(domain, groups, ['__count'], limit=2)
-            if history:
-                targets += messages._read_group(history, groups, ['__count'], limit=2)
-            if len({row[:3] for row in targets}) > 1:
+            # Receipts from before company scoping and sends from the web phone
+            # carry no company or no document. They cannot contradict a target.
+            linked = [('res_model', '!=', False), ('res_id', '>', 0)]
+            documents, companies = set(), messages.env['res.company']
+            for scope in filter(None, (domain, history)):
+                documents.update(row[:2] for row in messages._read_group(
+                    scope + linked, ['res_model', 'res_id'], ['__count'], limit=2))
+                for company, _count in messages._read_group(
+                        scope + [('twilio_company_id', '!=', False)], ['twilio_company_id'], ['__count'], limit=2):
+                    companies |= company
+            if len(documents) > 1 or len(companies) > 1:
                 return False
-            previous = messages.search(domain, order='id desc', limit=1)
-            if not previous and history:
-                previous = messages.search(history, order='id desc', limit=1)
+            previous = messages.browse()
+            for scope in filter(None, (domain + linked, history, domain)):
+                previous = messages.search(scope, order='id desc', limit=1)
+                if previous:
+                    break
+        known = previous.twilio_company_id if quoted else companies
         if previous and previous.res_model and previous.res_id:
             if previous.res_model not in self.env:
                 return False
@@ -188,12 +197,12 @@ class MessageAccess(models.Model):
             if not target:
                 return False
             company = target.company_id if 'company_id' in target else False
-            if company and previous.twilio_company_id and company != previous.twilio_company_id:
+            if company and known and company != known:
                 return False
             values.update(res_model=target._name, res_id=target.id, partner=previous.partner.id,
-                          twilio_company_id=(company or previous.twilio_company_id or self.env.company).id)
+                          twilio_company_id=(company or known or self.env.company).id)
             return True
-        if previous.twilio_company_id and previous.twilio_company_id != self.env.company:
+        if known and known != self.env.company:
             return False
         if opaque:
             return True

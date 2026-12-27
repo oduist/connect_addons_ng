@@ -1,5 +1,6 @@
 """Business-scoped message identity and separate voice consent."""
 
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -151,6 +152,29 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_request_permission()
         self.assertFalse(msg.twilio_call_permission)
+
+    def test_composer_sends_and_records_named_variables(self):
+        template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
+            'friendly_name': 'pickup', 'language': self.voice.language.id, 'content_type': 'twilio/text',
+            'body': 'Hello {{name}}, order {{1}}', 'sid': 'HXpickup', 'status': 'approved'})
+        composer = self.env['connect.whatsapp_composer'].with_user(self.user)
+        form = Form(composer)
+        form.phone = self.customer
+        form.content_template_id = template
+        self.assertEqual(json.loads(form.content_variables), {'name': '', '1': ''})
+        form.content_variables = '[]'
+        self.assertEqual(form.body, template.body)
+        form.content_variables = '{"name": "Max", "1": "A7"}'
+        self.assertEqual(form.body, 'Hello Max, order A7')
+        form.save().action_send_whatsapp()
+        # Cleared values fall back to the template defaults on both sides.
+        template.with_context(skip_check=True).variables = '{"name": "Guest", "1": "B2"}'
+        composer.create({'phone': self.customer, 'whatsapp_sender_id': self.alternate.id,
+                         'content_template_id': template.id, 'content_variables': False}).action_send_whatsapp()
+        sent = [json.loads(call.kwargs['content_variables']) for call in self.client.messages.create.call_args_list]
+        self.assertEqual(sent, [{'name': 'Max', '1': 'A7'}, {'name': 'Guest', '1': 'B2'}])
+        messages = self.messages.search([('twilio_content_sid', '=', template.sid)], order='id')
+        self.assertEqual(messages.mapped('body'), ['Hello Max, order A7', 'Hello Guest, order B2'])
 
     def test_contact_window_and_template_guards(self):
         self.contact.sid = 'HXcontact'

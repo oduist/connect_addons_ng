@@ -88,6 +88,8 @@ class StreamEvent(models.Model):
             model, account, sid = (('connect.channel', 'twilio_account_sid', 'sid') if voice else
                                    ('connect.message', 'account_sid', 'message_sid'))
             matches = defaultdict(list)
+            # The webhook and cron match by account and SID across all owners.
+            # Only administrators can read the resulting links.
             for record in self.env[model].sudo().search([
                     (account, 'in', list(set(events.mapped('account_sid')))),
                     (sid, 'in', list(set(events.mapped('resource_sid'))))]):
@@ -157,6 +159,8 @@ class Message(models.Model):
         for record in self:
             record.twilio_stream_result = False
             if record.id and record._twilio_can_read_files():
+                # Employees have no journal access. Expose only a short hint
+                # after checking access to the message itself.
                 event = self.env[EVENT].sudo().search([
                     ('message_id', '=', record.id), ('account_sid', '=', record.account_sid),
                     ('resource_sid', '=', record.message_sid)], limit=1)
@@ -175,6 +179,8 @@ class Call(models.Model):
         for record in self:
             record.twilio_stream_result = False
             if record.id and has_access(record, 'read'):
+                # Employees have no journal access. Expose only a short hint
+                # after checking access to the call itself.
                 event = self.env[EVENT].sudo().search([('call_id', '=', record.id)], limit=1)
                 leg = event.channel_id
                 if (leg and leg.call.id == record.id and leg.sid == event.resource_sid

@@ -9,11 +9,15 @@ import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {session} from "@web/session"
+import {DIALABLE, dialNumber} from "./dial_number"
 import {voiceDiagnostic} from "./diagnostics"
 import {listenForVoiceNotes} from "./voice_notes"
 import {prepareWhatsappDial} from "./whatsapp_dial"
 
 const uid = session.uid
+
+// How long to wait before asking Odoo again for a token it could not give.
+const TOKEN_RETRY_MS = 30000
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 
@@ -122,6 +126,8 @@ export class Phone extends Component {
         this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
         this.session = null
+        // Identity of the outgoing dial whose connect() has not resolved yet.
+        this.pendingDial = null
         this.userAgent = null
         this.call_id = null
         this.call_popup_is_enabled = false
@@ -377,6 +383,7 @@ export class Phone extends Component {
 
         onWillUnmount(() => {
             this.stopVoiceNotes?.()
+            clearTimeout(this.tokenRetryTimer)
             window.removeEventListener("resize", this._onViewportResize)
         })
     }
@@ -471,7 +478,7 @@ export class Phone extends Component {
 
     get showDialActions() {
         return this.screen === 'keypad' ||
-            (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
+            (this.screen === 'contacts' && DIALABLE.test(this.state.phoneNumber.trim()))
     }
 
     /** The two screens the search results belong to. */
@@ -635,7 +642,12 @@ export class Phone extends Component {
     }
 
     async _busPhoneHangUp() {
-        await this._onClickEndCall()
+        // disconnect() is a no-op on a call that is still ringing in.
+        if (this.state.inIncoming) {
+            await this._onClickRejectIncoming()
+        } else {
+            await this._onClickEndCall()
+        }
     }
 
     /**
@@ -648,7 +660,9 @@ export class Phone extends Component {
      * panel that claims the transfer happened.
      */
     async _busPhoneMakeForward(phoneNumber) {
-        const number = (phoneNumber || '').trim()
+        // Same form as a dialled number: the router answers anything else with
+        // "Extension not found", after the customer has already been moved.
+        const number = dialNumber((phoneNumber || '').trim())
         if (!number) {
             this.notification.add('That contact has no number to forward to.',
                 {title: 'Connect', type: 'warning'})
@@ -662,7 +676,8 @@ export class Phone extends Component {
             }])
         } catch (error) {
             cerror('Forwarding the call failed.', voiceDiagnostic(error))
-            this.notification.add(error.message || String(error),
+            // error.message is only "Odoo Server Error"; the reason is in data.
+            this.notification.add(error.data?.message || error.message || String(error),
                 {title: 'Forward', type: 'danger'})
             return
         }
@@ -693,14 +708,29 @@ export class Phone extends Component {
                 {title: 'Connect', type: 'warning'})
             return
         }
-        if (!this.state.inCall) {
+        if (!this.state.inCall && !this._hasPendingIncoming()) {
             this.state.isContactList = false
             this.state.callPhoneNumber = phone
-            await this.searchPartner(phone)
-            if (!this.state.inCall) {
+            try {
+                await this.searchPartner(phone)
+            } catch {
+                // The name is a nicety; a failed lookup must not block the call.
+                cwarn('Contact lookup failed.')
+                this.state.isPartner = false
+                this.state.callerId = {phoneNumber: phone}
+            }
+            if (!this.state.inCall && !this._hasPendingIncoming()) {
                 this.makeCall({...props, phone})
             }
         }
+    }
+
+    /**
+     * An incoming call is held while its caller is looked up, before the
+     * screen changes. Dialling then would make the SDK silently drop it.
+     */
+    _hasPendingIncoming() {
+        return this.session?.status() === 'pending'
     }
 
     async setCallStatus(status) {
@@ -784,13 +814,15 @@ export class Phone extends Component {
     // minute, and only overwrite the configured state once Twilio has a real
     // answer, so the button never flickers back to idle during the ring.
     async syncRecordingState({attempts = 40, delay = 1500} = {}) {
+        const session = this.session
         for (let attempt = 0; attempt < attempts; attempt++) {
             if (attempt) {
                 await new Promise((resolve) => setTimeout(resolve, delay))
             }
             // The call may have ended while we were waiting; endCall() owns the
-            // reset in that case, so leave its state alone.
-            if (this.state.phone_status !== this.status.accepted) {
+            // reset in that case, so leave its state alone. A new call runs its
+            // own sync, so this one must not touch it either.
+            if (this.session !== session || this.state.phone_status !== this.status.accepted) {
                 return
             }
             if (!this.getLiveChannelSid()) {
@@ -802,6 +834,7 @@ export class Phone extends Component {
                     'get_softphone_recording_state',
                     [this._recordingPayload()]
                 )
+                if (this.session !== session) return
                 // "off" with no reference is not an answer yet, it is Twilio
                 // saying the recording has not appeared -- which is the normal
                 // case for the whole ring. Applying it would undo the
@@ -816,6 +849,7 @@ export class Phone extends Component {
                 this._broadcastRecordingState()
                 return
             } catch (error) {
+                if (this.session !== session) return
                 // "Active call was not found" just means the webhook has not
                 // landed yet, so keep trying and only surface the last failure.
                 if (attempt < attempts - 1) {
@@ -823,12 +857,12 @@ export class Phone extends Component {
                 }
                 cwarn('Recording state sync failed.')
                 this.state.recordingState = 'error'
-                this.state.recordingError = error.message || String(error)
+                this.state.recordingError = error.data?.message || error.message || String(error)
                 this._broadcastRecordingState()
                 return
             }
         }
-        if (this.state.phone_status !== this.status.accepted) {
+        if (this.session !== session || this.state.phone_status !== this.status.accepted) {
             return
         }
         // Out of attempts without Twilio ever reporting a recording.
@@ -882,6 +916,7 @@ export class Phone extends Component {
         if (this.isRecordingButtonDisabled()) {
             return
         }
+        const session = this.session
         const action = this.isRecordingOn() ? 'stop_softphone_recording' : 'start_softphone_recording'
         this.state.recordingBusy = true
         this.state.recordingState = this.isRecordingOn() ? 'stopping' : 'starting'
@@ -892,11 +927,13 @@ export class Phone extends Component {
                 action,
                 [this._recordingPayload()]
             )
+            if (this.session !== session) return
             this._applyRecordingResult(result)
             this._broadcastRecordingState()
         } catch (error) {
+            if (this.session !== session) return
             this.state.recordingState = 'error'
-            this.state.recordingError = error.message || String(error)
+            this.state.recordingError = error.data?.message || error.message || String(error)
             this.state.recordingBusy = false
             this._broadcastRecordingState()
             this.notify(this.state.recordingError, {title: 'Recording', sticky: false, type: 'danger'})
@@ -904,7 +941,17 @@ export class Phone extends Component {
     }
 
     async updateToken() {
-        const result = await this.orm.call('connect.user', 'get_client_token')
+        clearTimeout(this.tokenRetryTimer)
+        let result
+        try {
+            result = await this.orm.call('connect.user', 'get_client_token')
+        } catch {
+            // The SDK asks only twice, around expiry. Without another try a
+            // short Odoo restart would leave the phone offline until a reload.
+            cerror('Could not reach Odoo to renew the web phone token. Retrying.')
+            this.tokenRetryTimer = setTimeout(() => this.updateToken(), TOKEN_RETRY_MS)
+            return
+        }
         const {token, error} = result || {}
         if (error) {
             cerror('Could not renew the web phone token. Check Twilio credentials.')
@@ -969,25 +1016,28 @@ export class Phone extends Component {
         let lastTime = (new Date()).getTime()
         // HANDLE RTCSession
         self.userAgent.on("incoming", async function (session) {
-            self.state.isContactList = false
+            // The SDK announces a call only once its ringtone has started. A
+            // caller who gave up before that has already had their "cancel",
+            // so taking the call would block the phone with a dead session.
+            if (session.status() === 'closed') return
             let phoneNumber = session.customParameters.get('From')
             phoneNumber = phoneNumber ? phoneNumber : session.parameters.From
-            if (phoneNumber.startsWith("whatsapp:")) {
+            const isWhatsapp = phoneNumber.startsWith("whatsapp:")
+            if (isWhatsapp) {
                 phoneNumber = phoneNumber.replace(/^whatsapp:/, "")
-                self.state.isWhatsapp = true
             }
             const callCallerName = session.customParameters.get('CallerName')
             const callPartnerId = session.customParameters.get('Partner')
             const autoAnswer = session.customParameters.get('autoAnswer')
 
-            if (self.session === null) {
+            if (self.session === null && !self.pendingDial) {
                 self.session = session
+                self.state.isContactList = false
+                self.state.isWhatsapp = isWhatsapp
                 self.sipSessions.push(self.id)
                 const params = {id: self.id, action: 'push'}
                 self.bc.postMessage({event: 'tbcSipSession', params})
             } else {
-                let isPartner = false
-                let callerId = {phoneNumber}
                 session.reject()
                 return
             }
@@ -998,7 +1048,7 @@ export class Phone extends Component {
             let ended = false
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
-                self.createCallCounter(phoneNumber)
+                self.createCallCounter()
                 self.state.phone_status = self.status.accepted
                 await self.setCallStatus("Answered")
                 // Show the configured recording state immediately, then let the
@@ -1113,10 +1163,7 @@ export class Phone extends Component {
 
     async makeCall(props) {
         const self = this
-        let phoneNumber = props.phone
-        if (phoneNumber.length > 8 && phoneNumber[0] !== '+') {
-            phoneNumber = `+${phoneNumber}`
-        }
+        const phoneNumber = dialNumber(props.phone)
         self.startCall()
 
         const syncParams = self.getJsonCallData()
@@ -1135,9 +1182,15 @@ export class Phone extends Component {
         if (self.userAgent && self.userAgent.state !== 'registered') {
             cwarn('Placing a call while device is not "registered" (state:', self.userAgent && self.userAgent.state, ') — the call may fail.')
         }
+        const dial = {}
+        self.pendingDial = dial
+        let session
         try {
-            self.session = await self.userAgent.connect({params})
+            session = await self.userAgent.connect({params})
         } catch (error) {
+            // Ended by the user meanwhile: endCall() has already run.
+            if (self.pendingDial !== dial) return
+            self.pendingDial = null
             cerror('Failed to start outgoing call — connect() threw:', voiceDiagnostic(error))
             self.state.phone_status = self.status.ended
             await self.setCallStatus('Failed')
@@ -1145,6 +1198,13 @@ export class Phone extends Component {
             self.session = null
             return
         }
+        if (self.pendingDial !== dial) {
+            // End was pressed before the SDK handed the call over.
+            session.disconnect()
+            return
+        }
+        self.pendingDial = null
+        self.session = session
 
         self.listenForVoiceNotes(self.session)
         // Surface call-level errors (e.g. media/ICE failures) during the call.
@@ -1154,7 +1214,7 @@ export class Phone extends Component {
 
         self.session.on("accept", async function () {
             // console.log('outgoing -> accepted: ', data)
-            self.createCallCounter(phoneNumber)
+            self.createCallCounter()
             self.state.phone_status = self.status.accepted
             await self.setCallStatus("Answered")
             // Show the configured recording state immediately, then let the
@@ -1200,7 +1260,7 @@ export class Phone extends Component {
         this.state.isCalls = false
         this.state.isDisplay = true
         this.state.isKeypad = false
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
     listenForVoiceNotes(session) {
@@ -1233,7 +1293,8 @@ export class Phone extends Component {
         if (this.phoneInput.el) {
             this.phoneInput.el.value = this.state.phoneNumber
         }
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        // state.inCall only drops 100ms from now; the tray must not wait for it.
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: false})
         this.state.activeTab = this.lastActiveTab
         if (this.lastActiveTab === this.tabs.calls) {
             this.getCalls()
@@ -1327,15 +1388,14 @@ export class Phone extends Component {
         return `/web/image?model=res.users&field=avatar_128&id=${userId}`
     }
 
-    createCallCounter(phoneNumber) {
+    createCallCounter() {
         const self = this
+        clearInterval(self.callDurationTimerInstance)
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
         self.callDurationTimerInstance = setInterval(() => {
             self.callDuration += 1
-            if (self.state.callerId.phoneNumber === phoneNumber) {
-                self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
-            }
+            self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
         }, 1000)
     }
 
@@ -1388,6 +1448,12 @@ export class Phone extends Component {
 
     _onClickMakeCall(ev) {
         if (this.state.phoneNumber) {
+            if (!DIALABLE.test(this.state.phoneNumber.trim())) {
+                // Enter on a name search must not dial the letters.
+                this.notification.add('Pick a contact or enter a number to call.',
+                    {title: 'Connect', type: 'warning'})
+                return
+            }
             this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
             this.state.phoneNumber = ''
             this.state.dialMatch = null
@@ -1396,7 +1462,7 @@ export class Phone extends Component {
             }
             this.prepareCall({phone: this.state.callPhoneNumber})
         } else {
-            this.notify("The phone call has no number!", {sticky: false})
+            this.notification.add('Enter a number to call.', {title: 'Connect', type: 'warning'})
         }
     }
 
@@ -1511,6 +1577,7 @@ export class Phone extends Component {
 
 
     async _onClickEndCall(ev) {
+        this.pendingDial = null
         if (this.session) {
             this.suppressBroadcastChannel = true
             this.session.disconnect()
@@ -1604,14 +1671,18 @@ export class Phone extends Component {
         } else {
             if (ev.key === "Enter") {
                 this._onClickMakeCall()
-            } else {
-                this.state.phoneNumber = this.phoneInput.el.value
-                this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-                this._updateDialMatch(this.state.phoneNumber)
             }
         }
+    }
+
+    /** `input`, not `keyup`: a mouse paste or autofill presses no key. */
+    _onInputPhoneNumber() {
+        if (this.state.inCall) return
+        this.state.phoneNumber = this.phoneInput.el.value
+        this.state.isContactList = this.state.phoneNumber !== ''
+        this.bus.trigger('busContactSetState', {isContact: true})
+        this.bus.trigger('busContactSearchQuery', {searchQuery: this.state.phoneNumber})
+        this._updateDialMatch(this.state.phoneNumber)
     }
 
     _createPartner() {

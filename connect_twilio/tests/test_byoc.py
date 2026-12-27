@@ -78,6 +78,12 @@ class TestByoc(TwilioTestCommon):
             self.settings.twilio_byoc_route_id = rec
         self.assertFalse(self.api.calls)
 
+    def test_trunk_application_cannot_be_detached(self):
+        app = self.env['connect.twilio.twiml'].with_context(twilio_local_draft=True).create({'name': 'Carrier'})
+        self._draft('trunk', application_id=app.id)
+        with self.assertRaises(UserError):
+            app.action_twilio_detach()
+
     def test_policy_and_targets_lifecycle(self):
         rec = self._policy()
         self.assertEqual(rec.target_ids.priority, 0)

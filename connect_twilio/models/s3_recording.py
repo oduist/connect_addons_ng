@@ -12,6 +12,32 @@ logger = logging.getLogger(__name__)
 PRESIGNED_URL_TTL = 3600
 
 
+def playback_url(env, bucket, key):
+    """Sign a player URL. A storage misconfiguration must not break the view."""
+    try:
+        return env['connect.settings'].sudo()._get_s3_client().generate_presigned_url(
+            'get_object',
+            Params={'Bucket': bucket, 'Key': key},
+            ExpiresIn=PRESIGNED_URL_TTL,
+        )
+    except Exception as error:
+        logger.warning('Cannot sign an S3 playback URL (%s)', type(error).__name__)
+        return ''
+
+
+class Call(models.Model):
+    _inherit = 'connect.call'
+
+    def _get_voicemail_src(self, proxy_recordings):
+        src = super()._get_voicemail_src(proxy_recordings)
+        settings = self.env['connect.settings'].sudo()
+        bucket = settings.get_param('aws_s3_bucket_name')
+        # The bucket is private, so the browser cannot play its raw URL.
+        if settings.get_param('s3_recordings_enabled') and s3_utils.is_s3_media_url(src, bucket):
+            return playback_url(self.env, bucket, s3_utils.parse_s3_key(src, bucket))
+        return src
+
+
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
@@ -66,12 +92,7 @@ class Recording(models.Model):
         target = self._s3_object()
         if not target:
             return super()._get_media_src(proxy_recordings)
-        bucket, key = target
-        return self.env['connect.settings'].sudo()._get_s3_client().generate_presigned_url(
-            'get_object',
-            Params={'Bucket': bucket, 'Key': key},
-            ExpiresIn=PRESIGNED_URL_TTL,
-        )
+        return playback_url(self.env, *target)
 
     def _get_recording_widget(self):
         super()._get_recording_widget()
