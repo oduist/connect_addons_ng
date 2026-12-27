@@ -1,10 +1,12 @@
 import base64
 import json
 import time
+from datetime import timedelta
 from unittest.mock import patch
 
 from nacl.signing import SigningKey
 
+from odoo import fields
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import new_test_user
 
@@ -63,9 +65,105 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
             self.verifications.append(sid)
             return {'data': dict(payload, id=sid, status='pending', type='sms')}
         self.assertEqual(path, 'verifications/%s/actions/verify' % self.verifications[-1])
-        code = '000000' if len(self.verifications) == 1 else '012345'
+        code = {1: '000000', 2: '012345'}.get(len(self.verifications), '654321')
         return {'data': {'response_code': 'accepted' if payload['code'] == code else 'rejected',
                          'phone_number': self.call.caller}}
+
+    def test_employee_reassignment_requires_reenrollment(self):
+        replacement = new_test_user(self.env, login='quote-next',
+                                    groups='sales_team.group_sale_salesman,connect.group_user')
+        self.employee.with_context(skip_telnyx_sync=True).write({'user': replacement.id})
+        self.assertFalse(self.employee.telnyx_employee_phone)
+        self.assertFalse(self.tool('request_employee_verification')['ok'])
+        self.assertFalse(self.tool('list_pending_quotations')['ok'])
+        self.assertEqual(len(self.verifications), 1)
+        self.employee.telnyx_employee_phone = '+12025550199'
+        self.call.caller = self.employee.telnyx_employee_phone
+        self.leg.caller = self.call.caller
+        self.call._store_voice_state(telnyx_employee_session=False)
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='012345')['ok'])
+
+    def test_replaced_root_closes_employee_access(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertTrue(self.tool('list_pending_quotations')['ok'])
+        self.call.telnyx_call_sid = 'replacement'
+        self.assertTrue(self.call.telnyx_employee_session['closed'])
+        for name in ('list_pending_quotations', 'request_employee_verification'):
+            self.assertFalse(self.tool(name)['ok'])
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertFalse(self.tool('list_pending_quotations')['ok'])
+        self.assertEqual(len(self.verifications), 1)
+
+    def test_empty_email_arguments_only_preview_the_recipient(self):
+        for empty in ({'request_code': False}, {'code': ''}, {'request_code': False, 'code': ''}):
+            result = self.tool('send_quotation', **empty, **self.selection)
+            self.assertEqual((result.get('status'), result.get('recipient')), ('confirm_email', self.partner.email))
+        self.assertEqual(len(self.verifications), 1)
+        self.assertEqual(self.tool('send_quotation', request_code=True, code='', **self.selection)['status'], 'code_sent')
+        self.assertEqual(self.tool('send_quotation', request_code=False, code='012345', **self.selection)['status'],
+                         'queued')
+
+    def test_late_confirmation_preserves_full_code_lifetime(self):
+        now = fields.Datetime.now()
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        with patch.object(fields.Datetime, 'now', return_value=now + timedelta(seconds=230)):
+            self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        with patch.object(fields.Datetime, 'now', return_value=now + timedelta(seconds=250)):
+            self.assertEqual(self.tool('send_quotation', code='012345', **self.selection)['status'], 'queued')
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+        self.assertEqual(len(self.verifications), 2)
+
+    def test_email_code_follows_login_after_an_earlier_call(self):
+        tools = {'list_pending_quotations', 'get_quotation_details', 'call_quotation_customer', 'send_quotation'}
+        self.assertLessEqual(tools, self.assistant._local_voice_writes())
+        earlier = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming', 'status': 'completed'})
+        earlier.sudo()._store_voice_state(telnyx_employee_session={
+            'closed': True, 'sms': [fields.Datetime.to_string(fields.Datetime.now() - timedelta(minutes=20))]})
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        # The sign-in SMS of this call is seconds old, yet its first approval needs no pause.
+        self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['status'], 'code_sent')
+        self.assertEqual(len(self.verifications), 2)
+        later = fields.Datetime.now() + timedelta(seconds=190)
+        with patch.object(fields.Datetime, 'now', return_value=later):
+            self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+            # The earlier call, this sign-in and this approval spent the hourly allowance.
+            self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['error'], 'sms_limit')
+        self.assertEqual(len(self.verifications), 2)
+
+    def test_renew_expired_code_after_reconfirming_recipient(self):
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        self.assertFalse(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        later = fields.Datetime.now() + timedelta(seconds=190)
+        with patch.object(fields.Datetime, 'now', return_value=later):
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+            self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+            self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+            self.assertEqual(len(self.verifications), 3)
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+            self.assertEqual(self.tool('send_quotation', code='654321', **self.selection)['status'], 'queued')
+            self.assertFalse(self.tool('send_quotation', code='654321', **self.selection)['ok'])
+        self.assertEqual(self.env['mail.mail'].search_count([
+            ('model', '=', 'sale.order'), ('res_id', '=', self.order.id), ('email_to', '=', self.partner.email)]), 1)
+
+    def test_sms_error_cannot_authorize_email(self):
+        self.tool('send_quotation', **self.selection)
+        self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        result = {'data': {'response_code': 'accepted', 'phone_number': self.call.caller, 'errors': ['refused']}}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=result):
+            self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+
+    def test_quote_date_in_employee_timezone(self):
+        self.user.tz = 'America/New_York'
+        for hour, day in ((0, '09'), (6, '10')):
+            self.order.date_order = f'2026-03-10 {hour:02}:30:00'
+            result = self.tool('list_pending_quotations')
+            details = self.tool('get_quotation_details', selection=result['selection'], position=1)
+            for row in (result['quotations'][0], details):
+                self.assertEqual(row['date'], '2026-03-' + day)
+                self.assertEqual(row['valid_until'], fields.Date.to_string(self.order.validity_date))
 
     def test_list_filters_and_tool_defaults(self):
         tool = next(t['webhook'] for t in self.assistant._employee_tools()
@@ -92,24 +190,43 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
 
 
+    def test_expiry_matches_sales_across_timezones(self):
+        today = fields.Date.today()
+        for offset, zone in ((-1, 'America/New_York'), (1, 'Pacific/Auckland')):
+            self.user.tz = zone
+            with patch.object(fields.Date, 'context_today', return_value=today + timedelta(days=offset)):
+                self.order.validity_date = today
+                self.assertFalse(self.order.is_expired)
+                listed = self.tool('list_pending_quotations')
+                self.assertEqual(len(listed['quotations']), 1)
+                self.order.validity_date = today - timedelta(days=1)
+                self.assertTrue(self.order.is_expired)
+                self.assertFalse(self.tool('get_quotation_details', selection=listed['selection'], position=1)['ok'])
+                self.assertEqual(self.tool('list_pending_quotations')['quotations'], [])
+
     def test_selection_rechecked(self):
         self.assertTrue(self.tool('get_quotation_details', **self.selection)['ok'])
         self.assertFalse(self.tool('call_quotation_customer', phone=self.partner.phone, **self.selection)['ok'])
         self.order.user_id = self.env.user
         self.assertFalse(self.tool('get_quotation_details', **self.selection)['ok'])
 
-    def test_call_requires_confirmation_and_closes_session(self):
+    def _confirmed_dial(self, response, expected):
         self.settings.set_param('telnyx_account_sid', 'account-test')
         self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550188', 'friendly_name': 'Default', 'is_default': True})
         token = self.tool('call_quotation_customer', **self.selection)['confirmation']
-        with patch.object(type(self.settings), '_telnyx_api_request', return_value={}) as api:
-            for expected in (True, False):
-                self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection).get('ok', False),
-                                 expected)
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=response) as api:
+            self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection), expected)
+            self.assertFalse(self.tool('call_quotation_customer', confirmation=token, **self.selection).get('ok'))
             self.assertEqual(self.call.telnyx_dial_quotation_id, self.order)
-            self.assertEqual(api.call_count, 1)
+            api.assert_called_once()
             self.assertIn(self.partner.phone_sanitized, api.call_args.kwargs['payload']['Texml'])
+
+    def test_call_requires_confirmation_and_closes_session(self):
+        self._confirmed_dial({}, {'ok': True, 'status': 'dial_requested'})
+
+    def test_rejected_dial_is_unconfirmed_and_cannot_replay(self):
+        self._confirmed_dial({'errors': [{'code': 'rejected'}]}, {'ok': False, 'error': 'transfer_unconfirmed'})
 
     def test_email_confirms_one_recipient_once(self):
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)

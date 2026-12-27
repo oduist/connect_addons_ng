@@ -48,7 +48,7 @@ class Number(models.Model):
     callflow = fields.Many2one('connect.telnyx.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
-    sid = fields.Char()
+    sid = fields.Char(copy=False)
     texml = fields.Many2one(
         'connect.telnyx.texml', string='TeXML', ondelete='set null'
     )
@@ -73,6 +73,20 @@ class Number(models.Model):
         help='Leave empty to play the holiday or closed message and hang up.')
     closed_message = fields.Text(
         help='A holiday message takes priority. Leave empty to hang up silently.')
+
+    @api.model
+    def _is_local_destination(self, phone):
+        # Archiving in Odoo does not disconnect the number at the carrier.
+        return bool(self.sudo().with_context(active_test=False).search_count(
+            [('phone_number', '=', phone)], limit=1))
+
+    @api.constrains('phone_number', 'active')
+    def _check_active_number(self):
+        for number in self.sudo().filtered('active'):
+            if number.search_count([
+                    ('active', '=', True), ('phone_number', '=', number.phone_number),
+                    ('id', '!=', number.id)], limit=1):
+                raise ValidationError('An active route already exists for this phone number.')
 
     @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
     def _check_schedule_ranges(self):
@@ -113,7 +127,8 @@ class Number(models.Model):
         `connect.telnyx.number.route_call` and dispatches by the dialled
         number (ADR-032).
         """
-        app = self.env['connect.telnyx.texml'].search(
+        # Employees cannot read the handler behind an application.
+        app = self.env['connect.telnyx.texml'].sudo().search(
             [
                 ('code_type', '=', 'model_method'),
                 ('model', '=', 'connect.telnyx.number'),
@@ -123,7 +138,10 @@ class Number(models.Model):
         )
         if not app and create_if_missing:
             self.env['connect.settings']._telnyx_require_admin()
-            app = self.env['connect.telnyx.texml'].create(
+            # Only the fixed built-in route can be restored without Settings rights.
+            app = self.env['connect.telnyx.texml'].with_context(
+                {}, allowed_company_ids=self.env.companies.ids,
+                install_mode=self.env.su and self.env.context.get('install_mode')).sudo().create(
                 {
                     'model': 'connect.telnyx.number',
                     'method': 'route_call',
@@ -132,32 +150,31 @@ class Number(models.Model):
                     'description': 'Required application!',
                 }
             )
-        return app
+        return app.with_env(self.env)
 
     @api.private
-    def update_telnyx_number(self, client):
+    def update_telnyx_number(self, client, *, name_only=False):
         """Attach the number to the number-routing TeXML app (voice) and
         to the Odoo messaging profile (SMS). Telnyx numbers carry no
         per-number webhook URLs — routing happens in Odoo by the To
         number (ADR-032).
         """
         self.ensure_one()
-        if self.is_ignored or not self.active or self._release_pending():
+        if not self.sid or self.is_ignored or not self.active or self._release_pending():
             debug(
                 self,
                 'Ignoring number {} update.'.format(self.phone_number),
             )
             return
         self.env['connect.settings']._telnyx_check_binding()
-        app = self.get_number_app()
-        if not app.sid:
-            app.update_telnyx_app(client)
+        values = {'customer_reference': self.friendly_name or ''}
+        if not name_only:
+            app = self.get_number_app()
+            if not app.sid:
+                app.update_telnyx_app(client)
+            values['connection_id'] = app.sid
         try:
-            client.phone_numbers.update(
-                self.sid,
-                connection_id=app.sid,
-                customer_reference=self.friendly_name or '',
-            )
+            client.phone_numbers.update(self.sid, **values)
             debug(
                 self,
                 'Number {} updated.'.format(self.phone_number),
@@ -165,6 +182,8 @@ class Number(models.Model):
         except Exception as e:
             logger.exception('Number Update Exception:')
             raise ValidationError(format_connect_response(str(e)))
+        if name_only:
+            return
         # A reviewed sync can change messaging only on eligible numbers.
         reviewed = self.env.context.get('telnyx_reviewed_messaging')
         if reviewed is not None and self.sid not in reviewed:
@@ -174,7 +193,8 @@ class Number(models.Model):
         # The carrier may reject a product between review and assignment.
         profile_id = self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
-        if not profile_id:
+        if not profile_id or self.env['connect.telnyx.ai.messaging'].sudo().search_count([
+                ('profile_sid', '=', profile_id)], limit=1):
             return
         try:
             client.phone_numbers.messaging.update(
@@ -187,6 +207,31 @@ class Number(models.Model):
                 level='warning',
             )
 
+    def _routes_to_router(self):
+        app = self.texml.sudo()
+        return (self.destination == 'texml' and app.code_type == 'model_method'
+                and app.model in ('connect.telnyx.number', 'connect.telnyx.domain')
+                and app.method == 'route_call')
+
+    @api.constrains('destination', 'texml')
+    def _check_router_destination(self):
+        for number in self.sudo():
+            if number._routes_to_router():
+                raise ValidationError('Choose a different TeXML application. This one routes calls back to the number.')
+
+    def _voice_destination_ready(self, company):
+        self.ensure_one()
+        if not self.destination or not self[self.destination] or self._routes_to_router():
+            return False
+        if self.destination == 'user':
+            return self.user._telnyx_can_ring(company)
+        if self.destination == 'ai_assistant':
+            assistant = self.ai_assistant
+            return bool(assistant.active and assistant.sid and (
+                assistant.receptionist_mode != 'personal' or not assistant.manager
+                or assistant.manager._telnyx_can_ring(company)))
+        return True
+
     @api.constrains('noise_filter', 'routing_company_id', 'destination')
     def _check_noise_filter(self):
         for number in self.sudo():
@@ -196,6 +241,8 @@ class Number(models.Model):
                                       'before enabling noise suppression.')
 
     def write(self, vals):
+        if 'phone_number' in vals and any(rec.sid and rec.phone_number != vals['phone_number'] for rec in self):
+            raise ValidationError('Configure the other Telnyx number separately. This number is already synced.')
         if ('routing_company_id' in vals and not self.env.su
                 and self.sudo().routing_company_id - self.env.companies):
             raise AccessError('Activate the current inbound company before changing its assignment.')
@@ -210,31 +257,49 @@ class Number(models.Model):
                     vals.update({field: None})
         res = super().write(vals)
         # Local routing and scheduling do not change the carrier binding.
-        if not {'friendly_name', 'is_ignored'}.intersection(vals) or self.env.context.get('skip_telnyx_sync'):
+        if 'friendly_name' not in vals or self.env.context.get('skip_telnyx_sync'):
             return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
-        client = self.env['connect.settings'].get_telnyx_client()
-        for rec in self:
-            rec.update_telnyx_number(client)
+        linked = self.filtered('sid')
+        if linked:
+            client = self.env['connect.settings'].get_telnyx_client()
+            for rec in linked:
+                # Only a reviewed sync may reassign voice or messaging.
+                rec.update_telnyx_number(client, name_only=True)
         return res
 
     @api.model
     def sync(self):
-        from .inventory import CONFIRMED_SYNC
+        from .inventory import CONFIRMED_SYNC, _matching_routes, _messaging_capability, _messaging_profile_id
         settings = self.env['connect.settings']
         settings._telnyx_require_admin()
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
             return settings.action_telnyx_review_sync()
         settings._telnyx_check_binding()
         numbers = settings._telnyx_number_inventory()
+        # Other sync steps can take time. Recheck all assignments before the first DID update.
+        routes = self.env.context.get('telnyx_reviewed_routes', ())
+        eligible = set(self.env.context.get('telnyx_reviewed_messaging', ()))
+        capabilities = settings._telnyx_messaging_inventory() if routes else {}
+        profiles = settings._telnyx_inventory('messaging_profiles') if eligible else {}
+        for sid, voice, profile in routes:
+            remote = numbers.get(sid) or {}
+            line = capabilities.get(sid)
+            changed = (voice != (remote.get('connection_id') or '')
+                       or profile != _messaging_profile_id(remote, line))
+            if sid in eligible:
+                changed |= _messaging_capability(line, remote.get('phone_number')) != 'available'
+                if profile:
+                    changed |= profile not in profiles or bool(profiles[profile].get('ai_assistant_id'))
+            if changed:
+                raise ValidationError('The Telnyx routing changed during sync. Review the numbers again.')
         client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)
+        matches = _matching_routes(local.search([]), numbers)
         for sid, number in numbers.items():
             phone = number['phone_number']
-            rec = local.search([('sid', '=', sid)], limit=1)
-            if not rec:
-                rec = local.search([('phone_number', '=', phone), ('released_at', '=', False)], limit=1)
+            rec = matches[sid]
             if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
             if rec and not rec.active and rec.sid == sid and self.env.context.get('telnyx_switch_account'):
@@ -328,6 +393,9 @@ class Number(models.Model):
         if not self.destination:
             return self._render_matching_extension(self.phone_number, request, params)
         if self.destination == 'texml' and self.texml:
+            # Older assignments or a later edit to the app can bypass the number constraint.
+            if self._routes_to_router():
+                return '<Response><Reject reason="rejected"/></Response>'
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
             return self._offer_captions(request, self.user.telnyx_render(request))

@@ -89,7 +89,9 @@ export class PhoneTabs {
         const epoch = this.epoch
         try {
             await this.handler.relinquish()
-            if (!this.started || epoch !== this.epoch || this.handler.busy()) return
+            // The old client is already disconnected. A late pending action
+            // must not keep its lock and strand both windows without audio.
+            if (!this.started || epoch !== this.epoch) return
             this.stopUntil = Date.now() + 4000
             this.owner = false
             this.ownerId = null

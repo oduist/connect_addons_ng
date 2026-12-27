@@ -192,9 +192,26 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.rec._delete_after_successful_transcription()
         self.assertEqual(self.rec.telnyx_archive_state, 'removing')
         self.rec._cron_telnyx_archive()
-        self.assertFalse(self.rec.exists())
+        self.assertTrue(self.rec.telnyx_media_purged)
+        self.assertFalse(self.rec.media_url)
         self.assertFalse(self.blob.data)
         self.assertEqual(self.call.transcript, 'Retain the transcript on the call.')
+
+    def test_cleanup_rechecks_analysis_before_deleting_archive(self):
+        self.queue()
+        self.rec._cron_telnyx_archive()
+        self.settings.write({'delete_recording_after_transcription': True, 'telnyx_archive_cleanup': True})
+        for change in ({'transcript': False}, {'transcription_error': 'Failed'}, {'transcription_pending': True}):
+            self.rec.write({'transcript': 'First result', 'transcription_error': False,
+                            'transcription_pending': False})
+            self.rec._delete_after_successful_transcription()
+            self.assertEqual(self.rec.telnyx_archive_state, 'removing')
+            self.rec.write(change)
+            self.rec._cron_telnyx_archive()
+            self.assertTrue(self.rec.exists())
+            self.assertEqual(self.rec.telnyx_archive_state, 'stored')
+            self.assertFalse(self.rec.telnyx_archive_purge)
+            self.assertEqual(self.blob.data, self.content)
 
     def test_existing_object_recovered_only_with_same_bytes(self):
         target = {'project': 'example-project', 'bucket': 'co-one-bucket', 'name': 'opaque'}
@@ -221,6 +238,19 @@ class TestRecordingArchive(TelnyxTestCommon):
             with self.assertRaises(UserError):
                 self.real_source(self.rec)
             fetch.assert_not_called()
+
+            response['data']['call_control_id'] = self.channel.sid
+            for obj in (response, response['data'], response['data']['download_urls']):
+                obj['errors'] = ['unconfirmed']
+                with self.assertRaises(UserError):
+                    self.real_source(self.rec)
+                obj.pop('errors')
+                fetch.assert_not_called()
+            stream = fetch.return_value.__enter__.return_value
+            stream.status_code = 200
+            stream.headers = {}
+            stream.iter_content.return_value = [b'AUDIO']
+            self.assertEqual(self.real_source(self.rec), (b'AUDIO', 'audio/mpeg'))
 
     def test_private_archive_cleanup_keeps_restricted_results(self):
         self.settings.telnyx_private_analysis = True

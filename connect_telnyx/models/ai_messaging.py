@@ -8,6 +8,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .ai_results import IDENTIFIER
+from .utils import has_errors
 
 
 ADMIN = 'connect.group_admin'
@@ -26,7 +27,7 @@ def identifier(value):
 
 def resource(response, sid):
     data = response.get('data', response) if isinstance(response, dict) else None
-    if not isinstance(data, dict) or data.get('id') != sid:
+    if not isinstance(data, dict) or has_errors(response) or data.get('id') != sid:
         raise ValidationError('Telnyx returned an unexpected resource. Review the connection.')
     return data
 
@@ -92,6 +93,8 @@ class Messaging(models.Model):
     @api.constrains(*ROUTING)
     def _check_routing(self):
         for rec in self:
+            if rec.assistant_id.receptionist_mode == 'employee':
+                raise ValidationError('Choose a customer assistant. Employee assistants require a dedicated voice route.')
             identifier(rec.profile_sid)
             if not (rec.whatsapp_id or rec.rcs_id or rec.mms_number_id):
                 raise ValidationError('Choose a WhatsApp sender, RCS agent or MMS number.')
@@ -191,7 +194,8 @@ class Messaging(models.Model):
                 raise UserError('Synchronize the WhatsApp sender and its business account first.')
             reply = settings._telnyx_api_request('GET', 'whatsapp/phone_numbers/' + sender.number, timeout=8)
             details = reply.get('data') if isinstance(reply, dict) else None
-            if (not isinstance(details, dict) or details.get('phone_number') != sender.number
+            if (not isinstance(details, dict) or has_errors(reply)
+                    or details.get('phone_number') != sender.number
                     or details.get('phone_number_id') != sender.phone_number_id
                     or details.get('waba_id') != sender.waba_id or details.get('enabled') is not True):
                 raise UserError('The selected WhatsApp sender is unavailable or its account has changed.')
@@ -376,7 +380,9 @@ class Assistant(models.Model):
     def _before_assistant_sync(self):
         super()._before_assistant_sync()
         profile = self._messaging_profile()
-        if not profile:
+        # A draft configuration has nothing published yet. It must not block
+        # the first push, which supplies the assistant ID for its review.
+        if not profile or (not self.sid and profile.state == 'draft'):
             return
         if not self.env.su and profile.company_id not in self.env.companies:
             raise AccessError('Select the company that owns the messaging profile.')

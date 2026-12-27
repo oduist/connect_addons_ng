@@ -86,7 +86,9 @@ class TestSupervision(AsteriskTestCommon):
     def test_dispatch_uses_a_fresh_transaction_and_contains_errors(self):
         self._var('PBX_MONITOR_OK', '1')
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
+        if hasattr(self, 'enter_registry_test_mode'):
+            self.enterContext(self.enter_registry_test_mode())
+        elif hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
             self.registry.enter_test_mode(self.env.cr)

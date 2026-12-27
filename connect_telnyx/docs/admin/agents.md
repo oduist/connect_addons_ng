@@ -22,7 +22,16 @@ TeXML routing application; do not assign it directly to the assistant in
 Mission Control.
 
 The **Call with Assistant** button starts an outbound call using an existing
-owned caller ID. When a tool needs a contact and no phone number is supplied,
+owned caller ID. Choose an active, synced assistant. If it has a messaging
+profile, switch to that profile's company. Enter an international number.
+An optional contact must be active, shared or in this company, and have
+that number on its phone or mobile field. Odoo keeps the selected contact
+and company on the call. When Telnyx confirms the request, Odoo links the
+call to the assistant and closes the wizard. This also applies to assistants
+that handle messages. The call can appear before anyone answers. If the
+request times out, check Telnyx before trying again to avoid a second call.
+
+When a tool needs a contact and no phone number is supplied,
 Odoo looks up the customer being called. CRM tools require **Connect CRM**,
 and ticket tools require **Connect Helpdesk**. Enable the corresponding
 option on the assistant and push it again after installing the bridge.
@@ -234,7 +243,9 @@ Odoo returns the normalized BCP-47 code, language name, and localized initial
 greeting through the signed dynamic-variable webhook. Russian and Polish
 translations of the standard receptionist greeting ship with the module;
 other languages use the configured fallback greeting until their Odoo
-translation is installed.
+translation is installed. A greeting you edit is spoken unchanged to unknown
+callers in **Agent Language**. Matched contacts are addressed by their own
+name, without their company.
 
 For multilingual speech recognition, use `deepgram/nova-3` with
 **Transcription Language** set to `auto`; these are the defaults for new
@@ -257,6 +268,10 @@ voices appear under their own name, so an assistant shows *Callie* rather than
 `Telnyx.Ultra.00a77add-…`. Both filters follow the voice you select, and
 changing a filter clears a voice that no longer matches it. Voices that Telnyx
 reports without a language stay visible under every language filter.
+
+Leave **Model** empty on a new assistant to start with the Telnyx default.
+After publication Telnyx keeps the last model, voice and transcription model,
+so Odoo asks you to choose another value instead of clearing one of them.
 
 The speaker button next to the field plays a sample of the selected voice at
 the configured speed, spoken by Telnyx itself. Use it before saving: the same
@@ -285,19 +300,26 @@ the speed to 1.0.
 **Voice Language Boost** is an optional TTS hint chosen from the languages
 Telnyx supports. Use **Automatic** with a supported multilingual voice, select
 an explicit language when one assistant is intentionally fixed to it, or leave
-it empty to keep the provider default. **Expressive Mode** lets Telnyx Ultra
+it empty to restore the provider default. **Expressive Mode** lets Telnyx Ultra
 voices add contextual expression; the switch appears only while such a voice
 is selected and clears itself when you move to another provider. Both values
 are stored in Odoo and published by automatic sync and **Push to Telnyx**.
 
 - **Enable Contact Tools** allows strict contact lookup and adding internal
-  notes.
+  notes. If someone moves the number to a different contact during a call,
+  the assistant keeps the original call link, skips personalization and
+  history, and declines to write to either contact, CRM or Helpdesk.
+  Record the request on the call and check the contact before following up.
 - **Register Call Request** is always available to save the qualified reason,
   context, and agreed next step as an internal note on the current call.
 - **Enable CRM Tools** allows creation/update of an open CRM lead when CRM is
-  installed.
+  installed. Check the lead manually if another open lead now matches the
+  number or if the contact has changed. A call without a routing company
+  does not automatically link a new lead through this tool.
 - **Enable Helpdesk Tools** allows creation/update of a ticket when Helpdesk is
-  installed.
+  installed. The first successful request links the ticket to the call.
+  If a newer ticket takes its place in phone lookup, Odoo stops the
+  update. Check the linked ticket before following up.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
   `connect_hindsight` module. Shared assistants skip history on all calls.
@@ -452,3 +474,11 @@ With Telnyx Website installed, a separate Employee Assistant can use
 choose allowed employees and set the Sales Desk assistant on the website
 number. Publish the assistant again after changing sign-in modes. This mode
 does not use a Verify profile and cannot send email.
+
+## Reassigning an employee
+
+Changing the Odoo user clears the employee verification phone. Enroll the new employee's own number after reassignment. A verification response containing an error cannot authorize access or an action. Preview voices at speeds from 0.5 to 1.5. Changing the voice, speed or greeting discards a pending preview. Check the active rollout in Telnyx if ending it reports an error.
+
+Delete synchronised assistants individually. If the carrier reports an error
+alongside a schedule or call ID, review the operation before retrying. A failed
+schedule check cannot authorise cancellation of the original event.

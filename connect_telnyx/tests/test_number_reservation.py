@@ -156,6 +156,29 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertEqual(order.line_ids.mapped('reserved_phone'), self.numbers)
         self.assertEqual(self.api.call_args.kwargs['params']['filter[only_reserved_numbers]'], 'true')
 
+    def test_post_error_keeps_both_new_and_extended_reservations_under_review(self):
+        def conflicting(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if method == 'POST':
+                result['errors'] = [{'code': 'unconfirmed'}]
+            return result
+
+        self.api.side_effect = conflicting
+        order = self.hold()
+        self.assertEqual(order.reservation_state, 'review')
+        self.assertFalse(order.reservation_sid or order.reservation_until)
+        order.action_check_reservation()
+        self.assertEqual(order.reservation_state, 'active')
+        original = order.reservation_until
+        self.stage(order, extend=True)
+        self.send(order)
+        self.assertEqual(order.reservation_state, 'review')
+        self.assertEqual(order.reservation_until, original)
+        order.action_check_reservation()
+        self.assertEqual(order.reservation_state, 'active')
+        self.assertGreater(order.reservation_until, original)
+        self.assertEqual(len(self.requests), 2)
+
     def test_recover_lost_create_and_lost_extension_without_reposting(self):
         self.timeout = True
         order = self.hold()
@@ -178,6 +201,24 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertEqual(order.reservation_state, 'active')
         self.assertEqual(len(self.requests), 2)
 
+    def test_failed_preflight_releases_only_unsent_holds(self):
+        order = self.offer
+        self.stage(order)
+        self.settings.set_param('telnyx_allow_reservations', False)
+        self.send(order)
+        self.assertFalse(order.reservation_ref or order.reservation_action or order.line_ids.filtered('reserved_phone'))
+        self.assertFalse(self.requests)
+        self.settings.set_param('telnyx_allow_reservations', True)
+        order.action_refresh_quote()
+        self.hold()
+        self.stage(order, extend=True)
+        self.settings.set_param('telnyx_allow_reservations', False)
+        self.send(order)
+        self.assertFalse(order.reservation_action)
+        self.assertEqual(order.reservation_state, 'active')
+        self.assertEqual(order.line_ids.mapped('reserved_phone'), self.numbers)
+        self.assertEqual(len(self.requests), 1)
+
     def test_partial_hold_never_becomes_a_purchase(self):
         order = self.hold()
         self.remote['status'] = 'partial_success'
@@ -193,6 +234,58 @@ class TestNumberReservation(TelnyxTestCommon):
         self.assertFalse(order._claim())
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(order.line_ids[0].reserved_phone, self.numbers[0])
+
+    def _check_conflicting_reservation_before_purchase(self, nested, row_error=None):
+        order = self.hold()
+        self.settings.set_param('telnyx_allow_orders', True)
+        order.confirmation = order.challenge
+        order.action_confirm()
+        self.assertTrue(order._claim())
+
+        def conflicting(method, path, **kwargs):
+            result = self.carrier(method, path, **kwargs)
+            if path == 'number_reservations/reserved-12':
+                if row_error:
+                    result['data']['phone_numbers'][0][row_error] = 'unconfirmed'
+                else:
+                    target = result['data'] if nested else result
+                    target['errors'] = [{'code': 'stale'}]
+            return result
+
+        self.api.side_effect = conflicting
+        order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertEqual([path for path, _payload in self.requests], ['number_reservations'])
+
+    def test_reservation_envelope_error_stops_purchase(self):
+        self._check_conflicting_reservation_before_purchase(False)
+
+    def test_reservation_resource_error_stops_purchase(self):
+        self._check_conflicting_reservation_before_purchase(True)
+
+    def test_single_number_error_stops_purchase(self):
+        self._check_conflicting_reservation_before_purchase(True, 'error')
+
+    def test_single_number_errors_stop_purchase(self):
+        self._check_conflicting_reservation_before_purchase(True, 'errors')
+
+    def test_quote_expires_during_final_reservation_read(self):
+        order = self.hold()
+        self.settings.set_param('telnyx_allow_orders', True)
+        order.confirmation = order.challenge
+        order.action_confirm()
+        self.assertTrue(order._claim())
+        read = order._read_reservation
+
+        def delayed(settings):
+            result = read(settings)
+            order._change(quoted_until=fields.Datetime.now())
+            return result
+
+        with patch.object(type(order), '_read_reservation', side_effect=delayed):
+            order._send_claimed()
+        self.assertEqual(order.state, 'changed')
+        self.assertEqual(len(self.requests), 1)
 
     def test_recheck_expiry_even_after_purchase_claim(self):
         order = self.hold()

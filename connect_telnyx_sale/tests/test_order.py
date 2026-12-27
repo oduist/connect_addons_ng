@@ -21,6 +21,93 @@ DENIED = {'ok': False, 'error': 'order_unavailable'}
 @tagged('post_install', '-at_install')
 class TestTelnyxOrderStatus(OrderCase):
 
+    def _missed_dial(self, call, root, duration=0):
+        call.telnyx_call_sid = root.sid
+        call._on_telnyx_call_status({
+            'CallSid': root.sid + '-missed', 'ParentCallSid': root.sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'no-answer', 'CallDuration': duration,
+            'From': call.caller, 'To': 'sip:employee@example.test'})
+        self.assertEqual(call.status, 'no-answer')
+        self.assertEqual(root.status, 'in-progress')
+
+    def test_unanswered_dial_preserves_only_the_original_live_order_request(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertTrue(self.lookup()['ok'])
+        self.assertEqual(self.approve(), 'approved')
+        # A later duration correction must not reset approval or allow a second read.
+        self._missed_dial(self.call, self.leg, 1)
+        self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
+        self._missed_dial(self.call, self.leg, 2)
+        self.assertEqual(self.check(), DENIED)
+        self.leg.status = 'completed'
+        self.assertFalse(self.leg.telnyx_order_check)
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
+    def test_unanswered_dial_does_not_hide_a_second_live_caller(self):
+        other = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id})
+        root = self.env['connect.channel'].create({
+            'sid': 'other-live-caller', 'call': other.id, 'status': 'in-progress',
+            'technical_direction': 'inbound', 'caller': other.caller, 'called': other.called})
+        self._missed_dial(other, root)
+        self.assertEqual(self.check(), DENIED)
+        root.status = 'completed'
+        self.assertEqual(self.approve(), 'approved')
+
+    def test_lost_hangup_requires_confirmed_end_before_new_pairing(self):
+        self.settings.set_param('telnyx_account_sid', 'shop')
+        old = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
+            'started_at': fields.Datetime.now() - timedelta(days=1), 'telnyx_call_sid': 'old-shop',
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id})
+        self.env['connect.channel'].create({
+            'sid': 'old-shop', 'call': old.id, 'status': 'in-progress',
+            'technical_direction': 'inbound', 'caller': old.caller, 'called': old.called})
+        old._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
+        ended = {'sid': 'old-shop', 'account_sid': 'shop', 'status': 'completed'}
+        with patch.object(type(self.settings), '_telnyx_api_request') as api:
+            for change in ({'account_sid': 'wrong'}, {'sid': 'other'}, {'status': 'in-progress'}, {'error': 'bad'}):
+                api.return_value = dict(ended, **change)
+                self.assertEqual(self.check(), DENIED)
+            api.return_value = ended
+            self.assertIn('pairing_code', self.check())
+            api.assert_called_with('GET', 'texml/Accounts/shop/Calls/old-shop', timeout=3)
+
+    def test_unanswered_dial_does_not_authorize_an_old_sid(self):
+        self._missed_dial(self.call, self.leg)
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'replacement-line'
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+        self.assertFalse(self.own._voice_panel())
+
+    def test_answered_child_revokes_approval_before_conversation_end(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        event = {'CallSid': 'sales-transfer', 'ParentCallSid': self.leg.sid,
+                 'Direction': 'outbound-dial', 'CallStatus': 'in-progress',
+                 'From': self.call.caller, 'To': 'sip:employee@example.test'}
+        for _ in range(2):
+            self.call._on_telnyx_call_status(event)
+            self.assertEqual(self.leg.status, 'in-progress')
+            self.assertFalse(self.call.telnyx_ai_ended_at)
+            self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+            self.assertFalse(self.own._voice_panel())
+            self.assertEqual(self.check(), DENIED)
+            self.assertFalse(self.lookup()['ok'])
+
+    def test_other_login_for_same_buyer_cannot_control_approval(self):
+        other = self.env['res.users'].with_context(no_reset_password=True).create({
+            'login': 'another-buyer-login', 'partner_id': self.partner.id,
+            'group_ids' if 'group_ids' in self.portal._fields else 'groups_id': [(6, 0, self.env.ref('base.group_portal').ids)]})
+        self.assertEqual(self.approve(), 'approved')
+        self.assertFalse(self.order.with_user(other)._voice_panel())
+        self.assertEqual(self.own._voice_panel()['state'], 'approved')
+
     def test_customer_selects_one_order_and_one_read(self):
         self.assertFalse(self.own._voice_panel())
         first = self.check()
@@ -28,7 +115,10 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertRegex(first['pairing_code'], r'^[0-9]{6}$')
         self.assertEqual(first['expires_in_seconds'], 180)
         self.assertEqual(self.check()['pairing_code'], first['pairing_code'])
-        self.assertEqual(self.own._voice_panel(), {'state': 'waiting', 'delivery': False})
+        panel = self.own._voice_panel()
+        self.assertEqual(panel['state'], 'waiting')
+        self.assertFalse(panel['delivery'])
+        self.assertTrue(panel['binding'])
         self.assertEqual(self.approve(), 'approved')
         self.assertEqual(self.own._voice_panel()['state'], 'approved')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed'})
@@ -45,6 +135,24 @@ class TestTelnyxOrderStatus(OrderCase):
         self.order.state = 'cancel'
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'cancelled'})
 
+    def test_end_of_assistant_conversation_blocks_approved_live_leg(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.call._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+        self.assertFalse(self.lookup()['ok'])
+
+    def test_replaced_root_leg_revokes_approval(self):
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.approve(), 'approved')
+        self.call.telnyx_call_sid = 'v3:replacement'
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
+        self.assertFalse(self.lookup()['ok'])
+        self.assertEqual(self.check(), DENIED)
+        self.call.telnyx_call_sid = self.leg.sid
+        self.assertEqual(self.check(), DENIED)
+
     def test_decline_revoke_and_no_retry(self):
         self.assertEqual(self.approve(), 'approved')
         self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')
@@ -54,10 +162,11 @@ class TestTelnyxOrderStatus(OrderCase):
     def test_wrong_code_lockout_does_not_refresh_on_tool_retry(self):
         first = self.check()
         wrong = '000000' if first['pairing_code'] != '000000' else '000001'
+        binding = self.own._voice_panel()['binding']
         for expected in ('incorrect', 'incorrect', 'locked'):
             self.assertEqual(self.check()['pairing_code'], first['pairing_code'])
-            self.assertEqual(self.own._voice_decide('approve', wrong), expected)
-        self.assertEqual(self.own._voice_decide('approve', first['pairing_code']), 'unavailable')
+            self.assertEqual(self.own._voice_decide('approve', wrong, binding), expected)
+        self.assertEqual(self.own._voice_decide('approve', first['pairing_code'], binding), 'unavailable')
         self.assertEqual(self.check(), DENIED)
         self.assertEqual(self.leg.telnyx_order_check, {'state': 'locked'})
 
@@ -91,7 +200,7 @@ class TestTelnyxOrderStatus(OrderCase):
         for user in (peer, self.env.ref('base.user_admin'), self.env.ref('base.public_user')):
             order = self.order.with_user(user)
             self.assertFalse(order._voice_panel())
-            self.assertEqual(order._voice_decide('approve', code), 'unavailable')
+            self.assertEqual(order._voice_decide('approve', code, self.own._voice_panel()['binding']), 'unavailable')
         self.assertFalse(self.order._voice_panel())
         self.assertEqual(self.leg.telnyx_order_check['mistakes'], 0)
 
@@ -105,6 +214,15 @@ class TestTelnyxOrderStatus(OrderCase):
             'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
             'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True,
         })
+        self.assertEqual(self.check(), DENIED)
+
+    def test_withdraw_consent_even_with_parallel_call(self):
+        self.assertEqual(self.approve(), 'approved')
+        second = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True})
+        self.assertEqual(self.own._voice_decide('revoke', None), 'revoked')
+        second.status = 'completed'
         self.assertEqual(self.check(), DENIED)
 
     def test_portal_rule_rechecked_after_approval(self):
@@ -124,6 +242,25 @@ class TestTelnyxOrderStatus(OrderCase):
         self.assertEqual(self.check(), DENIED)
         self.portal.active = True
         self.assertEqual(self.check(), DENIED)
+
+    def test_phone_temporarily_missing_can_still_revoke(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.partner.phone = False
+        self.assertEqual(self.own._voice_panel()['state'], 'approved')
+        self.assertEqual(self.own._voice_decide('revoke', ''), 'revoked')
+        self.partner.phone = self.leg.caller
+        self.assertEqual(self.check(), DENIED)
+
+    def test_number_reassignment_blocks_approved_order(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.partner.phone = False
+        replacement = self.env['res.partner'].create({
+            'name': 'New number owner', 'phone': self.leg.caller, 'country_id': self.partner.country_id.id})
+        self.assertEqual(self.assistant._strict_partner_match(self.leg.caller, self.env.company), (replacement, 1))
+        self.assertEqual(self.call.partner, self.partner)
+        self.assertEqual(self.own._voice_panel()['state'], 'approved')
+        self.assertEqual(self.check(), DENIED)
+        self.assertEqual(self.leg.telnyx_order_check, {'state': 'blocked'})
 
     def test_reassignment_withdraws_permission(self):
         self.assertEqual(self.approve(), 'approved')
@@ -178,15 +315,58 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         root = html.fromstring(page.content)
         self.assertFalse(root.xpath('//*[@id="voice-pairing"]/@value'))
         csrf = root.xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
-        body = {'csrf_token': csrf, 'decision': 'approve', 'pairing_code': code}
+        binding = root.xpath('//*[@id="voice-status"]//input[@name="binding"]/@value')[0]
+        body = {'csrf_token': csrf, 'decision': 'approve', 'pairing_code': code, 'binding': binding}
         refused = self.url_open(path + '/voice-status', data=body)
         self.assertIn('Confirm that you want', refused.text)
+        self.assertEqual(self._tool().json()['pairing_code'], code)
+        stale = self.url_open(path + '/voice-status', data=dict(body, binding='stale', allow='yes'))
+        self.assertIn('This request is no longer available', stale.text)
         self.assertEqual(self._tool().json()['pairing_code'], code)
         approved = self.url_open(path + '/voice-status', data=dict(body, allow='yes'))
         self.assertIn('Withdraw permission', approved.text)
         self.assertEqual(self._tool().json(), {'ok': True, 'order_status': 'confirmed'})
         self.assertEqual(self._tool().json(), DENIED)
         self.assertNotIn('id="voice-status"', self.url_open(path).text)
+
+    def test_portal_withdrawal_survives_an_overlapping_inbound_call(self):
+        code = self._tool().json()['pairing_code']
+        path = '/my/orders/%d' % self.order.id
+        self.authenticate(self.portal.login, 'synthetic-order-client')
+
+        def form(page):
+            return {node.get('name'): node.get('value') for node in html.fromstring(page.content).xpath(
+                '//*[@id="voice-status"]//input[@type="hidden"]')}
+
+        approved = self.url_open(path + '/voice-status', allow_redirects=False, data={
+            **form(self.url_open(path)), 'decision': 'approve', 'pairing_code': code, 'allow': 'yes'})
+        self.assertEqual(approved.status_code, 303)
+        second = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming',
+            'partner': self.partner.id, 'status': 'in-progress', 'telnyx_logged': True})
+        self.assertIn('Withdraw permission', self.url_open(path).text)
+        page = self.url_open(path)
+        self.assertIn('Withdraw permission', page.text)
+        result = self.url_open(path + '/voice-status', data={**form(page), 'decision': 'revoke'})
+        self.assertIn('You withdrew permission', result.text)
+        second.status = 'completed'
+        self.assertEqual(self._tool().json(), DENIED)
+
+    def test_signed_in_non_owner_cannot_reuse_form_for_another_order(self):
+        code = self._tool().json()['pairing_code']
+        stranger = self.env['res.partner'].create({'name': 'Different customer'})
+        other = self.order.copy({'partner_id': stranger.id})
+        other.state = 'sale'
+        self.authenticate(self.portal.login, 'synthetic-order-client')
+        page = self.url_open('/my/orders/%d' % self.order.id)
+        csrf = html.fromstring(page.content).xpath('//*[@id="voice-status"]//input[@name="csrf_token"]/@value')[0]
+        result = self.url_open('/my/orders/%d/voice-status' % other.id, allow_redirects=False, data={
+            'csrf_token': csrf, 'allow': 'yes', 'decision': 'approve', 'pairing_code': code,
+            'access_token': other._portal_ensure_token()})
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(self._tool().json()['pairing_code'], code)
+        binding = self.own._voice_panel()['binding']
+        self.assertEqual(self.own._voice_decide('approve', code, binding), 'approved')
 
     def test_competing_http_request_never_reveals_database_errors(self):
         self.assertEqual(self.approve(), 'approved')

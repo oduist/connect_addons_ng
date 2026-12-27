@@ -10,7 +10,9 @@ from odoo.tools.convert import convert_file
 
 from ..models.ai_release import PENDING
 from ..models.device import LINKED
+from ..models.inventory import confirmed_account_id
 from ..models.number_order import FINAL, INTERNAL, LINE, ORDER
+from ..models.port import PORT, TERMINAL
 from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
 
 
@@ -41,11 +43,11 @@ class TelnyxAccountChange(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.change_account'}
 
     def _candidate_identity(self, key):
-        data = self._telnyx_api_request('GET', 'whoami', api_key=key).get('data') or {}
-        identity = data.get('organization_id') or data.get('user_id')
+        result = self._telnyx_api_request('GET', 'whoami', api_key=key)
+        identity = confirmed_account_id(result)
         if not identity:
             raise ValidationError(self.env._('Telnyx did not return an account ID.'))
-        return str(identity)
+        return identity
 
     def _telnyx_account_preview(self, key, public):
         self.ensure_one()
@@ -108,8 +110,16 @@ class TelnyxAccountChange(models.Model):
         voicemails = self.env['connect.call']
         if switching:
             # Respect history and in-flight operation guards before offering a reset.
-            if env[ORDER].search_count([('state', 'not in', FINAL)], limit=1):
+            # Both purchase and special orders stop polling on a final mixed result.
+            if env[ORDER].search_count([
+                    ('state', 'not in', FINAL), '|', ('state', '!=', 'partial'),
+                    ('next_check', '!=', False)], limit=1):
                 raise ValidationError(self.env._('Finish or cancel outstanding number orders before switching.'))
+            # A pending draft can already exist remotely without a local carrier ID.
+            if env[PORT].search_count([
+                    '|', ('pending', '!=', False), '&', ('carrier_id', '!=', False),
+                    ('state', 'not in', tuple(TERMINAL))], limit=1):
+                raise ValidationError(self.env._('Resolve outstanding number ports before switching accounts.'))
             if env['connect.telnyx.ai.messaging'].search_count([('state', '=', 'active')], limit=1):
                 raise ValidationError(self.env._('Disconnect active assistant messaging profiles before switching.'))
             if env['connect.telnyx.ai.test'].search_count([
@@ -178,8 +188,12 @@ class TelnyxAccountChange(models.Model):
         devices = env['connect.telnyx.device'].search([('state', 'in', LINKED)])
         devices._change(state='revoked', revoked_at=fields.Datetime.now(), revoked_by=env.uid,
                         invitation=False, expires_at=False, username=False, credential_sid=False)
-        env[LINE].search([('number_id', '!=', False)]).with_context(
-            telnyx_order_internal=INTERNAL).write({'number_id': False})
+        lines = env[LINE].with_context(telnyx_order_internal=INTERNAL)
+        lines.search([('number_id', '!=', False)]).write({'number_id': False})
+        # Successful purchases can hold a unique phone even before DID setup.
+        # Keep temporary carrier reservations until their usual expiry.
+        lines.search([('carrier_status', '=', 'success'), ('reserved_phone', '!=', False)]).write({
+            'reserved_phone': False})
         users = env['connect.user'].search([])
         for field in ('originate_provider', 'message_provider'):
             users.filtered(lambda user: user[field] == 'telnyx').write({field: False})
@@ -225,6 +239,11 @@ class TelnyxAccountChange(models.Model):
         # and no user edits or remote links. Sync runs after the new key is set.
         convert_file(env, 'connect_telnyx', 'data/texml.xml', {}, mode='init')
 
+    def _telnyx_rotate_pending(self, previous, current):
+        # Only verified rotations on this deployment can carry pending work forward.
+        self.env['connect.telnyx.delivery'].sudo().search([
+            ('installation', '=', previous)]).write({'installation': current})
+
     @api.model
     def telnyx_change_account(self, api_key, public_key, preview=None, *, confirmed=False):
         self._check_telnyx_admin()
@@ -253,6 +272,8 @@ class TelnyxAccountChange(models.Model):
             raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
 
         with _account_savepoint(self.env):
+            previous = (settings._telnyx_installation_key() if not verified['switching']
+                        and verified['current'] and settings.telnyx_api_key != key else False)
             if verified['switching']:
                 # Retire only provider links. Keep the history, transcripts, IDs
                 # and any local audio. Never request old media with the new key.
@@ -268,12 +289,16 @@ class TelnyxAccountChange(models.Model):
             settings.with_context(skip_protected_fields=True).write({
                 'telnyx_api_key': key, 'display_telnyx_api_key': '*' * len(key),
                 'telnyx_public_key': public, 'telnyx_account_sid': verified['target'],
-                'telnyx_verify_requests': True,
             })
             try:
                 plan = verified['plan']
                 if verified['switching'] or settings._telnyx_binding_state() != 'ready':
                     settings._telnyx_authorize_installation(plan)
+                # The document verification constraint checks the installation
+                # binding. Validate only after authorizing the replacement key.
+                settings.write({'telnyx_verify_requests': True})
+                if previous:
+                    settings._telnyx_rotate_pending(previous, settings._telnyx_installation_key())
                 reviewed = settings._telnyx_reviewed_settings(plan)
                 warnings = reviewed.with_context(telnyx_switch_account=True)._sync_telnyx_account()
             except Exception:

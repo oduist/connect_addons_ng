@@ -11,6 +11,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from . import gcs
+from .utils import has_errors
 
 _logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
@@ -134,7 +135,8 @@ class ArchiveRecording(models.Model):
         return data
 
     def _archive_eligible(self):
-        return bool(not self.telnyx_redaction_scope and self.company_id and self.call and self.call.telnyx_logged
+        return bool(not self.telnyx_media_purged and not self.telnyx_redaction_scope
+                    and self.company_id and self.call and self.call.telnyx_logged
                     and self.telnyx_callback_key and self.telnyx_callback_key == self.telnyx_recording_id
                     and self.channel and self.channel.call == self.call and self.channel.sid == self.call_sid
                     and self.status == 'completed' and not self.call.telnyx_mailbox_sid
@@ -161,13 +163,13 @@ class ArchiveRecording(models.Model):
             raise UserError('Recording does not match the call.')
         result = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings/' + quote(self.telnyx_recording_id, safe=''), timeout=12)
-        item = result.get('data') or {}
-        if (item.get('status') != 'completed' or item.get('id') != self.telnyx_recording_id
+        item = result.get('data') if not has_errors(result) else None
+        if (not isinstance(item, dict) or item.get('status') != 'completed' or item.get('id') != self.telnyx_recording_id
                 or item.get('call_control_id') != self.channel.sid):
             raise UserError('Telnyx did not confirm the recording and channel.')
-        urls = item.get('download_urls') or {}
-        url = urls.get('mp3') or urls.get('wav') or ''
-        if urlsplit(url).scheme != 'https':
+        urls = item.get('download_urls')
+        url = (urls.get('mp3') or urls.get('wav')) if not has_errors(urls) else None
+        if not isinstance(url, str) or urlsplit(url).scheme != 'https':
             raise UserError('No secure provider download available.')
         data = bytearray()
         with requests.get(url, timeout=25, stream=True, allow_redirects=False) as response:
@@ -186,7 +188,9 @@ class ArchiveRecording(models.Model):
         settings._telnyx_check_binding()
         if self.telnyx_archive_state == 'removing':
             if self.telnyx_archive_purge and not (
-                    settings.delete_recording_after_transcription and settings.telnyx_archive_cleanup):
+                    self.call and self.transcript and not self.transcription_error
+                    and not self.transcription_pending
+                    and settings.delete_recording_after_transcription and settings.telnyx_archive_cleanup):
                 self.with_context(telnyx_archive_internal=INTERNAL).telnyx_archive_purge = False
                 self._archive_write('stored')
                 return

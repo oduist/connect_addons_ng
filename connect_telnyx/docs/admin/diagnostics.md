@@ -8,11 +8,24 @@ unique name, type **model.method**, model `connect.telnyx.domain` and method
 `route_call`. Executable TeXPy and model-method configurations require
 Settings administrator access because they run with elevated privileges.
 A Connect administrator can edit ordinary TeXML templates.
+Connect users cannot see the Python code, model or method of an application.
+Caller values inserted into a template are XML-escaped automatically.
 
-Disable a user's Telnyx phones before changing their domain. With automatic
-sync enabled, disabling a phone revokes its credential. Re-enabling a
+Before replacing a domain connection, unlink its devices. With automatic
+sync enabled, Odoo requests all replacement credentials for the employee
+before revoking the old ones when you move domains, reassign a login or
+switch phone types. Disabling a phone revokes its credential. Re-enabling a
 hardphone issues a new username and password, so update the device.
 With automatic sync off, revoke any obsolete credentials in Telnyx directly.
+With manual sync, moving domains or changing the Odoo login on a Connect
+user clears the stored credentials.
+Revoke the old ones in Mission Control and sync again to issue missing
+logins. Check Mission Control after a timeout before trying again.
+Duplicating a Connect user does not copy phone credentials.
+Resolve device references before deleting a Connect user. If revocation
+fails partway through, check both phone logins in Mission Control. An
+Odoo rollback cannot restore a login already removed by Telnyx.
+
 Before deleting a domain, disable every Telnyx phone on it and turn off delete
 protection. The shared PBX users and their other providers remain in Odoo.
 
@@ -27,9 +40,10 @@ or changed in place**, which is why both fields are read-only in Odoo.
   straight into a hardphone. They are visible to the Connect User and
   Connect Admin groups.
 - **Rotating them:** press **Regenerate SIP credential** (Connect Admin
-  only). Odoo deletes the credential in Telnyx and asks for a new one, so
-  the **username changes as well** and the hardphone must be configured
-  again with both new values.
+  only). Odoo requests and checks the replacement before revoking the old
+  login. Configure the hardphone with both the new username and password.
+  If the request times out, check the credentials in Mission Control before
+  trying again. A new login may already exist there.
 - The web phone is unaffected: it authenticates with a short-lived token
   fetched per session, not with these credentials.
 
@@ -84,7 +98,8 @@ no error is shown. If the client gives up, the phone rebuilds it once with a
 fresh login; only when that fails as well does a single red notification say
 that the phone could not reconnect. It disappears as soon as the phone is
 connected again, which it retries when the browser reports the network is
-back.
+back. If Odoo itself cannot be reached for a fresh login, for example during
+a restart, the phone tries again every 30 seconds.
 
 ## Call-failure notifications
 
@@ -136,7 +151,9 @@ Open a call's **Telnyx → Voice charges** section as a Connect administrator.
 consultations. For ongoing collection enable **Fetch Call Prices** in
 Telnyx settings. A scheduled job reconciles short batches and backs off
 when records are missing. Repeated refreshes prioritize incomplete legs
-on long transfers.
+on long transfers. With collection enabled, a newly imported scheduled
+call attempt with a call ID enters the same queue even if the completion
+webhook never arrives. Use **Refresh voice charges** for older imports.
 
 **Transport** covers SIP. **WebRTC** shows the separate browser fee, even
 when its detail ID and price match SIP. **Voice API** and **Conference**
@@ -270,3 +287,10 @@ is unknown. If the configured Helpdesk team cannot take the call, Connect
 can use a single active team of that company. Where several teams qualify,
 select the right team manually. The same restriction applies to assistant
 tools. An assistant cannot choose between several unconfigured teams.
+
+## Inconsistent carrier reports
+
+If Telnyx reports errors or conflicting identifiers, check the account and
+number assignments before applying changes. A failed refresh keeps the previous
+report. A recording with a conflicting ID is unavailable. Conference charges
+remain incomplete until both the call duration and billed time agree.

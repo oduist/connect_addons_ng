@@ -1,5 +1,7 @@
 """Runtime changes and reporting without a live Odoo, ESL or host firewall."""
 import asyncio
+import base64
+import json
 from unittest.mock import AsyncMock, Mock, call, patch
 
 import httpx
@@ -8,9 +10,11 @@ import pytest
 from connect_firewall_service import ipset_manager, iptables_manager
 from connect_firewall_service.config import ServiceSettings, apply_cache_to_settings, load_runtime_cache
 from connect_firewall_service.constants import IPSET_BANNED, IPTABLES_CHAIN
+from connect_firewall_service.esl import ESLClient
 from connect_firewall_service.esl_handler import ESLHandler
 from connect_firewall_service.event_bus import ATTEMPT_WINDOW_SEC, TOP_IP_WINDOW_SEC, EventBus
 from connect_firewall_service.http_server import build_app
+from connect_firewall_service.odoo_client import OdooClient
 from connect_firewall_service.reconciler import Reconciler
 
 
@@ -32,6 +36,7 @@ def test_enable_edit_disable_and_reenable(settings):
     with patch.object(ipset_manager, "ensure_set"), \
             patch.object(ipset_manager, "replace_contents", return_value=(0, 0)) as replace, \
             patch.object(iptables_manager, "apply_baseline") as install, \
+            patch.object(iptables_manager, "hooks_installed", return_value=True), \
             patch.object(iptables_manager, "teardown") as detach:
         asyncio.run(sync._sync_once("settings"))
         install.assert_called_once_with("5080", "")
@@ -178,3 +183,130 @@ def test_port_ranges_keep_working():
     hooks = [c.args[0] for c in run.call_args_list if "-I" in c.args[0]]
     assert len(hooks) == 2
     assert all("5060:5061,5080" in hook and "tcp" in hook for hook in hooks)
+
+
+def test_hostile_user_agent_cannot_prevent_a_ban(settings):
+    settings.firewall_enabled = True
+    handler = ESLHandler(Mock(), EventBus(), settings)
+    with patch.object(ipset_manager, "_run", return_value=Mock(returncode=1, stderr="")) as run:
+        handler.handle({"Event-Subclass": "sofia::register_failure", "network-ip": "192.0.2.6",
+                        "user-agent": 'x"\n' + "\u00e9" * 300})
+    add = next(c.args[0] for c in run.call_args_list if c.args[0][1] == "add")
+    comment = add[add.index("comment") + 1]
+    assert '"' not in comment and "\n" not in comment
+    assert len(comment.encode()) <= ipset_manager.MAX_COMMENT_BYTES
+
+
+@pytest.mark.parametrize("result", ["SUCCESS", "RENEWED"])
+def test_authenticated_invite_is_trusted_not_challenged(settings, result):
+    settings.firewall_enabled = True
+    odoo = Mock()
+    handler = ESLHandler(odoo, EventBus(), settings)
+    with patch.object(ipset_manager, "add_entry") as add, \
+            patch.object(ipset_manager, "del_entry"):
+        handler.handle({"Event-Subclass": "sofia::register_attempt", "network-ip": "192.0.2.6",
+                        "auth-result": result})
+    assert [c.args[0] for c in add.call_args_list] == ["connect_fw_authenticated"]
+    odoo.enqueue_event.assert_not_called()
+
+
+def test_timeouts_stay_within_ipset_limits(settings):
+    sync = Reconciler(settings, Mock())
+    asyncio.run(sync._apply_settings({
+        "firewall_authenticated_timeout": 2592000, "firewall_banned_timeout": 0,
+        "firewall_tcp_ports": "5060, 5061,",
+    }))
+    assert settings.firewall_authenticated_timeout == ipset_manager.MAX_TIMEOUT
+    assert settings.firewall_banned_timeout == 86400
+    assert settings.firewall_tcp_ports == "5060,5061"
+
+
+def test_lists_sync_when_ports_are_invalid(settings):
+    cfg = {"firewall_enabled": True, "firewall_tcp_ports": "sip"}
+    odoo = Mock()
+    odoo.get = AsyncMock(side_effect=lambda path: cfg if path == "/config" else [])
+    with patch.object(ipset_manager, "ensure_set"), \
+            patch.object(ipset_manager, "replace_contents", return_value=(0, 0)) as replace:
+        with pytest.raises(ValueError):
+            asyncio.run(Reconciler(settings, odoo)._sync_once("all"))
+    assert replace.call_count == 4
+
+
+def test_rejected_rule_is_reported_after_hooks_are_attached():
+    def run(args, *, check=False):
+        failed = "--match-set" in args
+        return Mock(returncode=int(failed), stdout="", stderr="no set match" if failed else "")
+
+    with patch.object(iptables_manager, "_family_available", return_value=True), \
+            patch.object(iptables_manager, "_run", side_effect=run) as calls:
+        with pytest.raises(RuntimeError, match="no set match"):
+            iptables_manager.apply_baseline("5060", "5060")
+    assert sum("-I" in c.args[0] for c in calls.call_args_list) == 4
+
+
+def test_outbox_stamps_events_and_drops_refused_ones():
+    received = []
+
+    def respond(request):
+        received.append(json.loads(request.content))
+        return httpx.Response(400 if len(received) == 1 else 200, json={"ok": True})
+
+    async def scenario():
+        client = OdooClient("https://odoo.invalid", "test-token")
+        client._http = httpx.AsyncClient(
+            base_url=client.base, transport=httpx.MockTransport(respond))
+        client.enqueue_event({"event_type": "auto_ban"})
+        client.enqueue_event({"event_type": "auth_success"})
+        worker = asyncio.create_task(client.outbox_worker())
+        while len(received) < 2:
+            await asyncio.sleep(0.01)
+        worker.cancel()
+        await client.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 5))
+    assert [e["event_type"] for e in received] == ["auto_ban", "auth_success"]
+    assert all(len(e["ts"]) == 19 for e in received)
+
+
+def test_non_ascii_credentials(settings):
+    settings.dashboard_password = "p\u00e4ss"
+    app = build_app(settings, Mock(), Mock(), Mock(is_connected=True), EventBus(), 0)
+
+    async def status(header):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://test.invalid") as client:
+            response = await client.get(
+                "/firewall/api/top-ips", headers={"Authorization": header})
+            return response.status_code
+
+    basic = base64.b64encode("admin:p\u00e4ss".encode()).decode()
+    assert asyncio.run(status("Basic " + basic)) == 200
+    assert asyncio.run(status("Bearer \u00e4".encode("latin-1"))) == 401
+
+
+def test_flushed_hooks_are_reinstalled(settings):
+    settings.firewall_enabled = True
+    hook = f"-A INPUT -p {{}} -m multiport --dports 5060 -j {IPTABLES_CHAIN}\n"
+    listing = Mock(returncode=0, stdout=hook.format("tcp") + hook.format("udp"))
+    sync = Reconciler(settings, Mock())
+    with patch("connect_firewall_service.reconciler._install_baseline") as install, \
+            patch.object(iptables_manager, "_run", return_value=listing):
+        sync.apply_baseline()
+        sync.apply_baseline()
+        assert install.call_count == 1
+        listing.stdout = "-P INPUT ACCEPT\n"
+        sync.apply_baseline()
+        assert install.call_count == 2
+
+
+def test_escaped_nul_in_user_agent_is_removed():
+    body = b"Event-Subclass: sofia::register_failure\nuser-agent: scan%00ner\n\n"
+
+    async def read():
+        client = ESLClient("test.invalid", 8021, "")
+        client._reader = asyncio.StreamReader()
+        client._reader.feed_data(
+            b"Content-Length: %d\nContent-Type: text/event-plain\n\n" % len(body) + body)
+        return await client._read_message()
+
+    assert asyncio.run(read())["user-agent"] == "scanner"

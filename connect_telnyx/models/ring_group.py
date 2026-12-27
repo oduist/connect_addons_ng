@@ -83,17 +83,28 @@ class RingGroup(models.Model):
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         current = (call.telnyx_group_steps or {}).get(str(self.id))
         if current:
-            if current.get('finished') or call._telnyx_dial_ended(request.get('CallSid')):
+            if call._telnyx_dial_ended(request.get('CallSid')):
+                return hangup()
+            if current.get('finished'):
+                if (current.get('queue_fallback') == self._fallback_event(request)
+                        and (call.telnyx_queue_id or request.get('attempt') is None)):
+                    return self._fallback(request)
                 return hangup()
             return self._ring(request, call, current, replay=True)
-        step = {'order': self.members.ids, 'parallel': self.strategy == 'all',
+        parent = call.sudo().channels.filtered(lambda line: line.sid == request.get('CallSid'))[:1]
+        step = {'capture_policy': parent.telnyx_capture_policy or self.env['connect.settings'].sudo().get_param(
+                    'telnyx_recording_policy') or 'legacy',
+                'order': self.members.ids, 'parallel': self.strategy == 'all',
                 'deadline': int(time.time()) + self.timeout, 'index': 0}
+        if call and call.telnyx_queue_state in ('timeout', 'overflow'):
+            step['after_queue'] = (call.telnyx_queue_step or {}).get('parent')
         return self._ring(request, call, step)
 
     def _ring(self, request, call, step, replay=False):
         step = dict(step)
         caller = self.env['connect.user']._telnyx_caller(request)
-        if '@' in caller:
+        origin = self.env['connect.user'].get_user_by_telnyx_uri(caller)
+        if not caller or '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1).number
         adapter = self.env['connect.telnyx.callflow']
@@ -104,12 +115,11 @@ class RingGroup(models.Model):
         while caller and remaining >= 5 and index < len(ordered):
             batch = ordered if step['parallel'] else [ordered[index]]
             selected = [members[key] for key in batch if key in members]
-            eligible = [line for line in selected if line.employee.active and line.employee.user.active
-                        and line.employee._telnyx_eligible_for_call(call)]
-            users = self.env['connect.user'].browse([line.employee.id for line in eligible])
+            users = self.env['connect.user'].browse([line.employee.id for line in selected])
+            users = (users - origin)._queue_recipients(call)
             uris = adapter._get_ring_uris(users, caller, company=call._telnyx_route_company())
             if uris:
-                timeout = remaining if step['parallel'] else min(remaining, eligible[0].timeout)
+                timeout = remaining if step['parallel'] else min(remaining, selected[0].timeout)
                 if not replay:
                     step['index'] = index
                     self._save_step(call, step)
@@ -118,14 +128,34 @@ class RingGroup(models.Model):
                 response.append(adapter._build_dial(
                     api_url, caller, uris,
                     f'telnyx/webhook/{self._name}/call_action/{self.id}?step={index}',
-                    timeout=timeout, record_calls=self.record_calls))
+                    timeout=timeout, record_calls=self.record_calls, capture_policy=step.get('capture_policy'),
+                    parent=call._telnyx_prepare_offer(
+                        request.get('CallSid'), uris, sequential=not step['parallel'] and len(ordered) > 1)))
                 return response
             if replay or step['parallel']:
                 break
             index += 1
         if replay:
             return hangup()
-        self._save_step(call, {'finished': True})
+        finished = {'finished': True}
+        if self.fallback_exten and 'previous' in step:
+            finished['fallback_event'] = self._fallback_event(request)
+        elif self.fallback_exten and (step.get('after_queue') or request.get('attempt') is None):
+            # No Dial was emitted. A retry arrives through the queue exit or
+            # the original route, not the group's Dial action. Keep the
+            # destination, but never let a menu lead back here in a loop.
+            finished['queue_fallback'] = self._fallback_event(request)
+        self._save_step(call, finished)
+        return self._fallback(request)
+
+    def _fallback_event(self, request):
+        return {
+            'parent': request.get('CallSid'), 'step': str(request.get('step', '')),
+            'status': request.get('DialCallStatus'), 'extension': self.fallback_exten.id,
+            'child': request.get('DialCallSid') or request.get('DialCallSidLegacy'),
+        }
+
+    def _fallback(self, request):
         if self.fallback_exten:
             path = self.env.context.get('telnyx_group_path', ())
             return self.fallback_exten.with_context(
@@ -141,10 +171,21 @@ class RingGroup(models.Model):
         group = self.sudo().browse(record_id).exists()
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         step = (call.telnyx_group_steps or {}).get(str(record_id))
-        if not group or not step or step.get('finished'):
+        if not group or not step:
+            return hangup()
+        if step.get('finished'):
+            if (step.get('fallback_event') == group._fallback_event(request) and dial_outcome(request)
+                    and not call._telnyx_dial_ended(request.get('CallSid'))):
+                return group._fallback(request)
             return hangup()
         key = str(request.get('step', ''))
         if key != str(step['index']) and ('previous' not in step or key != str(step['previous'])):
+            return hangup()
+        if key == str(step['index']) and request.get('DialCallStatus') == 'completed':
+            group._save_step(call, {'finished': True, 'registered': step.get('registered', False),
+                                    'answered_parent': request['CallSid'],
+                                    'answer_sid': request.get('DialCallSid')})
+            call._telnyx_confirm_dial_answer()
             return hangup()
         if not dial_outcome(request) or call._telnyx_dial_ended(request.get('CallSid')):
             group._save_step(call, {'finished': True})

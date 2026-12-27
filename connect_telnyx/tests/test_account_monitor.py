@@ -74,6 +74,7 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
 
     def test_pay_inventory_never_reports_an_unconfirmed_empty_account(self):
         for result in [None, {}, {'data': [], 'meta': {}}, {'data': [], 'meta': {'end_cursor': 'more'}},
+                       {'data': [], 'meta': {'end_cursor': None}, 'errors': ['unavailable']},
                        {'data': [{'mode': 'live'}], 'meta': {}}, {'data': ['bad response'], 'meta': {}}]:
             with patch.object(type(self.settings), '_telnyx_api_request', return_value=result):
                 with self.assertRaisesRegex(UserError, 'Could not confirm'):

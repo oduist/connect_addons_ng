@@ -1,5 +1,9 @@
 # Phones and contacts
 
+To call from a SIP device in the Telnyx web phone, select Telnyx as your
+click-to-call provider. If the device or provider changes while you choose
+a phone, check the selection before trying again.
+
 ## Your additional SIP phones
 
 Open **Connect → Telnyx → SIP Devices** to see your devices, their setup
@@ -47,7 +51,9 @@ Select **Number details** next to a number or during a call. A contact name
 in search opens the same card. You can open a recent conversation, open
 or create a contact, and prepare email or SMS where available. Review the
 recipient and sender before sending. The card only shows the calls and
-contacts you can access.
+contacts you can access. If an incoming call arrives while the card is
+loading, the phone keeps the answer buttons visible. Close an open card
+to return to the same ringing line.
 
 ## Open a related record during a call
 
@@ -142,6 +148,9 @@ connection, independently of any AI conversation assessment.
 
 **Ready** indicates a registered web phone. **Offline** indicates a network
 problem. Wait for reconnection or select **Reconnect** when idle.
+After a network loss during a call, the phone checks its registration again
+a few seconds after you hang up.
+If Odoo cannot be reached, the phone tries to reconnect every 30 seconds.
 Use **Test microphone** and speak for three seconds. The browser releases
 the microphone when the check ends or the dialog closes. **Play test sound**
 checks your speakers independently.
@@ -157,4 +166,40 @@ A **Practice** badge means the browser simulates calls locally. Dial any
 number or select **Simulate incoming call** in Phone checks. Practise
 answering, holding, muting, switching lines and ending a call. No carrier
 is contacted and practice calls do not enter history. Odoo edits outside
-the simulated call still save real records.
+the simulated call still save real records. You can cancel before the
+simulated answer without triggering a call failure warning.
+
+When Auto Sync is enabled, disable one registered phone at a time.
+Confirm each removal before disabling the next phone.
+
+Choose a personal or default outgoing number before calling externally.
+Use the phone directly for an extension that starts a ring group, including
+a group reached through a call flow. If both SIP and Web Phone are linked,
+disable one and confirm removal before reassigning the employee.
+
+## When to dial directly
+
+Save a new record before calling a local number. Dial directly from your
+phone for extensions that need a live call to reach personal voicemail or
+ring several devices in sequence. A browser callback from Agenda can use a
+second line. Transfer and conference controls require a suitable incoming call.
+If the conference roster cannot be verified, refresh before inviting or muting.
+
+## Calling from a card
+
+When you select a Connect device, the call stays linked to the record you called from.
+Agenda also recognises calls from leads without linked contacts. Bare extensions stay in
+Connect on mobile. For an external number that matches an extension, use the full
+international number with a plus sign. Use **Customer** on the connected line to
+link the caller. Returning to Contacts clears the pending forward selection.
+
+## Check the destination
+
+An extension outside your access cannot be converted into a paid call. To reach an
+external customer whose number matches an extension, enter the international number
+starting with **+**. Calls from a lead use its country, then the contact's country,
+then the lead company's country. Personal employee numbers use the private address
+country. Supply the international number if that country is missing.
+
+If your Odoo account changes while the web phone reconnects, reload the tab.
+A failed registration leaves dialing unavailable until you reconnect.

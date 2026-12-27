@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -50,6 +51,49 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
         with self.assertRaises(AccessError), self.env.cr.savepoint():
             app.write({'code_type': 'texpy', 'texpy': 'pass'})
 
+    def test_only_connect_admin_reads_the_application_handler(self):
+        app = self.env.ref('connect_telnyx.number_route_call')
+        handler = ['texpy', 'model', 'method']
+        self._grant_group(self.user.user, 'connect.group_user')
+        reader = app.with_user(self.user.user)
+        self.assertEqual(reader.read(['name', 'code_type'])[0]['code_type'], 'model_method')
+        self.assertFalse(set(handler) & set(reader.fields_get()))
+        for name in handler:
+            with self.assertRaises(AccessError):
+                reader.read([name])
+            with self.assertRaises(AccessError):
+                reader.search([(name, '!=', False)])
+        view = reader.get_view(self.env.ref('connect_telnyx.view_connect_texml_form').id, 'form')
+        self.assertNotIn('name="texpy"', view['arch'])
+        # Internal lookups still work for employees and webhooks.
+        numbers = self.env['connect.telnyx.number']
+        current = numbers.get_number_app(create_if_missing=False)
+        for user in (self.user.user, self.webhook_user):
+            self.assertEqual(numbers.with_user(user).get_number_app(create_if_missing=False), current)
+        self._grant_group(self.user.user, 'connect.group_admin')
+        self.assertEqual(reader.read(handler)[0]['method'], 'route_call')
+
+    def test_extension_change_does_not_update_the_remote_application(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        app = self.env.ref('connect_telnyx.texml_reject')
+        app.with_context(skip_telnyx_sync=True).sid = 'reject-app'
+        with patch.object(type(app), 'update_telnyx_app') as update, patch.object(
+                type(self.env['connect.settings']), 'get_telnyx_client'):
+            extension = self.env['connect.telnyx.exten'].create({
+                'number': '8399', 'dst': f'connect.telnyx.texml,{app.id}'})
+            self.assertEqual(app.exten, extension)
+            update.assert_not_called()
+            app.name = 'Decline'
+            update.assert_called_once()
+
+    def test_texml_template_escapes_webhook_values(self):
+        app = self.env.ref('connect_telnyx.texml_reject')
+        app.with_context(skip_telnyx_sync=True).texml = '<Response><Say>{{ CallerName }}</Say></Response>'
+        caller = '</Say><Dial>+15550009999</Dial><Say>A & B'
+        root = ElementTree.fromstring(app.render_texml(request={'CallerName': caller}))
+        self.assertEqual([verb.tag for verb in root], ['Say'])
+        self.assertEqual(root.findtext('Say'), caller)
+
     def test_shared_domain_application_is_rejected(self):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.env['connect.telnyx.domain'].with_context(
@@ -77,6 +121,21 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
         result = str(self._as_webhook('connect.telnyx.callflow').gather_action(
             self.callflow.id, {'Digits': '1'}))
         self.assertIn('<Dial', result)
+
+    def test_duplicate_flow_keeps_independent_choices_and_needs_its_own_extension(self):
+        extension = self.env['connect.telnyx.exten'].create({
+            'number': '8300', 'dst': f'connect.telnyx.callflow,{self.callflow.id}'})
+        duplicate = self.callflow.copy()
+        self.assertEqual(self.callflow.exten, extension)
+        self.assertFalse(duplicate.exten)
+        self.assertFalse(duplicate.create_extension()['res_id'])
+        self.assertNotEqual(duplicate.choices, self.callflow.choices)
+        for flow in (self.callflow, duplicate):
+            self.assertEqual(flow.choices.exten, self.exten)
+            result = self._as_webhook(flow._name).gather_action(flow.id, {'Digits': '1'})
+            self.assertIn(self.user.telnyx_client_username, str(result))
+        duplicate.choices.choice_digits = '2'
+        self.assertEqual(self.callflow.choices.choice_digits, '1')
 
     def test_gather_action_replays_prompt_on_invalid_input(self):
         result = str(self._as_webhook('connect.telnyx.callflow').gather_action(

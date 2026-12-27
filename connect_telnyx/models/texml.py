@@ -4,9 +4,9 @@ from jinja2.sandbox import SandboxedEnvironment
 import logging
 import random
 import time
-from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 
 from .texml_response import pretty_xml
@@ -19,7 +19,7 @@ class TeXMLApp(models.Model):
     _description = 'TeXML app'
     _order = 'name'
 
-    sid = fields.Char('SID', readonly=True)
+    sid = fields.Char('SID', readonly=True, copy=False)
     name = fields.Char(required=True)
     description = fields.Text()
     code_type = fields.Selection([
@@ -30,14 +30,20 @@ class TeXMLApp(models.Model):
         required=True, default='texml')
     texml = fields.Text(required=True, string='TeXML',
         default=pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hello</Say></Response>'))
-    texpy = fields.Text('TeXPy')
-    model = fields.Char()
-    method = fields.Char()
+    texpy = fields.Text('TeXPy', groups='connect.group_admin')
+    model = fields.Char(groups='connect.group_admin')
+    method = fields.Char(groups='connect.group_admin')
     voice_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
+
+    @api.constrains('sid')
+    def _check_sid_owner(self):
+        for app in self.sudo().filtered('sid'):
+            if self.sudo().search_count([('sid', '=', app.sid), ('id', '!=', app.id)], limit=1):
+                raise ValidationError('This Telnyx application already has a route. Use another name.')
 
     def _texml_app_params(self):
         self.ensure_one()
@@ -82,11 +88,11 @@ class TeXMLApp(models.Model):
             existing = self._find_telnyx_app_by_name(client)
             if not existing:
                 raise
-            self.write({'sid': existing.id})
+            self.with_context(skip_telnyx_sync=True).write({'sid': existing.id})
             debug(self, 'Adopted existing TeXML app {} ({}).'.format(
                 self.name, existing.id))
             return self.update_telnyx_app(client)
-        self.write({'sid': application.data.id})
+        self.with_context(skip_telnyx_sync=True).write({'sid': application.data.id})
         debug(self, 'Created TeXML app {} in Telnyx.'.format(self.name))
         return application.data
 
@@ -115,6 +121,11 @@ class TeXMLApp(models.Model):
     def write(self, vals):
         self._check_executable_author(vals)
         res = super().write(vals)
+        # Telnyx stores only the callback URLs. TeXPy rewrites `texml` on every
+        # rendered call, which must not wait for a carrier update. Nor does
+        # an extension change anything at the carrier.
+        if not set(vals) - {'texml', 'texpy', 'description', 'exten'}:
+            return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
         if self.env.context.get('skip_telnyx_sync'):
@@ -129,6 +140,7 @@ class TeXMLApp(models.Model):
     def update_telnyx_app(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        self._check_sid_owner()
         if self.sid:
             try:
                 application = client.texml_applications.update(
@@ -136,7 +148,7 @@ class TeXMLApp(models.Model):
                 debug(self, 'TeXML app {} updated.'.format(self.name))
                 return application.data
             except Exception as e:
-                if 'not found' in str(e).lower() or '404' in str(e):
+                if getattr(e, 'status_code', None) == 404:
                     debug(self, 'TeXML app {} not found by sid {}, creating new app.'.format(
                         self.name, self.sid))
                     return self.create_telnyx_app(client)
@@ -146,21 +158,28 @@ class TeXMLApp(models.Model):
             debug(self, 'No current SID for TeXML app {}, creating new app.'.format(self.name))
             return self.create_telnyx_app(client)
 
+    @api.ondelete(at_uninstall=False)
+    def _check_domain_application(self):
+        if self.env['connect.telnyx.domain'].sudo().search_count([('application', 'in', self.ids)], limit=1):
+            raise ValidationError('Assign a different application to the SIP domain before deleting this one.')
+
     def unlink(self):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
-        for rec in self:
-            if rec.sid:
-                try:
-                    client.texml_applications.delete(rec.sid)
-                except Exception as e:
-                    if 'not found' in str(e).lower() or '404' in str(e):
-                        logger.warning('Cannot delete app %s in Telnyx, not found', rec.name)
-                    else:
-                        raise
-        return super().unlink()
+        self._check_sid_owner()
+        targets = [(rec.sid, rec.name) for rec in self if rec.sid]
+        # Let Odoo check permissions, ondelete hooks and all references first.
+        result = super().unlink()
+        for sid, name in targets:
+            try:
+                client.texml_applications.delete(sid)
+            except Exception as e:
+                if getattr(e, 'status_code', None) != 404:
+                    raise
+                logger.warning('Cannot delete app %s in Telnyx, not found', name)
+        return result
 
     @api.model
     def sync(self):
@@ -175,10 +194,10 @@ class TeXMLApp(models.Model):
         api_url = self.env['connect.settings'].get_param('api_url')
         fallback_url = self.env['connect.settings'].get_param('api_fallback_url')
         for rec in self:
-            rec.voice_status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
-            rec.voice_url = urljoin(api_url, 'telnyx/webhook/texml/{}'.format(rec.id))
+            rec.voice_status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
+            rec.voice_url = callback_url(api_url, 'telnyx/webhook/texml/{}'.format(rec.id))
             if fallback_url:
-                rec.voice_fallback_url = urljoin(fallback_url, 'telnyx/webhook/texml/{}'.format(rec.id))
+                rec.voice_fallback_url = callback_url(fallback_url, 'telnyx/webhook/texml/{}'.format(rec.id))
             else:
                 rec.voice_fallback_url = ''
 
@@ -202,8 +221,8 @@ class TeXMLApp(models.Model):
                     '<Response><Say>{}</Say></Response>'.format(api_url_check))
         self.ensure_one()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        recording_voice_status_url = urljoin(api_url, 'telnyx/webhook/recordingstatus')
-        call_voice_status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
+        recording_voice_status_url = callback_url(api_url, 'telnyx/webhook/recordingstatus')
+        call_voice_status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         params.update({
             'recording_voice_status_url': recording_voice_status_url,
             'call_voice_status_url': call_voice_status_url,
@@ -221,7 +240,8 @@ class TeXMLApp(models.Model):
 
     @api.private
     def render_texml(self, request=None, params=None):
-        environment = SandboxedEnvironment()
+        # Webhook values such as the caller name are untrusted XML text.
+        environment = SandboxedEnvironment(autoescape=True)
         template = environment.from_string(self.texml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})

@@ -24,8 +24,13 @@ download_sounds() {
             fi
             echo "Downloading $fname..."
             if wget -q "${BASEURL}/${fname}"; then
-                tar xzf "$fname" -C "$SOUNDS_DIR"/
-                touch "${SOUNDS_DIR}/.${fname}.done"
+                # Mark as done only after a complete extraction so a
+                # truncated download is retried on the next start.
+                if tar xzf "$fname" -C "$SOUNDS_DIR"/; then
+                    touch "${SOUNDS_DIR}/.${fname}.done"
+                else
+                    echo "Warning: failed to extract $fname"
+                fi
                 rm -f "$fname"
             else
                 echo "Warning: failed to download $fname"
@@ -153,8 +158,13 @@ apply_esl_password() {
         echo "No password param in $CONF; skipping ESL password substitution." >&2
         return
     fi
-    sed -i 's|<param name="password" value="[^"]*"/>|<param name="password" value="'"$FS_ESL_PASSWORD"'"/>|' "$CONF"
-    echo "Applied FS_ESL_PASSWORD to event_socket.conf.xml"
+    # Escape the characters sed treats specially in the replacement.
+    ESCAPED=$(printf '%s' "$FS_ESL_PASSWORD" | sed 's/[\\|]/\\&/g')
+    if sed -i 's|<param name="password" value="[^"]*"/>|<param name="password" value="'"$ESCAPED"'"/>|' "$CONF"; then
+        echo "Applied FS_ESL_PASSWORD to event_socket.conf.xml"
+    else
+        echo "Failed to apply FS_ESL_PASSWORD to $CONF" >&2
+    fi
 }
 
 check_webhook_token() {

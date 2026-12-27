@@ -199,6 +199,54 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertFalse(flow._get_ring_uris(flow.ring_users, self.call.caller))
         self.registration.assert_not_called()
 
+    def test_inline_assistant_requires_a_live_call_before_busy_or_unreachable(self):
+        inline = self.owner.with_context(telnyx_inline_dial=True, no_telnyx_create=True)
+        inline.telnyx_dnd_until = fields.Datetime.now() + timedelta(hours=1)
+        with self.assertRaisesRegex(ValidationError, 'personal assistant'):
+            inline.telnyx_render({})
+        inline.write({'telnyx_client_enabled': False, 'telnyx_dnd_until': False})
+        with self.assertRaisesRegex(ValidationError, 'personal assistant'):
+            inline.telnyx_render({})
+
+    def _check_parallel_replay_with_removed_device(self, first):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_client_priority': '1' if first == 'client' else '2',
+            'telnyx_sip_priority': '1' if first == 'sip' else '2',
+            'telnyx_ring_strategy': 'parallel'})
+        xml = ElementTree.fromstring(self.owner.telnyx_render(self._request()))
+        self.assertEqual(len(xml.findall('Dial/Sip')), 2)
+        attempt = self.call.telnyx_attempt_ids.ensure_one()
+        self.assertEqual(attempt.callflow.callflow_type, first)
+        remaining = 'other-device' if first == 'client' else self.owner.telnyx_client_username
+        self.owner.with_context(no_telnyx_create=True).write({f'telnyx_{first}_enabled': False})
+        replay = ElementTree.fromstring(self.owner.telnyx_render(self._request()))
+        self.assertEqual(len(replay.findall('Dial/Sip')), 1)
+        self.assertIn(remaining, replay.findtext('Dial/Sip'))
+        self.assertEqual(self.call.telnyx_attempt_ids, attempt)
+
+    def test_sequence_replay_after_removing_web(self):
+        owner = self.owner.with_context(no_telnyx_create=True)
+        owner.write({'telnyx_sip_enabled': True, 'telnyx_sip_username': 'desk',
+                     'telnyx_client_priority': '1', 'telnyx_sip_priority': '2',
+                     'telnyx_ring_strategy': 'sequence'})
+        self.assertIn(owner.telnyx_client_username, owner.telnyx_render(self._request()))
+        first = self.call.telnyx_attempt_ids.ensure_one()
+        owner.telnyx_client_enabled = False
+        replay = owner.telnyx_render(self._request())
+        targets = ElementTree.fromstring(replay).findall('Dial/Sip')
+        self.assertEqual(len(targets), 1)
+        self.assertIn('sip:desk@', targets[0].text)
+        self.assertEqual(first.outcome, 'offline')
+        self.assertEqual(owner.telnyx_render(self._request()), replay)
+        self.assertEqual(len(self.call.telnyx_attempt_ids), 2)
+
+    def test_parallel_replay_after_removing_web(self):
+        self._check_parallel_replay_with_removed_device('client')
+
+    def test_parallel_replay_after_removing_sip(self):
+        self._check_parallel_replay_with_removed_device('sip')
+
     def test_parallel_single_dial_and_no_redial(self):
         self.owner.with_context(no_telnyx_create=True).write({
             'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
@@ -220,6 +268,17 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertIn('<Record', result)
         self.assertNotIn('<Dial', result)
         self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, request), result)
+
+    def test_offline_parallel_retry_does_not_offer_a_newly_online_device(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'newly-registered',
+            'telnyx_ring_strategy': 'parallel', 'telnyx_unreachable_action': 'voicemail'})
+        self.registration.side_effect = [{'registered': value} for value in (False, False, True)]
+        for _ in range(2):
+            xml = self.owner.telnyx_render(self._request())
+            self.assertIn('<Record', xml)
+            self.assertNotIn('<Dial', xml)
+        self.assertEqual(self.registration.call_count, 2)
 
     def test_parallel_ignores_offline_device(self):
         self.owner.with_context(no_telnyx_create=True).write({
@@ -253,6 +312,20 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.owner.telnyx_backup_number = self.call.caller
         self.assertNotIn('<Number', self.owner.telnyx_on_call_action(self.owner.id, request))
 
+    def test_archived_incoming_number_is_never_an_external_backup(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550129', 'friendly_name': 'Outbound'})
+        phone = '+12025550166'
+        self.owner.write({
+            'telnyx_busy_action': 'backup', 'telnyx_backup_number': phone, 'telnyx_outgoing_callerid': cid.id,
+            'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        self.assertIn('<Number', self.owner.telnyx_render(self._request()))
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': phone, 'active': False})
+        self.assertNotIn('<Number', self.owner.telnyx_render(self._request()))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.owner.write({'telnyx_backup_number': phone})
+
     def test_invalid_backup_and_timeouts(self):
         self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
             'phone_number': '+12025550166',
@@ -269,11 +342,51 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
     def test_confirmed_offline_device_uses_unreachable_action_without_ringing(self):
         self.owner.write({'telnyx_unreachable_action': 'voicemail', 'telnyx_no_answer_action': 'hangup'})
         self.registration.return_value = {'registered': False}
-        result = self.owner.telnyx_render(self._request())
-        self.assertIn('<Record', result)
-        self.assertNotIn('<Dial', result)
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id})
+        for _ in range(2):
+            result = str(number.render(self._request()))
+            self.assertIn('<Record', result)
+            self.assertNotIn('<Dial', result)
         self.registration.assert_called_once()
         self.assertLessEqual(self.registration.call_args.kwargs['timeout'], 0.8)
+
+    def test_offline_backup_repeats_only_before_dial_starts(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550129', 'friendly_name': 'Outbound'})
+        self.owner.write({
+            'telnyx_unreachable_action': 'backup', 'telnyx_backup_number': '+12025550130',
+            'telnyx_outgoing_callerid': cid.id})
+        self.registration.return_value = {'registered': False}
+        initial = self.owner.telnyx_render(self._request())
+        self.assertEqual(ElementTree.fromstring(initial).findtext('Dial/Number'), self.owner.telnyx_backup_number)
+        self.assertEqual(self.owner.telnyx_render(self._request()), initial)
+        self.registration.assert_called_once()
+        self.env['connect.channel'].create({
+            'sid': 'backup-child', 'parent_channel': self.channel.id, 'call': self.call.id,
+            'caller': cid.number, 'called': self.owner.telnyx_backup_number, 'status': 'ringing'})
+        self.assertNotIn('<Dial', self.owner.telnyx_render(self._request()))
+        self.channel.status = 'completed'
+        self.assertNotIn('<Dial', self.owner.telnyx_render(self._request()))
+
+    def test_replay_of_offline_forward_keeps_the_same_pending_attempt(self):
+        other = self._create_web_phone_user('replay_employee')
+        other.telnyx_unreachable_action = 'voicemail'
+        target = self.env['connect.telnyx.exten'].create({
+            'number': '4305', 'dst': f'connect.user,{other.id}'})
+        self.owner.write({'telnyx_unreachable_action': 'extension', 'telnyx_unreachable_exten': target.id})
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id})
+        initial = str(number.render(self._request()))
+        self.assertIn(other.telnyx_client_username, initial)
+        self.assertIn('attempt_id=', initial)
+        self.assertEqual(str(number.render(self._request())), initial)
+        self.assertEqual(self.registration.call_count, 2)
+        attempts = self.env['connect.telnyx.user_callflow_call'].search([
+            ('call', '=', self.call.id), ('callflow.user', '=', other.id)])
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(attempts.outcome)
 
     def test_registration_lookup_failure_keeps_phone_dialable(self):
         self.owner.telnyx_unreachable_action = 'hangup'
@@ -340,6 +453,42 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertIsNone(ElementTree.fromstring(
             self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
 
+    def test_menu_and_salesperson_keep_the_incoming_recording_policy(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Operators', 'route_to_salesperson': True, 'ring_users': [(4, self.owner.id)]})
+        for initial, changed in [('mandatory', 'off'), ('off', 'mandatory')]:
+            self.channel.telnyx_capture_policy = initial
+            self.env['connect.settings'].sudo().set_param('telnyx_recording_policy', changed)
+            for response in (flow.render(self._request()), flow._finish_menu(self._request(), 'continue', None)):
+                dial = ElementTree.fromstring(str(response)).find('Dial')
+                self.assertEqual(bool(dial.get('record')), initial == 'mandatory')
+
+    def _check_personal_recording_policy(self, initial, changed):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'owner-desk-phone'})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_recording_policy', initial)
+        self.channel._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        first = ElementTree.fromstring(self.owner.telnyx_render(self._request())).find('Dial')
+        self.assertIn(self.owner.telnyx_client_username, first.findtext('Sip'))
+        self.assertEqual(bool(first.get('record')), initial == 'mandatory')
+        settings.set_param('telnyx_recording_policy', changed)
+        action = self._request(DialCallStatus='no-answer', DialCallSid='unanswered-client')
+        second = ElementTree.fromstring(self.owner.telnyx_on_call_action(self.owner.id, action)).find('Dial')
+        self.assertIn(self.owner.telnyx_sip_username, second.findtext('Sip'))
+        self.assertEqual(bool(second.get('record')), initial == 'mandatory')
+        leg = self.env['connect.channel'].create({
+            'call': self.call.id, 'parent_channel': self.channel.id, 'sid': 'answered-sip',
+            'status': 'in-progress', 'called_pbx_user': self.owner.id, 'called_user': self.owner.user.id})
+        leg._telnyx_capture_leg({'CallStatus': 'in-progress'})
+        self.assertEqual(leg._telnyx_capture_snapshot()['state'], 'automatic' if second.get('record') else 'off')
+
+    def test_second_personal_phone_keeps_mandatory_recording(self):
+        self._check_personal_recording_policy('mandatory', 'off')
+
+    def test_second_personal_phone_keeps_recording_off(self):
+        self._check_personal_recording_policy('off', 'mandatory')
+
     def test_outcome_override_beats_default_and_only_unreachable_uses_ai(self):
         self.owner.write({
             'telnyx_unavailable_action': 'voicemail',
@@ -350,6 +499,23 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         result = self.owner.telnyx_on_call_action(
             self.owner.id, self._request(DialCallStatus='failed'))
         self._assert_assistant(result)
+
+    def test_disabling_phone_preserves_earlier_no_answer(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_no_answer_action': 'voicemail', 'telnyx_unreachable_action': 'hangup'})
+        self.owner.telnyx_render(self._request())
+        second = self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='no-answer', DialCallSid='failed-web'))
+        self.assertIn('other-device', second)
+        self.owner.telnyx_client_enabled = False
+        self.assertIn('no_answer', self.call.telnyx_attempt_ids.mapped('outcome'))
+        last = self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='failed', DialCallSid='failed-sip'))
+        self.assertIn('<Record', last)
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_enabled = True
+        self.assertEqual(self.env['connect.telnyx.user_callflow'].with_context(active_test=False).search_count([
+            ('user', '=', self.owner.id), ('callflow_type', '=', 'client')]), 1)
 
     def test_no_answer_wins_even_if_last_phone_failed_and_sid_missing(self):
         self.owner.with_context(no_telnyx_create=True).write({
@@ -678,6 +844,31 @@ class TestTelnyxRouting(TelnyxTestCommon):
         self.assertIn('Extension not found', result)
         self.assertNotIn('<Dial', result)
 
+    def test_replayed_domain_dial_preserves_initial_recording_and_scope(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550003333', 'friendly_name': 'Default', 'is_default': True})
+        self.settings.set_param('telnyx_verify_requests', True)
+        domain = self.env['connect.telnyx.domain']
+        for index, (initial, changed) in enumerate([
+                (('mandatory', 'pci'), ('off', 'off')),
+                (('mandatory', 'pci'), ('mandatory', 'off')),
+                (('mandatory', 'off'), ('mandatory', 'pci')),
+                (('off', 'off'), ('mandatory', 'pci')),
+                (('legacy', 'off'), ('legacy', 'off'))]):
+            request = self._request(
+                CallSid='domain-replay-%s' % index, Direction='inbound', Called=False, Caller=False,
+                From=f'sip:{self.user.telnyx_client_username}@sip.telnyx.com',
+                To=f'sip:+15550009999@{self.domain.domain_name}')
+            for attempt, (policy, redaction) in enumerate((initial, changed)):
+                if initial[0] == 'legacy':
+                    self.user.record_calls = bool(attempt)
+                self.settings.set_param('telnyx_recording_policy', policy)
+                self.settings.set_param('telnyx_recording_redaction', redaction)
+                dial = ElementTree.fromstring(str(domain.route_call(request))).find('Dial')
+                self.assertIsNotNone(dial)
+                self.assertEqual(bool(dial.get('record')), initial[0] == 'mandatory')
+                self.assertEqual(dial.get('recordingRedaction'), 'pci' if initial[1] == 'pci' else None)
+
     def test_domain_dials_out_for_a_sip_caller(self):
         self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+15550003333',
@@ -738,6 +929,21 @@ class TestTelnyxRouting(TelnyxTestCommon):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('<Dial', result)
         self.assertNotIn('loop', result.lower())
+
+    def test_callflow_handles_both_sip_formats_and_a_lone_caller_id(self):
+        line = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Main', 'is_default': True})
+        flow = self.env['connect.telnyx.callflow'].create({'name': 'Accounts', 'ring_users': [(4, self.user.id)]})
+        self.env['connect.telnyx.exten'].create({'number': '9876', 'dst': f'connect.telnyx.callflow,{flow.id}'})
+        to = '9876@' + self.domain.domain_name
+        address = self.user.telnyx_client_username + '@sip.telnyx.com'
+        for source, expected in (({'Caller': address}, line.number), ({'Caller': 'sip:' + address}, line.number),
+                                 ({'CallerId': '+12025550132'}, '+12025550132')):
+            request = {'To': to, 'Called': to, 'Direction': 'inbound', 'CallSid': 'flow-caller',
+                       'CallStatus': 'initiated', **source}
+            with self.subTest(source=source), patch.object(type(self.env['connect.call']), '_on_telnyx_call_status'):
+                xml = str(self.env['connect.telnyx.domain'].route_call(request))
+                self.assertEqual(ElementTree.fromstring(xml).find('Dial').get('callerId'), expected)
 
     def test_messaging_failure_does_not_abort_the_number_update(self):
         class Messaging:
@@ -845,6 +1051,30 @@ class TestTelnyxChannelMapping(TelnyxTestCommon):
         }
         result = str(user.telnyx_render(request=request))
         self.assertIn('callerId="+15550007777"', result)
+
+    def test_colleague_without_extension_presents_a_real_number(self):
+        office, personal = self.env['connect.telnyx.outgoing_callerid'].create([
+            {'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True},
+            {'number': '+12025550159', 'friendly_name': 'Personal'}])
+        colleague = self._create_web_phone_user('telnyx_no_extension')
+        user = self._create_web_phone_user('telnyx_called_colleague')
+        request = {'From': 'sip:%s@sip.telnyx.com' % colleague.telnyx_client_username, 'To': '101'}
+        self.assertIn(f'callerId="{office.number}"', str(user.telnyx_render(request=request)))
+        colleague.telnyx_outgoing_callerid = personal
+        self.assertIn(f'callerId="{personal.number}"', str(user.telnyx_render(request=request)))
+        colleague.telnyx_outgoing_callerid = False
+        office.is_default = False
+        self.assertNotIn('callerId', str(user.telnyx_render(request=request)))
+
+    def test_provider_error_is_escaped_in_the_notification(self):
+        user = self._create_web_phone_user('telnyx_error_notice')
+        call = self.env['connect.call'].create({
+            'caller': '101', 'called': '+15550001111', 'direction': 'outgoing', 'caller_user': user.user.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'error-notice', 'call': call.id, 'caller_user': user.user.id})
+        with patch.object(type(self.env['connect.settings']), 'connect_notify') as notify:
+            self.env['connect.call']._notify_telnyx_error(channel, {'error_message': '<img src=x>'})
+        self.assertEqual(notify.call_args.kwargs['message'], '&lt;img src=x&gt;')
 
 
 @tagged('post_install', '-at_install')
@@ -987,6 +1217,44 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         self.assertEqual(
             captured['payload'], {'whitelisted_destinations': ['PL', 'DE', 'US']})
 
+    def test_contradictory_voice_profile_keeps_verified_destinations(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_outbound_voice_profile_id', 'ovp-1')
+        settings.with_context(skip_protected_fields=True).set_param('telnyx_outbound_destinations', 'GB')
+        for data in ({'id': 'ovp-1', 'whitelisted_destinations': ['GB']},
+                     {'id': 'other', 'whitelisted_destinations': ['GB', 'DE']},
+                     {'id': 'ovp-1', 'errors': ['refused']}):
+            with patch.object(Settings, '_telnyx_api_request', return_value={'data': data}):
+                with self.assertRaisesRegex(ValidationError, 'allowed destinations'), self.env.cr.savepoint():
+                    settings.search([], limit=1).write({'telnyx_outbound_destinations': 'GB, DE'})
+                self.assertEqual(settings.search([], limit=1).telnyx_outbound_destinations, 'GB')
+                settings._read_telnyx_outbound_destinations()
+                self.assertEqual(settings.get_param('telnyx_outbound_destinations'), 'GB')
+
+    def test_first_destination_save_keeps_admin_choice_after_profile_discovery(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_outbound_voice_profile_id', False)
+        profile = {'id': 'ovp-1', 'name': 'Default', 'whitelisted_destinations': ['US', 'CA']}
+        calls = []
+
+        def api_response(_self, method, path, **kwargs):
+            calls.append((method, path))
+            if path == 'outbound_voice_profiles':
+                self.assertEqual(method, 'GET')
+                return {'data': [dict(profile)]}
+            self.assertEqual(path, 'outbound_voice_profiles/ovp-1')
+            if method == 'PATCH':
+                profile.update(kwargs['payload'])
+            return {'data': dict(profile)}
+
+        with patch.object(Settings, '_telnyx_api_request', autospec=True, side_effect=api_response):
+            settings.search([], limit=1).write({'telnyx_outbound_destinations': 'GB'})
+        self.assertEqual(calls[0], ('GET', 'outbound_voice_profiles'))
+        self.assertEqual(calls.count(('PATCH', 'outbound_voice_profiles/ovp-1')), 1)
+        self.assertEqual(profile['whitelisted_destinations'], ['GB'])
+        settings.invalidate_model()
+        self.assertEqual(settings.get_param('telnyx_outbound_destinations'), 'GB')
+
     def test_empty_destinations_allow_everything(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_outbound_voice_profile_id', 'ovp-1')
@@ -1069,6 +1337,11 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
     """Telnyx answers 403 to sip:<credential>@sip.telnyx.com until the
     connection allows SIP URI calling."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('telnyx_outbound_voice_profile_id', 'sip-voice')
+
     def _client(self, captured):
         class Connections:
             @staticmethod
@@ -1110,6 +1383,7 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
         domain.application.with_context(skip_telnyx_sync=True).write(
             {'sid': 'app-sid'})
         domain.create_telnyx_domain(self._client(captured))
+        self.assertEqual(captured['create']['outbound'], {'outbound_voice_profile_id': 'sip-voice'})
         self.assertEqual(
             captured['create'].get('sip_uri_calling_preference'), 'internal')
 
@@ -1118,5 +1392,6 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
         self.domain.application.with_context(skip_telnyx_sync=True).write(
             {'sid': 'app-sid'})
         self.domain.update_telnyx_domain(self._client(captured))
+        self.assertEqual(captured['update']['outbound'], {'outbound_voice_profile_id': 'sip-voice'})
         self.assertEqual(
             captured['update'].get('sip_uri_calling_preference'), 'internal')

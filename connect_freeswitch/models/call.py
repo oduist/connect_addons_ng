@@ -17,13 +17,24 @@ HANGUP_CAUSE_MAP = {
     'NO_USER_RESPONSE': 'no-answer',
     'CALL_REJECTED': 'busy',
     'NORMAL_TEMPORARY_FAILURE': 'failed',
-    'RECOVERY_ON_TIMER_EXPIRY': 'no-answer',
+    'RECOVERY_ON_TIMER_EXPIRE': 'no-answer',
+    'ALLOTTED_TIMEOUT': 'no-answer',
+    'PROGRESS_TIMEOUT': 'no-answer',
+    'LOSE_RACE': 'canceled',
+    'PICKED_OFF': 'canceled',
+    'BLIND_TRANSFER': 'completed',
+    'ATTENDED_TRANSFER': 'completed',
     'UNALLOCATED_NUMBER': 'failed',
     'SUBSCRIBER_ABSENT': 'failed',
     'DESTINATION_OUT_OF_ORDER': 'failed',
     'INVALID_NUMBER_FORMAT': 'failed',
     'NORMAL_UNSPECIFIED': 'completed',
 }
+
+
+def clean_dialstring_name(name):
+    """Drop originate metacharacters from a display name (ADR-140)."""
+    return re.sub(r"""[${}\[\]<>,&|'"\\]""", '', name or '')
 
 
 class Call(models.Model):
@@ -33,6 +44,12 @@ class Call(models.Model):
         'connect.freeswitch.parking.slot',
         compute='_compute_fs_parked_slot', store=False,
         string='Parked On')
+    fs_call = fields.Boolean(compute='_compute_fs_call', string='FreeSWITCH Call')
+
+    @api.depends('channels.freeswitch_leg')
+    def _compute_fs_call(self):
+        for rec in self:
+            rec.fs_call = any(rec.sudo().channels.mapped('freeswitch_leg'))
 
     def _compute_fs_parked_slot(self):
         Slot = self.env['connect.freeswitch.parking.slot']
@@ -89,6 +106,7 @@ class Call(models.Model):
     @api.model
     def _fs_callback_legs(self, connect_user, domain, display_name, display_number):
         """Build the user's callback for click-to-call and parking retrieval."""
+        display_name = clean_dialstring_name(display_name)
         a_leg_parts = []
         # SIP endpoints with originate_ring enabled
         endpoints = self.env['connect.freeswitch.endpoint'].search([
@@ -100,16 +118,17 @@ class Call(models.Model):
         for ep in endpoints:
             leg_vars = [
                 'leg_timeout=30',
-                "origination_caller_id_name='{}'".format(
-                    display_name.replace("'", "")),
+                "origination_caller_id_name='{}'".format(display_name),
                 'origination_caller_id_number={}'.format(display_number),
             ]
             if ep.auto_answer_header:
                 # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
                 header_name, _, header_value = ep.auto_answer_header.partition(':')
                 if header_name and header_value:
-                    leg_vars.append('sip_h_{}={}'.format(
-                        header_name.strip(), header_value.strip()))
+                    # The originate API splits on spaces: quote the value, and
+                    # a SIP header name cannot contain a space at all.
+                    leg_vars.append("sip_h_{}='{}'".format(
+                        header_name.strip().replace(' ', '-'), header_value.strip()))
             a_leg_parts.append(
                 '[{}]user/fs_ep+{}+@{}'.format(','.join(leg_vars), ep.id, domain))
 
@@ -124,7 +143,7 @@ class Call(models.Model):
                 "[leg_timeout=30,origination_caller_id_name='{name}'"
                 ",origination_caller_id_number={num}"
                 ",verto_h_auto_answer=true]user/{login}@{domain}".format(
-                    name=display_name.replace("'", ""),
+                    name=display_name,
                     num=display_number,
                     login=verto_login,
                     domain=domain))
@@ -217,7 +236,7 @@ class Call(models.Model):
                 route.gateway.name, number, strip=route.strip, prefix=route.prefix or '')
 
         # Build originate command
-        cid_name = (caller_name or caller_number).replace("'", "")
+        cid_name = clean_dialstring_name(caller_name or caller_number)
         variables = [
             "origination_caller_id_name='{}'".format(cid_name),
             "origination_caller_id_number={}".format(caller_number),
@@ -379,6 +398,8 @@ class Call(models.Model):
 
         channel = self.env['connect.channel'].process_channel_event(
             generic_params)
+        if channel:
+            channel.freeswitch_leg = True
         call = self.process_call_event(channel)
 
         if channel:

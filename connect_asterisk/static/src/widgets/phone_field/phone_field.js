@@ -13,7 +13,8 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
+        // The root model may be the parent company of a contact dialog.
+        const {resModel, resId} = this.props.record
         const phone = this.props.record.data[this.props.name]
         const bus = this.env.services.connect_asterisk_phone
         if (bus) {

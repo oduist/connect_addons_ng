@@ -13,6 +13,7 @@ if release.version_info[0] >= 19:
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .utils import has_errors
 
 
 MODEL = 'connect.telnyx.sms.consent'
@@ -45,7 +46,7 @@ def _read_blocks(settings, sid):
             'filter[messaging_profile_id]': sid, 'page[number]': page,
             'page[size]': PAGE_SIZE, 'redaction_enabled': 'false',
         }, timeout=8)
-        if not isinstance(response, dict) or response.get('errors'):
+        if has_errors(response):
             raise UserError(INCOMPLETE)
         rows, meta = response.get('data'), response.get('meta')
         # Telnyx returns explicit null for an empty list in some accounts.
@@ -64,7 +65,7 @@ def _read_blocks(settings, sid):
             raise UserError(INCOMPLETE)
         total = count, pages, size
         for item in rows:
-            if not isinstance(item, dict) or item.get('messaging_profile_id') != sid:
+            if has_errors(item) or item.get('messaging_profile_id') != sid:
                 raise UserError(INCOMPLETE)
             sender, recipient = item.get('from'), item.get('to')
             at = event_time(item.get('created_at'))
@@ -124,8 +125,10 @@ class SmsConsent(models.Model):
 
     @api.model
     def _profile_for(self, sender):
+        # Disconnect only disables assistant replies. Both numbers stay
+        # assigned to the dedicated messaging profile until released.
         dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
-            ('mms_number_id.phone_number', '=', sender), ('state', '=', 'active')], limit=2)
+            '|', ('mms_number_id.phone_number', '=', sender), ('whatsapp_id.number', '=', sender)], limit=2)
         if len(dedicated) > 1:
             raise ValidationError('The SMS sender belongs to more than one profile.')
         return (dedicated.profile_sid if dedicated else
@@ -137,14 +140,19 @@ class SmsConsent(models.Model):
                                    ('profile_sid', '=', profile)], limit=1)
 
     @api.model
+    def _send_blocked(self, recipient, profile):
+        if profile:
+            return bool(self._latest(recipient, profile).blocked)
+        return bool(self.sudo().search_count([('recipient', '=', recipient), ('blocked', '=', True)], limit=1))
+
+    @api.model
     def _check_send(self, recipient, sender, profile=None):
         if not isinstance(recipient, str) or not E164.fullmatch(recipient):
             raise ValidationError('Use the full recipient number in E.164 format with a leading +.')
         profile = profile or self._profile_for(sender)
-        if not profile:
-            if self.sudo().search_count([('recipient', '=', recipient), ('blocked', '=', True)], limit=1):
+        if self._send_blocked(recipient, profile):
+            if not profile:
                 raise ValidationError('Confirm the messaging profile before sending to this recipient.')
-        elif self._latest(recipient, profile).blocked:
             raise ValidationError(BLOCKED)
         return profile
 
@@ -175,10 +183,16 @@ class SmsConsent(models.Model):
         recipient, sender = source.get('phone_number'), target.get('phone_number')
         sid, profile = payload.get('id'), payload.get('messaging_profile_id')
         at = event_time(data.get('occurred_at') or payload.get('received_at'))
-        if (not at or not all(isinstance(s, str) and E164.fullmatch(s) for s in (recipient, sender))
-                or not all(isinstance(s, str) and IDENTIFIER.fullmatch(s) for s in (profile, sid))
-                or profile != self._profile_for(sender)):
+        # A future opt-in would also outrank subsequent, correctly dated STOPs.
+        if (not at or (not blocked and at > fields.Datetime.now().replace(microsecond=999999))
+                or not all(isinstance(s, str) and E164.fullmatch(s) for s in (recipient, sender))
+                or not all(isinstance(s, str) and IDENTIFIER.fullmatch(s) for s in (profile, sid))):
             return True
+        if profile != self._profile_for(sender):
+            # A scheduled SMS keeps its original profile even after the line is reassigned.
+            # Only a STOP can withdraw that pending work, never grant new permission.
+            if not blocked or not self._has_pending_sms(recipient, profile):
+                return True
         log = self.with_context({}).sudo()
         if log.search_count([('message_sid', '=', sid)], limit=1):
             return True
@@ -201,9 +215,24 @@ class SmsConsent(models.Model):
             if not (exc.diag.constraint_name or '').endswith('message_unique'):
                 raise
             return True
-        if blocked and log._latest(recipient, profile) == event:
-            event._stop_sending()
+        if blocked:
+            if log._latest(recipient, profile) == event:
+                event._stop_sending()
+            else:
+                event._late_stop()
+
         return True
+
+    def _late_stop(self):
+        self.ensure_one()
+        self.env['connect.telnyx.scheduled_call']._revoke_sms(self, late=True)
+        return True
+
+    @api.model
+    def _has_pending_sms(self, recipient, profile):
+        return bool(self.env['connect.telnyx.scheduled_call'].sudo().search_count([
+            ('channel', '=', 'sms_chat'), ('to_number', '=', recipient),
+            ('sms_profile_sid', '=', profile), ('state', 'in', ('pending', 'review'))], limit=1))
 
     def _stop_sending(self):
         self.ensure_one()
@@ -235,6 +264,9 @@ class SmsConsent(models.Model):
         for row in latest.values():
             if row.id in created:
                 row._stop_sending()
+        for row in imported:
+            if row != latest[row.recipient]:
+                row._late_stop()
         conflicts = sum(not row.blocked for row in latest.values())
         result = 'Listed by Telnyx %s · Added to history %s · Newer opt-ins %s' % (
             len(events), len(created), conflicts)

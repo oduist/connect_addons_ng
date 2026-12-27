@@ -2,7 +2,7 @@
 "use strict"
 import {useService} from "@web/core/utils/hooks"
 import {browser} from "@connect_telnyx/js/utils"
-import {Component, useState, onMounted, onWillStart, markup} from "@odoo/owl"
+import {Component, useState, onMounted, onWillStart, markup, useExternalListener} from "@odoo/owl"
 
 export class PhoneSysTray extends Component {
     static template = 'connect_telnyx.menu'
@@ -31,14 +31,14 @@ export class PhoneSysTray extends Component {
         // this.permissionsChecked = localStorage.getItem('connect_permissions_checked')
         this.permissionsChecked = 'true'
 
+        useExternalListener(this.bus, 'busTraySetState', ({detail: {isDisplay, inCall}}) => {
+            this.state.isDisplay = isDisplay
+            this.state.inCall = inCall
+        })
+        useExternalListener(this.bus, 'busTraySetException', ({detail: {exception}}) => {
+            this.state.exception = exception
+        })
         onMounted(() => {
-            this.bus.addEventListener('busTraySetState', ({detail: {isDisplay, inCall}}) => {
-                this.state.isDisplay = isDisplay
-                this.state.inCall = inCall
-            })
-            this.bus.addEventListener('busTraySetException', ({detail: {exception}}) => {
-                this.state.exception = exception
-            })
             if (this.permissionsChecked) return
             // Check sound permission
             this.testPlayer.play().then(() => {
@@ -104,7 +104,5 @@ export class PhoneSysTray extends Component {
 
     _onClickHangUp() {
         this.bus.trigger('busPhoneHangUp')
-        this.state.isDisplay = false
-        this.state.inCall = false
     }
 }

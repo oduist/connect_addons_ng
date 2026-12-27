@@ -46,6 +46,28 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertTrue(profile)
         return profile
 
+    def test_employee_button_can_filter_the_device_list(self):
+        arch = self.devices.get_view(view_type='search')['arch']
+        self.assertTrue(ElementTree.fromstring(arch).findall(".//field[@name='employee_id']"))
+
+    def test_ringing_steps_and_attempts_stay_with_their_employee(self):
+        steps = self.env['connect.telnyx.user_callflow']
+        attempts = self.env['connect.telnyx.user_callflow_call']
+        call = self.env['connect.call'].create({'caller': '+12025550123', 'called': '101'})
+        for person in (self.first, self.second):
+            step = steps.search([('user', '=', person.id), ('callflow_type', '=', 'client')], limit=1)
+            self.assertTrue(step)
+            attempts |= attempts.create({
+                'call': call.id, 'callflow': step.id, 'sip_phones': [person.telnyx_client_username]})
+        own, other = attempts
+        employee, manager = self.first.user, self.manager.user
+        self.assertEqual(steps.with_user(employee).search([]).mapped('user').ids, self.first.ids)
+        self.assertEqual(attempts.with_user(employee).search([('call', '=', call.id)]).ids, own.ids)
+        with self.assertRaises(AccessError):
+            other.with_user(employee).read(['sip_phones'])
+        self.assertEqual(
+            set(attempts.with_user(manager).search([('call', '=', call.id)]).ids), set(attempts.ids))
+
     def test_device_access_and_actions(self):
         personal = self.phone.with_user(self.first.user)
         self.assertEqual(personal.search([]), personal)
@@ -126,6 +148,14 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertEqual(self.first.telnyx_client_credential_sid, 'browser-id')
         self.assertFalse(self.phone.sudo()._claim(signature))
 
+    def test_invalid_api_url_does_not_block_revoking_an_invitation(self):
+        self.phone.action_invite()
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'http://odoo.example.test/')
+        self.env.invalidate_all()
+        self.assertFalse(self.phone.read(['qr_code'])[0]['qr_code'])
+        self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'revoked')
+
     def test_limit_expiry_and_neutralization(self):
         self.settings.set_param('telnyx_device_limit', 1)
         self.phone.action_invite()
@@ -180,6 +210,68 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 self.first, '123', check_registration=True, selected_flows=selected),
                 ['sip:separate@sip.telnyx.com'])
             self.assertEqual(selected, [flow.id])
+
+    def test_direct_dial_only_offers_reachable_sip_phones(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_busy_action': 'hangup'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'direct-phone', 'caller': call.caller})
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            request = {'CallSid': 'direct-phone', 'From': call.caller}
+            xml = str(self.first.telnyx_render(request))
+            self.assertEqual(str(self.first.telnyx_render(request)), xml)
+        self.assertEqual(xml.count('<Sip '), 1)
+        self.assertIn('sip:separate@sip.telnyx.com', xml)
+
+    def test_replay_after_revoking_the_only_reachable_phone_goes_to_voicemail(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_unreachable_action': 'voicemail'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'revoke-phone', 'caller': call.caller})
+        request = {'CallSid': 'revoke-phone', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            self.assertIn('sip:separate@', str(self.first.telnyx_render(request)))
+            self.phone.action_revoke()
+            replay = ElementTree.fromstring(str(self.first.telnyx_render(request)))
+        self.assertIsNone(replay.find('Dial'))
+        self.assertIsNotNone(replay.find('Record'))
+
+    def test_inconclusive_registration_keeps_the_only_phone_available(self):
+        user = self.second
+        username = user.telnyx_client_username
+        user.telnyx_unreachable_action = 'hangup'
+        for result in ({}, {'registered': False, 'errors': ['unavailable']},
+                       {'sip_registration_status': 'unregistered', 'error': 'unavailable'}):
+            with self.subTest(result=result), patch.object(
+                    type(user), '_telnyx_registration_status', return_value=result):
+                self.assertFalse(user._telnyx_device_offline(username, monotonic() + 1))
+                target = user._telnyx_transfer_target()
+                self.assertEqual(target['registration'], 'unknown')
+                self.assertEqual(target['to'], user._telnyx_credential_uri(username))
+        with patch.object(type(user), '_telnyx_registration_status', return_value={'registered': False}):
+            self.assertTrue(user._telnyx_device_offline(username, monotonic() + 1))
+            self.assertFalse(user._telnyx_transfer_target())
+
+    def test_queue_replays_only_the_online_phone_of_one_sip_flow(self):
+        self._activate(self.phone)
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'One reachable phone', 'direct_agents': [(4, self.first.id)]})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'paired-queue', 'status': 'in-progress', 'caller': call.caller})
+        request = {'CallSid': 'paired-queue', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}) as check:
+            xml = str(queue.render(request))
+            self.assertIn('sip:separate@', xml)
+            self.assertNotIn('sip:primary@', xml)
+            check.reset_mock()
+            self.assertEqual(str(queue.render(request)), xml)
+            check.assert_not_called()
 
     def _second_office(self):
         office = self.env['res.company'].create({'name': 'Second office for paired phones'})
@@ -309,12 +401,21 @@ class TestTelnyxDevice(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.phone.action_revoke()
         self.phone._change(claimed_at=fields.Datetime.now() - timedelta(minutes=2))
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [], 'errors': ['busy']}):
+            with self.assertRaises(UserError):
+                self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'review')
         row = {'name': self.phone.reference, 'id': 'recovered', 'resource_id': 'connection:unknown'}
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [row]}):
             with self.assertRaises(UserError):
                 self.phone.action_revoke()
             self.assertFalse(self.carrier.delete.called)
             row['resource_id'] = 'connection:' + self.domain.sid
+            for error in ({'error': 'partial'}, {'errors': ['partial']}):
+                with patch.dict(row, error), self.assertRaises(UserError):
+                    self.phone.action_revoke()
+                self.assertEqual(self.phone.state, 'review')
+                self.carrier.delete.assert_not_called()
             self.phone.action_revoke()
         self.carrier.delete.assert_called_once_with('recovered')
 

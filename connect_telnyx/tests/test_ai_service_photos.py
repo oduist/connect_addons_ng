@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+import struct
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -10,7 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from ..models.ai_assistant import TelnyxAIAssistant
-from ..models.ai_service_photos import MAX_BYTES, media_items
+from ..models.ai_service_photos import MAX_BYTES, fetch_photo, media_items
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_messaging import MessagingCase
 
@@ -84,6 +85,51 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(receipts.media_url)
         self.assertNotIn(self.payload['text'], receipts.body)
 
+    def test_disconnected_number_keeps_only_matching_replies_private(self):
+        self.offer()
+        self.profile.action_disconnect()
+        receive = self.signed._receive_telnyx_photos
+        for _ in range(2):
+            self.assertTrue(receive(dict(self.payload, messaging_profile_id='ordinary')))
+        self.assertFalse(receive(dict(self.payload, text='Ordinary message')))
+        self.assertFalse(receive(dict(self.payload, **{'from': {'phone_number': '+12025550180'}})))
+        self.assertFalse(receive(dict(self.payload, to=[{'phone_number': '+12025550181'}])))
+        self.assertEqual(self.call.telnyx_photo_status, 'waiting')
+        self.assertFalse(self.env['connect.message'].search([('message_sid', '=', self.payload['id'])]))
+
+    def _replace_profile(self):
+        self.profile.action_disconnect()
+        self.profile.write({'profile_sid': 'replacement', 'rcs_id': False})
+        self.provider['messaging_profiles/replacement'] = {
+            'id': 'replacement', 'enabled': True, 'ai_assistant_id': self.assistant.sid}
+        self.provider['messaging_profiles/replacement/phone_numbers'] = [
+            dict(self.provider['messaging_profiles/assistant-profile/phone_numbers'][0],
+                 messaging_profile_id='replacement')]
+        self.provider['ai/assistants/assistant-test']['messaging_settings'].update(
+            default_messaging_profile_id='replacement')
+        self.profile.action_review()
+        self.assertEqual(self.profile.state, 'active')
+
+    def test_replacement_profile_cannot_consume_old_code(self):
+        self.offer()
+        self._replace_profile()
+        self.assertEqual(self.invoke(confirmed=True)['error'], 'profile_changed')
+        self.assertTrue(self.signed._receive_telnyx_photos(dict(self.payload, messaging_profile_id='replacement')))
+        self.assertEqual(self.call.telnyx_photo_status, 'waiting')
+
+    def test_consumed_code_replay_and_pending_download_after_profile_change(self):
+        self.offer()
+        self.assertTrue(self.signed._receive_telnyx_photos(self.payload))
+        self.assertEqual(self.call.telnyx_photo_status, 'pending')
+        self._replace_profile()
+        with patch('requests.get') as get:
+            self.call._process_telnyx_photos()
+            get.assert_not_called()
+        self.assertEqual(self.call.telnyx_photo_status, 'failed')
+        self.assertFalse(self.call.telnyx_photo_job)
+        self.profile.action_disconnect()
+        self.assertTrue(self.signed._receive_telnyx_photos(self.payload))
+
     def test_multiple_calls_same_sender_need_unique_match(self):
         self.offer()
         other = self.call.copy({'telnyx_call_sid': 'other-line', 'telnyx_ai_assistant': self.assistant.id,
@@ -98,13 +144,25 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(self.call.telnyx_photo_status, 'pending')
         self.assertEqual(other.telnyx_photo_status, 'waiting')
 
+    def test_failed_dial_does_not_discard_photos_on_the_live_caller_line(self):
+        self.offer()
+        self.call.channels.write({'status': 'in-progress', 'technical_direction': 'inbound'})
+        self.call._on_telnyx_call_status({
+            'CallSid': 'busy-employee', 'ParentCallSid': self.call.telnyx_call_sid,
+            'Direction': 'outbound-dial', 'CallStatus': 'busy',
+            'From': self.call.caller, 'To': 'sip:employee@example.test'})
+        self.signed._receive_telnyx_photos(self.payload)
+        self.assertEqual(self.call.telnyx_photo_status, 'pending')
+
     def test_download_after_hangup_stores_only_private_files(self):
         self.offer()
         self.signed._receive_telnyx_photos(self.payload)
         self.call.status = 'completed'
+        cron_company = self.env['res.company'].create({'name': 'Photo scheduler company'})
+        cron = self.call.sudo().with_company(cron_company)
         with patch('requests.get', side_effect=[self.response(), self.response()]) as get:
-            self.call._process_telnyx_photos()
-            self.call._process_telnyx_photos()
+            cron._process_telnyx_photos()
+            cron._process_telnyx_photos()
             self.assertEqual(get.call_count, 2)
             self.assertFalse(get.call_args.kwargs['allow_redirects'])
             self.assertNotIn('headers', get.call_args.kwargs)
@@ -113,6 +171,7 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(len(self.call.telnyx_service_photos), 2)
         for photo in self.call.telnyx_service_photos:
             self.assertFalse(photo.public)
+            self.assertEqual(photo.company_id, self.call.company_id)
             self.assertEqual((photo.res_model, photo.res_id), ('connect.call', self.call.id))
             self.assertEqual(photo.mimetype, 'image/jpeg')
         other = self._create_connect_user('no_private_photos').user
@@ -141,6 +200,36 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(self.call.telnyx_service_photos)
         self.assertFalse(self.call.telnyx_photo_job)
 
+    def test_corrupt_photo_fails_without_stopping_the_queue(self):
+        for error in (EOFError('truncated'), struct.error('bad metadata')):
+            self.call.write({'telnyx_photo_status': False, 'telnyx_photo_request': False})
+            self.offer()
+            self.payload['id'] = 'corrupt-' + type(error).__name__
+            self.signed._receive_telnyx_photos(self.payload)
+            with patch('odoo.addons.connect_telnyx.models.ai_service_photos.fetch_photo', side_effect=error):
+                self.call._process_telnyx_photos()
+            self.assertEqual(self.call.telnyx_photo_status, 'failed')
+            self.assertFalse(self.call.telnyx_photo_job)
+
+    def test_attachment_rejection_rolls_back_only_the_failed_job(self):
+        self.offer()
+        self.signed._receive_telnyx_photos(self.payload)
+        other = self.call.copy({'telnyx_call_sid': 'other-line', 'telnyx_photo_status': 'pending',
+                                'telnyx_photo_expires': self.call.telnyx_photo_expires})
+
+        def save(call):
+            call.write({'telnyx_photo_status': 'saved', 'telnyx_photo_job': False})
+            if call == self.call:
+                call.telnyx_photo_ticket = 123
+                raise ValidationError('Attachment rejected.')
+
+        with patch.object(type(self.call), '_save_telnyx_photos', autospec=True, side_effect=save):
+            self.call._process_telnyx_photos()
+        self.assertEqual(self.call.telnyx_photo_status, 'failed')
+        self.assertFalse(self.call.telnyx_photo_job)
+        self.assertFalse(self.call.telnyx_photo_ticket)
+        self.assertEqual(other.telnyx_photo_status, 'saved')
+
     def test_privacy_and_expiry_stop_storage(self):
         self.settings.set_param('telnyx_private_analysis', True)
         self.assertFalse(self.invoke(confirmed=True)['ok'])
@@ -163,6 +252,9 @@ class TestTelnyxServicePhotos(MessagingCase):
             'to': [{'phone_number': self.call.caller, 'status': 'queued'}],
         }
         result = self.invoke('send_service_images', confirmed=True)
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'sent-images')])
+        self.assertEqual(receipt.status, 'queued')
+        self.assertEqual(receipt.telnyx_sms_profile_sid, self.profile.profile_sid)
         self.assertEqual(result['count'], 2)
         self.assertEqual(self.invoke('send_service_images', confirmed=True)['status'], 'already_sent')
         sends = [c for c in self.request.call_args_list if c.args == ('POST', 'messages')]
@@ -172,6 +264,45 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['from'], self.call.called)
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
+
+    def test_diagrams_cannot_claim_an_existing_delivery_receipt(self):
+        sid = 'previous-images'
+        self.provider['messages'] = {
+            'id': sid, 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+            'from': {'phone_number': self.call.called},
+            'to': [{'phone_number': self.call.caller, 'status': 'queued'}],
+        }
+        messages = self.env['connect.message'].sudo()
+        receipt = self.call._photo_ledger(sid, 2, incoming=False, profile=self.profile.profile_sid)
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
+        self.assertEqual(messages.search([('message_sid', '=', sid)]), receipt)
+        payload = dict(self.provider['messages'], to=[{'phone_number': self.call.caller, 'status': 'delivered'}])
+        self.signed.env['connect.message']._telnyx_receive({
+            'data': {'event_type': 'message.finalized', 'payload': payload}})
+        self.assertEqual(receipt.status, 'delivered')
+        self.provider['messages']['id'] = 'calendar-reserved'
+        with patch.object(type(messages), '_pending_delivery_target', return_value=(self.call.caller, False)):
+            self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
+        self.assertFalse(messages.search([('message_sid', '=', 'calendar-reserved')]))
+
+    def test_diagram_error_envelope_cannot_confirm_delivery(self):
+        original = self.request.side_effect
+
+        def carrier(method, path, **kwargs):
+            if path == 'messages':
+                data = {'id': 'rejected-images', 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+                        'from': {'phone_number': self.call.called},
+                        'to': [{'phone_number': self.call.caller, 'status': 'queued'}]}
+                return {'data': dict(data, **issue)} if nested else dict(issue, data=data)
+            return original(method, path, **kwargs)
+
+        self.request.side_effect = carrier
+        for issue in ({'errors': ['rejected']}, {'error': 'rejected'}):
+            for nested in (True, False):
+                self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'delivery_unconfirmed')
+                self.assertFalse(self.call.telnyx_diagrams_sid)
 
     def test_diagram_receipt_for_another_caller_does_not_confirm_delivery(self):
         self.provider['messages'] = {'id': 'wrong-recipient', 'to': [{'phone_number': '+12025550094'}]}
@@ -193,6 +324,7 @@ class TestTelnyxServicePhotos(MessagingCase):
 
     def test_only_confirmed_ticket_from_odoo_can_receive_private_copies_once(self):
         ticket = self._saved_photos_and_ticket()
+        ticket.partner_phone = '+1 (202) 555-0049'
         with patch.object(TelnyxAIAssistant, '_execute_tool',
                           side_effect=lambda *a, **k: {'ok': True, 'ticket_id': ticket.id}), \
                 patch.object(type(self.assistant), '_helpdesk_tool_available', return_value=True), \
@@ -210,6 +342,7 @@ class TestTelnyxServicePhotos(MessagingCase):
             self.assertEqual({c.args[0].id for c in copy.call_args_list}, set(self.call.telnyx_service_photos.ids))
             for call in copy.call_args_list:
                 self.assertEqual(call.args[1], {'res_model': 'helpdesk.ticket', 'res_id': ticket.id,
+                                                'company_id': ticket.company_id.id,
                                                 'public': False, 'access_token': False})
             ticket.message_post.assert_called_once()
 
@@ -238,3 +371,37 @@ class TestTelnyxServicePhotos(MessagingCase):
         with patch.object(type(self.profile), '_profile') as read:
             self.assertEqual(self.call._send_telnyx_diagrams(self.profile).get('error'), 'recipient_opted_out')
             read.assert_not_called()
+
+    def test_photo_request_locks_the_call_before_dispatch(self):
+        writes = self.assistant._local_voice_writes()
+        self.assertIn('request_service_photos', writes)
+        # An external message is never part of the retried local writes.
+        self.assertNotIn('send_service_images', writes)
+
+    def test_common_camera_resolution_is_accepted(self):
+        for size, accepted in (((4032, 3024), True), ((4200, 3024), False)):
+            stream = BytesIO()
+            Image.new('RGB', size, 'blue').save(stream, 'PNG')
+            image = stream.getvalue()
+            response = self.response()
+            response.iter_content.return_value = [image]
+            item = {'url': 'https://media.telnyx.com/photo.png', 'content_type': 'image/png', 'size': len(image)}
+            with self.subTest(size=size), patch('requests.get', return_value=response):
+                if accepted:
+                    self.assertTrue(fetch_photo(item))
+                else:
+                    with self.assertRaises(ValueError):
+                        fetch_photo(item)
+
+    def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
+        stream = BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(
+            stream, 'MPO', save_all=True, append_images=[Image.new('RGB', (4, 4), 'blue')])
+        image = stream.getvalue()
+        response = self.response()
+        response.iter_content.return_value = [image]
+        response.headers['Content-Type'] = 'image/jpeg'
+        item = {'url': 'https://media.telnyx.com/photo.jpg', 'content_type': 'image/jpeg', 'size': len(image)}
+        with patch('requests.get', return_value=response):
+            with Image.open(BytesIO(fetch_photo(item))) as clean:
+                self.assertEqual(clean.size, (8, 8))

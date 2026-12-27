@@ -27,7 +27,7 @@ class Employee(models.Model):
     @api.model
     def _desk_digest(self, pin):
         # The PIN is the lookup key as well as a secret. Use a per-database salt.
-        salt = tools.hmac(self.env, 'connect.telnyx.website.pin', 'v1').encode()
+        salt = tools.hmac(self.sudo().env, 'connect.telnyx.website.pin', 'v1').encode()
         return hashlib.scrypt(pin.encode('ascii'), salt=salt, n=2**15, r=8, p=3,
                               maxmem=64 * 1024 * 1024, dklen=32).hex()
 
@@ -57,9 +57,12 @@ class Employee(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def write(self, vals):
+        revoke = self if vals.get('active') is False else self.browse()
+        if 'user' in vals:
+            revoke |= self.filtered(lambda row: row.user.id != vals['user'])
         result = super().write(vals)
-        if 'user' in vals or vals.get('active') is False:
-            self.sudo().filtered('desk_digest').write({'desk_digest': False})
+        if revoke:
+            revoke.sudo().filtered('desk_digest').write({'desk_digest': False})
         return result
 
     def _desk_eligible(self, company):
