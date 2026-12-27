@@ -7,7 +7,8 @@ Asterisk desk phones, answer your own phone first to connect to the number.
 
 Open the phone icon in the top bar. The header shows your SIP login after
 registration. Drag the header to move the phone, or use the minus button
-to hide it without ending a call.
+to hide it without ending a call. While the phone is hidden during a call,
+select the red button below the phone icon to hang up.
 
 On Oduist PBX, dial `*43` to test audio. Speak into your microphone and
 listen for the echo. If the call takes a long time to connect, tell your
