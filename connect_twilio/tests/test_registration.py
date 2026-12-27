@@ -102,6 +102,11 @@ class TestMessagingRegistration(ServiceCommon):
             self.review('vettings', brand=BRAND, vetter='aegis')
         self.assertEqual(self.api.calls[-1][3], {'VettingProvider': 'aegis'})
 
+    def test_brand_without_vettings_says_so(self):
+        self.api.populated = False
+        plan = self.review('vettings', brand=BRAND)
+        self.assertIn('No vettings returned.', plan.twilio_registration_preview)
+
     def test_review_expiry_change_and_access(self):
         operator = self.panel.with_user(self.operator)
         for action in (operator.action_twilio_read_registration, operator.action_twilio_submit_registration,

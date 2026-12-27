@@ -140,7 +140,7 @@
                             Enter the smallest unit of your WhatsApp Business Account currency per 1,000 deliveries.
                         </div>
                         <button name="action_twilio_review_content" type="object" string="Review Bid"
-                                class="btn-secondary" colspan="2" attrs="{'invisible': [('twilio_bid_amount', '=', False)]}"/>
+                                class="btn-secondary" colspan="2" attrs="{'invisible': [('twilio_bid_amount', 'in', [False, 0])]}"/>
                     </group>
                     <group groups="connect.group_admin">
                         <field name="twilio_content_revision" invisible="1"/>

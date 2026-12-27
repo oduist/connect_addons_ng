@@ -69,8 +69,10 @@
         <field name="model">connect.recording</field>
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
-            <button name="get_transcript" position="attributes">
-                <attribute name="attrs">{'invisible': [('twilio_audio_state', 'in', ['encrypted', 'review', 'unavailable', 'deleted'])]}</attribute>
+            <!-- Another provider may set its own condition on this button. Keep it
+                 and hide the container for Twilio recordings instead. -->
+            <button name="get_transcript" position="replace">
+                <div class="d-inline-block" attrs="{'invisible': [('twilio_audio_state', 'in', ['encrypted', 'review', 'unavailable', 'deleted'])]}">$0</div>
             </button>
             <xpath expr="//header" position="inside">
                 <field name="twilio_can_remove_audio" invisible="1" groups="connect.group_admin"/>
@@ -127,7 +129,7 @@
                         <field name="twilio_audio_state"/>
                         <field name="twilio_audio_error" attrs="{'invisible': [('twilio_audio_error', '=', False)]}"/>
                         <field name="twilio_audio_track" attrs="{'invisible': [('twilio_audio_track', '=', False)]}"/>
-                        <field name="twilio_audio_channels" attrs="{'invisible': [('twilio_audio_channels', '=', False)]}"/>
+                        <field name="twilio_audio_channels" attrs="{'invisible': [('twilio_audio_channels', 'in', [False, 0])]}"/>
                         <field name="twilio_voicemail" attrs="{'invisible': [('twilio_voicemail', '=', False)]}"/>
                     </group>
                     <group groups="connect.group_admin">
