@@ -85,7 +85,7 @@ class Chat(models.Model):
             self.id, chat['id'], chat['channel'], chat['sender'], chat['customer'],
             assistant, chat['updated'], mode))
 
-    def _chat_candidates(self, settings, plan, sender, customer=None):
+    def _chat_candidates(self, settings, plan, sender, customer=None, *, pages=1):
         since = datetime.now(timezone.utc) - timedelta(minutes=self.idle_minutes)
         params = {
             'metadata->assistant_id': 'eq.' + plan['assistant'],
@@ -99,7 +99,14 @@ class Chat(models.Model):
         if customer and (len(items) >= params['limit'] or not complete_page(reply, items)
                          or any(has_errors(item) for item in items)):
             raise UserError('Cannot verify a unique conversation from a partial chat list.')
-        return [chat for item in items[:50] if (chat := self._chat_info(item, plan))
+        found = items[:50]
+        for number in range(2, pages + 1):
+            if len(items) < params['limit']:
+                break
+            items = rows(settings._telnyx_api_request(
+                'GET', 'ai/conversations', params=dict(params, **{'page[number]': number}), timeout=8))
+            found += items[:50]
+        return [chat for item in found if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
 
     def _lock_chat_profile(self):
@@ -116,11 +123,14 @@ class Chat(models.Model):
         return settings, plan
 
     def list_assistant_chats(self):
+        return self._list_chats()
+
+    def _list_chats(self, *, pages=1):
         settings, plan = self._chat_access()
         found = {}
         for sender in (self.whatsapp_id.number, plan['rcs']):
             if sender:
-                for chat in self._chat_candidates(settings, plan, sender):
+                for chat in self._chat_candidates(settings, plan, sender, pages=pages):
                     found[chat['id']] = chat
         return sorted(found.values(), key=lambda row: row['updated'], reverse=True)
 

@@ -6,7 +6,9 @@
         <field name="inherit_id" ref="view_connect_call_form_telnyx"/>
         <field name="arch" type="xml">
             <xpath expr="//group[field[@name='telnyx_ai_assistant']]" position="after">
-                <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality" groups="connect.group_admin" class="btn btn-secondary" icon="fa-download" confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported." attrs="{'invisible': ['|', '|', ('telnyx_quality_at', '!=', False), ('telnyx_ai_conversation_id', '=', False), ('status', '!=', 'completed')]}"/>
+                <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality"
+                        groups="connect.group_admin" class="btn btn-secondary" icon="fa-download"
+                        confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported." attrs="{'invisible': ['|', '|', ('telnyx_quality_at', '!=', False), ('telnyx_ai_conversation_id', '=', False), ('status', 'not in', ['completed', 'busy', 'failed', 'no-answer', 'canceled'])]}"/>
                 <group name="telnyx_quality_report" attrs="{'invisible': [('telnyx_quality_at', '=', False)]}">
                     <group string="AI voice quality">
                         <field name="telnyx_quality_assistant"/>

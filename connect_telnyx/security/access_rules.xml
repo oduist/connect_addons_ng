@@ -260,6 +260,35 @@
         <field name="perm_unlink" eval="False"/>
     </record>
 
+    <!-- Attempts contain call links and SIP usernames. Keep them with their owner. -->
+    <record id="rule_telnyx_user_callflow_user" model="ir.rule">
+        <field name="name">Read own Telnyx ringing steps</field>
+        <field name="model_id" ref="model_connect_telnyx_user_callflow"/>
+        <field name="domain_force">[('user.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+
+    <record id="rule_telnyx_user_callflow_admin" model="ir.rule">
+        <field name="name">Manage Telnyx ringing steps</field>
+        <field name="model_id" ref="model_connect_telnyx_user_callflow"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+
+    <record id="rule_telnyx_user_callflow_call_user" model="ir.rule">
+        <field name="name">Read own Telnyx ringing attempts</field>
+        <field name="model_id" ref="model_connect_telnyx_user_callflow_call"/>
+        <field name="domain_force">[('callflow.user.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+
+    <record id="rule_telnyx_user_callflow_call_admin" model="ir.rule">
+        <field name="name">Manage Telnyx ringing attempts</field>
+        <field name="model_id" ref="model_connect_telnyx_user_callflow_call"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+
     <!-- connect.telnyx.message_configuration access rules -->
     <record id="access_connect_telnyx_message_configuration_admin" model="ir.model.access">
         <field name="name">connect.telnyx.message_configuration admin</field>

@@ -319,6 +319,9 @@ class Channel(models.Model):
             'parent_sid': params.get('ParentCallSid') or existing.parent_sid,
         }
 
+    def _telnyx_notification_caller(self):
+        return self.caller
+
     def _telnyx_connect_notify(
         self, title='Connect', sticky=False, warning=False
     ):
@@ -327,7 +330,7 @@ class Channel(models.Model):
         # client, and self.caller / self.partner.name are attacker-
         # controlled (inbound caller-id, partner name), so every dynamic
         # value is HTML-escaped before interpolation to prevent XSS.
-        caller = escape(self.caller or '')
+        caller = escape(self._telnyx_notification_caller() or '')
         caller_avatar = '/web/static/img/placeholder.png'
         if self.partner:
             caller = """
@@ -336,7 +339,7 @@ class Channel(models.Model):
                     {}
                 </a>
                 </p>
-            """.format(self.partner.id, 'res.partner', escape(self.partner.name or ''))
+            """.format(self.partner.id, 'res.partner', escape(self.partner.name or self.partner.display_name or ''))
             caller_avatar = '/web/image/res.partner/{}/image_1024'.format(
                 self.partner.id
             )

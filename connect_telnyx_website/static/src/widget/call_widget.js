@@ -165,7 +165,7 @@ export class CallWidget extends Component {
     }
 
     onKeydown(event) {
-        if (event.key === "Escape" && this.state.keypad) {
+        if (event.key === "Escape" && this.connected && this.state.keypad) {
             this.state.keypad = false;
         } else if (event.key === "Escape" && !this.props.inline) {
             this.toggle();

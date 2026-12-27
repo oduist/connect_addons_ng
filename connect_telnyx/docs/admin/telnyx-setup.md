@@ -114,6 +114,9 @@ only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
 Sync updates the exact messaging profile in the review. If it disappears,
 start a new review even if another profile has the same name.
+If a TeXML application with the same name already sends calls to another
+address, sync stops and names that address. Rename the application in one of
+the two databases and sync again. An application at this address is reused.
 Connect checks the full list of numbers again when importing routes and
 outgoing caller IDs. Missing pages, duplicate numbers or changes since
 review stop the import. Check the current assignments and open a fresh

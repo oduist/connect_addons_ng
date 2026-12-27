@@ -431,6 +431,26 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             send(dict(child, CallSid='v3:late', To=self.address(self.agents[2])))
             self.assertEqual(alert.call_count, 2)
 
+    def test_delayed_offer_does_not_alert_after_a_colleague_answers(self):
+        root = {'CallSid': 'v3:delayed', 'Direction': 'inbound', 'From': '+12025550101',
+                'To': '+12025550102', 'CallStatus': 'in-progress'}
+        first, second, third = [
+            dict(root, CallSid=f'v3:delayed-{index}', ParentCallSid=root['CallSid'],
+                 To=self.address(self.agents[index]), CallStatus='initiated') for index in (1, 2, 3)]
+        send = self.calls._on_telnyx_call_status
+        with patch.object(type(self.env['connect.channel']), '_telnyx_connect_notify') as alert:
+            send(root)
+            send(first)
+            alert.assert_called_once()
+            call = self.calls.browse(send(dict(first, CallStatus='in-progress')))
+            send(second)
+            alert.assert_called_once()
+            self.assertEqual(call.status, 'in-progress')
+            # A transfer rings its recipient before the operator's leg ends.
+            call.channels.filtered(lambda leg: leg.sid == first['CallSid']).telnyx_forward_status = 'requested'
+            send(third)
+            self.assertEqual(alert.call_count, 2)
+
     def test_incoming_sip_offer_alerts_once_with_or_without_scheme(self):
         send = self.calls._on_telnyx_call_status
         for index, prefixes in enumerate((('', 'sip:'), ('sip:', ''))):
