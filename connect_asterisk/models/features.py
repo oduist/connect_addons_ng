@@ -8,6 +8,8 @@ from .pbx import ADMIN, VERSION
 
 DEFAULTS = dict(pickup='*8', blind='##', attended='*7', abort='**',
                 park=7000, slots=20, seconds=60)
+# Asterisk defaults that take precedence over an equal abort code.
+CONSULTATION = ('*2', '*3', '*4')
 
 
 class Settings(models.Model):
@@ -30,6 +32,9 @@ class Settings(models.Model):
         ordered = sorted([*codes.values(), '*43'])
         if any(b.startswith(a) for a, b in zip(ordered, ordered[1:])):
             raise ValidationError('Phone codes must be distinct and cannot prefix one another or *43.')
+        if any(codes['abort'].startswith(code) for code in CONSULTATION):
+            raise ValidationError('*2, *3 and *4 complete, merge or swap calls during a consultation. '
+                                  'Choose another code to cancel it.')
         park, slots, seconds = self.asterisk_park_number, self.asterisk_park_slots, self.asterisk_park_seconds
         if not (1 <= park <= 99999999 and 1 <= slots <= 100 and 5 <= seconds <= 3600):
             raise ValidationError('Use a parking extension of 1–8 digits, 1–100 slots and 5–3600 seconds.')

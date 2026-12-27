@@ -240,6 +240,23 @@
             </form>
         </field>
     </record>
+    <record id="pbx_route_search" model="ir.ui.view">
+        <field name="name">connect.asterisk.route.search</field>
+        <field name="model">connect.asterisk.route</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="trunk_id"/>
+                <field name="number_id"/>
+                <field name="target_id"/>
+                <field name="prefix"/>
+                <filter name="incoming" string="Incoming" domain="[('direction', '=', 'in')]"/>
+                <filter name="outgoing" string="Outgoing" domain="[('direction', '=', 'out')]"/>
+                <separator/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
     <record id="action_pbx_route" model="ir.actions.act_window">
         <field name="name">Call Routes</field>
         <field name="res_model">connect.asterisk.route</field>
