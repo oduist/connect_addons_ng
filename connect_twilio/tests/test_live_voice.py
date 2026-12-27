@@ -238,6 +238,18 @@ class TestLiveVoice(TwilioTestCommon):
         self._stop()
         self.assertFalse(session.lines or self.call.twilio_live_snapshot().get('start'))
 
+    def test_withdrawn_captions_do_not_return_on_retry(self):
+        session = self._active()
+        session._receive(utterance(session, 3))
+        self.settings.twilio_live_enabled = False
+        session._receive(utterance(session, 4))
+        self.assertFalse(session.lines)
+        self.settings.twilio_live_enabled = True
+        session._receive(utterance(session, 2))
+        self.assertFalse(session.lines)
+        session._receive(utterance(session, 5))
+        self.assertEqual([row['seq'] for row in session.lines], [5])
+
     def test_untrusted_event_and_provider_details_are_rejected(self):
         session = self._active()
         for key in ('AccountSid', 'CallSid', 'TranscriptionSid', 'Name'):

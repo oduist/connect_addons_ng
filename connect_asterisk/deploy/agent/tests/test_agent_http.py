@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import suppress
 import json
+import sqlite3
 import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -124,3 +125,45 @@ async def test_control_endpoints_and_liveness(tmp_path, monkeypatch):
         assert (await http.post("/recording_fetch", json={})).status_code == 400
         settings.managed_pbx = False
         assert (await http.post("/api/supervision", json={})).status_code == 404
+
+
+async def test_malformed_control_requests_are_client_errors():
+    settings = AgentSettings(odoo_url="https://odoo.invalid", agent_token="test")
+    ami, sync = MagicMock(), MagicMock()
+    app = build_app(settings, ami, MagicMock(), MagicMock(), CallState(), MagicMock(), sync, time.time())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent") as http:
+        reply = await http.get("/api/status", headers={"Authorization": b"Bearer t\xe9st"})
+        assert reply.status_code == 401
+        http.headers["Authorization"] = "Bearer test"
+        for path in ("/originate", "/ami_action", "/recording_fetch"):
+            assert (await http.post(path, json=["unexpected"])).status_code == 400
+        bad = {"action": {"Action": "Ping"}, "timeout": "soon"}
+        assert (await http.post("/ami_action", json=bad)).status_code == 400
+        assert (await http.post("/sync", json={"scope": ["all"]})).status_code == 400
+        sync.trigger.assert_not_called()
+
+
+async def test_outbox_survives_a_transient_database_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(odoo_client, "SEND_FAIL_DELAY", 0.001)
+    client = PersistentClient("https://odoo.invalid", "token", spool=tmp_path / "events.sqlite", batch_window=0)
+    client.enqueue_event({"Uniqueid": "1"})
+    client.post = AsyncMock(return_value={"ok": True})
+    db, failures = client.db, [sqlite3.OperationalError("disk I/O error")]
+
+    def execute(query, *args):
+        if query.startswith("SELECT id") and failures:
+            raise failures.pop()
+        return db.execute(query, *args)
+
+    client.db = MagicMock(execute=execute, close=db.close)
+    task = asyncio.create_task(client.outbox_worker())
+    try:
+        async with asyncio.timeout(2):
+            while client.outbox_depth():
+                await asyncio.sleep(0.005)
+        client.post.assert_awaited_once()
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        await client.close()

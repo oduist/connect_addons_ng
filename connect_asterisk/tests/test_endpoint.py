@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """connect.asterisk.endpoint tests."""
+from jinja2.exceptions import SecurityError
+
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -15,6 +17,29 @@ class TestAsteriskEndpoint(AsteriskTestCommon):
     def test_sip_password_generated_on_create(self):
         self.assertTrue(self.endpoint.sudo().asterisk_sip_password)
 
+    def test_sip_password_generated_when_channel_is_added(self):
+        phone = self.env['connect.asterisk.endpoint'].create({'name': 'New phone'})
+        self.assertFalse(phone.sudo().asterisk_sip_password)
+        phone.asterisk_channel = 'PJSIP/104'
+        password = phone.sudo().asterisk_sip_password
+        self.assertTrue(password)
+        phone.asterisk_channel = 'PJSIP/105'
+        self.assertEqual(phone.sudo().asterisk_sip_password, password)
+
+    def test_templates_isolate_values_and_code(self):
+        Template = self.env['connect.asterisk.template'].sudo()
+        text = Template.render('sip_peer', dict(
+            name='Desk\n#exec id\n[rogue];--', sip_user='101', sip_password='a;b', transport='tls'))
+        lines = text.splitlines()
+        self.assertFalse([line for line in lines if line.startswith(('#', '[rogue'))])
+        self.assertIn('[101](tls-user)', lines)
+        self.assertIn(r'inbound_auth/password = a\;b', lines)
+        self.assertIn('[tls-user](!)', Template.render('sip_peer_header', {}))
+        peer = Template.search([('key', '=', 'sip_peer')])
+        peer.content = "{{ name.__class__.__mro__[1].__subclasses__() }}"
+        with self.assertRaises(SecurityError):
+            Template.render('sip_peer', {'name': 'Desk'})
+
     def test_regenerate_password(self):
         old = self.endpoint.sudo().asterisk_sip_password
         self.endpoint.sudo().action_regenerate_asterisk_sip_password()
@@ -27,6 +52,9 @@ class TestAsteriskEndpoint(AsteriskTestCommon):
         with self.assertRaises(ValidationError):
             self.env['connect.asterisk.endpoint'].create({
                 'name': 'Bad', 'asterisk_channel': 'PJSIP/1 01'})
+        for channel in ('PJSIP/101\n', 'PJSIP/101\n[rogue]', 'PJSIP/101]'):
+            with self.assertRaises(ValidationError):
+                self.env['connect.asterisk.endpoint'].create({'name': 'Bad', 'asterisk_channel': channel})
 
     def test_channel_unique_constraint(self):
         with self.assertRaises(ValidationError):

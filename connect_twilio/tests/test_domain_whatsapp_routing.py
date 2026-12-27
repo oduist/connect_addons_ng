@@ -70,3 +70,18 @@ class TestDomainWhatsappRouting(TwilioTestCommon):
     def test_unknown_whatsapp_number_keeps_the_error(self):
         result = self._route('whatsapp:' + self.unknown_number)
         self.assertIn('Extension not found', result)
+
+    def test_extension_patterns_match_whole_numbers_and_survive_errors(self):
+        Exten = self.env['connect.twilio.exten']
+        for number, dialed, expected in (
+                ('8810|8820', '8810', True), ('8810|8820', '8820', True),
+                ('8810|8820', '88105', False), ('8810|8820', '78820', False),
+                ('88[', '88', False), ('+19995550', '+19995550', True)):
+            with self.subTest(number=number, dialed=dialed):
+                self.assertEqual(self.Domain._exten_matches(Exten.new({'number': number}), dialed), expected)
+
+    def test_domain_name_follows_the_subdomain(self):
+        domain = self.Domain.new({'friendly_name': 'Local', 'subdomain': 'before'})
+        self.assertEqual(domain.domain_name, 'before.sip.twilio.com')
+        domain.subdomain = 'after'
+        self.assertEqual(domain.domain_name, 'after.sip.twilio.com')

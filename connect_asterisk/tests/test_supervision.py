@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
@@ -81,6 +82,43 @@ class TestSupervision(AsteriskTestCommon):
             self.audit.sudo()._observe(dict(Ref=row.ref, State=state))
         self.assertEqual(row.state, 'ended')
         self.assertTrue(row.started and row.ended and not row.pending)
+
+    def test_dispatch_uses_a_fresh_transaction_and_contains_errors(self):
+        self._var('PBX_MONITOR_OK', '1')
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+        steps = []
+        cursor = self.registry.cursor
+
+        def open_cursor(*args, **kwargs):
+            steps.append('cursor')
+            return cursor(*args, **kwargs)
+
+        def refuse(*args, **kwargs):
+            steps.append('request')
+            return False
+
+        callbacks = self.env.cr.postcommit
+        callbacks.clear()
+        row = self.audit.browse(self.audit.action_supervise(self.employee.id, 'listen', 'Training'))
+        self.env.flush_all()
+        with patch.object(self.registry, 'cursor', side_effect=open_cursor), patch.object(
+                type(self.s), '_asterisk_agent_request', side_effect=refuse):
+            callbacks.run()
+        # Events committed during the request must be visible to the status update.
+        self.assertEqual(steps, ['cursor', 'request', 'cursor'])
+        row.invalidate_recordset()
+        self.assertEqual(row.state, 'unknown')
+
+        self.audit.action_supervise(self.employee.id, 'listen', 'Training')
+        self.env.flush_all()
+        with patch.object(type(self.s), '_asterisk_agent_request', side_effect=RuntimeError), self.assertLogs(
+                'odoo.addons.connect_asterisk.models.supervision', 'ERROR'):
+            callbacks.run()
 
     def test_survey_single_vote_and_excluded_time(self):
         self._var('PBX_RATING', '2')

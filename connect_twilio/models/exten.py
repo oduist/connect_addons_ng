@@ -201,16 +201,19 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
+        taken = set(self.search([]).mapped('number'))
         # The copy is a spare number, not a second way to reach the same
         # place: a destination has exactly one extension
         # (_check_destination_available), so carrying the original's over
         # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        for source, vals in zip(self, data_list):
+            if not source.number.isdecimal():
+                raise ValidationError('Create a new extension to assign a different dial pattern.')
+            number = int(source.number) + 1
+            while str(number) in taken:
+                number += 1
+            taken.add(str(number))
+            vals.update(number=str(number), model=False, res_id=False)
         return data_list
 
     @api.depends('model', 'res_id')

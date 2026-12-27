@@ -206,6 +206,7 @@ class TriggerHTTP:
         self.row = {}
         self.posts = []
         self.timeout = False
+        self.reject = None
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path.removesuffix('.json')
@@ -222,6 +223,8 @@ class TriggerHTTP:
             return response(None, 204)
         values = kwargs['data']
         self.posts.append(values)
+        if self.reject:
+            return response({'code': 20001, 'message': 'sensitive'}, self.reject)
         creating = path == self.resource
         if creating:
             self.row = dict(account_sid=self.account, sid=self.sid, trigger_by=values['TriggerBy'],
@@ -293,6 +296,7 @@ class TestUsageTrigger(TwilioTestCommon):
         self.assertTrue(self.api.row)
 
     def test_ambiguous_creation_recovered_by_exact_identity(self):
+        self.rec.trigger_name = 'Account budget '
         self.api.timeout = True
         reviewed = self._review()
         reviewed.action_trigger_apply()
@@ -308,6 +312,34 @@ class TestUsageTrigger(TwilioTestCommon):
         self.assertFalse(self.rec.trigger_uncertain)
         self.assertEqual(self.rec.trigger_sid, self.api.sid)
         self.assertEqual(len(self.api.posts), 1)
+
+    def test_rejected_creation_can_be_corrected(self):
+        self.api.reject = 400
+        self._review().action_trigger_apply()
+        self.assertFalse(self.rec.trigger_uncertain or self.rec.trigger_sid or self.rec.threshold_revision)
+        self.assertIn('20001', self.rec.trigger_status)
+        self.assertNotIn('sensitive', self.rec.trigger_status)
+        self.api.reject = None
+        self.rec.trigger_value = '30'
+        self._review().action_trigger_apply()
+        self.assertEqual(self.rec.trigger_sid, self.api.sid)
+
+    def test_unconfirmed_errors_still_require_recovery(self):
+        for status in (408, 500):
+            self.api.reject = status
+            record = self.rec.copy()
+            record.action_trigger_review()
+            record.with_context(twilio_review_revision=record.threshold_revision).action_trigger_apply()
+            self.assertTrue(record.trigger_uncertain)
+
+    def test_rejected_update_still_requires_recovery(self):
+        self._review().action_trigger_apply()
+        self.api.reject = 400
+        self.rec.trigger_name = 'Renamed'
+        self._review().action_trigger_apply()
+        self.assertTrue(self.rec.trigger_uncertain)
+        self.rec.action_trigger_refresh()
+        self.assertFalse(self.rec.trigger_uncertain)
 
     def test_bad_thresholds_never_reach_twilio(self):
         for vals in (dict(trigger_value='-1'), dict(trigger_value='+10'), dict(trigger_value='0'),
