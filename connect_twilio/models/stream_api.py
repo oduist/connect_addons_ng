@@ -129,7 +129,9 @@ def describe(events):
 
 def plan(record, api):
     data = snapshot(record, api)
-    if any((data[key] or False) != (record[key] or False) for key in EMPTY):
+    # Twilio advances the sink status after a test and validation. It is not a
+    # configuration change. The live status still guards the subscription below.
+    if any((data[key] or False) != (record[key] or False) for key in EMPTY if key != 'sink_state'):
         raise UserError('The remote configuration changed. Read Twilio and review it again.')
     sink, sub, op = record.sink_sid, record.subscription_sid, record.operation
     label = record._marker() + record.name.strip()

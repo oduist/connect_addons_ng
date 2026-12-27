@@ -34,3 +34,11 @@ class TestTwilioUserPrompts(TwilioTestCommon):
         self.assertIn('language="de-DE"', xml)
         self.assertIn('voice="Polly.Marlene"', xml)
         self.assertIn('Leave a message for', xml)
+
+    def test_empty_voicemail_prompt_still_records(self):
+        self.user.voicemail_prompt = False
+        response = VoiceResponse()
+        self.user.render_voicemail(response, {}, {})
+        xml = str(response)
+        self.assertNotIn('<Say', xml)
+        self.assertIn('<Record', xml)

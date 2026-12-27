@@ -27,7 +27,9 @@
         <field name="arch" type="xml">
             <!-- Twilio extension stat button -->
             <xpath expr="//header" position="inside">
-                <button name="create_twilio_extension" type="object" string="Twilio Extension" class="btn btn-primary"/>
+                <button name="create_twilio_extension" type="object"
+                        string="Twilio Extension" class="btn btn-primary"
+                        groups="connect.group_admin"/>
             </xpath>
 
             <!-- Add username and domain to User Info group -->

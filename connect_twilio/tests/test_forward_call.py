@@ -30,7 +30,7 @@ class TestTwilioForwardCall(TransactionCase):
             groups='base.group_user,connect.group_user')
         cls.Settings = cls.env['connect.settings']
         set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
-        cls.Settings.invalidate_model(['api_url'])
+        cls.Settings.invalidate_cache(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 
         cls.application = cls.env['connect.twilio.twiml'].with_context(

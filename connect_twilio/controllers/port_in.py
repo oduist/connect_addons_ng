@@ -1,7 +1,7 @@
 """Receive one reviewed transfer's carrier details outside ORM RPC logs."""
 
 from odoo.exceptions import AccessError, MissingError, UserError
-from odoo.http import Controller, request, route
+from odoo.http import Controller, Response, request, route
 
 from ..models.number_order import ORDER
 
@@ -17,13 +17,13 @@ class PortIn(Controller):
                 or set(form) - {'csrf_token', 'revision', 'carrier', 'pin', 'authorize'}
                 or any(len(form.getlist(key)) != 1 for key in form)
                 or form.get('authorize') != 'yes' or not form.get('revision')):
-            return request.make_response('Invalid submission', headers, status=400)
+            return Response('Invalid submission', headers=headers, status=400)
         order = request.env[ORDER].browse(order_id).with_context(twilio_review_revision=form['revision'])
         try:
             with request.env.cr.savepoint():
                 order._confirm_port(form.get('carrier'), form.get('pin', ''))
         except (AccessError, MissingError):
-            return request.make_response('Access denied', headers, status=403)
+            return Response('Access denied', headers=headers, status=403)
         except UserError:
-            return request.make_response('Check the reviewed transfer', headers, status=409)
-        return request.make_response('Queued', headers, status=202)
+            return Response('Check the reviewed transfer', headers=headers, status=409)
+        return Response('Queued', headers=headers, status=202)
