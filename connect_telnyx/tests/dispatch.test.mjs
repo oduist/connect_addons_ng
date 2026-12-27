@@ -37,8 +37,9 @@ test("a reloaded waiting list still knows its queue", async () => {
     })
     const open = async params => {
         const view = new DispatchBoard(), saved = {}
-        view.props = { action: { params }, updateActionState: state => Object.assign(saved, state) }
+        view.props = { action: { params } }
         view.setup()
+        view.router = {pushState: state => Object.assign(saved, state)}
         await hooks.start()
         hooks.mounted()
         return saved

@@ -271,6 +271,18 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(len(self.posts), 1)
         self.confirm(self.cart())
 
+    def test_deleted_numbers_settle_a_pending_order(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        self.payment_result = {'data': self.result(order, ['success', 'pending'])}
+        order._send_claimed()
+        self.assertEqual(order.state, 'partial')
+        self.found = [dict(self.result(order, ['deleted', 'deleted']), status='deleted')]
+        order.action_reconcile()
+        self.assertEqual(order.line_ids.mapped('carrier_status'), ['success', 'failure'])
+        self.assertFalse(order.next_check or order.line_ids[1].reserved_phone)
+
     def test_unconfirmed_account_stops_purchase(self):
         order = self.cart()
         self.confirm(order)

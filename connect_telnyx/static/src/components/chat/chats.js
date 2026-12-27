@@ -19,6 +19,7 @@ export class AssistantChats extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.router = useService("router")
         this.dialog = useService("dialog")
         const params = this.props.action.params || {}
         this.profile = params.profile
@@ -56,8 +57,8 @@ export class AssistantChats extends Component {
             })
         }
         onMounted(() => {
-            // Odoo restores a reloaded client action from its URL state only.
-            if (this.profile) this.props.updateActionState?.({profile: this.profile})
+            // Odoo restores a reloaded client action from the URL hash only.
+            if (this.profile) this.router.pushState({profile: this.profile})
             this.refresh()
         })
     }

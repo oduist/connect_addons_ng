@@ -1708,7 +1708,15 @@ class TelnyxAIAssistant(models.Model):
 
     def _call_partner_match(self, phone, call):
         """A reassigned number must not switch customers during a live call."""
-        partner, count = self._strict_partner_match(phone, call._telnyx_route_company())
+        company = call._telnyx_route_company()
+        partner, count = self._strict_partner_match(phone, company)
+        # An administrator can pick one of several contacts sharing the dialed
+        # number. Keep that choice while the contact still owns the number.
+        if count > 1 and company and call.direction == "outgoing" and call.partner:
+            matches = find_partner_matches(
+                self.env["res.partner"].sudo(), phone, company.country_id.code, company)
+            if call.partner in matches:
+                return matches.browse(call.partner.id), 1, False
         if partner and call.partner and partner != call.partner:
             return self.env["res.partner"].sudo(), 0, True
         return partner, count, False

@@ -197,8 +197,9 @@ test("a reloaded designer still knows its call flow", () => {
             useService: () => ({}), useRef: () => ({}), useState: state => state, useEffect() {}, useExternalListener() {},
             useSetupAction() {}, onWillStart() {}, onMounted: callback => { mounted = callback }, window: {},
         })
-        editor.props = {action: {params}, updateActionState: state => Object.assign(saved, state)}
+        editor.props = {action: {params}}
         editor.setup()
+        editor.router = {pushState: state => Object.assign(saved, state)}
         mounted()
         return editor
     }
