@@ -7,7 +7,9 @@ from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender
-from .twilio_api import account_sid, paid_request, region, reload_form, request, require_admin, require_us1, valid_sid
+from .twilio_api import (
+    account_sid, messaging_client, paid_request, region, reload_form, request, require_admin, require_us1, valid_sid,
+)
 from .whatsapp import is_phone
 
 CONSENT = 'connect.twilio.messaging.consent'
@@ -307,7 +309,7 @@ class MessagingConsent(models.Model):
                             status=rec.decision, date_of_consent=rec.decided_at.isoformat() + 'Z')
             items[rec.id] = item
         method = 'CreateBulkContacts' if contact else 'CreateBulkConsents'
-        client = settings.get_client().accounts.v1
+        client = messaging_client(settings).accounts.v1
         resource = client.bulk_contacts if contact else client.bulk_consents
 
         def submit():

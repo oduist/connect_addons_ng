@@ -45,7 +45,10 @@ def signature(row):
 
 def label(order):
     suffix = ' · order %d' % order.id
-    return display(order.label or 'Connect address', 64 - len(suffix)) + suffix
+    name, limit = (order.label or '').strip() or 'Connect address', 64 - len(suffix)
+    if len(name) > limit:
+        raise ValidationError('Use a label of up to %d characters. The order number is added to it.' % limit)
+    return display(name, limit) + suffix
 
 
 def describe(row):
@@ -95,7 +98,7 @@ class AddressPlan:
         order = inv.order
         self.inv, self.sid, self.op = inv, order.address_sid, order.operation
         self.lines = [ADDRESS_ACTIONS[self.op] + ' · ' + inv.account]
-        if not order.reference:
+        if not (order.reference or '').strip():
             raise ValidationError('Enter the approval reference for this address change.')
         self.lines.append(display(order.reference, 255))
         self.blockers, self.body = [], {}

@@ -39,6 +39,14 @@ def network(value):
         raise ValidationError('Enter an IPv4 host or network boundary such as 192.0.2.0/28. /0 is not allowed.') from None
 
 
+def stored_network(address, prefix):
+    """Twilio keeps entries with host bits set. Compare the range they cover."""
+    value = IPv4Network((address, 32 if prefix is None else prefix), strict=False)
+    if not value.prefixlen:
+        raise ValueError('An entry must not cover every address.')
+    return value
+
+
 def associations(client, account, target):
     """The same access list can affect SIP domain calls and Elastic SIP Trunking."""
     impact = []
@@ -272,8 +280,7 @@ class AccessList(models.Model):
                 sip_check(row, self.account_sid, 'IP', selected)
                 old = members[selected]
                 if (row.ip_access_control_list_sid != self.sid or row.friendly_name != old['name']
-                        or str(network('%s/%s' % (row.ip_address, row.cidr_prefix_length
-                                                  if row.cidr_prefix_length is not None else 32))) != old['network']):
+                        or str(stored_network(row.ip_address, row.cidr_prefix_length)) != old['network']):
                     raise UserError('Twilio returned conflicting address details. Refresh the list.')
                 lines.append('%s · %s · %s' % (dict(OPS)[op], old['name'], old['network']))
             if op == 'remove':

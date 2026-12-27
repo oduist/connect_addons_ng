@@ -43,9 +43,14 @@ class Call(models.Model):
     def _get_recording_data(self):
         super()._get_recording_data()
         for call in self:
-            if call.recording.twilio_voicemail:
-                # The voicemail player already presents this clip.
-                audio = call.recording_ids.filtered(lambda row: not row.twilio_voicemail).sorted('id')[-1:]
+            if call.recording.twilio_voicemail or call.recording.twilio_audio_state == 'unavailable':
+                # The voicemail player already presents its own clip. A later
+                # leg without audio must not hide an earlier recording.
+                # Search under the user's rules. The one2many cache is shared with
+                # sudo and may hold recordings of other participants.
+                rows = self.env['connect.recording'].search(
+                    [('call', 'in', call.ids), ('twilio_voicemail', '=', False)], order='id')
+                audio = (rows.filtered(lambda row: row.twilio_audio_state != 'unavailable') or rows)[-1:]
                 call.recording = audio
                 call.recording_icon = '<span class="fa fa-file-sound-o"/>' if audio else ''
                 call.recording_widget = audio.recording_widget if audio else ''
@@ -164,7 +169,10 @@ class Recording(models.Model):
             local = self.create(values)
         if local.twilio_voicemail:
             call = local.call
-            if call.twilio_voicemail_sid == local.sid or not call.twilio_voicemail_sid:
+            current = self.search([('call', '=', call.id), ('sid', '=', call.twilio_voicemail_sid)], limit=1)
+            # An empty clip (absent or failed) gives way to a real message.
+            if (call.twilio_voicemail_sid == local.sid or not call.twilio_voicemail_sid
+                    or local.status == 'completed' and current.status in ('absent', 'failed')):
                 call.write({'twilio_voicemail_sid': local.sid, 'voicemail_url': local.media_url,
                             'voicemail_duration': local.duration})
         return local
