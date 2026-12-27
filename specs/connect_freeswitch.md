@@ -514,6 +514,11 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
   operator-managed XML-RPC fields, rotates the hidden XML-RPC password once,
   and runs the idempotent deployment bootstrap so both service tokens exist
   without changing any value already configured (ADR-044, ADR-045).
+* **connect_freeswitch 20.0.2.2.11 pre-/post-migration** (20.0 only) gives
+  `ir_ui_view.visibility` a column default while the module's views load. The
+  field belongs to `website` and is required in Odoo 20, but this module is
+  upgraded before `website` is loaded. Every later 20.0 version that adds a
+  view needs the same pair.
 
 ---
 
