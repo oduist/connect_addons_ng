@@ -167,6 +167,10 @@ test("separators alone are not dialled as an empty number", async () => {
     for (const typed of ["-", ".", "( )"]) await phone.prepareCall({phone: typed})
     assert.deepEqual(dialled, [])
     assert.equal(notices.length, 3)
+    phone.state.phoneNumber = "-"
+    phone._onClickMakeCall()
+    assert.deepEqual(dialled, [])
+    assert.match(notices.at(-1), /Enter a number to call/)
 })
 
 test("a phone without a published application explains why it cannot dial", async () => {

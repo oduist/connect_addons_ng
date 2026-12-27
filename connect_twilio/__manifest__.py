@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '16.0.2.53.7',
+    'version': '16.0.2.53.8',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -70,11 +70,11 @@
             # the light bundle and darken the panel for everyone.
             ('remove', 'connect_twilio/static/src/**/*.dark.scss'),
         ],
-        # Odoo serves this bundle instead of web.assets_web when the user's
-        # colour scheme is dark; it includes the light one first, so these
-        # files are pure overrides. The softphone follows the backend theme
-        # with no toggle of its own.
-        'web.assets_web_dark': [
+        # Odoo 16 serves the styles of this bundle instead of web.assets_backend
+        # when the user's colour scheme is dark; it includes the light one
+        # first, so these files are pure overrides. The softphone follows the
+        # backend theme with no toggle of its own.
+        'web.dark_mode_assets_backend': [
             'connect_twilio/static/src/**/*.dark.scss',
         ],
     },
