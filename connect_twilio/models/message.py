@@ -299,7 +299,8 @@ class ConnectMessage(models.Model):
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
                                         shorten=kwargs.get('twilio_shorten_urls', False),
                                         location=kwargs.get('twilio_location'))
-        sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
+        sender = (outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
+                  or self.env['connect.twilio.outgoing_callerid'].sudo()._active().number)
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
             sms=options,
@@ -345,6 +346,22 @@ class ConnectMessage(models.Model):
                         'default_res_model': self.res_model, 'default_res_id': self.res_id},
         }
 
+    def _twilio_unbound_numbers(self):
+        """Older releases stored incoming SMS without an account. Our own number identifies them."""
+        self.ensure_one()
+        check_access(self, 'read')
+        customer, own = self.from_number, self.to_number
+        if self.direction == 'outgoing':
+            customer, own = own, customer
+        settings = self.env['connect.settings'].sudo()
+        if not is_phone(customer) or not self.env['connect.twilio.number'].sudo().search_count([
+                ('phone_number', '=', own),
+                ('twilio_account_sid', 'in', [False, settings.get_param('account_sid')])], limit=1):
+            raise ValidationError('This message does not belong to a current Twilio number. Open a new message.')
+        if settings._delivery_service(False) and settings.get_param('twilio_sms_policy') != 'caller':
+            own = False
+        return {'from_number': customer, 'to_number': own}
+
     @api.model
     def action_twilio_chatter_reply(self, mail_id):
         mail = self.env['mail.message'].browse(mail_id).exists()
@@ -353,8 +370,9 @@ class ConnectMessage(models.Model):
         message = mail.connect_message
         if not message or message.res_model != mail.model or message.res_id != mail.res_id:
             raise ValidationError('Open the original incoming Twilio message to reply.')
-        if message.account_sid and message.message_type in ('sms', 'mms'):
-            numbers = mail.get_message_numbers(mail.id)
+        if message.message_type in ('sms', 'mms'):
+            numbers = (mail.get_message_numbers(mail.id) if message.account_sid
+                       else message._twilio_unbound_numbers())
             return {
                 'type': 'ir.actions.act_window', 'name': 'Reply via SMS',
                 'res_model': 'sms.composer', 'view_mode': 'form', 'target': 'new',

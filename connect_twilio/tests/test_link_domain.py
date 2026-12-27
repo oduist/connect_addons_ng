@@ -64,7 +64,12 @@ class TestLinkDomain(ServiceCommon):
         self.api.cert.update(domain_sid='DN' + '1' * 32)
         with self.assertRaises(UserError):
             self.service.action_read_links()
-        self.api.cert.update(domain_sid=DOMAIN, date_expires='2020-01-01T10:00:00Z')
+        self.api.cert.update(domain_sid=DOMAIN)
+        self.api.dns.update(domain_sid='DN' + '1' * 32)
+        with self.assertRaises(UserError):
+            self.service.action_read_links()
+        self.api.dns.pop('domain_sid')
+        self.api.cert.update(date_expires='2020-01-01T10:00:00Z')
         self.service.action_read_links()
         self.assertFalse(self.service.link_domain_verified)
         self.assertFalse(self.api.changes)

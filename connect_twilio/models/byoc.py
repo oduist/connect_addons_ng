@@ -270,6 +270,7 @@ class ByocRoute(models.Model):
             data = plan.verify(receipt)
         except UserError:
             update = dict(review_values(self, 'review', False, False), state='uncertain', sid=sid,
+                          created_here=self.created_here or bool(sid and not plan.sid),
                           result='Unconfirmed · ' + result_text)
             if plan.active == self:
                 update.update(operation='deactivate', reference=False)

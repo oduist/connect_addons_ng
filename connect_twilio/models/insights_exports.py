@@ -101,8 +101,10 @@ def _metric(value, level=0):
                 if re.fullmatch(r'[A-Za-z][A-Za-z0-9 _-]{0,80}', k) and k not in ('url', 'links', 'metadata')}
     if level < 9 and isinstance(value, list) and len(value) <= 1000:
         return [_metric(v, level + 1) for v in value]
-    if isinstance(value, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9 _-]{0,60}', value):
-        return value
+    if isinstance(value, str):
+        # Carriers and branded use cases are free text. Hide an unusual name
+        # without losing the paid report.
+        return value if re.fullmatch(r'[A-Za-z][A-Za-z0-9 _-]{0,60}', value) else 'Other'
     raise UserError('Unknown or oversized report metric. No export was saved.')
 
 

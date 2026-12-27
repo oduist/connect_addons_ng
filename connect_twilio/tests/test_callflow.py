@@ -146,6 +146,21 @@ class TestTwilioCallflow(TwilioTestCommon):
         response = self.callflow.gather_action(self.callflow.id, {'SpeechResult': 'Sales.'})
         self.assertIn('Sales team', str(response))
 
+    def test_speech_choice_prefers_the_longest_phrase(self):
+        self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
+        choices = []
+        for digit, phrase in (('1', 'support'), ('2', 'technical support')):
+            app = self.env['connect.twilio.twiml'].create({
+                'name': phrase, 'twiml': '<Response><Say>Route %s</Say></Response>' % digit})
+            exten = self.env['connect.twilio.exten'].create({
+                'number': '840' + digit, 'model': app._name, 'res_id': app.id})
+            choices.append(Command.create({'choice_digits': digit, 'exten': exten.id, 'speech': phrase}))
+        self.callflow.write({'gather_input': True, 'gather_input_type': 'dtmf speech', 'choices': choices})
+        for answer, route in (({'SpeechResult': 'Technical support, please.'}, 'Route 2'),
+                              ({'SpeechResult': 'Support.'}, 'Route 1'), ({'Digits': '1'}, 'Route 1')):
+            with self.subTest(answer=answer):
+                self.assertIn(route, str(self.callflow.gather_action(self.callflow.id, answer)))
+
     def test_ring_group_ignores_a_caller_id_of_another_account(self):
         self.env['connect.settings'].sudo().set_param('account_sid', 'AC' + 'c' * 32)
         self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
