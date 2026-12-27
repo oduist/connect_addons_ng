@@ -1,5 +1,7 @@
-import jinja2
 import logging
+
+from jinja2 import StrictUndefined
+from jinja2.sandbox import SandboxedEnvironment
 from odoo import api, fields, models, release, tools
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
@@ -81,9 +83,11 @@ class FreeSwitchTemplate(models.Model):
         content = self._get_template_content(key)
         if content is None:
             raise ValueError("FreeSWITCH template '{}' not found".format(key))
-        env = jinja2.Environment(
+        # Connect administrators edit templates but are not system
+        # administrators, so templates must not reach Python internals.
+        env = SandboxedEnvironment(
             autoescape=True,
-            undefined=jinja2.StrictUndefined,
+            undefined=StrictUndefined,
         )
         tmpl = env.from_string(content)
         return tmpl.render(**context)

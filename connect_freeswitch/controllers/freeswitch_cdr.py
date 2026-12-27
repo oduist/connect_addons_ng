@@ -102,10 +102,10 @@ class FreeSwitchCDRController(http.Controller):
         hangup_cause = self._xml_text(root, './/hangup_cause', 'NORMAL_CLEARING')
 
         # With continue_on_fail, an unanswered bridge can end the caller's
-        # dialplan normally even when the recipient explicitly declined.
+        # dialplan normally even when the recipient declined or never answered.
         if direction == 'inbound' and hangup_cause == 'NORMAL_CLEARING':
             disposition = self._xml_text(root, './variables/originate_disposition')
-            if (disposition in ('CALL_REJECTED', 'USER_BUSY')
+            if (disposition not in ('', 'SUCCESS')
                     and self._xml_text(root, './variables/answer_epoch', '0') == '0'
                     and self._xml_text(root, './/times/answered_time', '0') == '0'
                     and self._xml_text(root, './variables/billsec', '0') == '0'):

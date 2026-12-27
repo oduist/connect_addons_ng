@@ -118,10 +118,11 @@ class FsFifo(models.Model):
                 return ''
             return 'user/{}@{}'.format(user.freeswitch_exten_number, fs_domain)
         if endpoint is not None:
-            target = endpoint.auth_user or endpoint.exten_number
-            if not target:
+            # The login of an owned endpoint expands to all of the owner's
+            # devices, so address the selected handset by its alias.
+            if not endpoint.auth_user:
                 return ''
-            return 'user/{}@{}'.format(target, fs_domain)
+            return 'user/fs_ep+{}+@{}'.format(endpoint.id, fs_domain)
         return ''
 
     def _dialplan_target(self):
@@ -139,7 +140,7 @@ class FsFifo(models.Model):
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan XML for this FIFO queue."""
         self.ensure_one()
-        number = exten.number if exten else self._dialplan_target()
+        number = exten._dialed_number(params) if exten else self._dialplan_target()
 
         fs_domain = self.env['connect.settings'].sudo().get_param(
             'freeswitch_domain') or '${domain}'

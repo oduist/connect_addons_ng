@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, new_test_user, tagged
 
+from ..controllers.main import ConnectFreeswitchWebsite
+
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_website')
 class TestScheduleEndpoints(HttpCase):
@@ -50,6 +52,27 @@ class TestScheduleEndpoints(HttpCase):
         data = resp.json()
         self.assertTrue(data['available'])
         self.assertEqual(data['phone_number'], '+41215121140')
+
+    def test_status_without_closing_time(self):
+        data = self.url_open(
+            '/freeswitch/schedule/status/%d' % self.number.id).json()
+        self.assertTrue(data['available'])
+        self.assertEqual(data['status_text'], '')
+
+    def test_closing_time_joins_adjacent_windows(self):
+        self.closed_calendar.attendance_ids = [(0, 0, {
+            'dayofweek': dayofweek,
+            'hour_from': hour_from, 'hour_to': hour_to,
+        }) for dayofweek, hour_from, hour_to in (
+            ('0', 8, 12), ('0', 12, 17), ('0', 20, 24), ('1', 0, 6))]
+        closing_time = ConnectFreeswitchWebsite()._get_closing_time
+        for until, expected in (
+                # Monday: consecutive shifts, then a night shift.
+                (datetime(2026, 8, 3, 12), datetime(2026, 8, 3, 17)),
+                (datetime(2026, 8, 3, 23, 59, 59, 999999), datetime(2026, 8, 4, 6))):
+            self.assertEqual(
+                closing_time(self.closed_schedule, until).replace(tzinfo=None),
+                expected)
 
     def test_status_unavailable(self):
         resp = self.url_open(
