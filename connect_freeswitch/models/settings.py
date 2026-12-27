@@ -22,6 +22,19 @@ if "display_freeswitch_webhook_token" not in PROTECTED_FIELDS:
 logger = logging.getLogger(__name__)
 
 
+# Longer than the 30 second ring of an originate, which answers only afterwards.
+XMLRPC_TIMEOUT = 60
+
+
+class TimeoutTransport(xmlrpc.client.SafeTransport):
+    """HTTPS transport that cannot block a worker on a silent server."""
+
+    def make_connection(self, host):
+        connection = super().make_connection(host)
+        connection.timeout = XMLRPC_TIMEOUT
+        return connection
+
+
 class Settings(models.Model):
     _inherit = "connect.settings"
 
@@ -379,7 +392,8 @@ class Settings(models.Model):
         )
         context = ssl.create_default_context()
         try:
-            server = xmlrpc.client.ServerProxy(url, context=context)
+            server = xmlrpc.client.ServerProxy(
+                url, transport=TimeoutTransport(context=context), context=context)
             result = server.freeswitch.api(command, args)
             logger.debug("FreeSWITCH API %s completed", command)
             return result, None

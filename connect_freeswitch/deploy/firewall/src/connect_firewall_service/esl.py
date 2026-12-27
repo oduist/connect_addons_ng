@@ -77,7 +77,9 @@ class ESLClient:
                     if not raw or ":" not in raw:
                         continue
                     k, _, v = raw.partition(":")
-                    headers[k.strip()] = unquote(v.strip())
+                    # FreeSWITCH passes a literal %00 from remote headers
+                    # through. Neither ipset nor Odoo accepts a NUL.
+                    headers[k.strip()] = unquote(v.strip()).replace("\0", "")
             else:
                 headers["_body"] = body.decode("utf-8", "replace")
         return headers

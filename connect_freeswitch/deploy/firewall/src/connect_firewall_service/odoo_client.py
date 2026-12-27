@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 import httpx
@@ -19,6 +20,15 @@ logger = logging.getLogger(__name__)
 OUTBOX_MAX = 5000
 SEND_FAIL_DELAY = 5.0
 REQUEST_TIMEOUT = 10.0
+
+
+def odoo_datetime(timestamp: float | None = None) -> str:
+    """Format a Unix timestamp (default: now) as an Odoo UTC datetime."""
+    moment = (
+        datetime.now(timezone.utc) if timestamp is None
+        else datetime.fromtimestamp(timestamp, timezone.utc)
+    )
+    return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
 class OdooClient:
@@ -87,7 +97,8 @@ class OdooClient:
 
     def enqueue_event(self, payload: dict) -> None:
         """Schedule POST /event without awaiting Odoo. Drops oldest if full."""
-        self._enqueue("/event", payload)
+        # Stamp now: delivery may be hours later when Odoo is unreachable.
+        self._enqueue("/event", {"ts": odoo_datetime(), **payload})
 
     def _enqueue(self, path: str, payload: dict) -> None:
         try:
@@ -111,6 +122,14 @@ class OdooClient:
                     await self.post(path, payload)
                     break
                 except Exception as exc:
+                    if (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code in (400, 413, 422)
+                    ):
+                        # The payload itself was refused: retrying would
+                        # block every later event forever.
+                        logger.error("Odoo refused POST %s (%s); dropping it", path, exc)
+                        break
                     logger.warning(
                         "Odoo POST %s failed (%s); will retry", path, exc,
                     )
