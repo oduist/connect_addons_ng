@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
-from xml.dom import minidom
+from markupsafe import Markup, escape
 
 from odoo import http
 from odoo.http import request, Response
@@ -11,17 +11,6 @@ from ..constants import FREESWITCH_XMLRPC_INTERNAL_PORT, FREESWITCH_XMLRPC_USER
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 _logger = logging.getLogger(__name__)
-
-def pretty_xml(xml_str):
-    """Pretty-print XML string with proper indentation."""
-    try:
-        dom = minidom.parseString(xml_str)
-        pretty = dom.toprettyxml(indent='  ')
-        # Remove XML declaration and extra blank lines
-        return '\n'.join(line for line in pretty.split('\n') if line.strip() and not line.startswith('<?xml'))
-    except Exception as e:
-        _logger.warning("Failed to pretty-print XML: %s", e)
-        return xml_str
 
 
 class FreeSwitchXMLController(http.Controller):
@@ -49,7 +38,9 @@ class FreeSwitchXMLController(http.Controller):
         if not check_fs_webhook_auth():
             return unauthorized_response()
         section = kwargs.get('section', '')
-        debug(request.env['connect.settings'].sudo(), "FreeSWITCH XML request: section=%s, params=%s" % (section, kwargs))
+        # Requests can carry inherited channel variables, including agent
+        # credentials. Responses may contain entire authenticated media URLs.
+        debug(request.env['connect.settings'].sudo(), "FreeSWITCH XML request: section=%s" % section)
 
         if section == 'directory':
             return self._handle_directory(kwargs)
@@ -93,6 +84,16 @@ class FreeSwitchXMLController(http.Controller):
 
         fs_domain = request.env['connect.settings'].sudo().get_param('freeswitch_domain')
         actual_domain = fs_domain or domain or params.get('sip_auth_realm', '')
+
+        # Originate only the selected handset. Its regular user directory
+        # entry expands to all of the owner's devices. The '+' delimiters
+        # cannot collide with SIP auth names or canonical Verto logins.
+        handset = re.fullmatch(r'fs_ep\+([0-9]+)\+', user)
+        if handset and params.get('action') != 'sip_auth':
+            endpoint = Endpoint.browse(int(handset.group(1))).exists()
+            if endpoint and endpoint.active and endpoint.auth_user:
+                return self._directory_for_endpoint(endpoint, user, actual_domain)
+            return self._not_found()
 
         # 1. Search by auth_user (SIP endpoint registration)
         endpoint = Endpoint.search([
@@ -241,7 +242,7 @@ class FreeSwitchXMLController(http.Controller):
                                 endpoint_id, odoo_user_id, domain):
         """Render directory user XML from template."""
         Template = request.env['connect.freeswitch.template'].sudo()
-        user_xml = Template.render('directory_user', {
+        user_xml = Template._render('directory_user', {
             'xml_user_id': xml_user_id,
             'password': password,
             'dial_string': dial_string,
@@ -257,7 +258,7 @@ class FreeSwitchXMLController(http.Controller):
                    '<domain name="{domain}">'
                    '{body}'
                    '</domain></section></document>').format(
-                       domain=domain, body=user_xml)
+                       domain=escape(domain), body=user_xml)
         return self._xml_response_str(xml_str)
 
     def _get_full_directory(self, domain):
@@ -314,14 +315,14 @@ class FreeSwitchXMLController(http.Controller):
             return self._not_found()
 
         Template = request.env['connect.freeswitch.template'].sudo()
-        body = Template.render('directory_full', {'endpoints': ep_data})
+        body = Template._render('directory_full', {'endpoints': ep_data})
 
         xml_str = ('<document type="freeswitch/xml">'
                    '<section name="directory">'
                    '<domain name="{domain}">'
                    '{body}'
                    '</domain></section></document>').format(
-                       domain=actual_domain, body=body)
+                       domain=escape(actual_domain), body=body)
         return self._xml_response_str(xml_str)
 
     def _handle_dialplan(self, params):
@@ -351,7 +352,7 @@ class FreeSwitchXMLController(http.Controller):
                    '<context name="{context}">'
                    '{body}'
                    '</context></section></document>').format(
-                       context=context, body=body)
+                       context=escape(context), body=body)
         return self._xml_response_str(xml_str)
 
     def _route_inbound(self, destination, params):
@@ -363,7 +364,7 @@ class FreeSwitchXMLController(http.Controller):
         number = Number._find_by_did(destination)
 
         if number:
-            return number.generate_dialplan(params)
+            return number._generate_dialplan(params)
 
         _logger.warning("No DID configured for inbound number: %s", destination)
         return ('<extension name="unmatched_inbound">'
@@ -379,7 +380,7 @@ class FreeSwitchXMLController(http.Controller):
 
         # System extensions
         Template = request.env['connect.freeswitch.template'].sudo()
-        parts.append(Template.render('dialplan_system', {}))
+        parts.append(Template._render('dialplan_system', {}))
 
         # Valet parking slots (park/unpark by dialing slot extension)
         ParkingSlot = request.env['connect.freeswitch.parking.slot'].sudo()
@@ -390,7 +391,7 @@ class FreeSwitchXMLController(http.Controller):
                 'web.base.url') or ''
             webhook_token = request.env['connect.settings'].sudo().get_param(
                 'freeswitch_webhook_token') or ''
-            parts.append(Template.render('dialplan_valet_parking', {
+            parts.append(Template._render('dialplan_valet_parking', {
                 'slot': parking_slot.exten,
                 'lot_name': 'default',
                 'webhook_url': webhook_url,
@@ -420,6 +421,15 @@ class FreeSwitchXMLController(http.Controller):
                     parts.append(invalid_xml)
                     return ''.join(parts)
 
+        # A DID can point to a callflow without a numbered extension.
+        flow_handle = re.fullmatch(r'fs_callflow_([0-9]+)', destination)
+        if flow_handle:
+            flow = request.env['connect.freeswitch.callflow'].sudo().browse(
+                int(flow_handle.group(1)))
+            if flow.exists():
+                parts.append(flow._generate_dialplan(params))
+                return ''.join(parts)
+
         # FS Queue by internal handle: a callflow / IVR fallback transfers to
         # fs_fifo_<id> when the queue has no user-facing extension (ADR-048).
         fifo_handle = re.match(r'^fs_fifo_(\d+)$', destination)
@@ -427,13 +437,13 @@ class FreeSwitchXMLController(http.Controller):
             fifo = request.env['connect.fs_fifo'].sudo().browse(
                 int(fifo_handle.group(1)))
             if fifo.exists():
-                parts.append(fifo.generate_dialplan(params))
+                parts.append(fifo._generate_dialplan(params))
                 return ''.join(parts)
 
         # Try exact extension match
         exten = Exten.search([('number', '=', destination)], limit=1)
         if exten:
-            parts.append(exten.generate_dialplan(params))
+            parts.append(exten._generate_dialplan(params))
             return ''.join(parts)
 
         # Try regex pattern match against all extensions
@@ -441,14 +451,14 @@ class FreeSwitchXMLController(http.Controller):
         for ext in all_extens:
             try:
                 if re.match('^{}$'.format(ext.number), destination):
-                    parts.append(ext.generate_dialplan(params))
+                    parts.append(ext._generate_dialplan(params))
                     return ''.join(parts)
             except re.error:
                 continue
 
         # Try outgoing routes
         OutgoingRoute = request.env['connect.freeswitch.outgoing_route'].sudo()
-        route_xml = OutgoingRoute.generate_dialplan(params)
+        route_xml = OutgoingRoute._generate_dialplan(params)
         if route_xml:
             parts.append(route_xml)
             return ''.join(parts)
@@ -514,10 +524,10 @@ class FreeSwitchXMLController(http.Controller):
         fs_domain = request.env['connect.settings'].sudo().get_param('freeswitch_domain')
 
         Template = request.env['connect.freeswitch.template'].sudo()
-        config_xml = Template.render('config_sofia', {
+        config_xml = Template._render('config_sofia', {
             'sofia_log_level': sofia_log_level,
             'fs_domain': fs_domain or '',
-            'gateways_xml': gateways_xml,
+            'gateways_xml': Markup(gateways_xml),
         })
 
         xml_str = ('<document type="freeswitch/xml">'
@@ -532,7 +542,7 @@ class FreeSwitchXMLController(http.Controller):
         acl_entries = Gateway._get_all_acl_ips()
 
         Template = request.env['connect.freeswitch.template'].sudo()
-        config_xml = Template.render('config_acl', {
+        config_xml = Template._render('config_acl', {
             'acl_entries': acl_entries,
         })
 
@@ -554,7 +564,7 @@ class FreeSwitchXMLController(http.Controller):
         port = str(FREESWITCH_XMLRPC_INTERNAL_PORT)
 
         Template = request.env['connect.freeswitch.template'].sudo()
-        config_xml = Template.render('config_xml_rpc', {
+        config_xml = Template._render('config_xml_rpc', {
             'port': port,
             'user': FREESWITCH_XMLRPC_USER,
             'password': password,
@@ -600,7 +610,7 @@ class FreeSwitchXMLController(http.Controller):
             })
 
         Template = request.env['connect.freeswitch.template'].sudo()
-        config_xml = Template.render('config_fifo', {'fifos': fifo_data})
+        config_xml = Template._render('config_fifo', {'fifos': fifo_data})
 
         xml_str = ('<document type="freeswitch/xml">'
                    '<section name="configuration">'
@@ -610,10 +620,6 @@ class FreeSwitchXMLController(http.Controller):
 
     def _xml_response_str(self, xml_str):
         """Generate HTTP response from an XML string."""
-        # Pretty-print XML for logging
-        pretty = pretty_xml(xml_str)
-        debug(request.env['connect.settings'].sudo(), "XML response:\n%s" % pretty)
-
         return Response(
             xml_str,
             content_type='text/xml; charset=utf-8',

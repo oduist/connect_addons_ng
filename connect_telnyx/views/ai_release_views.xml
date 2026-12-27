@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_telnyx_ai_version_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.version.list</field>
+        <field name="model">connect.telnyx.ai.version</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0">
+                <field name="assistant_id"/>
+                <field name="name"/>
+                <field name="sid"/>
+                <field name="is_main"/>
+                <field name="model_name"/>
+                <field name="voice"/>
+                <button name="action_new_test" type="object" string="New Test" class="btn-primary" attrs="{'invisible': [('active', '=', False)]}"/>
+                <button name="action_compare_quality" type="object" string="Call Quality"/>
+                <field name="active" invisible="True"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_ai_version_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.version.form</field>
+        <field name="model">connect.telnyx.ai.version</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0">
+                <header>
+                    <button name="action_new_test" type="object" string="New Test" class="btn-primary" attrs="{'invisible': [('active', '=', False)]}"/>
+                    <button name="action_compare_quality" type="object" string="Call Quality"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" attrs="{'invisible': [('active', '!=', False)]}"/>
+                    <field name="active" invisible="1"/>
+                    <h1><field name="name"/></h1>
+                    <group>
+                        <group><field name="assistant_id"/><field name="sid"/><field name="is_main"/></group>
+                        <group><field name="model_name"/><field name="voice"/></group>
+                    </group>
+                    <separator string="Tests"/>
+                    <field name="test_ids" readonly="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_telnyx_ai_test_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.test.list</field>
+        <field name="model">connect.telnyx.ai.test</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="version_id"/>
+                <field name="duration_limit"/>
+                <field name="state" widget="badge" decoration-success="state == 'passed'" decoration-warning="state in ['review', 'unverified']" decoration-danger="state in ['failed', 'error']"/>
+                <field name="history_only" optional="hide"/>
+                <field name="write_date"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_ai_test_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.test.form</field>
+        <field name="model">connect.telnyx.ai.test</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_run" type="object" string="Run Web Chat Test" class="btn-primary" confirm="Telnyx may charge for this chat. The assistant can invoke its real tools. Run this fictional scenario?" attrs="{'invisible': [('state', '!=', 'draft')]}"/>
+                    <button name="action_refresh_run" type="object" string="Refresh Result" class="btn-primary" attrs="{'invisible': [('state', 'not in', ['pending', 'starting', 'running'])]}"/>
+                    <button name="action_check_run_history" type="object" string="Check Run History" class="btn-primary" attrs="{'invisible': ['|', ('state', '!=', 'review'), ('test_sid', '=', False)]}"/>
+                    <button name="action_close_review" type="object" string="Close Review" confirm="Have you checked the test in Telnyx? This closes the local review without canceling any remote test." attrs="{'invisible': [('state', '!=', 'review')]}"/>
+                    <button name="action_compare_quality" type="object" string="Call Quality"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,running,passed"/>
+                </header>
+                <sheet>
+                    <field name="deployment" invisible="1"/>
+                    <field name="history_only" invisible="1"/>
+                    <field name="rollout_eligible" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'review')]}">
+                        <strong class="d-block">Check the test in Telnyx before starting another run.</strong>
+                        <span attrs="{'invisible': [('test_sid', '=', False)]}">Check Run History only reads results. It cannot start a second run.</span>
+                        <span attrs="{'invisible': [('test_sid', '!=', False)]}">No test ID was confirmed. Look for this reference in the test description.</span>
+                        <field name="request_key" class="d-block mb-0" attrs="{'invisible': [('test_sid', '!=', False)]}"/>
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('history_only', '=', False)]}">
+                        Recovered from Telnyx history. The run does not confirm the exact version.
+                        A new, directly confirmed test is required before changing traffic.
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', '|', '|', ('state', '!=', 'passed'), ('history_only', '!=', False), ('deployment', '!=', False), ('rollout_eligible', '!=', False)]}">
+                        This earlier result has no configuration snapshot. Run a new test before changing traffic.
+                    </div>
+                    <widget name="web_ribbon" title="Rollout active" attrs="{'invisible': [('deployment', '=', False)]}"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Confirm a callback request" attrs="{'readonly': [('state', '!=', 'draft')]}"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="version_id" options="{'no_create':True}" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="duration_limit" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group attrs="{'invisible': [('state', '=', 'draft')]}">
+                            <field name="test_sid"/>
+                            <field name="run_sid"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="scenario" placeholder="Describe a fictional customer and their request." attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        <field name="criterion" placeholder="What should count as success?" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        <field name="evaluation" attrs="{'invisible': [('evaluation', '=', False)]}"/>
+                    </group>
+                    <separator string="Live traffic" attrs="{'invisible': ['&amp;', ('rollout_eligible', '=', False), ('deployment', '=', False)]}"/>
+                    <div attrs="{'invisible': ['&amp;', ('rollout_eligible', '=', False), ('deployment', '=', False)]}">
+                        <p>The candidate receives the selected share of live traffic. The main version receives the rest.</p>
+                        <group>
+                            <field name="traffic" attrs="{'readonly': [('deployment', '!=', False)]}"/>
+                        </group>
+                        <button name="action_start_rollout" type="object" string="Start Limited Rollout" class="btn-secondary" confirm="Route the indicated percentage of LIVE traffic to this candidate?" attrs="{'invisible': [('deployment', '!=', False)]}"/>
+                        <button name="action_stop_rollout" type="object" string="End Rollout" class="btn-secondary" confirm="Return all live traffic to the main version?" attrs="{'invisible': [('deployment', '=', False)]}"/>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_ai_test" model="ir.actions.act_window">
+        <field name="name">Assistant Tests</field>
+        <field name="res_model">connect.telnyx.ai.test</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_telnyx_ai_tests" name="Assistant Tests" parent="menu_connect_telnyx" action="action_telnyx_ai_test" groups="connect.group_admin" sequence="21"/>
+</odoo>

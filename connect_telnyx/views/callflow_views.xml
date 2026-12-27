@@ -7,6 +7,8 @@
             <tree>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
+                <field name="schedule_id" optional="hide"/>
+                <field name="published_version_id" optional="show" options="{'no_open': True}"/>
             </tree>
         </field>
     </record>
@@ -16,11 +18,16 @@
         <field name="model">connect.telnyx.callflow</field>
         <field name="arch" type="xml">
             <form>
+                <header>
+                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"/>
+                    <field name="published_version_id" readonly="1" options="{'no_open': True}" attrs="{'invisible': [('published_version_id', '=', False)]}"/>
+                </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="create_extension" type="object"
-                                class="oe_stat_button" icon="fa-phone"
-                                string="Extension"/>
+                        <button name="create_extension" type="object" class="oe_stat_button" icon="fa-phone" string="Extension"/>
+                    </div>
+                    <div class="alert alert-info" role="status" groups="connect.group_admin" attrs="{'invisible': [('published_version_id', '=', False)]}">
+                        A published diagram routes new calls. These settings run when a caller reaches Form settings.
                     </div>
                     <group>
                         <group string="General">
@@ -34,32 +41,65 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt"
-                   attrs="{'invisible': [('voicemail_enabled', '=', False)]}"/>
+                            <field name="mailbox_id" placeholder="Store on call" attrs="{'invisible': [('voicemail_enabled', '=', False)]}"/>
+                            <field name="voicemail_prompt" groups="connect.group_admin" attrs="{'invisible': ['|', ('voicemail_enabled', '=', False), ('mailbox_id', '!=', False)]}"/>
                         </group>
                     </group>
-                    <group string="Gather Settings"
-                   attrs="{'invisible': [('gather_input', '=', False)]}">
+                    <group string="Working Hours">
+                        <group>
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <label for="month_from" string="Months" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <div class="o_row" attrs="{'invisible': [('schedule_id', '=', False)]}">
+                                <field name="month_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="month_to" class="oe_inline"/>
+                            </div>
+                            <label for="day_from" string="Days of Month" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <div class="o_row" attrs="{'invisible': [('schedule_id', '=', False)]}">
+                                <field name="day_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="day_to" class="oe_inline"/>
+                            </div>
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('schedule_id', '=', False)]}">
+                                Open during calendar hours within both ranges.
+                                Use 11 to 2 for November through February.
+                            </div>
+                        </group>
+                        <group string="When Closed" attrs="{'invisible': [('schedule_id', '=', False)]}">
+                            <field name="closed_exten" domain="[('model', '!=', False)]" placeholder="Play a message and hang up"/>
+                            <field name="closed_message" placeholder="Leave empty to hang up silently" attrs="{'invisible': [('closed_exten', '!=', False)]}"/>
+                        </group>
+                    </group>
+                    <group string="Gather Settings" attrs="{'invisible': [('gather_input', '=', False)]}">
                         <group>
                             <field name="gather_input_type"/>
                             <field name="gather_timeout"/>
                             <field name="gather_digits"/>
-                            <field name="gather_hints"
-                   attrs="{'invisible': [('gather_input_type', '=', 'dtmf')]}"/>
+                            <field name="gather_attempts"/>
+                            <field name="invalid_exten" placeholder="Repeat menu"/>
+                            <field name="silence_action"/>
+                            <field name="silence_exten" attrs="{'invisible': [('silence_action', '!=', 'extension')], 'required': [('silence_action', '=', 'extension')]}"/>
+                            <field name="silence_message" attrs="{'invisible': [('silence_action', '!=', 'retry')]}"/>
+                            <field name="gather_hints" attrs="{'invisible': [('gather_input_type', '=', 'dtmf')]}"/>
+                        </group>
+                        <group string="Last Attempt">
+                            <field name="exhausted_action"/>
+                            <field name="exhausted_exten" attrs="{'invisible': [('exhausted_action', '!=', 'extension')], 'required': [('exhausted_action', '=', 'extension')]}"/>
+                            <field name="exhausted_message"/>
                         </group>
                     </group>
-                    <group
-                   attrs="{'invisible': [('gather_input', '=', False)]}">
-                        <group string="Prompt Message">
-                            <field name="prompt_message" nolabel="1" colspan="2"/>
+                    <group>
+                        <group string="Greeting">
+                            <field name="intro_playlist"/>
+                            <field name="prompt_sound" domain="[('checksum', '!=', False)]"/>
+                            <field name="prompt_message" attrs="{'invisible': [('prompt_sound', '!=', False)]}"/>
                         </group>
-                        <group string="Invalid Input Message">
+                        <group string="Invalid Input Message" attrs="{'invisible': ['|', ('gather_input', '=', False), ('invalid_exten', '!=', False)]}">
                             <field name="invalid_input_message" nolabel="1" colspan="2"/>
                         </group>
                     </group>
                     <notebook>
-                        <page name="choices" string="Choices"
-                   attrs="{'invisible': [('gather_input', '=', False)]}">
+                        <page name="choices" string="Choices" attrs="{'invisible': [('gather_input', '=', False)]}">
                             <field name="choices">
                                 <tree editable="bottom">
                                     <field name="choice_digits"/>
@@ -69,6 +109,10 @@
                             </field>
                         </page>
                         <page name="ring_users" string="Ring Users">
+                            <group>
+                                <field name="route_to_salesperson"/>
+                                <field name="ring_group" placeholder="Use the Ring Users list" help="The group replaces this flow’s ring list and handles unanswered group calls."/>
+                            </group>
                             <field name="ring_users">
                                 <tree>
                                     <field name="user"/>
@@ -88,9 +132,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_telnyx_callflows"
-              name="Call Flows"
-              parent="menu_connect_telnyx"
-              action="action_telnyx_callflow"
-              sequence="30"/>
+    <menuitem id="menu_telnyx_callflows" name="Call Flows" parent="menu_connect_telnyx" action="action_telnyx_callflow" sequence="30"/>
 </odoo>

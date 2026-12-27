@@ -1,0 +1,6 @@
+site_name: Hindsight
+nav:
+  - Admin Guide:
+      - Setup: admin/memory-setup.md
+  - User Guide:
+      - Overview: user/memory.md

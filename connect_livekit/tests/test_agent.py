@@ -30,9 +30,15 @@ class TestLivekitAgent(LivekitTestCommon):
         tools = agent._enabled_tools()
         self.assertIn('lookup_contact', tools)
         self.assertIn('add_contact_note', tools)
-        # crm/helpdesk only when the module is present.
-        if 'crm.lead' not in self.env:
-            self.assertNotIn('upsert_crm_lead', tools)
+        for model, helper, tool in (
+                ('crm.lead', 'get_lead_by_number', 'upsert_crm_lead'),
+                ('helpdesk.ticket', 'get_ticket_by_number', 'upsert_helpdesk_ticket')):
+            available = model in self.env and hasattr(self.env[model], helper)
+            self.assertEqual(tool in tools, available)
+            if not available:
+                result = agent._execute_tool(
+                    tool, {'phone': self.partner.phone, 'title': 'Demo'})
+                self.assertFalse(result['ok'])
 
     def test_config_payload_shape(self):
         agent = self._create_agent(voice='alloy', llm_model='gpt-4o-mini')
@@ -48,23 +54,23 @@ class TestLivekitAgent(LivekitTestCommon):
     def test_execute_tool_unknown(self):
         agent = self._create_agent()
         with self.assertRaises(ValidationError):
-            agent.execute_tool('drop_table', {})
+            agent._execute_tool('drop_table', {})
 
     def test_execute_tool_disabled_contact(self):
         agent = self._create_agent(enable_contact_tools=False)
         with self.assertRaises(ValidationError):
-            agent.execute_tool('lookup_contact', {})
+            agent._execute_tool('lookup_contact', {})
 
     def test_execute_lookup_contact(self):
         agent = self._create_agent(enable_contact_tools=True)
-        result = agent.execute_tool(
+        result = agent._execute_tool(
             'lookup_contact', {'phone': self.partner.phone})
         self.assertTrue(result['found'])
         self.assertEqual(result['partner_id'], self.partner.id)
 
     def test_execute_add_contact_note(self):
         agent = self._create_agent(enable_contact_tools=True)
-        result = agent.execute_tool(
+        result = agent._execute_tool(
             'add_contact_note',
             {'phone': self.partner.phone, 'note': 'Called about invoice'})
         self.assertTrue(result['ok'])

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from .common import LivekitTestCommon
@@ -25,7 +27,50 @@ def _participant_event(event, room_name, sid, phone='+15551239999',
 class TestLivekitLedger(LivekitTestCommon):
 
     def _dispatch(self, event):
-        return self.env['connect.call'].on_livekit_webhook(event)
+        return self.env['connect.call']._on_livekit_webhook(event)
+
+    def _user_room(self):
+        did = self.env['connect.livekit.number'].create({
+            'trunk': self._create_trunk().id, 'phone_number': '+15550000001',
+            'destination': 'user', 'user': self.connect_user.id,
+        })
+        return did._room_prefix() + 'test'
+
+    def test_incoming_browser_answer_preserves_direction_and_user(self):
+        room = self._user_room()
+        browser = {'room': {'name': room},
+                   'participant': {'sid': 'PA_web',
+                                   'identity': 'user-{}'.format(self.connect_user.id)}}
+        self._dispatch(_participant_event('participant_joined', room, 'SIP_in'))
+        self._dispatch(dict(browser, event='participant_joined'))
+        self._dispatch(_participant_event('participant_left', room, 'SIP_in'))
+        self._dispatch(dict(browser, event='participant_left'))
+        call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
+        self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.status, 'completed')
+        self.assertEqual(call.answered_user, self.admin_user)
+        self.assertEqual(call.caller, '+15551239999')
+
+    def test_unanswered_did_is_final_and_registered_once(self):
+        room = self._user_room()
+        join = _participant_event('participant_joined', room, 'SIP_missed')
+        leave = _participant_event('participant_left', room, 'SIP_missed')
+        with patch.object(
+                type(self.env['connect.call']), 'register_call') as register:
+            for event in (join, leave, leave, join):
+                self._dispatch(event)
+            register.assert_called_once()
+        call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
+        self.assertEqual(call.status, 'no-answer')
+        self.assertFalse(call.answered_user)
+        self.assertIn(self.admin_user, call.called_users)
+
+    def test_room_finished_without_leave_preserves_no_answer(self):
+        room = self._user_room()
+        self._dispatch(_participant_event('participant_joined', room, 'SIP_last'))
+        self._dispatch({'event': 'room_finished', 'room': {'name': room}})
+        call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
+        self.assertEqual(call.status, 'no-answer')
 
     def test_foreign_room_ignored(self):
         result = self._dispatch({
@@ -76,7 +121,7 @@ class TestLivekitLedger(LivekitTestCommon):
     def test_store_recording_file_queues_transcription(self):
         self.settings.sudo().set_param('transcript_calls', True)
         self.settings.sudo().set_param('openai_api_key', 'test-key')
-        rec_id = self.env['connect.recording'].livekit_store_recording_file(
+        rec_id = self.env['connect.recording']._livekit_store_recording_file(
             'meet-xyz.ogg', b'YXVkaW8=')
         rec = self.env['connect.recording'].browse(rec_id)
         self.assertEqual(rec.source, 'livekit')
@@ -88,7 +133,7 @@ class TestLivekitLedger(LivekitTestCommon):
             'livekit_room_name': 'ai-out-abc',
         })
         agent = self._create_agent()
-        rec_id = self.env['connect.call'].livekit_apply_agent_transcript(
+        rec_id = self.env['connect.call']._livekit_apply_agent_transcript(
             agent, {
                 'room_name': 'ai-out-abc',
                 'messages': [

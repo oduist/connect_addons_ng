@@ -71,7 +71,7 @@ class AsteriskAgentAPIController(http.Controller):
         if not self._check_token():
             return self._unauthorized()
         return self._json(
-            request.env['connect.settings'].sudo().asterisk_get_agent_config()
+            request.env['connect.settings'].sudo()._asterisk_get_agent_config()
         )
 
     @http.route('/asterisk/api/get_caller_name',

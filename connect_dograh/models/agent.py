@@ -1,10 +1,12 @@
-import json
 import logging
 import re
+from xml.sax.saxutils import escape
 
 import requests
 
 from odoo import api, fields, models
+
+from .settings import valid_media_url, valid_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ class DograhAgent(models.Model):
         unexpected body.
         """
         settings = self.env['connect.settings'].sudo()
-        api_url = settings.get_dograh_api_url()
+        api_url = settings._get_dograh_api_url()
         token = settings.get_param('dograh_service_token')
         account_id = settings.get_param('dograh_account_id')
         if not api_url or not token or not account_id:
@@ -74,12 +76,14 @@ class DograhAgent(models.Model):
             return None
         try:
             data = response.json()
-        except (ValueError, json.JSONDecodeError):
+        except ValueError:
             logger.error(
                 'Dograh inbound run: non-JSON reply (HTTP %s): %s',
                 response.status_code, response.text[:200])
             return None
-        if response.status_code != 200 or not data.get('websocket_url'):
+        if (response.status_code != 200 or not isinstance(data, dict)
+                or not valid_media_url(data.get('websocket_url'))
+                or not valid_run_id(data.get('workflow_run_id'))):
             # Validation errors come back as {"error": ..., "message": ...}.
             logger.error(
                 'Dograh inbound run rejected (HTTP %s): %s',
@@ -87,13 +91,13 @@ class DograhAgent(models.Model):
             return None
         return data
 
-    def generate_dialplan(self, params, exten=None):
+    def _generate_dialplan(self, params, exten=None):
         """Render the FreeSWITCH dialplan routing this call into Dograh."""
         self.ensure_one()
         exten = exten or self.exten
         number = exten.number if exten else ''
         settings = self.env['connect.settings'].sudo()
-        run = self._dograh_start_inbound_run(params, number)
+        run = self.active and self._dograh_start_inbound_run(params, number)
         if not run:
             # Fail with a busy signal so the caller is not left hanging.
             return (
@@ -102,14 +106,15 @@ class DograhAgent(models.Model):
                 'expression="^{number}$">'
                 '<action application="respond" data="486"/>'
                 '</condition></extension>').format(
-                    agent_id=self.id, number=re.escape(number))
-        recording_url = settings.get_recording_webhook_url()
-        return self.env['connect.freeswitch.template'].sudo().render(
+                    agent_id=self.id, number=escape(re.escape(number), {'"': '&quot;'}))
+        recording_url = settings._get_recording_webhook_url()
+        return self.env['connect.freeswitch.template'].sudo()._render(
             'dialplan_dograh_agent', {
                 'agent_id': self.id,
                 'number': re.escape(number),
                 'ws_url': run['websocket_url'],
                 'run_id': run.get('workflow_run_id') or '',
+                'media_watchdog': run.get('media_watchdog') is True,
                 'record_calls': self.record_calls,
                 'recording_url': recording_url,
             })

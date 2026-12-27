@@ -18,10 +18,5 @@
         <field name="view_mode">tree</field>
     </record>
 
-    <menuitem id="menu_connect_debug"
-              name="Debug Log"
-              parent="menu_connect_settings"
-              action="action_connect_debug"
-              groups="connect.group_admin"
-              sequence="30"/>
+    <menuitem id="menu_connect_debug" name="Debug Log" parent="menu_connect_settings" action="action_connect_debug" groups="connect.group_admin" sequence="30"/>
 </odoo>

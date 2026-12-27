@@ -15,6 +15,7 @@ class ProjectCall(models.Model):
     ref = fields.Reference(selection_add=[
         ('project.task', 'Task'), ('project.project', 'Project')])
 
+    @api.depends('task', 'project')
     def _get_ref(self):
         for rec in self:
             if rec.task:
@@ -24,16 +25,14 @@ class ProjectCall(models.Model):
             else:
                 super(ProjectCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
-        call = self.browse(call_id)
+    def _match_call_records(self):
+        super()._match_call_records()
+        call = self
         try:
             if not call.task and not call.project and call.partner:
                 task = self.env['project.task'].sudo().search(
-                    [('partner_id', '=', call.partner.id),
+                    [('company_id', 'in', [False, self.env.company.id]),
+                     ('partner_id', '=', call.partner.id),
                      ('stage_id.fold', '=', False)], order='id desc', limit=1)
                 if task:
                     debug(self, 'Call {} assign task <{}> "{}"'.format(
@@ -41,14 +40,21 @@ class ProjectCall(models.Model):
                     call.task = task
                 else:
                     project = self.env['project.project'].sudo().search(
-                        [('partner_id', '=', call.partner.id)], order='id desc', limit=1)
+                        [('company_id', 'in', [False, self.env.company.id]),
+                         ('partner_id', '=', call.partner.id)], order='id desc', limit=1)
                     if project:
                         debug(self, 'Call {} assign project <{}> "{}"'.format(
                             call.id, project.id, project.name))
                         call.project = project
         except Exception:
-            logger.exception('Project process_call_event error:')
-        return call_id
+            logger.exception('Project call matching error:')
+
+    def write(self, vals):
+        if vals.get('task'):
+            vals = dict(vals, project=False)
+        elif vals.get('project'):
+            vals = dict(vals, task=False)
+        return super().write(vals)
 
     def create_task_button(self):
         self.ensure_one()
@@ -69,8 +75,7 @@ class ProjectCall(models.Model):
 
     def unlink_task(self):
         self.ensure_one()
-        self.task = False
-        self.project = False
+        self.write({'task': False, 'project': False})
 
     def get_widget_fields(self):
         fields = super().get_widget_fields()

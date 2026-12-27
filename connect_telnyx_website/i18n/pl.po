@@ -1,0 +1,545 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* connect_telnyx_website
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0\n"
+"PO-Revision-Date: 2026-12-22 00:00+0000\n"
+"Last-Translator: Oduist\n"
+"Language-Team: Polish\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
+msgid ""
+"A Connect administrator publishes the button by assigning this website\n"
+"                            to a Telnyx number. Add the Call Us block in the website editor to\n"
+"                            show the call controls inside a page."
+msgstr "Administrator Connect publikuje przycisk, przypisując tę witrynę do numeru Telnyx. Aby umieścić przyciski połączenia na stronie, dodaj w edytorze blok „Zadzwoń do nas”."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/call.py:0
+msgid "A browser visitor has no return phone number."
+msgstr "Nie można oddzwonić do osoby, która dzwoniła przez przeglądarkę."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__address
+msgid "Address"
+msgstr "Adres"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Allow microphone access to continue."
+msgstr "Zezwól na dostęp do mikrofonu, aby kontynuować."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid ""
+"Authorize this database and configure HTTPS, signed webhooks and Number "
+"Calls."
+msgstr "Autoryzuj tę bazę danych i skonfiguruj HTTPS, podpisywanie webhooków oraz aplikację Number Calls."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields.selection,name:connect_telnyx_website.selection__website__telnyx_call_position__left
+msgid "Bottom left"
+msgstr "Na dole po lewej"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields.selection,name:connect_telnyx_website.selection__website__telnyx_call_position__right
+msgid "Bottom right"
+msgstr "Na dole po prawej"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__browser
+msgid "Browser"
+msgstr "Przeglądarka"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Browser access"
+msgstr "Dostęp z przeglądarki"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Browser call"
+msgstr "Rozmowa w przeglądarce"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Browser calling is unavailable here. Call by phone instead."
+msgstr "Połączenie w tej przeglądarce jest niedostępne. Zadzwoń przez telefon."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_color
+msgid "Button color"
+msgstr "Kolor przycisku"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_label
+msgid "Button text"
+msgstr "Tekst przycisku"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_call
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__call_id
+msgid "Call"
+msgstr "Połączenie"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
+msgid "Call Button"
+msgstr "Przycisk połączenia"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.snippets
+msgid "Call Us"
+msgstr "Zadzwoń do nas"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Call again"
+msgstr "Zadzwoń ponownie"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_position
+msgid "Call button"
+msgstr "Przycisk połączenia"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Call ended"
+msgstr "Rozmowa zakończona"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__website_ids
+msgid "Call from website"
+msgstr "Połączenie z witryny"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
+msgid "Call us"
+msgstr "Zadzwoń do nas"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Cancel"
+msgstr "Anuluj"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_channel
+msgid "Channel"
+msgstr "Kanał"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Check microphone access, then try again or call by phone."
+msgstr "Sprawdź dostęp do mikrofonu i spróbuj ponownie lub zadzwoń przez telefon."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Check your Telnyx account, webhook verification and guest connection."
+msgstr "Sprawdź konto Telnyx, weryfikację podpisów webhooków i połączenie dla gości."
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Choose this website on a Telnyx number to publish the button."
+msgstr "Aby opublikować przycisk, wybierz tę witrynę w ustawieniach numeru Telnyx."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/website.py:0
+msgid "Choose websites in the active inbound company."
+msgstr "Wybierz witryny aktywnej firmy odbierającej połączenia."
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Close"
+msgstr "Zamknij"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__company_id
+msgid "Company"
+msgstr "Firma"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_user
+msgid "Connect User"
+msgstr "Użytkownik Connect"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Connecting…"
+msgstr "Łączenie…"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__connection
+msgid "Connection"
+msgstr "Połączenie"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Couldn’t connect. Try again or call by phone."
+msgstr "Nie udało się połączyć. Spróbuj ponownie lub zadzwoń przez telefon."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Create a dedicated connection below"
+msgstr "Utwórz poniżej osobne połączenie"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Create guest connection"
+msgstr "Utwórz połączenie dla gości"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__create_uid
+msgid "Created by"
+msgstr "Utworzył"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__create_date
+msgid "Created on"
+msgstr "Data utworzenia"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__credential_id
+msgid "Credential"
+msgstr "Dane logowania"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_has_logo
+msgid "Custom website logo"
+msgstr "Własne logo witryny"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_team
+msgid "Department"
+msgstr "Dział"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Dial by phone"
+msgstr "Zadzwoń przez telefon"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_channel__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_settings__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_callflow__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_user__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__display_name
+msgid "Display Name"
+msgstr "Nazwa wyświetlana"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "End call"
+msgstr "Zakończ"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/website.py:0
+msgid "Enter a six-digit hex color such as #186450."
+msgstr "Wpisz sześciocyfrowy kod szesnastkowy koloru, np. #186450."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_settings__telnyx_website_connection
+msgid "Guest connection ID"
+msgstr "ID połączenia dla gości"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Guest connection verified. Assign a website on the Telnyx number."
+msgstr "Zweryfikowano połączenie dla gości. Wybierz witrynę w ustawieniach numeru Telnyx."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_channel__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_settings__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_callflow__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_user__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__id
+msgid "ID"
+msgstr "ID"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Keypad"
+msgstr "Klawiatura"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__write_uid
+msgid "Last Updated by"
+msgstr "Ostatnio zmienił"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__write_date
+msgid "Last Updated on"
+msgstr "Data ostatniej zmiany"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,help:connect_telnyx_website.field_website__telnyx_call_color
+msgid "Leave empty to follow the site theme."
+msgstr "Pozostaw puste, aby użyć koloru motywu witryny."
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Minimize"
+msgstr "Zwiń"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Mute"
+msgstr "Wycisz"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "No answer. Please try again later."
+msgstr "Brak odpowiedzi. Spróbuj ponownie później."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__number_id
+msgid "Number"
+msgstr "Numer"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "On the call"
+msgstr "W trakcie rozmowy"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields.selection,name:connect_telnyx_website.selection__website__telnyx_call_position__inline
+msgid "Page block only"
+msgstr "Tylko blok na stronie"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__phone
+msgid "Phone"
+msgstr "Telefon"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Please wait a minute before calling again."
+msgstr "Odczekaj minutę, zanim zadzwonisz ponownie."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Publish a call button"
+msgstr "Publikacja przycisku połączenia"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,help:connect_telnyx_website.field_connect_telnyx_number__website_ids
+msgid ""
+"Publish this number for browser calls and as a phone link on the selected "
+"websites."
+msgstr "Udostępnij ten numer do połączeń w przeglądarce i jako odnośnik telefoniczny w wybranych witrynach."
+
+#. module: connect_telnyx_website
+#: model:ir.actions.server,name:connect_telnyx_website.remove_expired_guests_ir_actions_server
+msgid "Remove expired Telnyx website credentials"
+msgstr "Usuwanie wygasłych danych logowania gości Telnyx w witrynie"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/website.py:0
+msgid "Remove the website from its previous Telnyx number first."
+msgstr "Najpierw usuń witrynę z ustawień poprzedniego numeru Telnyx."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__routed
+msgid "Routed"
+msgstr "Przekierowano"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid ""
+"Select a website on the incoming Telnyx number. Set the label,\n"
+"                                color and position in the website settings. Telnyx usage charges apply."
+msgstr "Wybierz witrynę w ustawieniach numeru przychodzącego Telnyx. Tekst, kolor i położenie przycisku dostosujesz w ustawieniach witryny. Obowiązują opłaty Telnyx."
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_settings
+msgid "Settings"
+msgstr "Ustawienia"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__sid
+msgid "Sid"
+msgstr "SID"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__sip_username
+msgid "Sip Username"
+msgstr "Nazwa użytkownika SIP"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
+msgid "Start call"
+msgstr "Rozpocznij rozmowę"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__started
+msgid "Started"
+msgstr "Rozpoczęto"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_telnyx_callflow
+msgid "Telnyx Call Flow"
+msgstr "Scenariusz połączenia Telnyx"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_telnyx_number
+msgid "Telnyx Phone Number"
+msgstr "Numer telefonu Telnyx"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/session.py:0
+msgid "Telnyx could not register this browser."
+msgstr "Telnyx nie mógł zarejestrować tej przeglądarki."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/session.py:0
+msgid "Telnyx returned an invalid guest address."
+msgstr "Telnyx zwrócił nieprawidłowy adres gościa."
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_telnyx_website_session
+msgid "Telnyx website call session"
+msgstr "Sesja połączenia gościa z witryny przez Telnyx"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "The line is busy. Please try again later."
+msgstr "Linia jest zajęta. Spróbuj ponownie później."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__ticket
+msgid "Ticket"
+msgstr "Identyfikator sesji"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Try again"
+msgstr "Spróbuj ponownie"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+msgid "Unmute"
+msgstr "Włącz dźwięk"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,help:connect_telnyx_website.field_connect_settings__telnyx_website_connection
+msgid ""
+"Use a separate Telnyx credential connection for website calls. Enable "
+"outbound call parking and leave the outbound voice profile and webhooks "
+"empty."
+msgstr "Użyj osobnego połączenia Telnyx z uwierzytelnianiem do obsługi połączeń z witryny. Włącz parkowanie połączeń wychodzących. Pozostaw puste pola profilu połączeń wychodzących i webhooków."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid ""
+"Use an active, separate connection with SIP URI calling unrestricted, "
+"outbound calls parked, and empty outbound profile and webhook fields."
+msgstr "Użyj osobnego aktywnego połączenia z nieograniczonymi połączeniami na URI SIP i parkowaniem połączeń wychodzących. Pozostaw puste pola profilu połączeń wychodzących i webhooków."
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
+msgid "Use your microphone to talk with us."
+msgstr "Do rozmowy z nami potrzebujesz mikrofonu."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Verify connection"
+msgstr "Zweryfikuj połączenie"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "Waiting for the team…"
+msgstr "Oczekiwanie na odpowiedź…"
+
+#. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__telnyx_website_id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_website_session__website_id
+msgid "Website"
+msgstr "Witryna"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.settings_website_calls
+msgid "Website Calls"
+msgstr "Połączenia z witryny"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Website calls"
+msgstr "Połączenia z witryny"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
+msgid "Website name"
+msgstr "Nazwa witryny"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__telnyx_website_visitor
+msgid "Website visitor"
+msgstr "Odwiedzający witrynę"
+
+#. module: connect_telnyx_website
+#. odoo-javascript
+#: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+msgid "You already have a call on this page."
+msgstr "Na tej stronie trwa już rozmowa."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.snippets
+msgid "phone, telnyx, voice, support, call, microphone"
+msgstr "telefon, telnyx, głos, pomoc, połączenie, mikrofon"

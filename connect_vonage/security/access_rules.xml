@@ -32,4 +32,203 @@
         <field name="perm_unlink" eval="False"/>
     </record>
 
+    <record id="access_vonage_exten_user" model="ir.model.access">
+        <field name="name">connect.vonage.exten user</field>
+        <field name="model_id" ref="model_connect_vonage_exten"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_exten_admin" model="ir.model.access">
+        <field name="name">connect.vonage.exten admin</field>
+        <field name="model_id" ref="model_connect_vonage_exten"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_exten_webhook" model="ir.model.access">
+        <field name="name">connect.vonage.exten webhook</field>
+        <field name="model_id" ref="model_connect_vonage_exten"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_callflow_user" model="ir.model.access">
+        <field name="name">connect.vonage.callflow user</field>
+        <field name="model_id" ref="model_connect_vonage_callflow"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_callflow_admin" model="ir.model.access">
+        <field name="name">connect.vonage.callflow admin</field>
+        <field name="model_id" ref="model_connect_vonage_callflow"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_callflow_webhook" model="ir.model.access">
+        <field name="name">connect.vonage.callflow webhook</field>
+        <field name="model_id" ref="model_connect_vonage_callflow"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_callflow_choice_user" model="ir.model.access">
+        <field name="name">connect.vonage.callflow_choice user</field>
+        <field name="model_id" ref="model_connect_vonage_callflow_choice"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_callflow_choice_admin" model="ir.model.access">
+        <field name="name">connect.vonage.callflow_choice admin</field>
+        <field name="model_id" ref="model_connect_vonage_callflow_choice"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_callflow_choice_webhook" model="ir.model.access">
+        <field name="name">connect.vonage.callflow_choice webhook</field>
+        <field name="model_id" ref="model_connect_vonage_callflow_choice"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_number_user" model="ir.model.access">
+        <field name="name">connect.vonage.number user</field>
+        <field name="model_id" ref="model_connect_vonage_number"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_number_admin" model="ir.model.access">
+        <field name="name">connect.vonage.number admin</field>
+        <field name="model_id" ref="model_connect_vonage_number"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_number_webhook" model="ir.model.access">
+        <field name="name">connect.vonage.number webhook</field>
+        <field name="model_id" ref="model_connect_vonage_number"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_outgoing_callerid_user" model="ir.model.access">
+        <field name="name">connect.vonage.outgoing_callerid user</field>
+        <field name="model_id" ref="model_connect_vonage_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_outgoing_callerid_admin" model="ir.model.access">
+        <field name="name">connect.vonage.outgoing_callerid admin</field>
+        <field name="model_id" ref="model_connect_vonage_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_outgoing_callerid_webhook" model="ir.model.access">
+        <field name="name">connect.vonage.outgoing_callerid webhook</field>
+        <field name="model_id" ref="model_connect_vonage_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_user_callflow_user" model="ir.model.access">
+        <field name="name">connect.vonage.user_callflow user</field>
+        <field name="model_id" ref="model_connect_vonage_user_callflow"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_user_callflow_admin" model="ir.model.access">
+        <field name="name">connect.vonage.user_callflow admin</field>
+        <field name="model_id" ref="model_connect_vonage_user_callflow"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_user_callflow_call_user" model="ir.model.access">
+        <field name="name">connect.vonage.user_callflow_call user</field>
+        <field name="model_id" ref="model_connect_vonage_user_callflow_call"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_vonage_user_callflow_call_admin" model="ir.model.access">
+        <field name="name">connect.vonage.user_callflow_call admin</field>
+        <field name="model_id" ref="model_connect_vonage_user_callflow_call"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_vonage_message_configuration_admin" model="ir.model.access">
+        <field name="name">connect.vonage.message_configuration admin</field>
+        <field name="model_id" ref="model_connect_vonage_message_configuration"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
 </odoo>

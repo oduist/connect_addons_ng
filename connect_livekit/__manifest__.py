@@ -1,9 +1,16 @@
 {
     'name': 'Oduist Connect LiveKit',
-    'version': '15.0.1.0.2',
+    'version': '15.0.1.0.3',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
     'category': 'Phone',
-    'summary': 'LiveKit integration for Oduist Connect',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Host video rooms, connect SIP trunks and run LiveKit voice agents',
     'depends': ['connect'],
     'external_dependencies': {
         'python': ['livekit-api'],
@@ -28,13 +35,16 @@
         #
         # Web phone widget: the livekit-client SDK is lazy-loaded on the
         # first call, not bundled into the backend assets.
+        'web.assets_qweb': [
+            'connect_livekit/static/src/components/phone/*/*.xml',
+        ],
         'web.assets_backend': [
-            'connect_livekit/static/src/components/phone/*/*',
+            'connect_livekit/static/src/components/phone/*/*.scss',
+            'connect_livekit/static/src/components/phone/*/*.js',
             'connect_livekit/static/src/js/main.js',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

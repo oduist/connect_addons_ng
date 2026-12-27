@@ -8,8 +8,25 @@
             <field name="parent_sid" position="after">
                 <field name="asterisk_channel"/>
                 <field name="asterisk_answered"/>
+                <field name="asterisk_transferred_at" attrs="{'invisible': [('asterisk_transferred_at', '=', False)]}"/>
                 <field name="asterisk_recording_file"/>
+                <field name="asterisk_route" attrs="{'invisible': [('asterisk_route', '=', False)]}"/>
+                <field name="asterisk_queue_result" attrs="{'invisible': [('asterisk_queue_result', '=', False)]}"/>
+                <field name="asterisk_wait" attrs="{'invisible': [('asterisk_queue_at', '=', False)]}"/>
+                <field name="asterisk_queue_at" attrs="{'invisible': [('asterisk_queue_at', '=', False)]}"/>
+                <field name="asterisk_rating" groups="connect.group_admin" attrs="{'invisible': [('asterisk_rating', '=', False)]}"/>
             </field>
+        </field>
+    </record>
+    <record id="view_connect_recording_form_asterisk" model="ir.ui.view">
+        <field name="name">connect.recording.form.asterisk</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_form"/>
+        <field name="arch" type="xml">
+            <header position="inside">
+                <field name="recording_attachment" invisible="1"/>
+                <button name="action_fetch_from_asterisk" type="object" groups="connect.group_admin" string="Recover Asterisk Recording" attrs="{'invisible': ['|', ('source', '!=', 'asterisk'), ('recording_attachment', '!=', False)]}"/>
+            </header>
         </field>
     </record>
 </odoo>

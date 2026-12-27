@@ -1,0 +1,83 @@
+<odoo>
+    <record id="view_telnyx_knowledge_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.knowledge_article.list</field>
+        <field name="model">connect.telnyx.knowledge_article</field>
+        <field name="arch" type="xml">
+            <tree decoration-muted="expired">
+                <field name="name"/>
+                <field name="assistant_id"/>
+                <field name="company_id"/>
+                <field name="lang_id"/>
+                <field name="expires_at"/>
+                <field name="approved_by" optional="show"/>
+                <field name="expired" invisible="True"/>
+                <field name="state" widget="badge" decoration-success="state == 'published' and not expired"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_knowledge_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.knowledge_article.form</field>
+        <field name="model">connect.telnyx.knowledge_article</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_publish" string="Publish" type="object" class="btn-primary" confirm="Allow the selected assistant to share this answer with callers of this company in this language?" attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('expired', '!=', False)]}"/>
+                    <button name="action_withdraw" string="Withdraw" type="object" attrs="{'invisible': [('state', '!=', 'published')]}"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <field name="expired" invisible="1"/>
+                    <widget name="web_ribbon" title="Expired" bg_color="text-bg-warning" attrs="{'invisible': [('expired', '=', False)]}"/>
+                    <div class="oe_title"><h1><field name="name" placeholder="How long does a brake inspection take?"/></h1></div>
+                    <group>
+                        <group>
+                            <field name="assistant_id" options="{'no_create':True}"/>
+                            <field name="company_id" options="{'no_create':True}"/>
+                            <field name="lang_id" options="{'no_create':True}"/>
+                        </group>
+                        <group>
+                            <field name="expires_at"/>
+                            <field name="approved_by" attrs="{'invisible': [('approved_by', '=', False)]}"/>
+                            <field name="approved_at" attrs="{'invisible': [('approved_at', '=', False)]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="keywords" placeholder="brakes, service duration, check-up"/>
+                        <field name="answer" placeholder="Write a short answer that is safe to share with customers."/>
+                    </group>
+                    <p class="text-muted">Saving changes withdraws the answer until you publish it again.</p>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_knowledge" model="ir.actions.act_window">
+        <field name="name">Assistant Knowledge</field>
+        <field name="res_model">connect.telnyx.knowledge_article</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_telnyx_knowledge" name="Assistant Knowledge" parent="menu_connect_telnyx" groups="connect.group_admin" sequence="22" action="action_telnyx_knowledge"/>
+    <record id="view_telnyx_knowledge_settings" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.knowledge</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='odoo_tools']" position="after">
+                <page name="knowledge" string="Knowledge" groups="connect.group_admin">
+                    <group string="Company answers">
+                        <field name="knowledge_enabled"/>
+                        <field name="knowledge_results"/>
+                    </group>
+                    <p>Only published articles matching the routed company, assistant and initial call language are eligible.</p>
+                    <button name="%(action_telnyx_knowledge)d" type="action" string="Manage Answers" context="{'default_assistant_id': id}" attrs="{'invisible': [('id', '=', False)]}"/>
+                    <group string="Public sources on Telnyx">
+                        <field name="public_buckets" placeholder="public-manuals, public-guides"/>
+                        <field name="public_sources_approved" attrs="{'invisible': [('public_buckets', '=', False)]}"/>
+                    </group>
+                    <p>Use existing embedded buckets only for material approved for every caller.
+                        Changing the list clears approval. Push the assistant to apply changes when automatic sync is off.</p>
+                    <button name="action_check_public_buckets" type="object" string="Check Embedded Buckets" attrs="{'invisible': [('public_buckets', '=', False)]}"/>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

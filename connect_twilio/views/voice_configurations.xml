@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="twilio_voice_profiles_list" model="ir.ui.view">
+        <field name="name">connect.twilio.recording.configuration.list</field>
+        <field name="model">connect.twilio.recording.configuration</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="kind"/>
+                <field name="name"/>
+                <field name="state" widget="badge" decoration-success="state == 'ready'" decoration-warning="state in ('edited', 'external')" decoration-danger="state == 'uncertain'"/>
+                <field name="remote_id"/>
+                <field name="remote_checked"/>
+                <field name="account_sid" optional="hide"/>
+            </tree>
+        </field>
+    </record>
+    <record id="twilio_voice_profiles_form" model="ir.ui.view">
+        <field name="name">connect.twilio.recording.configuration.form</field>
+        <field name="model">connect.twilio.recording.configuration</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <field name="review_revision" invisible="1"/>
+                    <field name="can_publish" invisible="1"/>
+                    <button name="action_list" type="object" string="List this type" attrs="{'invisible': [('kind', '=', 'Account')]}"/>
+                    <button name="action_refresh" type="object" string="Load from Twilio" confirm="Replace this local draft with the current settings in Twilio?" attrs="{'invisible': [('state', '=', 'removed')]}"/>
+                    <button name="action_check_default" type="object" string="Check Client default" attrs="{'invisible': [('kind', '!=', 'Client')]}"/>
+                    <button name="action_review" type="object" string="Review change" class="btn-primary" attrs="{'invisible': [('state', 'in', ['removed', 'uncertain', 'external'])]}"/>
+                    <button name="action_publish" type="object" string="Apply to Twilio" class="btn-primary" context="{'twilio_review_revision': review_revision}" confirm="Apply this reviewed change to Twilio? Changes may affect all applications and incur processing fees." attrs="{'invisible': ['|', ('can_publish', '=', False), ('review_revision', '=', False)]}"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'external')]}">
+                        This profile has unsupported options or different callbacks. Check Twilio before making changes.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('state', '!=', 'uncertain')]}">
+                        Publication could not be confirmed. Check Twilio and load the remote profile before doing anything else.
+                    </div>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('kind', '!=', 'Account')]}">
+                        The account default can affect other applications. A named profile inherits any options it omits.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="kind" attrs="{'readonly': ['|', ('remote_id', '!=', False), ('state', 'in', ['uncertain', 'removed'])]}"/>
+                            <field name="name" placeholder="Unique name or local account label" attrs="{'readonly': [('state', 'in', ['uncertain', 'removed', 'external'])]}"/>
+                            <field name="description" attrs="{'readonly': [('state', 'in', ['uncertain', 'removed', 'external'])]}"/>
+                            <field name="lookup" attrs="{'invisible': ['|', '|', ('remote_id', '!=', False), ('kind', '=', 'Account'), ('state', '=', 'removed')]}"/>
+                        </group>
+                        <group>
+                            <field name="account_sid"/>
+                            <field name="region"/>
+                            <field name="remote_id" attrs="{'invisible': [('remote_id', '=', False)]}"/>
+                            <field name="remote_version" attrs="{'invisible': [('remote_version', '=', False)]}"/>
+                            <field name="remote_checked" attrs="{'invisible': [('remote_checked', '=', False)]}"/>
+                            <field name="current_default" attrs="{'invisible': [('kind', '!=', 'Client')]}"/>
+                        </group>
+                    </group>
+                    <group string="Available in Twilio" attrs="{'invisible': [('catalog', '=', False)]}">
+                        <field name="catalog" nolabel="1" colspan="2"/>
+                    </group>
+                    <group attrs="{'invisible': [('state', 'in', ['external', 'uncertain', 'removed'])]}">
+                        <group string="Composition" attrs="{'invisible': [('kind', 'not in', ['Recording', 'Account'])]}">
+                            <field name="track"/>
+                            <field name="mix" attrs="{'invisible': [('track', '!=', 'both')]}"/>
+                            <field name="trim"/>
+                            <div colspan="2" class="text-muted">
+                                Call status updates use this installation's signed recording webhook.
+                            </div>
+                        </group>
+                        <group string="Processing" attrs="{'invisible': [('kind', 'not in', ['Recording', 'Account'])]}">
+                            <field name="redaction_id" domain="[('kind','=','Redaction'),('state','=','ready'),('account_sid','=',account_sid)]" options="{'no_create':True}"/>
+                            <field name="batch_id" domain="[('kind','=','Transcription'),('state','=','ready'),('account_sid','=',account_sid)]" options="{'no_create':True}"/>
+                            <div colspan="2" class="text-warning" attrs="{'invisible': [('batch_id', '=', False)]}">
+                                Automatic transcription can incur charges on every matching recording.
+                            </div>
+                        </group>
+                        <group string="Speech recognition" attrs="{'invisible': [('kind', '!=', 'Transcription')]}">
+                            <field name="speech_model"/>
+                            <field name="language"/>
+                            <field name="agent_type"/>
+                            <field name="customer_second"/>
+                            <field name="conversation_configuration" placeholder="conv_configuration_…"/>
+                        </group>
+                        <group string="Masking" attrs="{'invisible': [('kind', '!=', 'Redaction')]}">
+                            <field name="redaction_fields" placeholder="NAME PHONE_NUMBER"/>
+                            <field name="redaction_categories" placeholder="PAYMENT_CARD_DATA"/>
+                            <div colspan="2" class="text-muted">Enter Twilio codes separated by spaces. Updating a list replaces it.</div>
+                        </group>
+                        <group string="Private beta" attrs="{'invisible': [('kind', '!=', 'Client')]}">
+                            <field name="notification_url" placeholder="https://…"/>
+                        </group>
+                        <group string="Publication">
+                            <field name="operation"/>
+                            <field name="change_note" placeholder="Affected workflows, fees or change reference"/>
+                            <div colspan="2" class="text-muted">
+                                Review expires after 15 minutes. Only the reviewer can apply this change.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Review" attrs="{'invisible': [('review_preview', '=', False)]}">
+                        <field name="review_preview" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="twilio_voice_profiles_action" model="ir.actions.act_window">
+        <field name="name">Voice configurations</field>
+        <field name="res_model">connect.twilio.recording.configuration</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="twilio_voice_profiles_menu" name="Voice configurations" sequence="72" parent="menu_twilio_config" groups="connect.group_admin" action="twilio_voice_profiles_action"/>
+    <record id="twilio_capture_profiles_settings" model="ir.ui.view">
+        <field name="name">connect.settings.twilio.capture</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="twilio_audio_settings"/>
+        <field name="arch" type="xml">
+            <field name="twilio_recording_track" position="before">
+                <field name="twilio_capture_profile_id" options="{'no_create':True}" domain="[('kind','in',['Recording','Account']),('state','=','ready'),('account_sid','=',account_sid)]"/>
+                <field name="twilio_recording_trim" placeholder="Twilio default" attrs="{'invisible': [('twilio_capture_profile_id', '!=', False)]}"/>
+                <div colspan="2" class="text-muted" attrs="{'invisible': [('twilio_capture_profile_id', '=', False)]}">
+                    The selected configuration controls the recording and callbacks. Local capture options are omitted.
+                </div>
+            </field>
+            <field name="twilio_recording_track" position="attributes">
+                <attribute name="attrs">{'invisible': [('twilio_capture_profile_id', '!=', False)]}</attribute>
+            </field>
+            <field name="twilio_recording_mono" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', ('twilio_capture_profile_id', '!=', False), ('twilio_recording_track', '!=', 'both')]}</attribute>
+            </field>
+            <group name="audio_policy" position="after">
+                <group string="Voice configurations">
+                    <field name="twilio_publish_voice_profiles"/>
+                    <field name="twilio_client_configurations"/>
+                    <button name="%(twilio_voice_profiles_action)d" type="action" string="Voice configurations" class="btn-secondary"/>
+                </group>
+                <group string="Transcription">
+                    <field name="twilio_batch_mode"/>
+                    <field name="twilio_batch_s3" attrs="{'invisible': [('twilio_batch_mode', '!=', 'manual')]}"/>
+                    <div colspan="2" class="text-warning" attrs="{'invisible': [('twilio_batch_mode', '!=', 'expect')]}">
+                        Automatic Twilio processing suppresses Connect speech recognition on new Twilio recordings.
+                        Enable only after reviewing compatibility, consent, destinations and costs.
+                    </div>
+                </group>
+            </group>
+        </field>
+    </record>
+    <record id="twilio_batch_form" model="ir.ui.view">
+        <field name="name">connect.recording.twilio.batch</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="twilio_recording_form"/>
+        <field name="arch" type="xml">
+            <field name="twilio_audio_state" position="after">
+                <field name="twilio_batch_state" attrs="{'invisible': [('twilio_batch_state', '=', False)]}"/>
+                <field name="twilio_batch_error" attrs="{'invisible': [('twilio_batch_error', '=', False)]}"/>
+            </field>
+            <button name="get_transcript" position="attributes">
+                <attribute name="attrs">{'invisible': ['&amp;', ('twilio_batch_state', '!=', False), ('twilio_batch_state', '!=', 'text')]}</attribute>
+            </button>
+            <page name="twilio_results" position="before">
+                <page name="twilio_batch" string="Batch transcription" groups="connect.group_admin" attrs="{'invisible': ['|', ('twilio_audio_state', 'not in', ['available', 'redacted']), ('twilio_audio_deleted', '!=', False)]}">
+                    <field name="twilio_batch_manual" invisible="1"/>
+                    <field name="twilio_account_sid" invisible="1"/>
+                    <group>
+                        <group string="New job" attrs="{'invisible': ['|', '|', ('twilio_batch_manual', '=', False), ('twilio_batch_state', '!=', False), ('transcript', '!=', False)]}">
+                            <field name="twilio_batch_profile" options="{'no_create':True}" domain="[('kind','=','Transcription'),('state','=','ready'),('account_sid','=',twilio_account_sid)]"/>
+                            <field name="twilio_batch_note" placeholder="Review reference"/>
+                            <div colspan="2" class="text-muted">
+                                Requires dual-channel audio, valid consent and a review of Twilio fees and storage.
+                            </div>
+                            <button name="action_twilio_start_batch" type="object" string="Start transcription" class="btn-primary" confirm="Submit this recording for billable Twilio recognition? External storage uses a one-hour read link. Check that sharing, processing and storage are authorized." attrs="{'invisible': ['|', ('twilio_batch_profile', '=', False), ('twilio_batch_note', '=', False)]}"/>
+                        </group>
+                        <group string="Reconcile with Twilio">
+                            <field name="twilio_batch_note" readonly="1" attrs="{'invisible': ['|', ('twilio_batch_state', '=', False), ('twilio_batch_note', '=', False)]}"/>
+                            <field name="twilio_batch_job" attrs="{'invisible': [('twilio_batch_job', '=', False)]}"/>
+                            <field name="twilio_batch_lookup" placeholder="voice_transcription_…" attrs="{'invisible': [('twilio_batch_job', '!=', False)]}"/>
+                            <field name="twilio_batch_config" attrs="{'invisible': [('twilio_batch_config', '=', False)]}"/>
+                            <field name="twilio_batch_conversation" attrs="{'invisible': [('twilio_batch_conversation', '=', False)]}"/>
+                            <button name="action_twilio_refresh_batch" type="object" string="Check transcription"/>
+                            <button name="action_twilio_recover_text" type="object" string="Import stored text" confirm="Import this stored transcript into the recording and call?" attrs="{'invisible': ['|', ('twilio_batch_state', '!=', 'completed'), ('twilio_batch_conversation', '=', False)]}"/>
+                        </group>
+                    </group>
+                </page>
+            </page>
+        </field>
+    </record>
+</odoo>

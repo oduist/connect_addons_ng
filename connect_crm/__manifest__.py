@@ -1,8 +1,16 @@
 {
     'name': 'Oduist Connect CRM',
-    'version': '15.0.1.0.6',
+    'version': '15.0.1.0.7',
+    'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
     'category': 'Phone',
-    'summary': 'CRM integration for Oduist Connect',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Match calls to opportunities, capture new leads and track campaign numbers',
     'depends': ['connect', 'crm', 'utm'],
     'data': [
         'security/webhook.xml',
@@ -11,8 +19,7 @@
         'views/utm_views.xml',
         'views/settings_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

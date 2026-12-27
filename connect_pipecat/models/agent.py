@@ -61,14 +61,18 @@ class PipecatAgent(models.Model):
             self, 'connect.pipecat.agent',
         )
 
-    def generate_dialplan(self, params, exten=None):
+    def _generate_dialplan(self, params, exten=None):
         self.ensure_one()
+        if not self.active:
+            return ''
         settings = self.env['connect.settings'].sudo()
         ws_url = settings.get_pipecat_ws_url()
         service_token = settings.get_param('pipecat_service_token') or ''
+        if not ws_url or not service_token:
+            return ''
         number = exten.number if exten else self.exten_number or str(self.id)
-        recording_url = settings.get_recording_webhook_url()
-        return self.env['connect.freeswitch.template'].render(
+        recording_url = settings._get_recording_webhook_url()
+        return self.env['connect.freeswitch.template']._render(
             'dialplan_pipecat_agent', {
                 'agent': self,
                 'number': re.escape(number),

@@ -1,14 +1,20 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import logging
+import re
+from urllib.parse import quote
 
 from markupsafe import Markup
 
 from odoo import models, fields, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .flow_graph import E164
+from .message import sdk_receipt
+from .utils import has_errors
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -48,31 +54,28 @@ class TelnyxRcsAgent(models.Model):
 
     @api.model
     def sync(self):
-        client = self.env['connect.settings'].get_telnyx_client()
-        try:
-            items = list(client.messaging.rcs.agents.list())
-        except Exception as e:
-            raise ValidationError("Failed to sync RCS agents: {}".format(
-                format_connect_response(e)))
-        seen = set()
-        for item in items:
-            if not item.agent_id:
-                continue
-            seen.add(item.agent_id)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('messaging/rcs/agents', key='agent_id')
+        for agent_id, item in items.items():
             vals = {
-                'agent_id': item.agent_id,
-                'agent_name': item.agent_name,
-                'enabled': bool(item.enabled),
-                'profile_id': item.profile_id,
+                'agent_id': agent_id,
+                'agent_name': item.get('agent_name'),
+                'enabled': item.get('enabled') is True,
+                'profile_id': item.get('profile_id'),
             }
-            rec = self.search([('agent_id', '=', item.agent_id)], limit=1)
+            rec = self.search([('agent_id', '=', agent_id)], limit=1)
             if rec:
                 rec.write(vals)
             else:
                 self.create([vals])
-                debug(self, 'Created RCS agent {}'.format(item.agent_id))
-        missing = self.search([('agent_id', 'not in', list(seen))]) if seen \
-            else self.search([])
+                debug(self, 'Created RCS agent {}'.format(agent_id))
+        missing = self.search([('agent_id', 'not in', list(items))])
+        linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('rcs_id')
+        reserved = missing.filtered(lambda row: row.id in linked.ids)
+        if reserved:
+            reserved.write({'enabled': False})
+            missing -= reserved
         if missing:
             debug(self, 'Removing missing RCS agents: {}'.format(
                 ', '.join(missing.mapped('agent_id'))))
@@ -84,10 +87,62 @@ class TelnyxRcsAgent(models.Model):
 
     @api.model
     def get_default_agent(self):
-        default = self.search([('is_default', '=', True)], limit=1)
+        default = self.search([('is_default', '=', True), ('enabled', '=', True)], limit=1)
         if default:
             return default
-        return self.search([('enabled', '=', True)], limit=1) or self.search([], limit=1)
+        return self.search([('enabled', '=', True)], limit=1)
+
+    def _checked_route(self, recipient):
+        self.ensure_one()
+        compat.check_access(self, 'read')
+        compat.check_access(self.env['connect.message'], 'create')
+        if (not self.enabled or not isinstance(recipient, str) or not E164.fullmatch(recipient)
+                or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9@._-]{0,255}', self.agent_id or '')):
+            raise ValidationError('Choose an active RCS agent and a full international number.')
+        self.env['connect.telnyx.ai.messaging']._check_manual_sender('rcs', self)
+        settings = self.env['connect.settings'].sudo()
+        profile = self.profile_id or settings.get_param('telnyx_messaging_profile_id')
+        if not profile:
+            raise ValidationError('Sync the RCS agent messaging profile first.')
+        return profile
+
+    def _check_fallback(self, recipient, sender):
+        sid = self._checked_route(recipient)
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        if (not profile or not profile.enabled or sid != profile.profile_sid or profile._private()
+                or not any(n['number'] == sender and n['company'] == self.env.company.id
+                           for n in profile.snapshot['attached'])):
+            raise ValidationError('Use a verified SMS number from the same unmasked profile and company.')
+        self.env['connect.telnyx.sms.consent']._check_send(recipient, sender, sid)
+        settings = self.env['connect.settings'].sudo()
+        settings._telnyx_check_binding()
+        if profile._read_profile(settings, sid) != profile.snapshot:
+            raise ValidationError('Refresh the SMS profile and review the fallback sender.')
+        return sid
+
+    def _device_mode(self, recipient, *, carousel=False):
+        self._checked_route(recipient)
+        settings = self.env['connect.settings'].sudo()
+        settings._telnyx_check_binding()
+        path = 'messaging/rcs/capabilities/%s/%s' % (quote(self.agent_id, safe=''), quote(recipient, safe=''))
+        try:
+            result = settings._telnyx_api_request('GET', path, timeout=6)
+        except UserError:
+            return 'unknown'
+        data = result.get('data') if isinstance(result, dict) else None
+        if (not isinstance(data, dict) or has_errors(result)
+                or data.get('phone_number', recipient) != recipient
+                or data.get('agent_id', self.agent_id) != self.agent_id):
+            return 'unknown'
+        flags, status = data.get('features'), data.get('status')
+        if status == 'RCS is disabled or agent is not provisioned for the carrier' and not flags:
+            return 'sms'
+        if (status not in (None, 'Success') or not isinstance(flags, list)
+                or not flags or not all(isinstance(item, str) and item for item in flags)):
+            return 'unknown'
+        if carousel:
+            return 'carousel' if 'RICHCARD_CAROUSEL' in flags else 'text'
+        return 'card' if 'RICHCARD_STANDALONE' in flags else 'text'
 
     def send_rcs(self, recipient, body, res_model=None, res_id=None,
                  raise_on_error=True, sms_fallback_from=None):
@@ -103,12 +158,11 @@ class TelnyxRcsAgent(models.Model):
                 no fallback is requested when empty.
         """
         self.ensure_one()
-        profile_id = self.profile_id or self.env['connect.settings'].sudo().get_param(
-            'telnyx_messaging_profile_id')
-        if not profile_id:
-            raise ValidationError(
-                'No messaging profile available for RCS. Run the Telnyx sync first.')
-        client = self.env['connect.settings'].get_telnyx_client()
+        profile_id = (self._check_fallback(recipient, sms_fallback_from) if sms_fallback_from
+                      else self._checked_route(recipient))
+        self.env['connect.message']._telnyx_message_document(res_model, res_id, require_write=True)
+        # A lost response can follow acceptance. Do not replay a billable POST.
+        client = self.env['connect.settings']._get_telnyx_client().with_options(max_retries=0)
         kwargs = {
             'agent_id': self.agent_id,
             'to': recipient,
@@ -123,6 +177,7 @@ class TelnyxRcsAgent(models.Model):
                 'from': sms_fallback_from,
                 'text': body or '',
             }
+        self.env['connect.telnyx.sms.dispatch']._reserve_wizard(self.env.context.get('telnyx_single'))
         try:
             response = client.messages.rcs.send(**kwargs)
             message = response.data
@@ -140,48 +195,49 @@ class TelnyxRcsAgent(models.Model):
             logger.error('RCS API did not return a message ID for recipient %s', recipient)
             return False
 
+        try:
+            receipt = sdk_receipt(message, 'RCS', self.agent_id, recipient, profile_id)
+            self.env['connect.message']._check_new_receipt(message.id)
+        except ValidationError:
+            if raise_on_error:
+                raise
+            return False
+
         sender_user = self.env.user
         partner = self.env['res.partner'].get_partner_by_number(recipient)
         msg_vals = {
             'message_type': 'RCS',
             'to_number': recipient,
-            'from_number': sms_fallback_from or self.agent_id,
+            'from_number': self.agent_id,
             'body': body,
             'sender_user': sender_user.id,
             'partner': partner.id if partner else False,
             'res_model': res_model,
             'res_id': res_id,
-            'status': 'sent',
+            **receipt,
             'message_sid': message_sid,
         }
-        msg = self.env['connect.message'].sudo().create(msg_vals)
+        msg = self.env['connect.message'].with_context({}).sudo().create(msg_vals)
 
         if res_model and res_id:
-            chatter_message = Markup(f"<div class='d-flex flex-row'>"
-                                     f"<p class='px-1'>{body}</p></div>")
-            self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
+            chatter_message = Markup("<div class='d-flex flex-row'>"
+                                     "<p class='px-1'>{}</p></div>").format(body or '')
+            self._chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message, receipt=msg)
         return msg
 
-    def chatter_post(self, res_model, res_id, author, body):
+    def _chatter_post(self, res_model, res_id, author, body, *, receipt=None):
         try:
             mt_note = self.env.ref('mail.mt_note').id
             obj = self.env[res_model].browse(res_id)
             if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
+                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body,
                     subtype_id=mt_note,
                     message_type='RCS',
                     author_id=author,
                 )
-                self.env['mail.notification'].sudo().create([{
-                    'author_id': chatter.author_id.id,
-                    'mail_message_id': chatter.id,
-                    'res_partner_id': chatter.author_id.id,
-                    'sms_number': self.agent_id,
-                    'notification_type': 'RCS',
-                    'is_read': True,
-                    'notification_status': 'ready',
-                }])
+                if receipt:
+                    receipt._track_chat_notification(chatter)
                 self.env['connect.settings'].connect_reload_view(res_model)
         except Exception as e:
             logger.warning('Failed to post RCS chatter message on %s,%s: %s', res_model, res_id, e)

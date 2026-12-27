@@ -7,11 +7,7 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_texml"
-              sequence="50"
-              parent="menu_connect_telnyx"
-              name="TeXML Apps"
-              action="texml_action"/>
+    <menuitem id="menu_connect_texml" sequence="50" parent="menu_connect_telnyx" name="TeXML Apps" action="texml_action"/>
 
     <record id="view_connect_texml_tree" model="ir.ui.view">
         <field name="name">connect.telnyx.texml.tree</field>
@@ -51,14 +47,10 @@
                         </group>
                     </group>
                     <group>
-                        <field name="texpy" widget="ace" options="{'mode': 'python'}"
-                   attrs="{'invisible': [('code_type', '!=', 'texpy')], 'required': [('code_type', '=', 'texpy')]}"/>
-                        <field name="model"
-                   attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
-                        <field name="method"
-                   attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
-                        <field name="texml" widget="ace"
-                   attrs="{'invisible': [('code_type', '!=', 'texml')], 'required': [('code_type', '=', 'texml')], 'readonly': [('code_type', '=', 'texpy')]}"/>
+                        <field name="texpy" widget="ace" options="{'mode': 'python'}" attrs="{'invisible': [('code_type', '!=', 'texpy')], 'required': [('code_type', '=', 'texpy')]}"/>
+                        <field name="model" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="method" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="texml" widget="ace" attrs="{'invisible': [('code_type', '!=', 'texml')], 'readonly': [('code_type', '=', 'texpy')], 'required': [('code_type', '=', 'texml')]}"/>
                     </group>
                 </sheet>
             </form>

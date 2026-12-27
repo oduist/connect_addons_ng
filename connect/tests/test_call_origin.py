@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Click-to-call origin and chatter registration targets."""
+from odoo.addons.connect import compat
 import json
 from datetime import timedelta
 from unittest.mock import patch
@@ -135,3 +136,14 @@ class TestCallOrigin(ConnectTestCommon):
             })
         self.assertEqual(recording.transcript, '00:00:00 you\n')
         self.assertFalse(recording.summary)
+
+    def test_source_reference_respects_document_access(self):
+        call = self._create_call(
+            caller_user=self.agent.id, origin_model='connect.call', origin_res_id=self.origin.id)
+        self.assertTrue(compat.has_access(call.with_user(self.agent), 'read'))
+        self.assertFalse(compat.has_access(self.origin.with_user(self.agent), 'read'))
+        self.assertFalse(call.with_user(self.agent).origin_ref)
+        self.assertEqual(call.origin_ref, self.origin)
+        self.settings.with_user(self.agent)._remember_originate_origin(
+            '+441865600008', 'connect.call', self.origin.id)
+        self.assertFalse(self.pbx_user.originate_origin)

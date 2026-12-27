@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="remove_expired_guests" model="ir.cron">
+            <field name="numbercall">-1</field>
+        <field name="name">Remove expired Telnyx website credentials</field>
+        <field name="interval_number">2</field>
+        <field name="interval_type">minutes</field>
+        <field name="model_id" ref="model_connect_telnyx_website_session"/>
+        <field name="state">code</field>
+        <field name="code">model._remove_expired_credentials()</field>
+    </record>
+</odoo>

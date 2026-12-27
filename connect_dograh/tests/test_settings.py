@@ -6,7 +6,7 @@ from unittest.mock import patch
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
-from .common import DograhTestCommon, make_response
+from .common import DograhTestCommon, TEST_TOKEN, make_response
 
 
 @tagged('post_install', '-at_install', 'connect_dograh')
@@ -17,19 +17,37 @@ class TestDograhSettings(DograhTestCommon):
 
     def test_api_url_normalization(self):
         self.settings.set_param('dograh_api_url', 'dograh.example.com/')
-        self.assertEqual(self.settings.get_dograh_api_url(),
+        self.assertEqual(self.settings._get_dograh_api_url(),
                          'https://dograh.example.com')
         self.settings.set_param('dograh_api_url',
                                 'http://dograh.local:8000///')
-        self.assertEqual(self.settings.get_dograh_api_url(),
+        self.assertEqual(self.settings._get_dograh_api_url(),
                          'http://dograh.local:8000')
         self.settings.set_param('dograh_api_url', False)
-        self.assertEqual(self.settings.get_dograh_api_url(), '')
+        self.assertEqual(self.settings._get_dograh_api_url(), '')
 
     def test_service_token_default_generated(self):
-        token = self.settings.get_param('dograh_service_token')
+        token = self.settings.default_get(['dograh_service_token'])['dograh_service_token']
         self.assertTrue(token)
         self.assertGreaterEqual(len(token), 24)
+        self.assertNotEqual(token, TEST_TOKEN)
+        view = self.env.ref('connect_dograh.connect_settings_form_dograh')
+        self.assertIn('name="dograh_service_token"', view.arch_db)
+        self.assertIn('widget="CopyClipboardChar"', view.arch_db)
+        self.assertEqual(self.settings._fields['dograh_service_token'].groups,
+                         'connect.group_admin')
+
+    def test_admin_can_replace_and_revoke_token(self):
+        record = self._record()
+        for field in ('dograh_service_token', 'display_dograh_service_token'):
+            with self.subTest(field=field):
+                with self.assertRaises(ValidationError):
+                    record.write({field: 'too-short'})
+                record.write({field: '  ' + TEST_TOKEN + '  '})
+                self.assertEqual(record.dograh_service_token, TEST_TOKEN)
+                record.write({field: False})
+                self.assertFalse(record.dograh_service_token)
+                self.assertFalse(record.display_dograh_service_token)
 
     def test_weak_display_token_rejected(self):
         record = self._record()

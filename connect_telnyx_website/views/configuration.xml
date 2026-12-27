@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="settings_website_calls" model="ir.ui.view">
+        <field name="name">connect.settings.website.calls</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_telnyx.connect_settings_form_telnyx"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='telnyx_api']" position="after">
+                <page name="website_calls" string="Website Calls" groups="connect.group_admin">
+                    <group>
+                        <group string="Browser access">
+                            <field name="telnyx_website_connection" placeholder="Create a dedicated connection below"/>
+                            <button type="object" name="action_setup_website_calls" colspan="2" string="Create guest connection" class="btn-primary" attrs="{'invisible': [('telnyx_website_connection', '!=', False)]}"/>
+                            <button type="object" name="action_setup_website_calls" colspan="2" string="Verify connection" class="btn-secondary" attrs="{'invisible': [('telnyx_website_connection', '=', False)]}"/>
+                        </group>
+                        <group string="Publish a call button">
+                            <div colspan="2">
+                                Select a website on the incoming Telnyx number. Set the label,
+                                color and position in the website settings. Telnyx usage charges apply.
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="number_website_calls" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.website.calls</field>
+        <field name="model">connect.telnyx.number</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_number_form"/>
+        <field name="arch" type="xml">
+            <field name="routing_company_id" position="after">
+                <field name="website_ids" widget="many2many_tags" groups="connect.group_admin" domain="[('company_id', '=', routing_company_id)]" options="{'no_create': True, 'no_open': True}" attrs="{'readonly': ['|', ('released_at', '!=', False), ('routing_company_id', '=', False)]}"/>
+                <field name="desk_assistant_id" groups="connect.group_admin" domain="[('receptionist_mode', '=', 'employee'), ('employee_login', '=', 'website'), ('employee_company_id', '=', routing_company_id)]" options="{'no_create': True}" attrs="{'invisible': [('website_ids', '=', False)]}"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="assistant_website_login" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.assistant.website.login</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <field name="employee_login" position="attributes">
+                <attribute name="invisible">0</attribute>
+            </field>
+            <field name="employee_ids" position="after">
+                <p colspan="2" attrs="{'invisible': [('employee_login', '!=', 'website')]}">Issue personal PINs on Connect Users.
+                    Select this assistant as Sales Desk assistant on the website number.
+                    Managers use /telnyx/sales-desk without signing in to Odoo.</p>
+            </field>
+        </field>
+    </record>
+
+    <record id="user_desk_pin" model="ir.ui.view">
+        <field name="name">connect.user.sales.desk</field>
+        <field name="model">connect.user</field>
+        <field name="inherit_id" ref="connect_telnyx.view_connect_user_form_telnyx"/>
+        <field name="arch" type="xml">
+            <field name="telnyx_employee_phone" position="after">
+                <label for="desk_enabled" string="Sales Desk" groups="connect.group_admin"/>
+                <div groups="connect.group_admin">
+                    <field name="desk_enabled" invisible="1"/>
+                    <button name="action_issue_desk_pin" string="Issue PIN" type="object" attrs="{'invisible': [('desk_enabled', '!=', False)]}"/>
+                    <button name="action_issue_desk_pin" string="Replace PIN" type="object" confirm="Invalidate the old PIN and display the replacement once?" attrs="{'invisible': [('desk_enabled', '=', False)]}"/>
+                    <button name="action_revoke_desk_pin" string="Revoke PIN" type="object" confirm="Disable this employee's Sales Desk PIN?" attrs="{'invisible': [('desk_enabled', '=', False)]}"/>
+                </div>
+            </field>
+        </field>
+    </record>
+
+    <record id="website_call_appearance" model="ir.ui.view">
+        <field name="name">website.telnyx.appearance</field>
+        <field name="model">website</field>
+        <field name="inherit_id" ref="website.view_website_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page name="telnyx_call" string="Call Button">
+                    <group>
+                        <group>
+                            <field name="telnyx_call_position"/>
+                            <field name="telnyx_call_label" placeholder="Call us"/>
+                            <field name="telnyx_call_team" placeholder="Website name"/>
+                            <field name="telnyx_call_color" widget="color"/>
+                        </group>
+                        <div class="text-muted">
+                            A Connect administrator publishes the button by assigning this website
+                            to a Telnyx number. Add the Call Us block in the website editor to
+                            show the call controls inside a page.
+                        </div>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -41,10 +41,17 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         super().setUpClass()
         cls.Settings.set_param('threecx_agent_enabled', True)
 
+    def test_connected_event_keeps_outbound_numbers(self):
+        channel = self.Channel._on_threecx_participant_event(participant_event(status='Dialing'))
+        self.Channel._on_threecx_participant_event(participant_event(status='Connected'))
+        self.assertEqual(channel.caller_number, '101')
+        self.assertEqual(channel.called_number, '+15551234567')
+        self.assertEqual(channel.technical_direction, 'outbound-api')
+
     def test_inbound_lifecycle(self):
         """Ringing → Connected → remove: completed incoming call with
         the duration measured from the answer stamp."""
-        self.Channel.on_threecx_participant_event(participant_event())
+        self.Channel._on_threecx_participant_event(participant_event())
         channel = self.Channel.search([('sid', '=', '3cxcc-17-2')])
         self.assertTrue(channel)
         self.assertEqual(channel.status, 'ringing')
@@ -58,12 +65,12 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         self.assertEqual(call.direction, 'incoming')
         self.assertEqual(call.status, 'ringing')
 
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             status='Connected', answered_at=T0 + 5))
         self.assertEqual(channel.status, 'in-progress')
         self.assertTrue(channel.threecx_answered)
 
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             kind='remove', status='Connected',
             answered_at=T0 + 5, ts=T0 + 47))
         self.assertEqual(channel.status, 'completed')
@@ -72,9 +79,9 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         self.assertEqual(call.duration, 42)
 
     def test_inbound_missed(self):
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             callid=18, legid=1))
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             kind='remove', callid=18, legid=1, ts=T0 + 20))
         channel = self.Channel.search([('sid', '=', '3cxcc-18-1')])
         self.assertEqual(channel.status, 'no-answer')
@@ -82,7 +89,7 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         self.assertEqual(channel.call.direction, 'incoming')
 
     def test_outbound_lifecycle(self):
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             status='Dialing', party='+15557654321', callid=19, legid=1))
         channel = self.Channel.search([('sid', '=', '3cxcc-19-1')])
         self.assertEqual(channel.technical_direction, 'outbound-api')
@@ -90,27 +97,27 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         self.assertEqual(channel.called_number, '+15557654321')
         self.assertEqual(channel.caller_pbx_user, self.connect_user)
         self.assertEqual(channel.call.direction, 'outgoing')
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             kind='remove', party='+15557654321', callid=19, legid=1,
             answered_at=T0 + 3, ts=T0 + 33))
         self.assertEqual(channel.status, 'completed')
         self.assertEqual(channel.duration, 30)
 
     def test_originated_by_dn_is_outbound(self):
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             status='Ringing', callid=20, legid=1, originated_by_dn='101'))
         channel = self.Channel.search([('sid', '=', '3cxcc-20-1')])
         self.assertEqual(channel.technical_direction, 'outbound-api')
 
     def test_replay_after_final_ignored(self):
         """A late upsert must not resurrect a finished channel."""
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             callid=21, legid=1))
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             kind='remove', callid=21, legid=1, ts=T0 + 10))
         channel = self.Channel.search([('sid', '=', '3cxcc-21-1')])
         self.assertEqual(channel.status, 'no-answer')
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             callid=21, legid=1))
         self.assertEqual(channel.status, 'no-answer')
         self.assertEqual(
@@ -127,7 +134,7 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
             'status': 'queued',
             'caller_pbx_user_id': self.connect_user.id,
         })
-        self.Channel.on_threecx_participant_event(participant_event(
+        self.Channel._on_threecx_participant_event(participant_event(
             status='Ringing', party='+15557654321', callid=22, legid=1))
         channel = self.Channel.search([('sid', '=', '3cxcc-22-1')])
         self.assertEqual(len(channel), 1)
@@ -137,15 +144,15 @@ class TestThreeCXParticipantAdapter(ThreeCXTestCommon):
         event = participant_event(callid=None, legid=None)
         event['state'].pop('callid')
         event['state'].pop('legid')
-        channel = self.Channel.on_threecx_participant_event(event)
+        channel = self.Channel._on_threecx_participant_event(event)
         self.assertTrue(channel.sid.startswith('3cxcc-'))
         self.assertFalse(channel.threecx_callid)
 
     def test_bad_events_rejected(self):
         self.assertFalse(
-            self.Channel.on_threecx_participant_event('garbage'))
+            self.Channel._on_threecx_participant_event('garbage'))
         self.assertFalse(
-            self.Channel.on_threecx_participant_event({'event': 'dtmf'}))
+            self.Channel._on_threecx_participant_event({'event': 'dtmf'}))
 
 
 @tagged('post_install', '-at_install', 'connect_3cx')
@@ -254,6 +261,8 @@ class TestThreeCXAgentWebhooks(HttpCase):
     def test_events_route_requires_agent_toggle(self):
         self.Settings.set_param('threecx_agent_enabled', False)
         try:
+            config = self.url_open('/3cx/api/config', headers={'Authorization': 'Bearer %s' % API_KEY})
+            self.assertEqual(config.status_code, 401)
             response = self._post_json('/3cx/webhook/events', [])
             self.assertEqual(response.status_code, 401)
         finally:

@@ -5,6 +5,7 @@
          t-attf-class="lk-phone {{state.display ? '' : 'd-none'}}">
         <div class="lk-phone-header">
             <span class="lk-phone-title">LiveKit Phone</span>
+            <ConnectBrand t-if="state.display and state.status === 'idle'" variant="'phone'" onNavigate.bind="close"/>
             <button class="lk-phone-close" title="Close" t-on-click="close">
                 <i class="fa fa-times"/>
             </button>

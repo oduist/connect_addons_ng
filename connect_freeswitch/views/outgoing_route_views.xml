@@ -5,7 +5,7 @@
         <field name="name">connect.freeswitch.outgoing_route.tree</field>
         <field name="model">connect.freeswitch.outgoing_route</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="priority"/>
                 <field name="name"/>
                 <field name="pattern"/>
@@ -13,7 +13,7 @@
                 <field name="strip"/>
                 <field name="prefix"/>
                 <field name="active"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -44,14 +44,9 @@
     <record id="action_freeswitch_outgoing_route" model="ir.actions.act_window">
         <field name="name">Outgoing Routes</field>
         <field name="res_model">connect.freeswitch.outgoing_route</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_freeswitch_outgoing_route"
-              name="Outgoing Routes"
-              parent="menu_freeswitch_config"
-              action="action_freeswitch_outgoing_route"
-              sequence="20"
-              groups="connect.group_admin"/>
+    <menuitem id="menu_freeswitch_outgoing_route" name="Outgoing Routes" parent="menu_freeswitch_config" action="action_freeswitch_outgoing_route" sequence="20" groups="connect.group_admin"/>
 
 </odoo>

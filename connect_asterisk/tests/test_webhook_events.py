@@ -3,6 +3,7 @@
 /asterisk/webhook/events controller (Bearer auth, dispatch)."""
 import json
 import time
+from unittest.mock import patch
 
 from odoo.tests import tagged, HttpCase
 
@@ -16,7 +17,7 @@ class TestAmiAdapters(AsteriskTestCommon):
         """External caller → DID → user endpoint answers → hangup."""
         a_sid, b_sid = 'uid-in-a', 'uid-in-b'
         # A-leg: trunk channel, external caller.
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', a_sid, channel='PJSIP/trunk-0001',
             caller='+15551234567', exten='101'))
         a_chan = self.Channel.search([('sid', '=', a_sid)])
@@ -29,7 +30,7 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual(call.direction, 'incoming')
         self.assertEqual(call.partner, self.partner)
         # B-leg: dialing the user's phone.
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', b_sid, channel='PJSIP/101-0002',
             caller='+15551234567', exten='s', linkedid=a_sid))
         b_chan = self.Channel.search([('sid', '=', b_sid)])
@@ -39,18 +40,18 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual(b_chan.called_pbx_user, self.connect_user)
         # Answer both legs.
         now = time.time()
-        self.Channel.on_ami_new_state(self._ami_event(
+        self.Channel._on_ami_new_state(self._ami_event(
             'Newstate', b_sid, channel='PJSIP/101-0002', state='Up',
             event_time=now))
-        self.Channel.on_ami_new_state(self._ami_event(
+        self.Channel._on_ami_new_state(self._ami_event(
             'Newstate', a_sid, channel='PJSIP/trunk-0001', state='Up',
             event_time=now))
         self.assertEqual(a_chan.status, 'in-progress')
         # Hangup both legs after 42 seconds.
-        self.Channel.on_ami_hangup(self._ami_event(
+        self.Channel._on_ami_hangup(self._ami_event(
             'Hangup', b_sid, channel='PJSIP/101-0002', state='Up',
             Cause='16', event_time=now + 42))
-        self.Channel.on_ami_hangup(self._ami_event(
+        self.Channel._on_ami_hangup(self._ami_event(
             'Hangup', a_sid, channel='PJSIP/trunk-0001', state='Up',
             Cause='16', event_time=now + 42))
         self.assertEqual(a_chan.status, 'completed')
@@ -71,31 +72,113 @@ class TestAmiAdapters(AsteriskTestCommon):
             'asterisk_channel': 'PJSIP/102',
         })
         a_sid, b_sid = 'uid-int-a', 'uid-int-b'
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', a_sid, channel='PJSIP/101-0003',
             caller='101', exten='102'))
         a_chan = self.Channel.search([('sid', '=', a_sid)])
         self.assertEqual(a_chan.caller_pbx_user, self.connect_user)
         self.assertEqual(a_chan.call.direction, 'outgoing')
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', b_sid, channel='PJSIP/102-0004',
             caller='101', exten='s', linkedid=a_sid))
         b_chan = self.Channel.search([('sid', '=', b_sid)])
         self.assertEqual(b_chan.called_pbx_user, cu2)
         self.assertEqual(b_chan.call.direction, 'internal')
 
+    def test_managed_service_without_second_phone_is_internal(self):
+        self._activate_phone()
+        for kind in ('application', 'ivr', 'conference', 'queue', 'user', 'mailbox'):
+            with self.subTest(kind=kind):
+                sid = 'service-' + kind
+                event = self._ami_event('Newchannel', sid, exten='0650')
+                self.Channel._on_ami_new_channel(event)
+                root = self.Channel._asterisk_get(sid)
+                self.assertEqual(root.call.direction, 'outgoing')
+                destination = dict(event, Event='VarSet', Variable='PBX_DEST', Value=kind + '-0650')
+                self.Channel._on_ami_var_set(destination)
+                self.Channel._on_ami_var_set(destination)
+                self.assertEqual(root.asterisk_route, kind + '-0650')
+                self.assertEqual(root.call.direction, 'internal')
+                self.Channel._on_ami_new_state(dict(event, Event='Newstate', ChannelStateDesc='Up'))
+                self.Channel._on_ami_hangup(dict(event, Event='Hangup', Cause='16'))
+                self.assertEqual(root.call.direction, 'internal')
+                if kind == 'application':
+                    self.assertEqual(root.call.status, 'no-answer')
+                    self.assertFalse(root.call.answered_user)
+                    self.assertEqual(root.call.duration, 0)
+
+    def test_managed_service_keeps_incoming_and_unrelated_calls_external(self):
+        self._activate_phone()
+        for sid, device, number, marker, expected in (
+                ('trunk', 'PJSIP/provider-1-000001', '650', 'application-650', 'incoming'),
+                ('out', 'PJSIP/101-000002', '+15551234567', 'queue-650', 'outgoing'),
+                ('zero', 'PJSIP/101-000003', '0650', 'ivr-650', 'outgoing'),
+                ('cascade', 'PJSIP/101-000004', '650', 'greeting-650', 'outgoing'),
+                ('mobile', 'PJSIP/101-000005', '650', 'mobile-650', 'outgoing')):
+            with self.subTest(sid=sid):
+                caller = '+15551234567' if sid == 'trunk' else '101'
+                event = self._ami_event('Newchannel', sid, channel=device, caller=caller, exten=number)
+                self.Channel._on_ami_new_channel(event)
+                for step in (marker, 'user-650'):
+                    self.Channel._on_ami_var_set(dict(event, Event='VarSet', Variable='PBX_DEST', Value=step))
+                root = self.Channel._asterisk_get(sid)
+                self.assertEqual(root.call.direction, expected)
+
+    def test_external_pbx_ignores_managed_destination(self):
+        self.Settings.set_param('asterisk_managed', False)
+        event = self._ami_event('Newchannel', 'external-pbx', exten='650')
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_var_set(dict(event, Event='VarSet', Variable='PBX_DEST', Value='queue-650'))
+        root = self.Channel._asterisk_get('external-pbx')
+        self.assertEqual(root.call.direction, 'outgoing')
+        self.assertFalse(root.asterisk_route)
+
     def test_local_channels_skipped(self):
-        result = self.Channel.on_ami_new_channel(self._ami_event(
+        result = self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-local', channel='Local/101@from-queue-0001;2',
             caller='+15551234567', exten='101'))
         self.assertFalse(result)
         self.assertFalse(self.Channel.search([('sid', '=', 'uid-local')]))
 
+    def test_managed_local_originate_tracks_route_caller_and_audio(self):
+        self.Settings.set_param('asterisk_managed', True)
+        local = 'Local/+15550101001@from-internal-00000001;2'
+        caller, called = '+15550101002', '+15550101001'
+        start = time.time()
+        root = self._ami_event('Newchannel', 'dial', channel=local,
+                               caller='<unknown>', exten=called, event_time=start)
+        self.assertFalse(self.Channel._on_ami_new_channel(dict(root, Channel=local[:-1] + '1')))
+        self.assertFalse(self.Channel._on_ami_new_channel(dict(root, Linkedid='nested')))
+        self.Channel._on_ami_new_channel(root)
+        leg = self.Channel._asterisk_get('dial')
+        self.Channel._on_ami_var_set(dict(root, Event='VarSet', Variable='MIXMONITOR_FILENAME',
+                                         Value='/var/spool/asterisk/monitor/dial.wav'))
+        self.Channel._on_ami_new_connected_line(dict(root, ConnectedLineNum=called))
+        self.assertFalse(leg.caller)
+        self.Channel._on_ami_new_callerid(dict(root, Event='NewCallerid', CallerIDNum=caller))
+        peer = self._ami_event('Newchannel', 'provider', channel='PJSIP/provider-3-0001',
+                               linkedid='dial', caller='<unknown>', exten='s')
+        self.Channel._on_ami_new_channel(peer)
+        trunk = self.Channel._asterisk_get('provider')
+        self.assertEqual(trunk.parent_channel, leg)
+        self.assertEqual(trunk.call, leg.call)
+        self.assertEqual(trunk.called, called)
+        self.assertEqual(leg.call.direction, 'outgoing')
+        for event in (peer, root):
+            self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up', EventTime=start + 2))
+        for event in (peer, root):
+            self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=start + 13))
+        self.assertEqual((leg.call.caller, leg.call.called), (caller, called))
+        self.assertEqual((leg.call.status, leg.call.duration), ('completed', 11))
+        self.assertEqual(leg.asterisk_recording_file, '/var/spool/asterisk/monitor/dial.wav')
+        self.assertEqual(len(leg.call.channels), 2)
+        self.assertFalse(self.Channel._on_ami_new_callerid(dict(root, CallerIDNum=called)))
+
     def test_newstate_non_up_ignored(self):
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-ns', caller='+15551234567', exten='101',
             channel='PJSIP/trunk-0005'))
-        result = self.Channel.on_ami_new_state(self._ami_event(
+        result = self.Channel._on_ami_new_state(self._ami_event(
             'Newstate', 'uid-ns', state='Ringing',
             channel='PJSIP/trunk-0005'))
         self.assertFalse(result)
@@ -111,10 +194,10 @@ class TestAmiAdapters(AsteriskTestCommon):
         ]
         for idx, (cause, expected) in enumerate(cases):
             sid = 'uid-cause-%s' % idx
-            self.Channel.on_ami_new_channel(self._ami_event(
+            self.Channel._on_ami_new_channel(self._ami_event(
                 'Newchannel', sid, channel='PJSIP/trunk-%s' % idx,
                 caller='+15551234567', exten='101'))
-            self.Channel.on_ami_hangup(self._ami_event(
+            self.Channel._on_ami_hangup(self._ami_event(
                 'Hangup', sid, channel='PJSIP/trunk-%s' % idx,
                 state='Ring', Cause=cause))
             channel = self.Channel.search([('sid', '=', sid)])
@@ -123,20 +206,20 @@ class TestAmiAdapters(AsteriskTestCommon):
             self.assertEqual(channel.duration, 0)
 
     def test_hangup_unknown_channel_ignored(self):
-        result = self.Channel.on_ami_hangup(self._ami_event(
+        result = self.Channel._on_ami_hangup(self._ami_event(
             'Hangup', 'uid-ghost', Cause='16'))
         self.assertFalse(result)
 
     def test_hangup_replay_is_idempotent(self):
         sid = 'uid-replay'
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', sid, channel='PJSIP/trunk-0009',
             caller='+15551234567', exten='101'))
-        self.Channel.on_ami_hangup(self._ami_event(
+        self.Channel._on_ami_hangup(self._ami_event(
             'Hangup', sid, channel='PJSIP/trunk-0009',
             state='Ring', Cause='17'))
         # Reconciler / batch retry replays the hangup with another cause.
-        self.Channel.on_ami_hangup(self._ami_event(
+        self.Channel._on_ami_hangup(self._ami_event(
             'Hangup', sid, channel='PJSIP/trunk-0009',
             state='Ring', Cause='16'))
         self.assertEqual(
@@ -145,27 +228,32 @@ class TestAmiAdapters(AsteriskTestCommon):
     def test_orphan_b_leg_relinked(self):
         """A B-leg arriving before its A-leg is linked when the A-leg comes."""
         a_sid, b_sid = 'uid-orph-a', 'uid-orph-b'
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', b_sid, channel='PJSIP/101-0006',
             caller='+15551234567', exten='s', linkedid=a_sid))
         b_chan = self.Channel.search([('sid', '=', b_sid)])
         self.assertFalse(b_chan.parent_channel)
         orphan_call = b_chan.call
-        self.Channel.on_ami_new_channel(self._ami_event(
+        recording = self.env['connect.recording'].create({
+            'source': 'asterisk', 'call_sid': b_sid,
+            'channel': b_chan.id, 'call': orphan_call.id,
+        })
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', a_sid, channel='PJSIP/trunk-0007',
             caller='+15551234567', exten='101'))
         a_chan = self.Channel.search([('sid', '=', a_sid)])
         self.assertEqual(b_chan.parent_channel, a_chan)
         self.assertEqual(b_chan.call, a_chan.call)
+        self.assertEqual(recording.call, a_chan.call)
         if orphan_call and orphan_call != a_chan.call:
             self.assertFalse(orphan_call.exists())
 
     def test_var_set_records_filename(self):
         sid = 'uid-rec'
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', sid, channel='PJSIP/trunk-0008',
             caller='+15551234567', exten='101'))
-        self.Channel.on_ami_var_set(self._ami_event(
+        self.Channel._on_ami_var_set(self._ami_event(
             'VarSet', sid, channel='PJSIP/trunk-0008',
             Variable='MIXMONITOR_FILENAME',
             Value='/var/spool/asterisk/monitor/uid-rec.wav'))
@@ -173,8 +261,23 @@ class TestAmiAdapters(AsteriskTestCommon):
             self.Channel.search([('sid', '=', sid)]).asterisk_recording_file,
             '/var/spool/asterisk/monitor/uid-rec.wav')
         # Other variables are ignored.
-        self.assertFalse(self.Channel.on_ami_var_set(self._ami_event(
+        self.assertFalse(self.Channel._on_ami_var_set(self._ami_event(
             'VarSet', sid, Variable='OTHER', Value='x')))
+
+    def test_full_batch_replay_keeps_final_status_and_duration(self):
+        sid = 'uid-full-replay'
+        now = time.time()
+        self.Channel._on_ami_new_channel(self._ami_event('Newchannel', sid))
+        self.Channel._on_ami_new_state(self._ami_event(
+            'Newstate', sid, state='Up', event_time=now))
+        self.Channel._on_ami_hangup(self._ami_event(
+            'Hangup', sid, state='Up', event_time=now + 50))
+        channel = self.Channel._asterisk_get(sid)
+        self.Channel._on_ami_new_channel(self._ami_event('Newchannel', sid))
+        self.Channel._on_ami_new_state(self._ami_event(
+            'Newstate', sid, state='Up', event_time=now + 60))
+        self.assertEqual(channel.status, 'completed')
+        self.assertEqual(channel.duration, 50)
 
 
 @tagged('post_install', '-at_install', 'connect_asterisk')
@@ -183,6 +286,7 @@ class TestEventsWebhook(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].set_param('asterisk_enabled', True)
         cls.env['connect.settings'].set_param(
             'asterisk_agent_token', AGENT_TOKEN)
 
@@ -224,3 +328,77 @@ class TestEventsWebhook(HttpCase):
             headers={'Content-Type': 'application/json',
                      'Authorization': 'Bearer %s' % AGENT_TOKEN})
         self.assertEqual(response.status_code, 400)
+
+    def test_disabled_events_acknowledged_without_processing(self):
+        self.env['connect.settings'].set_param('asterisk_enabled', False)
+        response = self._post_events([{'Event': 'Newchannel', 'Uniqueid': 'uid-off'}])
+        self.assertEqual(response.json()['processed'], 0)
+        self.assertFalse(self.env['connect.channel']._asterisk_get('uid-off'))
+
+    def test_failed_batch_rolls_back_prior_events_and_can_retry(self):
+        events = [{'Event': 'Newchannel', 'Uniqueid': 'uid-rollback'},
+                  {'Event': 'Newstate', 'Uniqueid': 'uid-rollback', 'ChannelStateDesc': 'Up'}]
+        Channel = self.env['connect.channel']
+        with patch.object(type(Channel), '_on_ami_new_state', side_effect=ValueError), \
+                patch('odoo.addons.connect_asterisk.controllers.webhooks.logger.exception'):
+            self.assertEqual(self._post_events(events).status_code, 500)
+        self.assertFalse(Channel._asterisk_get('uid-rollback'))
+        self.assertEqual(self._post_events(events).status_code, 200)
+        self.assertEqual(Channel._asterisk_get('uid-rollback').status, 'in-progress')
+
+    def test_managed_trace_is_idempotent_and_private(self):
+        from datetime import timedelta
+        from odoo import fields
+        from odoo.exceptions import AccessError
+        from odoo.tests import new_test_user
+
+        settings = self.env['connect.settings']
+        settings.set_param('asterisk_managed', True)
+        now = time.time()
+        base = dict(Uniqueid='trace-001', Linkedid='trace-001', Channel='PJSIP/provider-3-00000001',
+                    EventTime=now, CallerIDNum='+15550001212', Exten='101')
+        sample = 'lp=3;rxcount=97;txcount=95;rlp=1;rxjitter=0.005;txjitter=0.008;rtt=0.220'
+        events = [
+            dict(base, Event='Newchannel', ChannelStateDesc='Ring'),
+            dict(base, Event='Newexten', Context='in-3', Priority='4', Application='Dial',
+                 AppData='SECRET'),
+            dict(base, Event='VarSet', Variable='PBX_LOGID', Value='[C-00000001]'),
+            dict(base, Event='VarSet', Variable='PBX_SIPID', Value='a' * 32),
+            dict(base, Event='VarSet', Variable='PBX_DEST', Value='user-101'),
+            dict(base, Event='VarSet', Variable='RTPAUDIOQOS', Value=sample),
+            dict(base, Event='AsteriskLog', Level='NOTICE', Source='app_dial.c',
+                 LogID='00000001', Category='Channel unavailable'),
+            dict(base, Event='Hangup', Cause='16', **{'Cause-txt': 'Normal Clearing'}),
+            dict(base, Event='ContactStatus', AOR='201', ContactStatus='Removed'),
+        ]
+        for _ in range(2):
+            self.assertEqual(self._post_events(events).status_code, 200)
+        trace = self.env['connect.asterisk.trace']
+        channel = self.env['connect.channel']._asterisk_get('trace-001')
+        rows = trace.search(channel.call.action_pbx_trace()['domain'])
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(channel.call.asterisk_has_trace)
+        self.assertTrue(all(r.channel_id == channel for r in rows))
+        self.assertNotIn('SECRET', str(rows.mapped('detail')))
+        media = rows.filtered(lambda r: r.kind == 'media')
+        self.assertEqual(media.peer, 'provider-3')
+        self.assertEqual(media.loss_pct, 3.0)
+        self.assertEqual(media.rtt_ms, 220.0)
+        self.assertEqual(media.rx_jitter, 5)
+        self.assertEqual(rows.filtered(lambda r: r.kind == 'hangup').cause, 16)
+        employee = new_test_user(self.env, login='trace-staff', groups='base.group_user,connect.group_user')
+        with self.assertRaises(AccessError):
+            channel.call.with_user(employee).action_pbx_trace()
+        with self.assertRaises(AccessError):
+            trace.with_user(employee).search_read([], ['detail'])
+        rows.write({'observed_at': fields.Datetime.now() - timedelta(days=8)})
+        trace._expire_traces()
+        self.assertEqual(rows.exists(), media)
+        self.assertTrue(channel.call.exists())
+
+    def test_external_events_do_not_enable_diagnostics(self):
+        self.env['connect.settings'].set_param('asterisk_managed', False)
+        events = [dict(Event='ContactStatus', AOR='external', ContactStatus='Removed', EventTime=time.time()),
+                  dict(Event='Newexten', Uniqueid='test', Application='Dial', Priority='1', Context='pbx')]
+        self.assertEqual(self._post_events(events).json()['processed'], 0)
+        self.assertFalse(self.env['connect.asterisk.health'].search([('peer', '=', 'external')]))

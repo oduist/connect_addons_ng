@@ -49,7 +49,7 @@ class FreeSwitchCDRController(http.Controller):
         try:
             request.env['connect.call'].with_user(
                 request.env.ref('connect.user_connect_webhook').id
-            ).on_freeswitch_cdr(cdr_data)
+            )._on_freeswitch_cdr(cdr_data)
         except Exception as e:
             logger.exception('Failed to process FreeSWITCH CDR: %s', e)
             return Response('Processing error', status=500)
@@ -100,6 +100,16 @@ class FreeSwitchCDRController(http.Controller):
 
         # Hangup cause
         hangup_cause = self._xml_text(root, './/hangup_cause', 'NORMAL_CLEARING')
+
+        # With continue_on_fail, an unanswered bridge can end the caller's
+        # dialplan normally even when the recipient explicitly declined.
+        if direction == 'inbound' and hangup_cause == 'NORMAL_CLEARING':
+            disposition = self._xml_text(root, './variables/originate_disposition')
+            if (disposition in ('CALL_REJECTED', 'USER_BUSY')
+                    and self._xml_text(root, './variables/answer_epoch', '0') == '0'
+                    and self._xml_text(root, './/times/answered_time', '0') == '0'
+                    and self._xml_text(root, './variables/billsec', '0') == '0'):
+                hangup_cause = disposition
 
         # Duration - prefer billsec, fallback to calculation from times
         duration = 0

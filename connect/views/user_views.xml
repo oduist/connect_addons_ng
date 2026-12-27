@@ -59,9 +59,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_users"
-              name="Users"
-              parent="menu_connect_root"
-              action="action_connect_user"
-              sequence="20"/>
+    <menuitem id="menu_connect_users" name="Users" parent="menu_connect_root" action="action_connect_user" sequence="20"/>
 </odoo>

@@ -1,6 +1,7 @@
 import logging
 
 from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -11,8 +12,10 @@ class AccountCall(models.Model):
     _inherit = 'connect.call'
 
     invoice = fields.Many2one('account.move', ondelete='set null', tracking=True)
+    invoice_unlinked = fields.Boolean(copy=False)
     ref = fields.Reference(selection_add=[('account.move', 'Invoice')])
 
+    @api.depends('invoice')
     def _get_ref(self):
         for rec in self:
             if rec.invoice:
@@ -20,26 +23,32 @@ class AccountCall(models.Model):
             else:
                 super(AccountCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
-        call = self.browse(call_id)
+    def _match_call_records(self):
+        super()._match_call_records()
+        call = self
         try:
-            if not call.invoice and call.partner:
+            if not call.invoice_unlinked and not call.invoice and call.partner:
                 invoice = self.env['account.move'].get_invoice_by_partner(call.partner)
                 if invoice:
                     debug(self, 'Call {} assign invoice <{}> "{}"'.format(
                         call.id, invoice.id, invoice.name))
                     call.invoice = invoice
         except Exception:
-            logger.exception('Account process_call_event error:')
-        return call_id
+            logger.exception('Account call matching error:')
+
+    @api.constrains('invoice')
+    def _check_invoice(self):
+        for call in self.filtered('invoice'):
+            invoice = call.invoice
+            if (invoice.move_type != 'out_invoice' or invoice.state != 'posted'
+                    or invoice.payment_state in ('paid', 'reversed')
+                    or invoice.company_id != self.env.company
+                    or (call.partner and invoice.partner_id != call.partner)):
+                raise ValidationError('Select an open customer invoice for this contact and company.')
 
     def unlink_invoice(self):
         self.ensure_one()
-        self.invoice = False
+        self.write({'invoice': False, 'invoice_unlinked': True})
 
     def get_widget_fields(self):
         fields = super().get_widget_fields()

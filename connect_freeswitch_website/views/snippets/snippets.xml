@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <template id="snippets" inherit_id="website.snippets" name="Connect FreeSWITCH snippets">
-        <xpath expr="//t[@id='installed_snippets_hook']" position="after">
+        <xpath expr="//div[@id='snippet_content']/div[hasclass('o_panel_body')]" position="inside">
             <t t-snippet="connect_freeswitch_website.s_phone_status"
                string="Phone Status" group="content">
                 <keywords>phone, schedule, open, hours, status</keywords>
@@ -10,6 +10,32 @@
                string="Phone Opening Hours" group="content">
                 <keywords>phone, schedule, opening, hours</keywords>
             </t>
+        </xpath>
+    </template>
+    <template id="phone_options" inherit_id="website.snippet_options" name="Phone schedules">
+        <xpath expr="." position="inside">
+            <div data-selector=".s_connect_phone_status, .s_connect_phone_opening_hours"
+                 groups="website.group_website_designer">
+                <we-select string="Phone Number" data-attribute-name="numberId" data-no-preview="true">
+                    <we-button t-foreach="request.env['connect.freeswitch.number'].website_schedule_numbers()"
+                               t-as="number" t-att-data-select-data-attribute="number['id']">
+                        <t t-esc="number['phone_number']"/>
+                    </we-button>
+                </we-select>
+            </div>
+            <div data-selector=".s_connect_phone_status">
+                <we-checkbox string="Show time" data-attribute-name="showTime" data-select-data-attribute="true"/>
+                <we-checkbox string="Phone link" data-attribute-name="linkPhone" data-select-data-attribute="true"/>
+                <we-input string="Status link" data-attribute-name="linkPage" data-select-data-attribute=""/>
+            </div>
+            <div data-selector=".s_connect_phone_opening_hours">
+                <we-input string="Days ahead" data-attribute-name="days" data-select-data-attribute=""/>
+                <we-checkbox string="Show labels" data-attribute-name="showLabels" data-select-data-attribute="true"/>
+                <we-select string="Date format" data-attribute-name="dateFormat">
+                    <we-button data-select-data-attribute="long">Long</we-button>
+                    <we-button data-select-data-attribute="short">Short</we-button>
+                </we-select>
+            </div>
         </xpath>
     </template>
 </odoo>

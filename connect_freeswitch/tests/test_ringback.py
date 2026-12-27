@@ -28,7 +28,7 @@ class TestRingback(TransactionCase):
             "ringback must be set before the bridge action")
 
     def test_user_bridge_has_ringback(self):
-        xml = self.Template.render('dialplan_user_bridge', {
+        xml = self.Template._render('dialplan_user_bridge', {
             'number': '1001', 'user_id': 1, 'exten_id': False,
             'record_calls': False, 'recording_url': '',
             'fs_domain': 'fs.example.com',
@@ -40,7 +40,7 @@ class TestRingback(TransactionCase):
         self._assert_ringback(xml)
 
     def test_ring_group_has_ringback(self):
-        xml = self.Template.render('dialplan_ring_group', {
+        xml = self.Template._render('dialplan_ring_group', {
             'callflow_id': 1, 'number': '2000', 'exten_id': False,
             'record_calls': False, 'recording_url': '',
             'bridge_string': 'user/1001@fs.example.com',
@@ -50,7 +50,7 @@ class TestRingback(TransactionCase):
         self._assert_ringback(xml)
 
     def test_ivr_choice_has_ringback(self):
-        xml = self.Template.render('dialplan_ivr_choice', {
+        xml = self.Template._render('dialplan_ivr_choice', {
             'callflow_id': 1, 'digits': '1', 'digits_escaped': '1',
             'user_id': 1, 'user_number': '1001',
             'fs_domain': 'fs.example.com',
@@ -58,7 +58,7 @@ class TestRingback(TransactionCase):
         self._assert_ringback(xml)
 
     def test_ivr_bridge_has_ringback(self):
-        xml = self.Template.render('dialplan_ivr', {
+        xml = self.Template._render('dialplan_ivr', {
             'callflow_id': 1, 'number': '3000', 'lang': 'en',
             'prompt': 'Welcome', 'timeout': 5000, 'choices': [],
             'fs_domain': 'fs.example.com',

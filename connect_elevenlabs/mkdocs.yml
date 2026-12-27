@@ -1,0 +1,16 @@
+site_name: ElevenLabs
+nav:
+  - Overview: index.md
+  - Installation: installation.md
+  - Account Configuration: configuration.md
+  - Agents, Tools & Voices: agents.md
+  - Webhooks & Security: webhooks-security.md
+  - Maintenance: maintenance.md
+  - Knowledge Base: knowledge/index.md
+  - Managing Knowledge: knowledge/knowledge-base.md
+  - Conversations: user/conversations.md
+  - Tests and versions: versions.md
+  - Channels and campaigns: channels.md
+  - Speech and public prompts: speech.md
+  - Reception and Customer Support: business.md
+  - API catalog: api-catalog.md

@@ -1,28 +1,105 @@
 /** @odoo-module **/
 "use strict"
 
-// Odoo 15 variant (ADR-172): the OWL field component API is 16+; on 15 the
-// phone widget is the legacy basic_fields.FieldPhone. Rebind its readonly
-// link so a click originates the call through Odoo instead of tel: — the
-// core connect.settings.originate_call dispatches by the user's
-// click-to-call provider. The inline WhatsApp composer button of the 19.0
-// branch has no clean legacy counterpart and is not ported.
-import basic_fields from "web.basic_fields"
+import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
+import {_t} from "@web/core/l10n/translation"
+import {formPhoneField, status, patch} from "./legacy"
+import {session} from "@web/session"
 
-basic_fields.FieldPhone.include({
-    events: Object.assign({}, basic_fields.FieldPhone.prototype.events, {
-        'click': '_onClickConnectCall',
-    }),
+patch(formPhoneField.component.prototype, {
+    get telnyxShortcuts() {
+        const shortcuts = session.connect_telnyx_shortcuts || {}
+        // A second composer would link its delivery history to a transient record.
+        return this.props?.record?.resModel === "connect.telnyx.rcs_composer"
+            ? {...shortcuts, whatsapp: false} : shortcuts
+    },
 
-    _onClickConnectCall(ev) {
-        if (this.mode !== 'readonly' || !this.value) {
-            return
+    get telnyxCallLink() {
+        // The Twilio extension already renders a shared provider-dispatched link.
+        return this.telnyxShortcuts.call && !this.twilioShortcuts
+    },
+
+    async _onClickCallButton(e) {
+        if (!this.telnyxShortcuts.call) return
+        e.preventDefault()
+        if (this.telnyxCalling) return
+        const input = e.currentTarget?.closest(".o_phone_content")?.querySelector("input")
+        // Odoo can reformat the clicked value during onchange. Only a new
+        // input event represents another edit, even if it has already saved.
+        let edited = false
+        const cancel = () => { edited = true }
+        input?.addEventListener("input", cancel)
+        this.telnyxCalling = true
+        try {
+            return await this._callTelnyxField(input, () => edited)
+        } finally {
+            input?.removeEventListener("input", cancel)
+            this.telnyxCalling = false
         }
-        ev.preventDefault()
-        this._rpc({
-            model: 'connect.settings',
-            method: 'originate_call',
-            args: [this.value, this.model, this.res_id],
-        })
+    },
+
+    async _callTelnyxField(input, edited) {
+        // The root model may be the parent company of a contact dialog.
+        const {record, name} = this.props
+        const {resModel, resId} = record
+        const sameField = () => !edited() && status(this) === "mounted" && this.props.record === record &&
+            this.props.name === name && record.resId === resId
+        // Blur queues phone validation before the click. Until onchange returns,
+        // record.data can still contain the previous customer's number.
+        const previous = record.data[name]
+        const clicked = input?.value
+        await record.model.mutex.getUnlockedDef()
+        if (!sameField() || !record.data[name]) return
+        if (input && input.value !== clicked && input.value !== record.data[name]) return
+        if (input && clicked !== previous && record.data[name] === previous) return
+        const args = [record.data[name], resModel, resId]
+        const current = () => sameField() && record.data[name] === args[0]
+        // The core connect.settings.originate_call dispatches by the
+        // user's click-to-call provider.
+        const kwargs = resModel === "hr.employee" ? {telnyx_phone_field: name} : {}
+        if (mobileDialer()) {
+            const methods = await this.env.model.orm.call("connect.user", "telnyx_call_methods", [true])
+            if (!current()) return
+            if (methods.length) {
+                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods, this.env.model.orm)
+                if (!method || !current()) return
+                kwargs.telnyx_method = method.id
+            }
+        }
+        const rpc = kwargs.telnyx_method ? "telnyx_originate_selected" : "originate_call"
+        const action = await this.env.model.orm.call("connect.settings", rpc, args, kwargs)
+        if (action?.type) {
+            return this.action.doAction(action)
+        }
+    },
+
+    async _onClickTelnyxWhatsappMessageButton(e) {
+        e.preventDefault()
+        if (!this.telnyxShortcuts.whatsapp) return
+        const {record, name} = this.props
+        const recordId = record.resId
+        const current = id => status(this) === "mounted" && this.props.record === record &&
+            this.props.name === name && (!id || record.resId === id)
+        if (!await record.save() || !current(recordId) || !record.data[name]) return
+        const {resId} = record
+        return this.action.doAction(
+            {
+                type: "ir.actions.act_window",
+                target: "new",
+                name: _t("Send WhatsApp Message via Telnyx"),
+                res_model: "connect.telnyx.whatsapp_composer",
+                views: [[false, "form"]],
+                context: {
+                    active_model: record.resModel,
+                    active_id: resId,
+                    default_phone: record.data[name],
+                },
+            },
+            {
+                onClose: () => {
+                    if (current(resId) && !record.dirty) return record.load()
+                },
+            }
+        )
     },
 })

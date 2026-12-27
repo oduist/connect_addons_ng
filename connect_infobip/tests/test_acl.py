@@ -63,3 +63,17 @@ class TestInfobipAcl(InfobipTestCommon):
                 'body': 'hello',
             })
         self.assertTrue(composer.id)
+
+    def test_credentials_and_sync_are_admin_only(self):
+        settings = self.settings.with_user(self.plain_user)
+        self.assertFalse(settings.get_param('infobip_webhook_urls'))
+        self.assertFalse(settings.get_param('infobip_webhook_token'))
+        for method in ('infobip_api_request', 'infobip_api_request_raw',
+                       'get_infobip_webhook_url', 'infobip_setup_webhooks'):
+            self.assertFalse(hasattr(settings, method))
+        with self.assertRaises(AccessError):
+            settings.infobip_sync()
+        for model in ('number', 'outgoing_callerid', 'whatsapp_sender',
+                      'whatsapp_template'):
+            with self.assertRaises(AccessError):
+                self.env['connect.infobip.' + model].with_user(self.plain_user).sync()

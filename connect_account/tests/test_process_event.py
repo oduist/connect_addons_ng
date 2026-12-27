@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from .common import ConnectAccountTestCommon
 
 
@@ -18,11 +20,14 @@ class TestProcessEvent(ConnectAccountTestCommon):
             'account-pce1', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,
         )
-        with self.mock_connect_reload_view():
+        channel.status = 'completed'
+        with self.mock_connect_reload_view(), \
+                patch.object(type(self.Call), 'register_call_post_message') as post:
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)
         self.assertEqual(channel.call.partner, self.partner)
         self.assertEqual(channel.call.invoice, invoice)
+        self.assertIn(invoice, [args[0] for args, _ in post.call_args_list])
 
     def test_incoming_call_does_not_link_vendor_bill(self):
         self._post_invoice(move_type='in_invoice')

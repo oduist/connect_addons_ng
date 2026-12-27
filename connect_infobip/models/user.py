@@ -99,12 +99,8 @@ class User(models.Model):
     @api.model
     def _infobip_is_only_provider(self):
         """True when connect_infobip is the only telephony module installed."""
-        other = self.env['ir.module.module'].sudo().search_count([
-            ('name', 'in', ['connect_twilio', 'connect_freeswitch',
-                            'connect_asterisk', 'connect_telnyx']),
-            ('state', '=', 'installed'),
-        ])
-        return not other
+        providers = self._fields['originate_provider'].get_values(self.env)
+        return set(providers) == {'infobip'}
 
     @api.model
     def _pbx_number_fields(self):
@@ -231,7 +227,7 @@ class User(models.Model):
                 'infobip_webrtc_application_id')
             if application_id:
                 payload['applicationId'] = application_id
-            resp = settings.infobip_api_request(
+            resp = settings._infobip_api_request(
                 'POST', '/webrtc/1/token', payload)
             return {
                 'token': resp.get('token'),

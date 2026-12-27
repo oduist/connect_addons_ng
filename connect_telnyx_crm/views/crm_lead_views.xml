@@ -1,0 +1,43 @@
+<odoo>
+    <record id="view_lead_form_telnyx_intake" model="ir.ui.view">
+        <field name="name">crm.lead.form.telnyx.intake</field>
+        <field name="model">crm.lead</field>
+        <field name="inherit_id" ref="crm.crm_lead_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page name="telnyx_intake" string="AI intake" groups="connect.group_user,connect.group_admin" attrs="{'invisible': [('telnyx_intake_recording', '=', False)]}">
+                    <group>
+                        <group string="Customer request">
+                            <field name="telnyx_topic"/>
+                            <field name="telnyx_product" attrs="{'invisible': [('telnyx_product', '=', False)]}"/>
+                            <field name="telnyx_quantity" attrs="{'invisible': [('telnyx_quantity', '=', False)]}"/>
+                            <field name="telnyx_requested_date" attrs="{'invisible': [('telnyx_requested_date', '=', False)]}"/>
+                        </group>
+                        <group string="Follow-up">
+                            <field name="telnyx_outcome" attrs="{'invisible': [('telnyx_outcome', '=', False)]}"/>
+                            <field name="telnyx_next_step" attrs="{'invisible': [('telnyx_next_step', '=', False)]}"/>
+                            <field name="telnyx_intake_recording"/>
+                        </group>
+                    </group>
+                    <group string="Recorded in Odoo" attrs="{'invisible': ['&amp;', ('telnyx_intake_callback', '=', False), ('telnyx_intake_booking', '=', False)]}">
+                        <group attrs="{'invisible': [('telnyx_intake_callback', '=', False)]}">
+                            <label for="telnyx_intake_callback"/>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <field name="telnyx_intake_callback" class="w-auto" widget="badge"/>
+                                <button name="action_telnyx_intake_callback" type="object" string="View callback" class="btn-link"/>
+                            </div>
+                        </group>
+                        <group attrs="{'invisible': [('telnyx_intake_booking', '=', False)]}">
+                            <label for="telnyx_intake_booking"/>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <field name="telnyx_intake_booking" class="w-auto" widget="badge"/>
+                                <button name="action_telnyx_intake_booking" type="object" string="View appointment" class="btn-link"/>
+                            </div>
+                        </group>
+                    </group>
+                    <p class="text-muted">From the latest accessible AI call. Verify the details before making a commitment.</p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -22,8 +22,7 @@
                                         </strong></small>
                                     </div>
                                     <field name="display_bird_access_key" string="Access Key" password="1"/>
-                                    <button colspan="2" name="sync_bird" type="object"
-                                            string="SYNC BIRD ACCOUNT" class="btn btn-primary"/>
+                                    <button colspan="2" name="sync_bird" type="object" string="SYNC BIRD ACCOUNT" class="btn btn-primary"/>
                                 </group>
                                 <group string="Webhooks">
                                     <div colspan="2">
@@ -31,8 +30,7 @@
                                         status events (SMS, WhatsApp, Voice) pointing to this
                                         Odoo instance.</small>
                                     </div>
-                                    <button colspan="2" name="setup_bird_webhooks" type="object"
-                                            string="SETUP WEBHOOKS" class="btn btn-primary"/>
+                                    <button colspan="2" name="setup_bird_webhooks" type="object" string="SETUP WEBHOOKS" class="btn btn-primary"/>
                                 </group>
                             </group>
                             <group>
@@ -49,8 +47,7 @@
                                 <group>
                                     <field name="bird_verify_requests"/>
                                     <field name="bird_signature_tolerance"/>
-                                    <field name="display_bird_webhook_signing_key"
-                                           string="Webhook Signing Key" password="1"/>
+                                    <field name="display_bird_webhook_signing_key" string="Webhook Signing Key" password="1"/>
                                 </group>
                             </group>
                         </page>
@@ -68,11 +65,6 @@
         <field name="code">action = model.open_settings_form("connect_bird.connect_settings_form_bird", "Bird Settings")</field>
     </record>
 
-    <menuitem id="menu_bird_settings"
-              name="Settings"
-              parent="menu_bird_config"
-              action="bird_settings_action"
-              groups="connect.group_admin"
-              sequence="10"/>
+    <menuitem id="menu_bird_settings" name="Settings" parent="menu_bird_config" action="bird_settings_action" groups="connect.group_admin" sequence="10"/>
 
 </odoo>

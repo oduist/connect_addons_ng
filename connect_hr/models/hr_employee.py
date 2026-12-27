@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 import logging
 
 from odoo import api, fields, models
@@ -13,7 +14,7 @@ class HrEmployee(models.Model):
 
     connect_calls = fields.One2many('connect.call', 'employee')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True,
+        compute='_get_connect_calls_count', string='Calls',
     )
     phone_normalized = fields.Char(
         compute='_get_phone_normalized', index=True, store=True,
@@ -23,11 +24,12 @@ class HrEmployee(models.Model):
     )
 
     @api.depends('connect_calls')
+    @api.depends_context('uid')
     def _get_connect_calls_count(self):
+        counts = dict(compat.read_group(self.env['connect.call'],
+            [('employee', 'in', self.ids)], ['employee'], ['__count']))
         for rec in self:
-            rec.connect_calls_count = self.env['connect.call'].search_count(
-                [('employee', '=', rec.id)],
-            )
+            rec.connect_calls_count = counts.get(rec._origin, 0)
 
     @api.depends('work_phone', 'mobile_phone')
     def _get_phone_normalized(self):
@@ -42,16 +44,18 @@ class HrEmployee(models.Model):
             )
 
     def _search_employee_by_number(self, number):
-        found = self.env['hr.employee'].sudo().search(
-            ['|', ('phone_normalized', '=', number), ('mobile_normalized', '=', number)],
+        found = self.search(
+            [('company_id', '=', self.env.company.id),
+             '|', ('phone_normalized', '=', number), ('mobile_normalized', '=', number)],
             order='id desc',
         )
         debug(self, 'Number {} belongs to employees: {}'.format(number, found.mapped('id')))
         return found[:1]
 
     def get_employee_by_number(self, number, country=None):
+        original = number
         number = strip_number(number)
-        if not number or len(number) < MAX_EXTEN_LEN:
+        if not number or len(number) <= MAX_EXTEN_LEN:
             return self.env['hr.employee']
         employee = self._search_employee_by_number('+{}'.format(number))
         if employee:
@@ -59,4 +63,5 @@ class HrEmployee(models.Model):
         employee = self._search_employee_by_number(number)
         if employee:
             return employee
-        return self.env['hr.employee']
+        normalized = self.env['res.partner']._normalize_phone(original)
+        return self._search_employee_by_number(normalized)

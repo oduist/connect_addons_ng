@@ -1,0 +1,119 @@
+<odoo>
+    <record id="rule_telnyx_ai_messaging_company" model="ir.rule">
+        <field name="name">Assistant messaging in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_ai_messaging"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="view_telnyx_ai_messaging_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.messaging.list</field>
+        <field name="model">connect.telnyx.ai.messaging</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="assistant_id"/>
+                <field name="whatsapp_id"/>
+                <field name="rcs_id"/>
+                <field name="mms_number_id"/>
+                <field name="checked_at"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'active'" decoration-info="state == 'prepared'"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_telnyx_ai_messaging_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.messaging.form</field>
+        <field name="model">connect.telnyx.ai.messaging</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_review" type="object" string="Review profile" class="btn-primary"/>
+                    <button name="action_prepare" type="object" string="Prepare assistant" confirm="Enable messaging and update the default profile and chat timeout on this Telnyx assistant?" attrs="{'invisible': [('state', '!=', 'reviewed')]}"/>
+                    <button name="action_connect" type="object" string="Connect profile" confirm="Start AI replies on all senders of this dedicated profile? Telnyx usage charges may apply." attrs="{'invisible': [('state', '!=', 'prepared')]}"/>
+                    <button name="action_open_chats" type="object" string="Active chats" class="btn-primary" attrs="{'invisible': ['|', ('state', '!=', 'active'), '&amp;', ('whatsapp_id', '=', False), ('rcs_id', '=', False)]}"/>
+                    <button name="action_open_whatsapp" type="object" string="Start WhatsApp" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('whatsapp_id', '=', False)]}"/>
+                    <button name="action_disconnect" type="object" string="Disconnect" confirm="Stop routing messages from this profile to the assistant and remove its chat assignments?" attrs="{'invisible': [('state', '!=', 'active')]}"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Customer service"/></h1>
+                    </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('state', '!=', 'draft')]}">
+                        Use a dedicated profile with only the senders selected here.
+                        Review reads the Telnyx configuration. Connect starts replies for the whole profile.
+                    </div>
+                    <div class="mb-3" attrs="{'invisible': ['|', ('state', '!=', 'active'), ('mms_number_id', '=', False)]}">
+                        <button name="action_import_optouts" string="Recover MMS opt-outs" type="object" class="btn-secondary me-2" icon="fa-refresh" confirm="Read the full Telnyx list of blocked recipients for this assistant profile? Missing blocks will be added to SMS Subscription History. This cannot opt anyone back in."/>
+                        <span class="text-muted" attrs="{'invisible': [('optout_checked_at', '=', False)]}">
+                            Last checked <field name="optout_checked_at" class="oe_inline"/>
+                        </span>
+                        <field name="optout_summary" readonly="1" nolabel="1" attrs="{'invisible': [('optout_checked_at', '=', False)]}"/>
+                    </div>
+                    <group>
+                        <group string="Assistant">
+                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="assistant_id" domain="[('sid', '!=', False)]" options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="profile_sid" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="idle_minutes" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                        </group>
+                        <group string="Channels">
+                            <field name="whatsapp_id" options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="rcs_id" options="{'no_create':True}" domain="[('enabled', '=', True), ('profile_id', '=', profile_sid)]" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="mms_number_id" options="{'no_create':True}" attrs="{'readonly': [('state', '=', 'active')]}"/>
+                            <field name="vision_confirmed" attrs="{'invisible': [('mms_number_id', '=', False)], 'readonly': [('state', '=', 'active')]}"/>
+                        </group>
+                    </group>
+                    <group string="Service photos during a voice call" attrs="{'invisible': [('mms_number_id', '=', False)]}">
+                        <group>
+                            <field name="keep_service_photos"/>
+                            <div class="text-muted" colspan="2">
+                                The caller must agree to storage and include the spoken code.
+                                Push the assistant after changing these tools.
+                            </div>
+                        </group>
+                        <group>
+                            <field name="service_image_caption" placeholder="Brake adjustment diagrams"/>
+                            <field name="service_image_urls" placeholder="One public HTTPS image per line"/>
+                        </group>
+                    </group>
+                    <group string="Review" attrs="{'invisible': [('checked_at', '=', False)]}">
+                        <group>
+                            <field name="overview" nolabel="1" colspan="2"/>
+                        </group>
+                        <group>
+                            <field name="checked_at"/>
+                            <field name="checked_by"/>
+                            <div class="text-muted" colspan="2">A review is valid for 15 minutes.
+                                Each change checks the current configuration again.</div>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_telnyx_my_chats" model="ir.actions.client">
+        <field name="name">My Chats</field>
+        <field name="tag">connect_telnyx.live_chats</field>
+    </record>
+    <menuitem id="menu_telnyx_my_chats" name="My Chats" parent="menu_telnyx_messages" action="action_telnyx_my_chats" groups="connect.group_user,connect.group_admin" sequence="11"/>
+
+    <record id="action_telnyx_ai_messaging" model="ir.actions.act_window">
+        <field name="name">Assistant Messaging</field>
+        <field name="res_model">connect.telnyx.ai.messaging</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_telnyx_ai_messaging" name="Assistant Messaging" parent="menu_telnyx_messages" action="action_telnyx_ai_messaging" groups="connect.group_admin" sequence="22"/>
+    <record id="view_telnyx_ai_messaging_button" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.messaging</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <button name="action_refresh_versions" position="after">
+                <button name="action_messaging_profile" type="object" string="Messaging" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
+            </button>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,27 @@
+/** @odoo-module **/
+
+const { Component } = owl;
+const { useState } = owl.hooks;
+import { Dialog } from "@web/core/dialog/dialog"
+import { registry } from "@web/core/registry"
+import { _t } from "@web/core/l10n/translation"
+
+class PairingDialog extends Component {
+    static template = "connect_asterisk.PairingDialog"
+    static components = { Dialog }
+    static props = { close: Function, login: String, password: String, url: String }
+
+    setup() {
+        this.title = _t("Connect a Yealink phone")
+        this.state = useState({ visible: false })
+    }
+}
+
+registry.category("actions").add("connect_asterisk.pair", async (env, action) => {
+    const { url, login, password } = action.params
+    delete action.params.password
+    await new Promise(resolve => {
+        env.services.dialog.add(PairingDialog, { url, login, password }, { onClose: resolve })
+    })
+    return { type: "ir.actions.client", tag: "reload" }
+})

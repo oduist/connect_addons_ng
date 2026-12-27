@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tools import mute_logger
@@ -20,7 +21,7 @@ class TestWebhookAccess(ConnectCrmTestCommon):
     def test_webhook_user_can_write_lead(self):
         lead = self.Lead.create({'name': 'ByAdmin', 'phone': '+380672828288'})
         lead.with_user(self.webhook_user).write({'description': 'updated'})
-        lead.invalidate_recordset(['description'])
+        compat.invalidate_recordset(lead, ['description'])
         self.assertIn('updated', lead.description or '')
 
     def test_webhook_user_cannot_unlink_lead(self):

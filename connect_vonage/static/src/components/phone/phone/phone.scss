@@ -41,7 +41,8 @@
       display: inline-flex;
       color: $color-white;
       margin-left: 5px;
-      margin-top: 5px;
+      align-items: center;
+      height: 100%;
       width: 97%;
       cursor: default;
     }
@@ -52,6 +53,13 @@
 
     .o_header_title {
       margin-left: 5px;
+    }
+
+    .o_header_title + .o_connect_brand_phone {
+      margin-inline: auto 8px;
+      font-size: 12px;
+      padding: 2px 4px;
+      + .o_header_close { margin-left: 0; }
     }
 
     .o_header_close {

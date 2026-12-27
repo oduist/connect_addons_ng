@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import json
 import logging
 
@@ -34,9 +35,9 @@ class ConnectInfobipController(Controller):
             return unauthorized_response()
         event = self._parse_event()
         if event is None:
-            return request.make_json_response({}, status=400)
+            return compat.json_response({}, status=400)
         getattr(self._webhook_model(model), method)(event)
-        return request.make_json_response({})
+        return compat.json_response({})
 
     @route('/infobip/webhook/voice/received', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
@@ -45,10 +46,10 @@ class ConnectInfobipController(Controller):
             return unauthorized_response()
         event = self._parse_event()
         if event is None:
-            return request.make_json_response({}, status=400)
-        self._webhook_model('connect.call').on_infobip_voice_event(
+            return compat.json_response({}, status=400)
+        self._webhook_model('connect.call')._on_infobip_voice_event(
             event, 'received')
-        return request.make_json_response({})
+        return compat.json_response({})
 
     @route('/infobip/webhook/voice/event', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
@@ -57,23 +58,23 @@ class ConnectInfobipController(Controller):
             return unauthorized_response()
         event = self._parse_event()
         if event is None:
-            return request.make_json_response({}, status=400)
-        self._webhook_model('connect.call').on_infobip_voice_event(
+            return compat.json_response({}, status=400)
+        self._webhook_model('connect.call')._on_infobip_voice_event(
             event, 'event')
-        return request.make_json_response({})
+        return compat.json_response({})
 
     @route('/infobip/webhook/message', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def message(self, **kw):
-        return self._handle('connect.message', 'infobip_receive')
+        return self._handle('connect.message', '_infobip_receive')
 
     @route('/infobip/webhook/whatsapp', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def whatsapp(self, **kw):
-        return self._handle('connect.message', 'infobip_receive_whatsapp')
+        return self._handle('connect.message', '_infobip_receive_whatsapp')
 
     @route('/infobip/webhook/message_status', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)
     def message_status(self, **kw):
         return self._handle(
-            'connect.message', 'infobip_process_delivery_report')
+            'connect.message', '_infobip_process_delivery_report')

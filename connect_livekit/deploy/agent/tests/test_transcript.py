@@ -49,3 +49,14 @@ def test_build_payload():
     assert payload["summary"] == "Short call"
     assert payload["duration_secs"] == 42
     assert payload["messages"] == [{"role": "user", "text": "Hi"}]
+
+
+def test_summary_extract_ignores_initial_greeting():
+    payload = transcript.build_payload(
+        "did-1-test", "SIP_2",
+        _History([_Item("assistant", "Hello!"),
+                  _Item("user", "Book a call"), _Item("assistant", "Booked")]),
+        33)
+    assert "Book a call" in payload["summary"]
+    assert "Booked" in payload["summary"]
+    assert "Hello!" not in payload["summary"]

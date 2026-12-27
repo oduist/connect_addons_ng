@@ -10,15 +10,6 @@
         <field name="perm_unlink" eval="0"/>
     </record>
 
-    <record id="access_mail_alias_domain_webhook" model="ir.model.access">
-        <field name="name">mail.alias_domain webhook</field>
-        <field name="model_id" ref="mail.model_mail_alias_domain"/>
-        <field name="group_id" ref="connect.group_webhook"/>
-        <field name="perm_read" eval="1"/>
-        <field name="perm_create" eval="0"/>
-        <field name="perm_write" eval="0"/>
-        <field name="perm_unlink" eval="0"/>
-    </record>
 
     <record id="access_crm_stage_webhook" model="ir.model.access">
         <field name="name">crm.stage webhook</field>

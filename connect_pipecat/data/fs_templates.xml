@@ -17,8 +17,9 @@
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="{{ recording_url }}/${uuid}__pipecat.wav"/>
     {% endif %}
+    <action application="set" data="park_timeout={{ agent.max_duration }}"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>
@@ -34,8 +35,9 @@
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
-    <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
+    <action application="record_session" data="{{ recording_url }}/${uuid}__pipecat.wav"/>
     {% endif %}
+    <action application="set" data="park_timeout={{ agent.max_duration }}"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>

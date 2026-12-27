@@ -44,11 +44,21 @@ class ConnectEndpoint(models.Model):
         string='Auto-Answer Header',
         help='SIP header sent to auto-answer the phone during click-to-call originate.')
 
+    def write(self, vals):
+        result = super().write(vals)
+        if any(field in vals for field in ('auth_user', 'exten', 'active')):
+            self.env['connect.fs_fifo']._refresh_consumers(self)
+        return result
+
+    def unlink(self):
+        self.env['connect.fs_fifo']._refresh_consumers(self)
+        return super().unlink()
+
     def create_extension(self):
         self.ensure_one()
         return self.env['connect.freeswitch.exten'].create_extension(self, self._name)
 
-    def generate_dialplan(self, params, exten=None):
+    def _generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan to bridge to this standalone endpoint."""
         self.ensure_one()
         number = exten.number if exten else self.exten_number or self.auth_user
@@ -56,7 +66,7 @@ class ConnectEndpoint(models.Model):
             return ''
         fs_domain = self.env['connect.settings'].sudo().get_param('freeswitch_domain') or '${domain}'
 
-        return self.env['connect.freeswitch.template'].render('dialplan_user_bridge', {
+        return self.env['connect.freeswitch.template']._render('dialplan_user_bridge', {
             'number': re.escape(number),
             'user_id': self.connect_user_id.id if self.connect_user_id else 0,
             'exten_id': exten.id if exten else None,

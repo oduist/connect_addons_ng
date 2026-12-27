@@ -4,8 +4,9 @@
         <field name="name">connect.call.tree</field>
         <field name="model">connect.call</field>
         <field name="arch" type="xml">
-            <tree default_order="id desc">
+            <tree default_order="started_at desc, id desc">
                 <field name="direction"/>
+                <field name="call_type" optional="hide"/>
                 <field name="caller"/>
                 <field name="called"/>
                 <field name="partner"/>
@@ -13,7 +14,8 @@
                 <field name="duration_human" string="Duration"/>
                 <field name="recording_icon" string="Rec"/>
                 <field name="voicemail_icon" string="VM"/>
-                <field name="create_date" string="Date"/>
+                <field name="started_at" string="Date" options="{'show_seconds':True}"/>
+                <field name="create_date" string="Logged in Odoo" optional="hide" options="{'show_seconds':True}"/>
             </tree>
         </field>
     </record>
@@ -28,17 +30,12 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="create_partner_button" type="object"
-                                class="oe_stat_button" icon="fa-user-plus"
-                                string="Create Partner"
-                   attrs="{'invisible': [('partner', '!=', False)]}"/>
-                        <button name="transfer_button" type="object"
-                                class="oe_stat_button" icon="fa-exchange"
-                                string="Transfer"
-                   attrs="{'invisible': [('status', '=', 'completed')]}"/>
+                        <button name="create_partner_button" type="object" class="oe_stat_button" icon="fa-user-plus" string="Create Partner" attrs="{'invisible': [('partner', '!=', False)]}"/>
+                        <button name="transfer_button" type="object" class="oe_stat_button" icon="fa-exchange" string="Transfer" invisible="1"/>
                     </div>
                     <group>
                         <group string="Call Info">
+                            <field name="started_at" options="{'show_seconds':True}"/>
                             <field name="direction"/>
                             <field name="call_type"/>
                             <field name="caller" widget="phone"/>
@@ -54,21 +51,17 @@
                             <field name="answered_user"/>
                         </group>
                     </group>
-                    <group string="Recording"
-                   attrs="{'invisible': [('recording_widget', '=', False)]}">
-                        <field name="recording_widget" nolabel="1" colspan="2"/>
+                    <group string="Summary" attrs="{'invisible': [('summary', '=', False)]}">
+                        <field name="summary" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Voicemail"
-                   attrs="{'invisible': [('voicemail_widget', '=', False)]}">
-                        <field name="voicemail_widget" nolabel="1" colspan="2"/>
-                    </group>
-                    <group string="Transcript"
-                   attrs="{'invisible': [('transcript', '=', False)]}">
+                    <group string="Transcript" attrs="{'invisible': [('transcript', '=', False)]}">
                         <field name="transcript" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Summary"
-                   attrs="{'invisible': [('summary', '=', False)]}">
-                        <field name="summary" nolabel="1" colspan="2"/>
+                    <group string="Recording" attrs="{'invisible': [('recording_widget', '=', False)]}">
+                        <field name="recording_widget" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Voicemail" attrs="{'invisible': [('voicemail_widget', '=', False)]}">
+                        <field name="voicemail_widget" nolabel="1" colspan="2"/>
                     </group>
                     <notebook>
                         <page name="channels" string="Channels">
@@ -82,8 +75,7 @@
                                 </tree>
                             </field>
                         </page>
-                        <page name="error" string="Error"
-                   attrs="{'invisible': [('has_error', '=', False)]}">
+                        <page name="error" string="Error" attrs="{'invisible': [('has_error', '=', False)]}">
                             <group>
                                 <field name="has_error"/>
                                 <field name="error_code"/>
@@ -93,9 +85,8 @@
                     </notebook>
                 </sheet>
                 <div class="oe_chatter">
-                    <field name="message_follower_ids"/>
-                    <field name="activity_ids"/>
-                    <field name="message_ids"/>
+                    <field name="message_follower_ids" widget="mail_followers"/>
+                    <field name="message_ids" widget="mail_thread"/>
                 </div>
             </form>
         </field>
@@ -108,9 +99,85 @@
         <field name="context">{'search_default_filter_today': 1}</field>
     </record>
 
-    <menuitem id="menu_connect_calls_list"
-              name="Calls"
-              parent="menu_connect_calls"
-              action="action_connect_call"
-              sequence="10"/>
+    <menuitem id="menu_connect_calls_list" name="Calls" parent="menu_connect_calls" action="action_connect_call" sequence="10"/>
+    <record id="view_call_report_search" model="ir.ui.view">
+        <field name="name">connect.call.report.search</field>
+        <field name="model">connect.call</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="caller" string="Phone" filter_domain="['|', ('caller','ilike',self), ('called','ilike',self)]"/>
+                <field name="partner"/>
+                <field name="answered_user"/>
+                <field name="caller_user"/>
+                <field name="status"/>
+                <field name="contact_country"/>
+                <filter name="period" string="Call date" date="started_at"/>
+                <filter name="conversation" string="Conversations" domain="[('is_call_attempt','=',False)]"/>
+                <filter name="handled" string="Handled" domain="[('handled_call','=',True)]"/>
+                <separator/>
+                <filter name="incoming" string="Incoming" domain="[('direction','=','incoming')]"/>
+                <filter name="outgoing" string="Outgoing" domain="[('direction','=','outgoing')]"/>
+                <filter name="internal" string="Internal" domain="[('direction','=','internal')]"/>
+                <separator/>
+                <filter name="recorded" string="With recording" domain="[('recording_ids','!=',False)]"/>
+                <group>
+                    <filter name="day" string="Day" context="{'group_by':'started_at:day'}"/>
+                    <filter name="direction" string="Direction" context="{'group_by':'direction'}"/>
+                    <filter name="status" string="Status" context="{'group_by':'status'}"/>
+                    <filter name="agent" string="Answered by" context="{'group_by':'answered_user'}"/>
+                    <filter name="origin" string="Called by" context="{'group_by':'caller_user'}"/>
+                    <filter name="contact" string="Contact" context="{'group_by':'partner'}"/>
+                    <filter name="country" string="Contact country" context="{'group_by':'contact_country'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_call_report_pivot" model="ir.ui.view">
+        <field name="name">connect.call.pivot</field>
+        <field name="model">connect.call</field>
+        <field name="arch" type="xml">
+            <pivot string="Calls" display_quantity="1">
+                <field name="direction" type="row"/>
+                <field name="status" type="row"/>
+                <field name="duration" type="measure"/>
+                <field name="average_seconds" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+    <record id="view_call_report_graph" model="ir.ui.view">
+        <field name="name">connect.call.graph</field>
+        <field name="model">connect.call</field>
+        <field name="arch" type="xml">
+            <graph string="Calls">
+                <field name="started_at" interval="day"/>
+                <field name="direction"/>
+            </graph>
+        </field>
+    </record>
+    <record id="view_call_report_calendar" model="ir.ui.view">
+        <field name="name">connect.call.calendar</field>
+        <field name="model">connect.call</field>
+        <field name="arch" type="xml">
+            <calendar string="Calls" date_start="started_at" color="direction" mode="month" create="false" delete="false" quick_add="false">
+                <field name="partner"/>
+                <field name="direction"/>
+                <field name="status"/>
+                <field name="duration_human"/>
+            </calendar>
+        </field>
+    </record>
+    <record id="action_call_report" model="ir.actions.act_window">
+        <field name="name">Call Analysis</field>
+        <field name="res_model">connect.call</field>
+        <field name="view_mode">pivot,graph,calendar,tree,form</field>
+        <field name="search_view_id" ref="view_call_report_search"/>
+        <field name="domain">['|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
+    </record>
+    <menuitem id="menu_call_report" name="Call Analysis" parent="menu_connect_calls" action="action_call_report" sequence="40"/>
+    <record id="action_call_dashboard" model="ir.actions.client">
+        <field name="name">Call Dashboard</field>
+        <field name="tag">connect.call_dashboard</field>
+    </record>
+    <menuitem id="menu_call_dashboard" name="Call Dashboard" parent="menu_connect_calls" action="action_call_dashboard" sequence="39" groups="connect.group_user,connect.group_admin"/>
 </odoo>

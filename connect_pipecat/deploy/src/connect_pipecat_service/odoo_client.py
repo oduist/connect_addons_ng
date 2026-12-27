@@ -18,6 +18,7 @@ class OdooClient:
 
     async def _request(self, method: str, path: str, *, json=None, retries=3):
         error = None
+        delay = 0.5
         for attempt in range(retries):
             try:
                 response = await self._client.request(
@@ -27,29 +28,35 @@ class OdooClient:
                 return response.json()
             except (httpx.HTTPError, ValueError) as exc:
                 error = exc
+                if isinstance(exc, httpx.HTTPStatusError):
+                    status = exc.response.status_code
+                    if 400 <= status < 500 and status not in (404, 408, 429):
+                        break
                 if attempt + 1 < retries:
-                    await asyncio.sleep(0.5 * (2 ** attempt))
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 30)
         raise RuntimeError('Odoo request {} failed: {}'.format(path, error)) from error
 
     async def get_agent(self, agent_id: int):
         return await self._request('GET', '/pipecat/agent/{}'.format(agent_id))
 
-    async def post_call_result(self, call_uuid: str, transcript: str, summary: str):
+    async def post_call_result(self, call_uuid: str, transcript: str, summary: str,
+                               *, transferred=False):
         # The FreeSWITCH CDR can land just after the media WebSocket closes.
         # A longer retry window lets Odoo create the connect.channel first.
         return await self._request('POST', '/pipecat/call-result', json={
             'call_uuid': call_uuid,
             'transcript': transcript,
             'summary': summary,
-        }, retries=6)
+        }, retries=246 if transferred else 8)
 
     async def hangup(self, call_uuid: str):
         return await self._request('POST', '/pipecat/hangup', json={
             'call_uuid': call_uuid,
-        })
+        }, retries=1)
 
     async def transfer(self, call_uuid: str, agent_id: int):
         return await self._request('POST', '/pipecat/transfer', json={
             'call_uuid': call_uuid,
             'agent_id': agent_id,
-        })
+        }, retries=1)

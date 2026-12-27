@@ -1,7 +1,7 @@
 # connect_elevenlabs_helpdesk
 
-[Design and contracts](../specs/connect_elevenlabs.md)
+[Design and contracts](../specs/connect_elevenlabs_helpdesk.md)
 
-Check tool authentication before handling ticket data. Scope reads and changes
-to the relevant caller and team. Verify denied requests and avoid logging ticket
-content. Exercise the bridge with the Enterprise Helpdesk app installed.
+Require a valid conversation before looking up tickets. Preserve the call partner, team and
+company restrictions. Exercise unknown callers and unrelated tickets in both support and
+tool tests. Keep ticket content out of logs.

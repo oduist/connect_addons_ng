@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import ssl
 from typing import Callable
 
 import websockets
@@ -43,10 +44,17 @@ class CallControlWS:
             try:
                 token = await self.tcx.token()
                 url = self.tcx.ws_url
+                options = {}
+                if url.startswith("wss://") and not self.tcx.settings.verify_tls:
+                    context = ssl.create_default_context()
+                    context.check_hostname = False
+                    context.verify_mode = ssl.CERT_NONE
+                    options["ssl"] = context
                 async with websockets.connect(
                     url,
                     additional_headers={
                         "Authorization": "Bearer " + token},
+                    **options,
                 ) as ws:
                     logger.info("Call Control WS connected: %s", url)
                     self.is_connected = True

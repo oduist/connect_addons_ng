@@ -1,73 +1,31 @@
-/** @odoo-module */
+/** @odoo-module **/
 
 import {_t} from "@web/core/l10n/translation"
 import {registry} from "@web/core/registry"
+import {session} from "@web/session"
+import {replyAction} from "./reply_action"
 
 export const messageActionsRegistry = registry.category("mail.message/actions")
 
 messageActionsRegistry
-    .add("sms-reply", {
-        condition: (component) =>
-            component.message.message_type !== null,
-        icon: "fa fa-mail-reply",
+    .add("sms-reply", replyAction({
         title: _t("SMS Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id])
-
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't replay to this message!"), {type: 'danger'})
-                return
-            }
-
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send Message"),
-                    res_model: "sms.composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_number_field_name: component.message.record_name,
-                        default_recipient_single_number_itf: numbers.from_number,
-                        default_recipient_single_number: numbers.from_number,
-                        default_outgoing_callerid: numbers.to_number,
-                        default_composition_mode: "comment",
-                    },
-                },
-            )
-        },
+        channel: "sms",
+        icon: "fa fa-mail-reply",
         sequence: 120,
-    })
-    .add("whatsapp-reply", {
-        condition: (component) => component.message.message_type !== null,
-        icon: "fa fa-whatsapp",
+        enabled: () => session.connect_twilio_shortcuts?.sms_reply,
+    }))
+    .add("twilio-rcs-reply", replyAction({
+        title: _t("Reply via RCS"),
+        channel: "RCS",
+        icon: "fa fa-commenting-o",
+        sequence: 122,
+        enabled: () => session.connect_twilio_shortcuts?.rich_messages,
+    }))
+    .add("whatsapp-reply", replyAction({
         title: _t("WhatsApp Reply"),
-        onClick: async (component) => {
-            const orm = component.message.Model.env.services.orm;
-            const numbers = await orm.call("mail.message", 'get_message_numbers', [component.message.id]);
-            if (!numbers) {
-                const notification = component.message.Model.env.services.notification;
-                notification.add(_t("You can't reply to this message!"), { type: 'danger' });
-                return;
-            }
-            component.action.doAction(
-                {
-                    type: "ir.actions.act_window",
-                    target: "new",
-                    name: _t("Send WhatsApp Message"),
-                    res_model: "connect.whatsapp_composer",
-                    views: [[false, "form"]],
-                    context: {
-                        default_res_model: component.message.model,
-                        default_res_id: component.message.res_id,
-                        default_phone: numbers.from_number,
-                    },
-                },
-            );
-        },
+        channel: "WhatsApp",
+        icon: "fa fa-whatsapp",
         sequence: 121,
-    })
+        enabled: () => session.connect_twilio_shortcuts?.rich_messages,
+    }))

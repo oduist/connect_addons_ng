@@ -1,23 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Inherit core settings form to add Vonage-specific fields -->
     <record id="connect_settings_form_vonage" model="ir.ui.view">
         <field name="name">connect.settings.form.vonage</field>
         <field name="model">connect.settings</field>
-        <field name="inherit_id" ref="connect.connect_settings_form"/>
+        <field name="inherit_id" eval="False"/>
+        <field name="mode">primary</field>
         <field name="arch" type="xml">
-            <!-- Add Balance group to General page -->
-            <xpath expr="//page[@name='general']//group[1]" position="after">
-                <group string="Balance">
-                    <field name="vonage_balance" string="Current Balance" readonly="1"/>
-                    <button class="btn btn-info" colspan="2" name="get_vonage_balance"
-                            type="object" string="GET VONAGE BALANCE"/>
-                </group>
-            </xpath>
-
-            <!-- Add Vonage API Keys page after General -->
-            <xpath expr="//page[@name='general']" position="after">
+            <form><sheet><notebook>
                 <page name="vonage_api" string="Vonage API">
                     <group>
                         <group string="Vonage Credentials" name="vonage_api">
@@ -31,8 +21,7 @@
                             <field name="display_vonage_api_secret" string="API Secret" password="1"/>
                             <field name="display_vonage_signature_secret" string="Signature Secret" password="1"/>
                             <field name="vonage_region" string="Region"/>
-                            <button colspan="2" name="sync" type="object"
-                                    string="SYNC VONAGE ACCOUNT" class="btn btn-primary"/>
+                            <button colspan="2" name="sync_vonage" type="object" string="SYNC VONAGE ACCOUNT" class="btn btn-primary"/>
                         </group>
                         <group string="Vonage Application" name="vonage_application">
                             <div colspan="2">
@@ -41,9 +30,12 @@
                                     set its ID and paste its private key.</small>
                             </div>
                             <field name="vonage_application_id"/>
-                            <field name="display_vonage_private_key" string="Private Key"
-                                   placeholder="-----BEGIN PRIVATE KEY-----"/>
+                            <field name="display_vonage_private_key" string="Private Key" placeholder="-----BEGIN PRIVATE KEY-----"/>
                         </group>
+                    </group>
+                    <group string="Balance">
+                        <field name="vonage_balance" string="Current Balance" readonly="1"/>
+                        <button class="btn btn-info" colspan="2" name="get_vonage_balance" type="object" string="GET VONAGE BALANCE"/>
                     </group>
                 </page>
                 <page string="Development" groups="base.group_no_one" name="vonage_dev">
@@ -53,8 +45,17 @@
                         </group>
                     </group>
                 </page>
-            </xpath>
+            </notebook></sheet></form>
         </field>
     </record>
+    <record model="ir.actions.server" id="vonage_settings_action">
+        <field name="type">ir.actions.server</field>
+        <field name="name">Vonage Settings</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_vonage.connect_settings_form_vonage", "Vonage Settings")</field>
+    </record>
+
+    <menuitem id="menu_vonage_settings" name="Settings" parent="menu_connect_vonage" action="vonage_settings_action" groups="connect.group_admin" sequence="10"/>
 
 </odoo>

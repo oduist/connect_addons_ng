@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
@@ -16,6 +17,9 @@ class Exten(models.Model):
 
     name = fields.Char(compute='_get_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
+    mailboxes = fields.One2many('connect.telnyx.mailbox', 'exten', readonly=True)
+    queues = fields.One2many('connect.telnyx.queue', 'exten', readonly=True)
+    ring_groups = fields.One2many('connect.telnyx.ring_group', 'exten', readonly=True)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
     res_id = fields.Integer()
@@ -26,6 +30,9 @@ class Exten(models.Model):
         selection=[
             ('connect.user', 'User'),
             ('connect.telnyx.callflow', 'Call Flow'),
+            ('connect.telnyx.ring_group', 'Ring Group'),
+            ('connect.telnyx.queue', 'Queue'),
+            ('connect.telnyx.mailbox', 'Mailbox'),
             ('connect.telnyx.texml', 'TeXML'),
             ('connect.telnyx.ai_assistant', 'AI Assistant'),
         ],
@@ -165,6 +172,26 @@ class Exten(models.Model):
             'and set its destination instead of creating a second extension '
             'with the same number.'.format(number))
 
+    def _number_pattern(self):
+        self.ensure_one()
+        if self.number.startswith('*'):
+            return None
+        expression = ('\\' if self.number.startswith('+') else '') + self.number
+        try:
+            return re.compile('^' + expression + '$')
+        except (re.error, OverflowError, RecursionError):
+            return None
+
+    @api.constrains('number')
+    def _validate_pattern(self):
+        for line in self:
+            if not line.number.startswith('*') and not line._number_pattern():
+                raise ValidationError('Invalid extension pattern. Check the extension number.')
+
+    def _matches_number(self, number):
+        pattern = self._number_pattern()
+        return bool(pattern and pattern.fullmatch(number))
+
     @api.constrains('model', 'res_id')
     def _check_destination_available(self):
         """One destination, one extension.
@@ -201,16 +228,15 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
-        # The copy is a spare number, not a second way to reach the same
-        # place: a destination has exactly one extension
-        # (_check_destination_available), so carrying the original's over
-        # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        taken = set(self.search([]).mapped('number'))
+        for source, vals in zip(self, data_list):
+            if not source.number.isdecimal():
+                raise ValidationError('Create a new extension to assign a different dial pattern.')
+            number = int(source.number) + 1
+            while str(number) in taken:
+                number += 1
+            taken.add(str(number))
+            vals.update(number=str(number), model=False, res_id=False)
         return data_list
 
     @api.depends('model', 'res_id')
@@ -257,13 +283,33 @@ class Exten(models.Model):
             }
         }
 
+    def _check_inline_dial(self, fallback=False):
+        """Inline TeXML is prepared before the provider assigns a call ID."""
+        self.ensure_one()
+        message = {
+            'connect.telnyx.queue': 'Dial the queue extension directly from your phone instead of click-to-call.',
+            'connect.telnyx.ring_group': 'Dial the ring group extension directly from your phone.',
+            'connect.telnyx.mailbox': 'Dial the mailbox extension directly from your phone.',
+        }.get(self.model)
+        if self.model == 'connect.telnyx.callflow':
+            flow = self._stored_dst().sudo()
+            version = flow.published_version_id
+            if flow.ring_group:
+                message = 'Dial the ring group call flow directly from your phone.'
+            elif version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
+                message = 'Dial the call flow extension directly from your phone.'
+        if message:
+            if fallback:
+                message = 'Dial this employee directly from your phone to reach the fallback extension.'
+            raise ValidationError(message)
+
     def _render_dst(self, request=None, params=None):
         # connect.user is a shared ledger model, so its Telnyx render
         # method carries the telnyx_ prefix (connect_twilio owns render()).
         self.ensure_one()
         if self.dst._name == 'connect.user':
-            return self.dst.telnyx_render(request=request, params=params)
-        return self.dst.render(request=request, params=params)
+            return self.dst._telnyx_render(request=request, params=params)
+        return self.dst._render(request=request, params=params)
 
     @api.depends('number', 'dst')
     def _get_dialplan(self):
@@ -275,7 +321,7 @@ class Exten(models.Model):
                 logger.warning('Cannot render exten: %s', e)
                 rec.dialplan = 'Render error (normal case with dynamic values)'
 
-    def render(self, request=None, params=None):
+    def _render(self, request=None, params=None):
         self.ensure_one()
         if not self.dst:
             response = VoiceResponse()

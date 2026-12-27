@@ -2,7 +2,7 @@
 import {registry} from "@web/core/registry"
 import {ConnectActiveCallsTray} from "./active_calls_tray"
 import {ConnectActiveCallsPopup} from "./active_calls_popup"
-import {EventBus} from "@odoo/owl"
+import { ConnectEventBus as EventBus } from "@connect/utils/event_bus";
 
 
 export const ConnectActiveCallsService = {

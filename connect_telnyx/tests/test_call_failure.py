@@ -37,7 +37,7 @@ class TestTelnyxCallFailure(TransactionCase):
             groups='base.group_user,connect.group_admin')
 
     def test_balance_blocked_admin_sees_amount(self):
-        with patch.object(Settings, 'get_telnyx_client',
+        with patch.object(Settings, '_get_telnyx_client',
                           return_value=_client_with_credit('-0.01')):
             res = self.Settings.with_user(
                 self.admin_user).telnyx_check_call_failure(
@@ -46,7 +46,7 @@ class TestTelnyxCallFailure(TransactionCase):
         self.assertIn('-0.01', res['message'])
 
     def test_balance_blocked_plain_user_no_amount(self):
-        with patch.object(Settings, 'get_telnyx_client',
+        with patch.object(Settings, '_get_telnyx_client',
                           return_value=_client_with_credit('-0.01')):
             res = self.Settings.with_user(
                 self.plain_user).telnyx_check_call_failure()
@@ -55,14 +55,21 @@ class TestTelnyxCallFailure(TransactionCase):
         self.assertNotIn('-0.01', res['message'])
 
     def test_positive_balance_not_blocked(self):
-        with patch.object(Settings, 'get_telnyx_client',
+        with patch.object(Settings, '_get_telnyx_client',
                           return_value=_client_with_credit('25.00')):
             res = self.Settings.with_user(
                 self.plain_user).telnyx_check_call_failure()
         self.assertFalse(res['balance_blocked'])
 
+    def test_missing_credit_is_not_an_exhausted_balance(self):
+        for value in (None, '', 'not-a-number', 'NaN'):
+            with self.subTest(value=value), patch.object(
+                    Settings, '_get_telnyx_client', return_value=_client_with_credit(value)):
+                self.assertFalse(self.Settings.with_user(self.plain_user).telnyx_check_call_failure()[
+                    'balance_blocked'])
+
     def test_api_error_swallowed(self):
-        with patch.object(Settings, 'get_telnyx_client',
+        with patch.object(Settings, '_get_telnyx_client',
                           side_effect=Exception('boom')):
             res = self.Settings.with_user(
                 self.plain_user).telnyx_check_call_failure()
@@ -70,7 +77,7 @@ class TestTelnyxCallFailure(TransactionCase):
 
     def test_user_without_connect_groups_gets_nothing(self):
         user = new_test_user(self.env, login='tcf_nogroup')
-        with patch.object(Settings, 'get_telnyx_client',
+        with patch.object(Settings, '_get_telnyx_client',
                           return_value=_client_with_credit('-0.01')):
             res = self.Settings.with_user(user).telnyx_check_call_failure()
         self.assertFalse(res['balance_blocked'])

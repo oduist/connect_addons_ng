@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Inherit core user list to add 8x8-specific columns -->
+    <record id="view_connect_user_tree_8x8" model="ir.ui.view">
+        <field name="name">connect.user.tree.8x8</field>
+        <field name="model">connect.user</field>
+        <field name="inherit_id" ref="connect.view_connect_user_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='user']" position="after">
+                <field name="eightx8_exten" optional="show"/>
+                <field name="eightx8_phone_number" optional="show"/>
+                <field name="eightx8_outgoing_callerid" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Inherit core user form to add 8x8-specific fields -->
+    <record id="view_connect_user_form_8x8" model="ir.ui.view">
+        <field name="name">connect.user.form.8x8</field>
+        <field name="model">connect.user</field>
+        <field name="inherit_id" ref="connect.view_connect_user_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="create_eightx8_extension" type="object" string="8x8 Extension" class="btn btn-primary"/>
+            </xpath>
+
+            <xpath expr="//field[@name='active']" position="after">
+                <field name="eightx8_exten" readonly="1"/>
+                <field name="eightx8_outgoing_callerid"/>
+            </xpath>
+
+            <xpath expr="//page[@name='organization']" position="before">
+                <page name="eightx8_phone" string="8x8 Phone">
+                    <group>
+                        <group string="Phone">
+                            <field name="eightx8_phone_enabled" string="Enabled"/>
+                            <field name="eightx8_phone_number" string="Phone Number" placeholder="+15551234567" attrs="{'required': [('eightx8_phone_enabled', '!=', False)]}"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                8x8 has no browser phone: incoming calls ring this
+                                phone number, and click-to-call first dials it and
+                                then connects the destination.
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

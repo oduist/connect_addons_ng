@@ -52,7 +52,7 @@ class TestOutgoingRouteCallerId(TransactionCase):
         params = {"Caller-Destination-Number": destination}
         if connect_user_id is not None:
             params["variable_odoo_connect_user_id"] = str(connect_user_id)
-        return self.Route.generate_dialplan(params)
+        return self.Route._generate_dialplan(params)
 
     def test_external_call_sets_outgoing_number(self):
         """The outgoing_callerid number is pushed onto the trunk leg."""

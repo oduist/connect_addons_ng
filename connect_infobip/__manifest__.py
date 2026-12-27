@@ -1,9 +1,16 @@
 {
     'name': 'Oduist Connect Infobip',
-    'version': '15.0.1.2.5',
+    'version': '15.0.1.2.6',
     'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
     'category': 'Phone',
-    'summary': 'Infobip integration for Oduist Connect',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Answer calls in the browser and manage Infobip SMS and WhatsApp',
     'depends': ['connect'],
     # No external_dependencies: the Infobip API is called with plain
     # requests — the official Python SDK does not cover the Voice/Calls
@@ -26,18 +33,18 @@
         'data/ir_cron.xml',
     ],
     'assets': {
+        'web.assets_qweb': [
+            'connect_infobip/static/src/components/phone/*/*.xml',
+        ],
         'web.assets_backend': [
             'connect_infobip/static/src/icomoon/style.css',
-            'connect_infobip/static/src/components/phone/*/*',
+            'connect_infobip/static/src/components/phone/*/*.scss',
+            'connect_infobip/static/src/components/phone/*/*.js',
             'connect_infobip/static/src/js/main.js',
             'connect_infobip/static/src/js/utils.js',
-            'connect_infobip/static/src/widgets/phone_field/*',
-            'connect_infobip/static/src/services/actions/*',
-            'connect_infobip/static/src/services/mail/*',
         ],
     },
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

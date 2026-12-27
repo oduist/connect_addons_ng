@@ -1,18 +1,18 @@
 /** @odoo-module **/
 
 import { registry } from "@web/core/registry";
-import { EventBus } from "@odoo/owl";
+import { ConnectEventBus as EventBus } from "@connect/utils/event_bus";
 import { PhoneSystray } from "./phone_systray";
 import { PhonePanel } from "./phone_panel";
 import { VertoClient } from "./verto_client";
 
 
 export const phoneService = {
-    dependencies: ["orm", "bus_service"],
+    dependencies: ["orm", "connect.bus"],
 
-    async start(env, { orm, bus_service }) {
+    async start(env, { orm, "connect.bus": bus_service }) {
         const pathname = document.location.pathname;
-        if (!pathname.includes("/odoo")) {
+        if (!pathname.startsWith("/web")) {
             return { enabled: false };
         }
 

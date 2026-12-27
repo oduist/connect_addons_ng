@@ -1,7 +1,7 @@
-# connect_elevenlabs_knowledge
+# connect_elevenlabs_knowledge upgrade compatibility
 
-[Design and contracts](../specs/connect_elevenlabs.md)
-
-This is a functional knowledge module on this series. Check agent links,
-document permissions and remote synchronization before changing the models.
-Preserve existing documents and attachments across upgrades.
+Implement features and tests in [connect_elevenlabs](../connect_elevenlabs/AGENTS.md).
+Keep this legacy package installable and non-automatic for upgrades.
+Follow [bridge upgrades](../specs/decisions/103-integration-upgrades.md).
+Check external IDs, existing data and third-party dependencies on upgrade
+before retiring this package. Run the core bridge upgrade suite.

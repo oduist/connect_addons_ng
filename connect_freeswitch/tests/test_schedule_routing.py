@@ -77,7 +77,7 @@ class TestScheduleRouting(TransactionCase):
         })
 
     def test_schedule_disabled_routes_to_available(self):
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('data="7021 XML default"', xml)
         self.assertNotIn("speak", xml)
 
@@ -86,7 +86,7 @@ class TestScheduleRouting(TransactionCase):
             "schedule_enabled": True,
             "schedule_id": self.open_schedule.id,
         })
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('data="7021 XML default"', xml)
         self.assertNotIn("speak", xml)
 
@@ -95,7 +95,7 @@ class TestScheduleRouting(TransactionCase):
             "schedule_enabled": True,
             "schedule_id": self.closed_schedule.id,
         })
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('data="7022 XML default"', xml)
         self.assertNotIn('data="7021 XML default"', xml)
         # No holiday -> no prompt.
@@ -109,7 +109,7 @@ class TestScheduleRouting(TransactionCase):
         })
         self._add_holiday_now(
             self.open_schedule, prompt='Closed today & tomorrow <sorry>')
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('data="7022 XML default"', xml)
         self.assertIn('<action application="answer"/>', xml)
         # The prompt is XML-escaped and spoken in the configured language.
@@ -125,7 +125,7 @@ class TestScheduleRouting(TransactionCase):
             "schedule_id": self.open_schedule.id,
         })
         self._add_holiday_now(self.open_schedule)
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('data="7022 XML default"', xml)
         self.assertNotIn("speak", xml)
 
@@ -137,7 +137,7 @@ class TestScheduleRouting(TransactionCase):
             "closed_user": False,
         })
         self._add_holiday_now(self.open_schedule, prompt="Closed.")
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn("piper|", xml)
         self.assertIn('application="hangup"', xml)
         self.assertNotIn('application="respond"', xml)
@@ -149,7 +149,7 @@ class TestScheduleRouting(TransactionCase):
             "closed_destination": False,
             "closed_user": False,
         })
-        xml = self.number.generate_dialplan({})
+        xml = self.number._generate_dialplan({})
         self.assertIn('application="respond" data="404"', xml)
 
     def test_closed_destination_cleared_on_type_change(self):

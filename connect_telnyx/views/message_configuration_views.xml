@@ -37,10 +37,5 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_telnyx_message_configuration"
-              name="Message Configuration"
-              parent="menu_telnyx_messages"
-              action="action_telnyx_message_configuration"
-              groups="connect.group_admin"
-              sequence="20"/>
+    <menuitem id="menu_telnyx_message_configuration" name="Message Configuration" parent="menu_telnyx_messages" action="action_telnyx_message_configuration" groups="connect.group_admin" sequence="20"/>
 </odoo>

@@ -12,8 +12,7 @@
                             <field name="pipecat_sidecar_url" placeholder="wss://pipecat.example.com"/>
                             <field name="display_pipecat_service_token" password="True" placeholder="****"/>
                             <field name="pipecat_status"/>
-                            <button name="check_pipecat_status" type="object"
-                                    string="CHECK STATUS" class="btn btn-info"/>
+                            <button name="check_pipecat_status" type="object" string="CHECK STATUS" class="btn btn-info"/>
                         </group>
                         <group string="AI Provider Keys">
                             <field name="display_openai_api_key" password="True"/>

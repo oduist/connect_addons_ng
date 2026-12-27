@@ -1,0 +1,14 @@
+**
+!pbx/
+!pbx/etc/
+!pbx/etc/*.conf
+!agent/
+!agent/src/
+!agent/src/connect_asterisk_agent/
+!agent/src/connect_asterisk_agent/*.py
+!agent/pyproject.toml
+!firewall/
+!firewall/firewall.py
+!firewall/rules.sh
+!firewall/bridge.sh
+!firewall/service_acl.py

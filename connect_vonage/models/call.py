@@ -10,10 +10,10 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     @api.model
-    def on_voice_event(self, params):
+    def vonage_on_voice_event(self, params):
         """Vonage webhook adapter: map params, delegate to core."""
         self = self.sudo()
-        channel = self.env['connect.channel'].on_voice_event(params)
+        channel = self.env['connect.channel'].vonage_on_voice_event(params)
         if not channel:
             # Not a per-leg status event (e.g. NCCO fetch errors) — ignore.
             return False

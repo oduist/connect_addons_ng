@@ -21,6 +21,26 @@
     </record>
 
     <!-- connect.call record rules -->
+    <record id="rule_connect_call_company" model="ir.rule">
+        <field name="name">Connect calls in selected companies</field>
+        <field name="model_id" ref="model_connect_call"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_connect_channel_company" model="ir.rule">
+        <field name="name">Connect channels in selected companies</field>
+        <field name="model_id" ref="model_connect_channel"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids),
+            '|', '|', '|', ('call', '=', False), ('call.partner', '=', False), ('call.partner.company_id', '=', False), ('call.partner.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_connect_recording_company" model="ir.rule">
+        <field name="name">Connect recordings in selected companies</field>
+        <field name="model_id" ref="model_connect_recording"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids),
+            '|', '|', '|', ('call', '=', False), ('call.partner', '=', False), ('call.partner.company_id', '=', False), ('call.partner.company_id', 'in', company_ids)]</field>
+    </record>
     <record id="rule_connect_call_user" model="ir.rule">
         <field name="name">Connect Call: user sees own calls</field>
         <field name="model_id" ref="model_connect_call"/>

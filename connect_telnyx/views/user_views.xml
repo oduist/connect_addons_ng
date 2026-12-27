@@ -14,6 +14,9 @@
                 <field name="telnyx_client_enabled" string="Telnyx Web"/>
                 <field name="telnyx_domain" optional="hide"/>
             </xpath>
+            <xpath expr="//field[@name='voicemail_enabled']" position="replace">
+                <field name="telnyx_unavailable_action"/>
+            </xpath>
         </field>
     </record>
 
@@ -25,53 +28,85 @@
         <field name="arch" type="xml">
             <!-- Telnyx extension stat button -->
             <xpath expr="//header" position="inside">
-                <button name="create_telnyx_extension" type="object"
-                        string="Telnyx Extension" class="btn btn-primary"/>
+                <button name="create_telnyx_extension" type="object" string="Telnyx Extension" class="btn btn-primary"/>
             </xpath>
 
             <xpath expr="//field[@name='active']" position="after">
                 <field name="telnyx_domain"/>
                 <field name="telnyx_exten" readonly="1"/>
                 <field name="telnyx_outgoing_callerid"/>
+                <field name="telnyx_external_transfer"/>
+                <field name="telnyx_employee_phone" placeholder="+12025550144"/>
+                <field name="telnyx_host_conference" attrs="{'invisible': ['|', ('telnyx_client_enabled', '=', False), ('telnyx_practice', '!=', False)]}"/>
                 <field name="telnyx_whatsapp_sender_id"/>
+            </xpath>
+
+            <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="before">
+                <field name="telnyx_only_provider" invisible="1"/>
+                <field name="telnyx_unavailable_action"/>
+                <field name="telnyx_dnd_until"/>
+                <field name="telnyx_busy_action"/>
+                <field name="telnyx_busy_exten" domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]" options="{'no_create': True}" attrs="{'invisible': [('telnyx_busy_action', '!=', 'extension')], 'required': [('telnyx_busy_action', '=', 'extension')]}"/>
+                <field name="telnyx_no_answer_action"/>
+                <field name="telnyx_no_answer_exten" domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]" options="{'no_create': True}" attrs="{'invisible': [('telnyx_no_answer_action', '!=', 'extension')], 'required': [('telnyx_no_answer_action', '=', 'extension')]}"/>
+                <field name="telnyx_unreachable_action"/>
+                <field name="telnyx_unreachable_exten" domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]" options="{'no_create': True}" attrs="{'invisible': [('telnyx_unreachable_action', '!=', 'extension')], 'required': [('telnyx_unreachable_action', '=', 'extension')]}"/>
+                <field name="telnyx_backup_number" placeholder="+12025550123" attrs="{'invisible': ['&amp;', '&amp;', ('telnyx_busy_action', '!=', 'backup'), ('telnyx_no_answer_action', '!=', 'backup'), ('telnyx_unreachable_action', '!=', 'backup')], 'required': ['|', '|', ('telnyx_busy_action', '=', 'backup'), ('telnyx_no_answer_action', '=', 'backup'), ('telnyx_unreachable_action', '=', 'backup')]}"/>
+                <field name="telnyx_backup_timeout" attrs="{'invisible': ['&amp;', '&amp;', ('telnyx_busy_action', '!=', 'backup'), ('telnyx_no_answer_action', '!=', 'backup'), ('telnyx_unreachable_action', '!=', 'backup')]}"/>
+                <field name="telnyx_fallback_assistant" groups="!connect.group_admin" readonly="1" options="{'no_open': True}" attrs="{'invisible': ['&amp;', '&amp;', '&amp;', ('telnyx_unavailable_action', '!=', 'ai_assistant'), ('telnyx_busy_action', '!=', 'ai_assistant'), ('telnyx_no_answer_action', '!=', 'ai_assistant'), ('telnyx_unreachable_action', '!=', 'ai_assistant')]}"/>
+                <field name="telnyx_fallback_assistant" groups="connect.group_admin" domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), '|', ('share_for_unanswered_calls', '=', True), ('manager', '=', id)]" options="{'no_create': True}" attrs="{'invisible': ['&amp;', '&amp;', '&amp;', ('telnyx_unavailable_action', '!=', 'ai_assistant'), ('telnyx_busy_action', '!=', 'ai_assistant'), ('telnyx_no_answer_action', '!=', 'ai_assistant'), ('telnyx_unreachable_action', '!=', 'ai_assistant')], 'required': ['|', '|', '|', ('telnyx_unavailable_action', '=', 'ai_assistant'), ('telnyx_busy_action', '=', 'ai_assistant'), ('telnyx_no_answer_action', '=', 'ai_assistant'), ('telnyx_unreachable_action', '=', 'ai_assistant')]}"/>
+            </xpath>
+            <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="attributes">
+                <attribute name="attrs">{'invisible': [('telnyx_only_provider', '!=', False)]}</attribute>
             </xpath>
 
             <!-- Add Phone tab with SIP/Client settings to notebook -->
             <xpath expr="//page[@name='organization']" position="before">
                 <page name="telnyx_phone" string="Telnyx Phone">
+                    <group string="Direct Calls">
+                        <field name="telnyx_ring_strategy"/>
+                        <field name="telnyx_parallel_timeout" attrs="{'invisible': [('telnyx_ring_strategy', '!=', 'parallel')]}"/>
+                    </group>
                     <group>
-                        <group string="SIP Phone">
-                            <field name="telnyx_sip_enabled" string="Enabled"/>
-                            <field name="telnyx_sip_priority" string="Priority"/>
-                            <field name="telnyx_sip_ring_timeout" string="Ring Timeout"
-                   attrs="{'invisible': [('telnyx_sip_enabled', '=', False)], 'required': [('telnyx_sip_enabled', '=', True)]}"/>
-                            <field name="telnyx_sip_username" string="SIP Username"
-                                   widget="CopyClipboardChar"
-                   attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
+                        <group string="SIP Phones">
+                            <button type="action" name="%(action_telnyx_devices)d" string="Additional phones" context="{'default_employee_id':id,'search_default_employee_id':id}" icon="fa-mobile" class="btn-link ps-0" colspan="2" attrs="{'invisible': [('id', '=', False)]}"/>
+                            <field name="telnyx_sip_enabled" string="Primary phone"/>
+                            <field name="telnyx_sip_priority" string="Priority" attrs="{'invisible': [('telnyx_ring_strategy', '=', 'parallel')]}"/>
+                            <field name="telnyx_sip_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('telnyx_ring_strategy', '=', 'parallel')], 'required': [('telnyx_sip_enabled', '=', True)]}"/>
+                            <field name="telnyx_sip_username" string="SIP Username" widget="CopyClipboardChar" attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
                             <!-- Shown in the clear and copyable: it is the
                                  credential the user types into a hardphone,
                                  and Telnyx is the only party that can set
                                  it. The field itself is restricted to the
                                  Connect groups. -->
-                            <field name="telnyx_sip_password" string="SIP Password"
-                                   widget="CopyClipboardChar"
-                   attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
-                            <button name="action_regenerate_telnyx_sip_credential"
-                                    type="object" class="btn-link ps-0"
-                                    icon="fa-refresh"
-                                    colspan="2"
-                                    string="Regenerate SIP credential"
-                                    confirm="Telnyx issues a brand new username and password: the hardphone stops registering until it is configured again. Continue?"
-                                    groups="connect.group_admin"
-                   attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
+                            <field name="telnyx_sip_password" string="SIP Password" widget="CopyClipboardChar" attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
+                            <button name="action_regenerate_telnyx_sip_credential" type="object" class="btn-link ps-0" icon="fa-refresh" colspan="2" string="Regenerate SIP credential" confirm="Telnyx issues a brand new username and password: the hardphone stops registering until it is configured again. Continue?" groups="connect.group_admin" attrs="{'invisible': [('telnyx_sip_enabled', '=', False)]}"/>
                         </group>
                         <group string="Web Phone">
+                            <field name="telnyx_practice" groups="connect.group_admin"/>
+                            <div class="alert alert-info" colspan="2" role="status" groups="connect.group_admin" attrs="{'invisible': [('telnyx_practice', '=', False)]}">
+                                Calls are simulated in this browser. Odoo records and activity edits are real.
+                            </div>
                             <field name="telnyx_client_enabled" string="Enabled"/>
-                            <field name="telnyx_client_priority" string="Priority"/>
-                            <field name="telnyx_client_ring_timeout" string="Ring Timeout"
-                   attrs="{'invisible': [('telnyx_client_enabled', '=', False)]}"/>
-                            <field name="telnyx_client_username" string="Client Username"
-                   attrs="{'invisible': [('telnyx_client_enabled', '=', False)]}"/>
+                            <field name="telnyx_mic_filter" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_client_enabled', '=', False), ('telnyx_practice', '!=', False)]}"/>
+                            <field name="telnyx_save_network_quality" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_client_enabled', '=', False), ('telnyx_practice', '!=', False)]}"/>
+                            <field name="telnyx_voice_mode" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_client_enabled', '=', False), ('telnyx_practice', '!=', False)]}"/>
+                            <!-- A direct child group would suppress automatic labels throughout Web Phone. -->
+                            <div colspan="2" groups="connect.group_admin" attrs="{'invisible': ['|', '|', ('telnyx_client_enabled', '=', False), ('telnyx_practice', '!=', False), ('telnyx_voice_mode', '=', 'off')]}">
+                                <div class="alert alert-warning mb-2" role="status">
+                                    Only use with prior permission. Telnyx analyzes remote speech
+                                    and may charge for each check. A result cannot confirm identity.
+                                </div>
+                                <group>
+                                    <field name="telnyx_voice_number" placeholder="+12025550183" attrs="{'invisible': [('telnyx_voice_mode', '!=', 'pilot')], 'required': [('telnyx_voice_mode', '=', 'pilot')]}"/>
+                                    <field name="telnyx_voice_language" placeholder="en-US" attrs="{'invisible': [('telnyx_voice_mode', '!=', 'pilot')], 'required': [('telnyx_voice_mode', '=', 'pilot')]}"/>
+                                    <field name="telnyx_voice_expected" attrs="{'invisible': [('telnyx_voice_mode', '!=', 'pilot')], 'required': [('telnyx_voice_mode', '=', 'pilot')]}"/>
+                                    <field name="telnyx_voice_report" colspan="2" readonly="1"/>
+                                </group>
+                            </div>
+                            <field name="telnyx_client_priority" string="Priority" attrs="{'invisible': [('telnyx_ring_strategy', '=', 'parallel')]}"/>
+                            <field name="telnyx_client_ring_timeout" string="Ring Timeout" attrs="{'invisible': ['|', ('telnyx_client_enabled', '=', False), ('telnyx_ring_strategy', '=', 'parallel')]}"/>
+                            <field name="telnyx_client_username" string="Client Username" attrs="{'invisible': [('telnyx_client_enabled', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

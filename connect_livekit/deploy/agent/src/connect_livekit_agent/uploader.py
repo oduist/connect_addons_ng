@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from pathlib import Path
 
@@ -58,7 +57,8 @@ class Uploader:
                 return True
             last = size
             time.sleep(STABLE_POLL_DELAY)
-        return last > 0
+        # A growing recording is unfinished. Retry it on the next scan.
+        return False
 
     def scan_once(self) -> None:
         if not self.out_dir.is_dir():

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_connect_book" model="ir.actions.client">
+        <field name="name">Documentation</field>
+        <field name="tag">connect_book.book</field>
+    </record>
+
+    <record id="action_connect_book_admin" model="ir.actions.client">
+        <field name="name">Admin Guide</field>
+        <field name="tag">connect_book.admin</field>
+    </record>
+
+    <menuitem id="menu_connect_documentation"
+              name="Documentation"
+              parent="connect.menu_connect_root"
+              action="action_connect_book"
+              groups="connect.group_user"
+              sequence="200"/>
+</odoo>

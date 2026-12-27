@@ -7,15 +7,8 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
-                <button name="action_fs_park"
-                        type="object"
-                        string="Park"
-                        class="btn-secondary"
-                        invisible="status in ('completed','busy','failed','no-answer','canceled') or fs_parked_slot"/>
-                <field name="fs_parked_slot"
-                       readonly="1"
-                       widget="many2one_tag"
-                       invisible="not fs_parked_slot"/>
+                <button name="action_fs_park" type="object" string="Park" class="btn-secondary" attrs="{'invisible': ['|', ('status', 'in', ['completed', 'busy', 'failed', 'no-answer', 'canceled']), ('fs_parked_slot', '!=', False)]}"/>
+                <field name="fs_parked_slot" readonly="1" widget="many2one_tag" attrs="{'invisible': [('fs_parked_slot', '=', False)]}"/>
             </xpath>
         </field>
     </record>

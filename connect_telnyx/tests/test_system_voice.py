@@ -16,7 +16,7 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_system_voice', 'woman')
 
-        xml = settings.telnyx_apply_system_voice(
+        xml = settings._telnyx_apply_system_voice(
             '<Response><Say>Hello</Say><Gather>'
             '<Say voice="Polly.Lea">Bonjour</Say></Gather></Response>')
 
@@ -26,7 +26,7 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
     def test_non_xml_output_is_unchanged(self):
         content = 'not valid TeXML'
         self.assertEqual(
-            self.env['connect.settings'].telnyx_apply_system_voice(content),
+            self.env['connect.settings']._telnyx_apply_system_voice(content),
             content,
         )
 
@@ -50,7 +50,7 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
             ],
         }
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 return_value=response):
             self.env['connect.settings']._sync_telnyx_tts_voices()
 
@@ -141,7 +141,7 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
                 'texml': '<Response><Say>Hello</Say></Response>',
             })
 
-        self.assertIn('<Say voice="woman">Hello</Say>', app.render())
+        self.assertIn('<Say voice="woman">Hello</Say>', app._render())
 
     def test_user_and_callflow_use_system_voice_as_fallback(self):
         self.env['connect.settings'].sudo().set_param(

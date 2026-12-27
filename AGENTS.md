@@ -44,13 +44,15 @@ Confirm installability and runtime support per module before relying on it.
   every affected copy in the same commit, preserving provider-specific behavior.
 - Put optional app dependencies in bridges. Use `connect_<provider>_<integration>`
   for new provider bridges. Preserve upgrade-only packages, external IDs,
-  business records and third-party dependencies. Review existing installations before renaming or retiring a module.
+  business records and third-party dependencies. Follow [bridge upgrades](specs/decisions/103-integration-upgrades.md)
+  before renaming, replacing or retiring a module.
 
 ## Access and sensitive data
 
 - Choose access for new models autonomously from the intended workflows and
   least privilege. Define ACLs and record rules, checking implied groups,
-  field restrictions, RPC methods and controllers. Admin normally gets full CRUD.
+  field restrictions, RPC methods and controllers. Include Supervisor
+  (`connect.group_reporting`) where appropriate. Admin normally gets full CRUD.
   Keep infrastructure, secrets and administrative settings inaccessible to
   ordinary users. Grant webhook, portal and public identities only required access.
 - Preserve existing ownership and company boundaries. When touching scoped data,
@@ -100,7 +102,7 @@ Confirm installability and runtime support per module before relying on it.
   and run their suites. Check install/upgrade output and actual executed test
   counts. Zero discovered tests is not a pass. For schema, hook and migration
   changes, exercise fresh installation and upgrade from the previous release.
-- Run any available frontend tests with their declared runner.
+- Run affected Node suites with `node --test <module>/tests/*.test.mjs`.
   Run service tests in their own deploy directories with their declared
   dependencies. For protocol changes verify both sides, including failures.
 - Verify visible workflows yourself with `agent-browser` when available.

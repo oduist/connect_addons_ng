@@ -1,6 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- The core message form already shows message_sid; no extra Telnyx
-         fields are needed. This file is kept for the menu wiring parity
-         with connect_twilio (Messages menu lives in menu.xml). -->
+    <!-- A core-only registry can still see installed provider rules. Private
+         receipts always have a type, including those awaiting a provider ID. -->
+    <record id="rule_telnyx_service_messages" model="ir.rule">
+        <field name="name">Service media receipts follow the original call</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">(
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
+            if 'telnyx_service_call_id' not in user.env['connect.message'] else
+            ['|', ('telnyx_service_call_id', '=', False),
+             ('telnyx_service_call_id.company_id', 'in', company_ids)]
+            if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else
+            ['|', ('telnyx_service_call_id', '=', False), '&amp;',
+             ('telnyx_service_call_id.company_id', 'in', company_ids),
+             '|', '|', ('telnyx_service_call_id.caller_user', '=', user.id),
+             ('telnyx_service_call_id.answered_user', '=', user.id),
+             ('telnyx_service_call_id.called_users', 'in', [user.id])]
+        )</field>
+    </record>
+    <record id="rule_telnyx_whatsapp_receipts" model="ir.rule">
+        <field name="name">AI initiation receipts in selected companies</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">(
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
+            if 'telnyx_whatsapp_company' not in user.env['connect.message'] else
+            ['|', ('telnyx_whatsapp_company', '=', False), ('telnyx_whatsapp_company', 'in', company_ids)]
+            if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            else [('telnyx_whatsapp_company', '=', False)]
+        )</field>
+    </record>
+    <record id="rule_telnyx_operator_receipts" model="ir.rule">
+        <field name="name">Private operator receipts in selected companies</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">(
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
+            if 'telnyx_operator_company' not in user.env['connect.message'] else
+            ['|', ('telnyx_operator_company', '=', False), ('telnyx_operator_company', 'in', company_ids)]
+            if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            else [('telnyx_operator_company', '=', False)]
+        )</field>
+    </record>
+    <record id="view_telnyx_whatsapp_receipt" model="ir.ui.view">
+        <field name="name">connect.message.telnyx.whatsapp.receipt</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_retry']" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_masked', '!=', False), ('telnyx_pooled', '!=', False), ('telnyx_mms_state', '!=', False), ('status', '!=', 'failed')]}</attribute>
+            </xpath>
+            <xpath expr="//field[@name='body']" position="after">
+                <field name="telnyx_mms_state" attrs="{'invisible': [('telnyx_mms_state', '=', False)]}"/>
+                <field name="telnyx_mms_links" nolabel="1" colspan="2" widget="html" readonly="1" attrs="{'invisible': ['|', ('telnyx_mms_state', '!=', 'saved'), ('telnyx_masked', '!=', False)]}"/>
+            </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <div role="alert" class="alert alert-warning" attrs="{'invisible': ['!', '|', '&amp;', ('telnyx_mms_state', '!=', False), ('status', '=', 'unconfirmed'), '&amp;', ('message_type', 'in', ['sms', 'mms']), ('status', '=', 'delivery_unconfirmed')]}">
+                    Delivery unconfirmed. Check the Telnyx message log before trying again.
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='message_sid']" position="after">
+                <field name="telnyx_pooled" attrs="{'invisible': [('telnyx_pooled', '=', False)]}"/>
+                <field name="telnyx_masked" attrs="{'invisible': [('telnyx_masked', '=', False)]}"/>
+                <div class="text-muted" attrs="{'invisible': [('telnyx_masked', '=', False)]}">
+                    The message content and part of the external number are hidden. Start a new message to contact this recipient.
+                </div>
+                <field name="telnyx_operator_conversation" groups="connect.group_admin" attrs="{'invisible': [('telnyx_operator_conversation', '=', False)]}"/>
+                <field name="telnyx_operator_history" groups="connect.group_admin" attrs="{'invisible': [('telnyx_operator_conversation', '=', False)]}"/>
+                <div class="text-warning" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_operator_conversation', '=', False), ('telnyx_operator_history', '!=', False)]}">
+                    Check delivery and conversation history in Telnyx before sending again.
+                </div>
+                <field name="telnyx_whatsapp_assistant" groups="connect.group_admin" attrs="{'invisible': [('telnyx_whatsapp_assistant', '=', False)]}"/>
+                <field name="telnyx_whatsapp_conversation" groups="connect.group_admin" attrs="{'invisible': [('telnyx_whatsapp_conversation', '=', False)]}"/>
+                <div class="text-warning" groups="connect.group_admin" attrs="{'invisible': ['|', ('telnyx_whatsapp_assistant', '=', False), ('status', '!=', 'unconfirmed')]}">
+                    Delivery unconfirmed. Check Telnyx before starting another chat.
+                </div>
+            </xpath>
+        </field>
+    </record>
 </odoo>

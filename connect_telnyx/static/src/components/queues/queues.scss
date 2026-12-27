@@ -1,0 +1,23 @@
+.o_telnyx_queues {
+    background-color: var(--body-bg, #f8f9fa);
+
+    > div {
+        width: 100%;
+        max-width: 1050px;
+    }
+    .o_tnx_presence .fa-circle {
+        font-size: 0.65rem;
+    }
+    .o_tnx_queue {
+        border-inline-start: 4px solid var(--secondary, #adb5bd);
+
+        &[data-state="ready"] { border-inline-start-color: var(--success, #198754); }
+        &[data-state="paused"] { border-inline-start-color: var(--warning, #e0a800); }
+        summary { cursor: pointer; }
+        input { min-width: 8rem; }
+    }
+    .o_tnx_waiting {
+        font-variant-numeric: tabular-nums;
+        min-width: 8rem;
+    }
+}

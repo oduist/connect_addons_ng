@@ -1,0 +1,379 @@
+from copy import deepcopy
+import json
+from unittest.mock import Mock, patch
+
+from odoo import Command
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import TransactionCase, new_test_user, tagged
+
+from ..api.changes import merge
+from ..api.client import ProviderError
+
+
+@tagged('post_install', '-at_install')
+class TestAgentSync(TransactionCase):
+    def setUp(self):
+        super().setUp()
+        self.settings = self.env['connect.settings'].sudo()
+        self.agents = self.env['connect.elevenlabs_agent'].sudo()
+        self.client = Mock()
+        factory = patch.object(type(self.settings), '_elevenlabs_api', return_value=self.client)
+        factory.start()
+        self.addCleanup(factory.stop)
+        self.remote = {
+            'agent_id': 'agent_remote', 'name': 'Remote',
+            'conversation_config': {'agent': {
+                'first_message': 'Welcome', 'language': 'en',
+                'prompt': {'prompt': 'Ask me', 'llm': 'gemini-3.5-flash', 'tool_ids': ['external']},
+            }, 'turn': {'turn_eagerness': 'patient'}, 'tts': {'voice_id': 'remote_voice'}},
+            'platform_settings': {'workspace_overrides': {
+                'conversation_initiation_client_data_webhook': {'request_headers': {'secret': 'private'}}}},
+        }
+        self.writes = []
+        self.client.request.side_effect = self._request
+        self.client.pages.return_value = [{'agent_id': 'agent_remote'}]
+
+    def _request(self, operation, path=None, query=None, body=None, **kw):
+        if operation == 'patch_agent_settings_route':
+            self.writes.append(body)
+            self.remote = merge(self.remote, body)
+        elif operation != 'get_agent_route':
+            self.fail(operation)
+        return deepcopy(self.remote)
+
+    def _import(self):
+        self.assertEqual(self.agents._import_agents(self.client, []), (1, 0))
+        return self.agents.search([('agent_uid', '=', self.remote['agent_id'])])
+
+    def test_create_reads_initial_version_and_targets_it_on_the_next_edit(self):
+        agent = self.agents.create({'name': 'New agent', 'text_only': True})
+        config = agent._local_config()
+        self.remote = dict(config, agent_id='agent_new', main_branch_id='main', branch_id='main', version_id='v1')
+        self.client.request.side_effect = [{'agent_id': 'agent_new'}, deepcopy(self.remote)]
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        create, read = self.client.request.call_args_list
+        self.assertEqual(create.args, ('create_agent_route',))
+        self.assertEqual(create.kwargs, {'body': config})
+        self.assertEqual(read.args, ('get_agent_route', {'agent_id': 'agent_new'}))
+        self.assertEqual((agent.main_branch_id, agent.branch_id, agent.version_id), ('main', 'main', 'v1'))
+        self.assertTrue(self.settings._elevenlabs_owned('agent', agent.agent_uid))
+
+        self.client.request.side_effect = self._request
+        agent.name = 'Edited'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.client.request.assert_called_with('patch_agent_settings_route', {'agent_id': 'agent_new'},
+                                               query={'branch_id': 'main'}, body={'name': 'Edited'})
+
+    def test_read_only_import_minimal_patch_and_stale_review(self):
+        first = self._import()
+        self.assertEqual(first, self._import())
+        self.assertNotIn('private', first.remote_details)
+        first.first_message = 'Hello'
+        self.assertEqual(self.agents._import_agents(self.client, []), (0, 1))
+        first.action_review()
+        self.remote['conversation_config']['agent']['prompt']['tool_ids'].append('other')
+        with self.assertRaises(ValidationError):
+            first.update_elevenlabs_agent()
+        self.assertFalse(self.writes)
+        first.action_review()
+        first.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'agent': {'first_message': 'Hello'}}}])
+        self.assertEqual(self.remote['conversation_config']['agent']['prompt']['tool_ids'], ['external', 'other'])
+        first.action_review()
+        self.assertFalse(first.review_token)
+
+    def test_conflict_and_deleted_agent(self):
+        rec = self._import()
+        rec.name = 'Local'
+        self.remote['name'] = 'Externally edited'
+        rec.action_review()
+        self.assertIn('Conflict', rec.review)
+        with self.assertRaises(ValidationError):
+            rec.update_elevenlabs_agent()
+        with self.assertRaises(ValidationError):
+            rec.delete_elevenlabs_agent()
+        self.client.request.side_effect = ProviderError('get_agent_route', 404)
+        with self.assertRaises(ProviderError):
+            rec.action_review()
+        self.assertFalse(self.writes)
+        rec.action_detach_agent()
+        self.assertFalse(rec.agent_uid)
+        self.assertFalse(rec.baseline)
+
+    def test_tool_link_keeps_external_ids(self):
+        rec = self._import()
+        tool = self.env['connect.elevenlabs_agent_tool'].create({
+            'name': 'linked_test', 'tool_type': 'linked', 'description': 'Outside', 'tool_id': 'local'})
+        rec.tools = [Command.link(tool.id)]
+        self.remote['conversation_config']['agent']['prompt']['tool_ids'].append('second')
+        rec.action_review()
+        rec.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [
+            {'conversation_config': {'agent': {'prompt': {'tool_ids': ['external', 'second', 'local']}}}}])
+        with self.assertRaises(ValidationError):
+            tool.delete_elevenlabs_tool()
+        with self.assertRaises(ValidationError):
+            tool.remove_all_from_elevenlabs()
+        tool.unlink()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_catalog_permissions_and_preserved_ids(self):
+        catalog = self.env['connect.elevenlabs_model']
+        catalog._refresh('llm', [{'remote_id': 'known', 'name': 'Known'}])
+        catalog._refresh('llm', [{'remote_id': 'known', 'name': 'Known'}])
+        catalog._refresh('llm', [])
+        user = new_test_user(self.env, login='el_sync_reader', groups='connect.group_user')
+        entry = catalog.with_user(user).search([('remote_id', '=', 'known')])
+        self.assertTrue(entry.available)
+        with self.assertRaises(AccessError):
+            entry.write({'name': 'Unsafe'})
+        with self.assertRaises(AccessError):
+            self._import().with_user(user).action_detach_agent()
+
+    def test_partial_publish_keeps_unseen_remote_edits_as_conflicts(self):
+        agent = self._import()
+        self.remote['conversation_config']['agent']['first_message'] = 'Remote edit'
+        agent.name = 'New title'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'name': 'New title'}])
+        agent.first_message = 'Conflicting local edit'
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        with self.assertRaises(ValidationError):
+            agent.update_elevenlabs_agent()
+        self.assertEqual(len(self.writes), 1)
+        agent.action_reload_agent()
+        self.assertEqual(agent.first_message, 'Remote edit')
+
+    def test_memory_is_opt_in_and_verified(self):
+        agent = self._import()
+        self.assertFalse(agent._chat_user_id())
+        agent.memory_mode = 'enable'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'platform_settings': {'privacy': {'user_memory': {
+            'enabled': True, 'scale': 'minimal',
+            'identity_policy': {'rules': [{'verification_method': 'workspace_asserted'}]},
+        }}}}])
+        uid = agent._chat_user_id()
+        self.assertTrue(uid)
+        self.assertEqual(uid, agent._chat_user_id())
+        agent.zero_retention = True
+        self.assertFalse(agent._chat_user_id())
+        with self.assertRaises(ValidationError):
+            agent.action_review()
+        agent.memory_mode = 'disable'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes[-1]['platform_settings']['privacy']['user_memory']['enabled'])
+        agent.advanced_config = '{"platform_settings":{"privacy":{"zero_retention_mode":false}}}'
+        with self.assertRaises(ValidationError):
+            agent.action_review()
+
+    def test_only_selected_workspace_memory_retention_changes(self):
+        rec = self.settings._elevenlabs_settings()
+        self.client.request.side_effect = None
+        self.client.request.return_value = {'user_memory': {'retention_days': 90}}
+        rec.elevenlabs_read_memory_policy()
+        self.assertEqual(rec.elevenlabs_memory_current, '90 days')
+        self.client.request.assert_called_once_with('get_settings_route')
+        rec.elevenlabs_memory_days = -1
+        with self.assertRaises(ValidationError):
+            rec.elevenlabs_apply_memory_policy()
+        rec.elevenlabs_memory_days = 60
+        rec.elevenlabs_apply_memory_policy()
+        self.client.request.assert_called_with('update_settings_route', body={'user_memory': {'retention_days': 60}})
+
+    def test_import_voices_twice_with_real_admin_acl(self):
+        admin = new_test_user(self.env, login='el_voice_admin', groups='connect.group_admin')
+        voices = self.env['connect.elevenlabs_voice'].with_user(admin)
+        self.client.pages.return_value = [{'voice_id': 'qa_voice_1', 'name': 'First'},
+                                          {'voice_id': 'qa_voice_2', 'name': 'Second'}]
+        self.assertEqual(voices.get_voices(), 2)
+        linked = voices.search([('voice_id', '=', 'qa_voice_1')])
+        self.assertEqual(voices.get_voices(), 2)
+        self.assertEqual(voices.search([('voice_id', '=', 'qa_voice_1')]), linked)
+        self.client.pages.return_value = [{'voice_id': 'qa_voice_1', 'name': 'New name'}]
+        self.assertEqual(voices.get_voices(), 1)
+        self.assertEqual(linked.name, 'New name')
+        self.assertFalse(voices.search([('voice_id', '=', 'qa_voice_2')]).available)
+        with self.assertRaises(AccessError):
+            linked.write({'name': 'Manual override'})
+        reader = new_test_user(self.env, login='el_voice_reader', groups='connect.group_user')
+        with self.assertRaises(AccessError):
+            voices.with_user(reader).get_voices()
+
+    def test_dictionary_update_is_explicit_and_preserves_remote_locators(self):
+        catalog = self.env['connect.elevenlabs_model']
+        first, second = catalog.create([
+            {'kind': 'dictionary', 'remote_id': key, 'name': key, 'version_id': 'latest'}
+            for key in ('names', 'terms')])
+        locators = [{'pronunciation_dictionary_id': 'external', 'version_id': None},
+                    {'pronunciation_dictionary_id': 'names', 'version_id': 'original'}]
+        self.remote['conversation_config']['tts']['pronunciation_dictionary_locators'] = locators
+        agent = self._import()
+        self.assertEqual(agent.dictionary_ids, first)
+        first.version_id = 'next'
+        agent.action_review()
+        self.assertFalse(agent.review_token)
+        agent.dictionary_ids = [Command.link(second.id)]
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        expected = locators + [{'pronunciation_dictionary_id': 'terms', 'version_id': 'latest'}]
+        self.assertEqual(self.writes, [{'conversation_config': {'tts': {
+            'pronunciation_dictionary_locators': expected}}}])
+        agent.action_refresh_dictionary_versions()
+        agent.action_review()
+        self.assertIn('next', agent.review)
+        agent.update_elevenlabs_agent()
+        published = self.writes[-1]['conversation_config']['tts']['pronunciation_dictionary_locators']
+        self.assertEqual(published[0], locators[0])
+        self.assertEqual(published[1]['version_id'], 'next')
+        first.version_id = 'new local'
+        agent.action_refresh_dictionary_versions()
+        self.remote['conversation_config']['tts']['pronunciation_dictionary_locators'][1]['version_id'] = 'edited'
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        self.assertFalse(agent.review_token)
+
+    def test_remote_locales_and_withheld_fields(self):
+        lang = self.env['res.lang']._activate_lang('fr_FR')
+        self.remote['conversation_config']['language_presets'] = {
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}, 'tts': {'voice_id': 'other_voice'}}},
+            'xx': {'overrides': {'agent': {'first_message': 'Other'}}},
+        }
+        agent = self._import()
+        self.assertIn(lang, agent.additional_languages)
+        self.assertEqual(agent.with_context(lang='fr_FR').first_message, 'Bienvenue')
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Welcome')
+        self.remote['conversation_config']['agent']['first_message'] = {'withheld': True}
+        self.remote['conversation_config']['tts']['voice_id'] = {'withheld': True}
+        self.remote['conversation_config']['asr'] = {'user_input_audio_format': 'new_format'}
+        self.assertEqual(agent, self._import())
+        self.assertEqual(agent.voice.voice_id, 'remote_voice')
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Welcome')
+        agent.with_context(lang='fr_FR').first_message = 'Bonjour'
+        self.remote['conversation_config']['language_presets']['xx']['overrides']['agent']['first_message'] = 'New'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'language_presets': {
+            'fr': {'overrides': {'agent': {'first_message': 'Bonjour'}, 'tts': {'voice_id': 'other_voice'}}},
+            'xx': {'overrides': {'agent': {'first_message': 'New'}}}}}}])
+
+    def test_removing_language_checks_remote_overrides_and_omits_only_that_locale(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        other = {'overrides': {'agent': {'first_message': 'Other'}}}
+        self.remote['conversation_config']['language_presets'] = {
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}}}, 'xx': other}
+        agent = self._import()
+        agent.additional_languages = [Command.clear()]
+        self.remote['conversation_config']['language_presets']['fr']['overrides']['tts'] = {'voice_id': 'new_voice'}
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        self.assertFalse(agent.review_token)
+        agent.action_reload_agent()
+        agent.additional_languages = [Command.clear()]
+        agent.action_review()
+        self.assertIn('Remove · conversation_config.language_presets.fr', agent.review)
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'language_presets': {'xx': other}}}])
+        self.assertEqual(self.remote['conversation_config']['language_presets'], {'xx': other})
+
+    def test_placeholder_changes_keep_provider_values_and_clear_removed_keys(self):
+        profile = self.remote['conversation_config']['agent']
+        profile['prompt']['prompt'] = 'Hello {{name}} {{old}}'
+        profile['dynamic_variables'] = {
+            'dynamic_variable_placeholders': {'name': 'Customer', 'old': 'Old', 'extra': 'Keep'}}
+        agent = self._import()
+        agent.prompt = 'Hi {{name}} {{new}}'
+        agent.advanced_config = json.dumps({'conversation_config': {'agent': {
+            'dynamic_variables': {'dynamic_variable_placeholders': {'new': 'Local'}}}}})
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        placeholders = self.writes[0]['conversation_config']['agent']['dynamic_variables']
+        self.assertEqual(placeholders['dynamic_variable_placeholders'],
+                         {'name': 'Customer', 'extra': 'Keep', 'new': 'Local'})
+
+    def test_review_includes_full_prompt_and_system_tool_removal(self):
+        self.remote['conversation_config']['agent']['prompt']['built_in_tools'] = {
+            'language_detection': {'type': 'system', 'name': 'language_detection'}}
+        agent = self._import()
+        self.assertIn('language_detection', agent.tools.mapped('name'))
+        agent.prompt = 'one ' * 300 + 'approved final sentence'
+        agent.tools = [Command.clear()]
+        agent.action_review()
+        self.assertIn('approved final sentence', agent.review)
+        self.assertIn('Remove · conversation_config.agent.prompt.built_in_tools.language_detection', agent.review)
+
+    def test_advanced_json_cannot_replace_validated_agent_fields(self):
+        agent = self._import()
+        for config in ({'agent': None}, {'agent': {'prompt': {'llm': 'unknown'}}},
+                       {'tts': {'voice_id': 'other'}}, {'agent': {'prompt': {'tool_ids': []}}},
+                       {'conversation': {'dtmf_input_settings': {}}}, {'agent': {'prompt': {'knowledge_base': []}}}):
+            agent.advanced_config = json.dumps({'conversation_config': config})
+            with self.assertRaises(ValidationError):
+                agent.action_review()
+        agent.advanced_config = json.dumps({'conversation_config': {
+            'agent': {'prompt': {'reasoning_effort': 'low'}}}})
+        agent.action_review()
+        self.assertIn('reasoning_effort', agent.review)
+        self.assertFalse(self.writes)
+
+    def test_primary_language_uses_the_conversational_speech_model_rules(self):
+        voice = self.env['connect.elevenlabs_voice'].create({'name': 'Stock', 'voice_id': 'stock'})
+        agent = self.agents.create({'name': 'Voice agent', 'voice': voice.id})
+        self.assertEqual(agent.model, 'eleven_v4_turbo')
+        for language in ('en', 'ru'):
+            agent.language = language
+            for model, _label in agent._fields['model'].selection:
+                with self.subTest(language=language, model=model):
+                    agent.model = model
+                    if (language == 'en' and model in ('eleven_flash_v2_5', 'eleven_turbo_v2_5')
+                            or language == 'ru' and model in ('eleven_flash_v2', 'eleven_turbo_v2')):
+                        agent.action_review()
+                        with self.assertRaisesRegex(ValidationError, 'primary language'):
+                            agent.update_elevenlabs_agent()
+                    else:
+                        agent._check_config(agent._local_config())
+        self.client.request.assert_not_called()
+
+    def test_flash_switches_for_presets_and_validates_partial_language_updates(self):
+        catalog = self.env['connect.elevenlabs_model']
+        for model, languages in [('eleven_flash_v2', 'en'), ('eleven_flash_v2_5', 'en, ru')]:
+            catalog.create({'kind': 'tts', 'name': model, 'remote_id': model, 'languages': languages})
+        self.remote['conversation_config']['tts']['model_id'] = 'eleven_flash_v2'
+        agent = self._import()
+        preset = {'overrides': {'agent': {'first_message': 'Welcome'}}}
+        agent._check_config({'conversation_config': {'language_presets': {'ru': preset}}}, self.remote)
+        with self.assertRaisesRegex(ValidationError, 'supporting all selected languages'):
+            agent._check_config({'conversation_config': {'language_presets': {'fr': preset}}}, self.remote)
+        agent.language = 'ru'
+        agent.action_review()
+        with self.assertRaisesRegex(ValidationError, 'Eleven Flash v2.5'):
+            agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes)
+        agent.model = 'eleven_flash_v2_5'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {
+            'agent': {'language': 'ru'}, 'tts': {'model_id': 'eleven_flash_v2_5'}}}])
+
+    def test_models_checked_against_effective_remote_configuration(self):
+        agent = self._import()
+        model = self.env['connect.elevenlabs_model']
+        primary = model.create({'kind': 'llm', 'name': 'Language', 'remote_id': agent.llm, 'max_tokens': 100})
+        model.create({'kind': 'tts', 'name': 'Speech', 'remote_id': agent.model, 'languages': 'en, de'})
+        for values in ({'max_tokens': 101}, {'language': 'fr'}, {'llm': 'missing'}, {'fallback_llm': primary.id}):
+            agent.write(values)
+            agent.action_review()
+            with self.assertRaises(ValidationError):
+                agent.update_elevenlabs_agent()
+            agent.write({'max_tokens': -1, 'language': 'en', 'llm': primary.remote_id, 'fallback_llm': False})
+        primary.deprecated = True
+        agent.language = 'de'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'agent': {'language': 'de'}}}])

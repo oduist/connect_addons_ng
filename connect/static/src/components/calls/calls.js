@@ -1,14 +1,20 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import session from "web.session"
+import {deserializeDateTime, formatDateTime} from "@web/core/l10n/dates"
+const { Component } = owl;
+const { useState } = owl.hooks;
+const { onWillStart } = owl.hooks;
+import {user} from "@connect/utils/client"
 
-const {Component} = owl
-const {useState, onWillStart} = owl.hooks
-
-const uid = session.uid
+const uid = user.userId
 
 class CallDetail extends Component {
+    static template = 'connect.call_detail'
+    static props = {
+        call: Object
+    }
+
     constructor() {
         super(...arguments)
         this.user = uid
@@ -18,6 +24,7 @@ class CallDetail extends Component {
     }
 
     setup() {
+        super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
 
@@ -27,27 +34,18 @@ class CallDetail extends Component {
     }
 
     async getCall(id) {
-        const fields = [
-            "id",
-            "duration_human",
-            "called",
-            "caller",
-            "caller_user",
-            "called_users",
-            "partner",
-            "direction",
-            "create_date"
-        ]
-        const [call] = await this.orm.searchRead("connect.call", [["id", "=", id]], fields)
+        const [call] = await this.orm.call("connect.call", "get_widget_calls",
+            [[["id", "=", id]], 1], {fields: ["duration_human"]})
         this.state.call = call
     }
 
     async _createPartner() {
-        const phone = this.state.call.called_users[0] === this.user ? this.state.call.caller : this.state.call.called
-        let context = {
-            connect_call_id: this.state.call.id,
-            default_phone: phone,
-            default_name: `Partner ${phone}`
+        const call = this.state.call
+        const context = {connect_call_id: call.id}
+        if (call.has_contact_number) {
+            const phone = call.called_users[0] === this.user ? call.caller : call.called
+            context.default_phone = phone
+            context.default_name = `Partner ${phone}`
         }
         this.action.doAction({
             context,
@@ -81,18 +79,21 @@ class CallDetail extends Component {
         })
     }
 }
-CallDetail.template = 'connect.call_detail'
-CallDetail.props = {
-    call: Object
-}
 
 export class Calls extends Component {
+    static template = 'connect.calls'
+    static props = {
+        bus: Object,
+    }
+    static components = {CallDetail}
+
     constructor() {
         super(...arguments)
         this.bus = this.props.bus
     }
 
     setup() {
+        super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService('notification')
@@ -117,8 +118,7 @@ export class Calls extends Component {
         for (const item of records) {
             const call_number = item.called_users[0] === this.user ? item.caller : item.called
             item.favorite = this.favorites.includes(call_number)
-            const local_time = new Date(`${item.create_date} UTC`).toLocaleTimeString("en-GB")
-            item.create_date = `${item.create_date.split(' ')[0]} ${local_time}`
+            item.started_at = formatDateTime(deserializeDateTime(item.started_at), {showSeconds: true})
         }
         this.state.calls = records
 
@@ -158,8 +158,7 @@ export class Calls extends Component {
         const getFavorite = await this.orm.search('connect.favorite', domain)
 
         if (getFavorite.length === 0) {
-            // Odoo 15 orm.create takes a single values dict, not a list.
-            await this.orm.create('connect.favorite', kwargs)
+            await this.orm.create('connect.favorite', [kwargs])
             await this._getFavorites()
             this.notification.add('Added to Favorite!', {title: 'Phone', type: 'info'})
         } else {
@@ -178,8 +177,3 @@ export class Calls extends Component {
         this._getCalls()
     }
 }
-Calls.template = 'connect.calls'
-Calls.props = {
-    bus: Object,
-}
-Calls.components = {CallDetail}

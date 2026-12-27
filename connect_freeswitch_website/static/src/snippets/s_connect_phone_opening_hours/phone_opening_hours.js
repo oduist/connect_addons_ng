@@ -1,8 +1,18 @@
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+/** @odoo-module **/
+import publicWidget from "web.public.widget";
 
-export class ConnectPhoneOpeningHours extends Interaction {
-    static selector = ".s_connect_phone_opening_hours";
+publicWidget.registry.ConnectPhoneOpeningHours = publicWidget.Widget.extend({
+    selector: ".s_connect_phone_opening_hours",
+    waitFor(promise) {
+        return this.alive(promise);
+    },
+    registerCleanup(callback) {
+        this.cleanup = callback;
+    },
+    destroy() {
+        this.cleanup?.();
+        this._super(...arguments);
+    },
 
     async willStart() {
         this.data = null;
@@ -21,7 +31,7 @@ export class ConnectPhoneOpeningHours extends Interaction {
         } catch {
             // Leave the placeholder content on network errors.
         }
-    }
+    },
 
     start() {
         if (!this.data) {
@@ -59,11 +69,4 @@ export class ConnectPhoneOpeningHours extends Interaction {
             this.el.replaceChildren(...previousChildren);
         });
     }
-}
-
-registry
-    .category("public.interactions")
-    .add(
-        "connect_freeswitch_website.phone_opening_hours",
-        ConnectPhoneOpeningHours
-    );
+});

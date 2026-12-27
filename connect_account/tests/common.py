@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 from unittest.mock import patch
 
-from odoo import Command, fields
+from odoo import Command, fields, release
 from odoo.tests.common import TransactionCase
 
 
@@ -23,7 +23,7 @@ class ConnectAccountTestCommon(TransactionCase):
         cls.test_user = cls.env['res.users'].create({
             'name': 'Connect Account Tester',
             'login': 'connect_account_tester',
-            'group_ids': [Command.set([
+            ('group_ids' if release.version_info[0] >= 19 else 'groups_id'): [Command.set([
                 cls.env.ref('base.group_user').id,
                 cls.env.ref('base.group_partner_manager').id,
                 cls.env.ref('account.group_account_manager').id,

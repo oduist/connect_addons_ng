@@ -5,12 +5,12 @@
         <field name="name">connect.fs_fifo.tree</field>
         <field name="model">connect.fs_fifo</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
                 <field name="max_wait_time"/>
                 <field name="timeout_action"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -21,9 +21,7 @@
             <form>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="create_extension" type="object"
-                                class="oe_stat_button" icon="fa-phone"
-                                string="Extension"/>
+                        <button name="create_extension" type="object" class="oe_stat_button" icon="fa-phone" string="Extension"/>
                     </div>
                     <group>
                         <group string="General">
@@ -40,29 +38,25 @@
                     <group string="Timeout Action">
                         <group>
                             <field name="timeout_action"/>
-                            <field name="voicemail_user_id"
-                                   invisible="timeout_action != 'voicemail'"
-                                   required="timeout_action == 'voicemail'"/>
-                            <field name="fallback_exten_id"
-                                   invisible="timeout_action != 'transfer'"
-                                   required="timeout_action == 'transfer'"/>
+                            <field name="voicemail_user_id" attrs="{'invisible': [('timeout_action', '!=', 'voicemail')], 'required': [('timeout_action', '=', 'voicemail')]}"/>
+                            <field name="fallback_exten_id" attrs="{'invisible': [('timeout_action', '!=', 'transfer')], 'required': [('timeout_action', '=', 'transfer')]}"/>
                         </group>
                     </group>
                     <notebook>
                         <page name="user_agents" string="User Agents">
                             <field name="member_user_ids">
-                                <list>
+                                <tree>
                                     <field name="name"/>
                                     <field name="freeswitch_exten_number"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page name="endpoint_agents" string="Endpoint Agents">
                             <field name="member_endpoint_ids">
-                                <list>
+                                <tree>
                                     <field name="name"/>
                                     <field name="exten_number"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                     </notebook>
@@ -85,14 +79,9 @@
     <record id="action_connect_fs_fifo" model="ir.actions.act_window">
         <field name="name">FS Queues</field>
         <field name="res_model">connect.fs_fifo</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_connect_fs_fifo"
-              name="FIFO Queues"
-              parent="menu_freeswitch_root"
-              action="action_connect_fs_fifo"
-              sequence="60"
-              groups="connect.group_admin"/>
+    <menuitem id="menu_connect_fs_fifo" name="FIFO Queues" parent="menu_freeswitch_root" action="action_connect_fs_fifo" sequence="60" groups="connect.group_admin"/>
 
 </odoo>

@@ -1,5 +1,6 @@
+import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -43,14 +44,28 @@ class CallState:
     transferred: bool = False
     hangup_sent: bool = False
 
+    control: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def transfer(self):
+        # Stopping the named fork can close the media socket *before* Odoo
+        # responds. Serialize terminal callbacks with the in-flight transfer.
+        async with self.control:
+            if self.hangup_sent or self.transferred:
+                return self.transferred
+            result = await self.odoo.transfer(self.call_uuid, self.agent_id)
+            self.transferred = result.get('ok') is True
+            return self.transferred
+
     async def hangup_unless_transferred(self):
-        if self.transferred or self.hangup_sent:
-            return
-        self.hangup_sent = True
-        try:
-            await self.odoo.hangup(self.call_uuid)
-        except Exception:
-            logger.exception('Could not hang up %s', self.call_uuid)
+        async with self.control:
+            if self.transferred or self.hangup_sent:
+                return self.hangup_sent
+            try:
+                result = await self.odoo.hangup(self.call_uuid)
+                self.hangup_sent = result.get('ok') is True
+            except Exception:
+                logger.exception('Could not hang up %s', self.call_uuid)
+            return self.hangup_sent
 
 
 def _language(code: str) -> Language:
@@ -198,12 +213,22 @@ async def run_call(
     agent_id: int,
     odoo: OdooClient,
 ):
+    state = CallState(call_uuid=call_uuid, agent_id=agent_id, odoo=odoo)
+    try:
+        await _run_session(websocket, state)
+    finally:
+        # Provider construction can fail before the serializer is attached.
+        if not state.hangup_sent and not state.transferred:
+            await state.hangup_unless_transferred()
+
+
+async def _run_session(websocket: WebSocket, state: CallState):
+    odoo, call_uuid, agent_id = state.odoo, state.call_uuid, state.agent_id
     config = await odoo.get_agent(agent_id)
     for service_name in ('stt', 'llm', 'tts'):
         if not config[service_name].get('api_key'):
             raise RuntimeError('{} provider API key is not configured'.format(service_name))
 
-    state = CallState(call_uuid=call_uuid, agent_id=agent_id, odoo=odoo)
     serializer = AudioForkFrameSerializer(on_disconnect=state.hangup_unless_transferred)
     transport = FastAPIWebsocketTransport(
         websocket,
@@ -233,14 +258,22 @@ async def run_call(
         if not config.get('transfer', {}).get('enabled'):
             await params.result_callback({'ok': False, 'error': 'transfer_not_configured'})
             return
-        await state.odoo.transfer(state.call_uuid, state.agent_id)
-        state.transferred = True
+        try:
+            transferred = await asyncio.shield(state.transfer())
+        except RuntimeError:
+            logger.exception('Could not confirm transfer for %s', call_uuid)
+            transferred = False
+        if not transferred:
+            await params.result_callback({'ok': False, 'error': 'transfer_failed'})
+            return
         await params.result_callback({'ok': True, 'reason': reason})
         await params.pipeline_worker.queue_frames([EndFrame()])
 
     async def end_call(params: FunctionCallParams):
         """End the call after the caller and agent have finished talking."""
-        await state.hangup_unless_transferred()
+        if not await state.hangup_unless_transferred():
+            await params.result_callback({'ok': False, 'error': 'hangup_failed'})
+            return
         await params.result_callback({'ok': True})
         await params.pipeline_worker.queue_frames([EndFrame()])
 
@@ -293,6 +326,7 @@ async def run_call(
         await runner.add_workers(worker)
         await runner.run()
     finally:
+        await state.hangup_unless_transferred()
         transcript = _transcript(context.messages)
         try:
             summary = await _summarize(config, transcript)
@@ -300,6 +334,8 @@ async def run_call(
             logger.exception('Could not summarize call %s', call_uuid)
             summary = ''
         try:
-            await odoo.post_call_result(call_uuid, transcript, summary)
+            await odoo.post_call_result(
+                call_uuid, transcript, summary, transferred=state.transferred,
+            )
         except Exception:
             logger.exception('Could not persist call result for %s', call_uuid)

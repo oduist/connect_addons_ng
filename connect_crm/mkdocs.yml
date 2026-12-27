@@ -1,0 +1,5 @@
+site_name: CRM
+nav:
+  - Overview: index.md
+  - Configuration & Lead Routing: configuration.md
+  - Security: security.md

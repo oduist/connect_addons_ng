@@ -19,13 +19,22 @@ class Call(models.Model):
     bird_recording_attempts = fields.Integer(default=0, copy=False)
 
     @api.model
-    def on_bird_call_event(self, data, event_type):
+    def _on_bird_call_event(self, data, event_type):
         """Entry point of the voice events: channel upsert, then the
         shared call pipeline, then Bird-specific bookkeeping.
         """
         self = self.sudo()
-        channel = self.env['connect.channel'].on_bird_call_event(
-            data, event_type)
+        sid = data.get('call_id') or data.get('id')
+        if not sid:
+            logger.warning('Ignoring Bird voice event without a call identifier.')
+            return False
+        Channel = self.env['connect.channel']
+        existing = Channel.search([('sid', '=', sid)], limit=1)
+        if existing.call and existing.status in CALL_END_STATUSES:
+            # Late updates must not reopen calls or repeat chatter and notifications.
+            return existing.call.id
+        params = Channel._map_bird_params(data, event_type, existing)
+        channel = Channel.process_channel_event(params)
         error_data = None
         if channel.status == 'failed':
             error = data.get('error') or {}
@@ -39,9 +48,10 @@ class Call(models.Model):
         if call and not call.bird_call_id:
             # The first channel's sid identifies the call towards the
             # recordings endpoints.
-            call.bird_call_id = channel.sid
+            call.bird_call_id = channel.parent_channel.sid or channel.sid
         if (call and channel.status in CALL_END_STATUSES
-                and not call.bird_recording_pending):
+                and not call.bird_recording_pending
+                and all(leg.status in CALL_END_STATUSES for leg in call.channels)):
             # Recordings lag call completion: flag the call for the fetch
             # cron instead of querying inline. Calls without recordings
             # simply exhaust their attempts.

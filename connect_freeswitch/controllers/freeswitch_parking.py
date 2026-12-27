@@ -52,7 +52,7 @@ class FreeSwitchParkingController(http.Controller):
                     caller_name=kwargs.get('caller_name', ''),
                 )
             elif event == 'released':
-                Slot.on_parking_released(exten=exten)
+                Slot.on_parking_released(exten=exten, uuid=kwargs.get('uuid'))
             else:
                 return Response('Unknown event', status=400)
         except Exception as e:

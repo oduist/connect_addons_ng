@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_elevenlabs.AgentSession" owl="1">
+        <main class="o_el_session h-100 overflow-auto">
+            <section class="o_el_panel mx-auto d-flex flex-column">
+                <header class="d-flex align-items-center gap-3 p-4 border-bottom">
+                    <span class="o_el_mark"><i class="fa fa-headphones" aria-hidden="true"/></span>
+                    <div class="me-auto">
+                        <h3 class="mb-1" t-esc="agent.name"/>
+                        <div class="text-muted" role="status" t-esc="state.status"/>
+                    </div>
+                    <button class="btn btn-outline-secondary" t-if="state.active and state.mode === 'voice'" t-on-click="toggleMic">
+                        <t t-if="state.muted">Unmute</t><t t-else="">Mute</t>
+                    </button>
+                    <button class="btn btn-danger" t-if="state.active or state.busy" t-on-click="() => this.close()">End session</button>
+                </header>
+                <div class="o_el_log flex-grow-1 overflow-auto p-4" t-ref="log" aria-live="polite">
+                    <div t-if="!state.active and !state.busy" class="o_el_start mx-auto py-4">
+                        <h4>Start an agent session</h4>
+                        <p class="text-muted">Use test data. This session connects to ElevenLabs and can invoke the agent’s configured tools.</p>
+                        <div class="btn-group mb-3">
+                            <button class="btn btn-secondary" t-att-class="{active: state.mode === 'chat'}"
+                                    t-on-click="() => this.state.mode = 'chat'">Text chat</button>
+                            <button class="btn btn-secondary" t-if="!agent.textOnly" t-att-class="{active: state.mode === 'voice'}"
+                                    t-on-click="() => this.state.mode = 'voice'">Microphone</button>
+                        </div>
+                        <label class="d-flex gap-2 mb-3 align-items-start">
+                            <input type="checkbox" class="form-check-input" t-model="state.consent"/>
+                            I authorize this session and its credit usage.
+                        </label>
+                        <button class="btn btn-primary px-4" t-att-disabled="!state.consent" t-on-click="start">Connect</button>
+                    </div>
+                    <p class="text-center text-muted mt-5" t-if="state.active and !state.turns.length">The conversation will appear here.</p>
+                    <article t-foreach="state.turns" t-as="turn" t-key="turn.id" class="o_el_turn mb-3"
+                             t-att-class="{o_el_self: turn.role === 'user'}">
+                        <strong><t t-if="turn.role === 'user'">You</t><t t-else="" t-esc="agent.name"/></strong>
+                        <div t-esc="turn.text"/>
+                    </article>
+                </div>
+                <form class="d-flex gap-2 p-3 border-top" t-if="state.active and state.mode === 'chat'" t-on-submit.prevent="send">
+                    <input class="form-control" t-model="state.text" placeholder="Write a message" maxlength="8000" aria-label="Message"/>
+                    <button type="button" class="btn btn-secondary" t-if="state.turnId" t-on-click="stopTurn">Stop</button>
+                    <button type="submit" class="btn btn-primary px-4" t-att-disabled="state.busy or !state.text.trim()">Send</button>
+                </form>
+            </section>
+        </main>
+    </t>
+</templates>

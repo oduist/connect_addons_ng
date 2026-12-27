@@ -32,7 +32,7 @@ class Call(models.Model):
     infobip_dialog_id = fields.Char(readonly=True)
 
     @api.model
-    def on_infobip_voice_event(self, event, kind='event'):
+    def _on_infobip_voice_event(self, event, kind='event'):
         """Voice webhook dispatcher (ADR-036).
 
         Always returns True: errors are logged, never raised, so Infobip
@@ -63,11 +63,11 @@ class Call(models.Model):
             if (endpoint.get('type') or '').upper() == 'WEBRTC':
                 self._infobip_route_internal(event)
             else:
-                self.env['connect.infobip.number'].route_call(event)
+                self.env['connect.infobip.number']._route_call(event)
             return
 
         if etype in STATUS_EVENTS:
-            channel = Channel.on_infobip_event(event)
+            channel = Channel._on_infobip_event(event)
             if not channel:
                 return
             error_data = None
@@ -91,8 +91,9 @@ class Call(models.Model):
             return
 
         if etype == 'DIALOG_FAILED':
-            dialog_id = (event.get('dialogId')
-                         or (event.get('properties') or {}).get('dialogId'))
+            properties = event.get('properties') or {}
+            dialog_id = (event.get('dialogId') or properties.get('dialogId')
+                         or (properties.get('dialog') or {}).get('id'))
             if dialog_id:
                 parent = Channel.sudo().search([
                     ('infobip_dialog_id', '=', dialog_id),
@@ -111,7 +112,7 @@ class Call(models.Model):
 
         if etype in ('CALL_RECORDING_FINISHED', 'DIALOG_RECORDING_FINISHED',
                      'RECORDING_FINISHED'):
-            self.env['connect.recording'].on_infobip_recording(event)
+            self.env['connect.recording']._on_infobip_recording(event)
             return
 
         if etype in IGNORED_EVENTS:
@@ -186,7 +187,7 @@ class Call(models.Model):
         caller_user = self.env['connect.user'].get_user_by_infobip_identity(
             identity)
         dialed = custom.get('dialed_number') or call.get('to') or ''
-        channel = Channel.on_infobip_event(event)
+        channel = Channel._on_infobip_event(event)
         if not channel:
             return
         if caller_user and not channel.caller_pbx_user:
@@ -199,7 +200,7 @@ class Call(models.Model):
             channel.called = dialed
         self.process_call_event(channel)
         if not dialed:
-            channel.infobip_answer_say_hangup('Unknown destination. Goodbye!')
+            channel._infobip_answer_say_hangup('Unknown destination. Goodbye!')
             return
         exten = self.env['connect.infobip.exten'].sudo().search(
             [('number', '=', dialed)], limit=1)
@@ -215,7 +216,7 @@ class Call(models.Model):
         else:
             callerId = channel._infobip_default_callerid()
         if not callerId:
-            channel.infobip_answer_say_hangup(
+            channel._infobip_answer_say_hangup(
                 'No outgoing caller ID is configured. Goodbye!')
             return
         try:
@@ -230,5 +231,5 @@ class Call(models.Model):
         except Exception as e:
             logger.warning(
                 'Web phone external dial failed for %s: %s', channel.sid, e)
-            channel.infobip_answer_say_hangup(
+            channel._infobip_answer_say_hangup(
                 'The call cannot be completed. Goodbye!')

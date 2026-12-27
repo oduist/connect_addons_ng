@@ -3,7 +3,7 @@
 Bootstraps:
   * the kernel-level firewall baseline (ipsets + iptables chain);
   * the ESL listener that translates SIP REGISTER events into ipset moves;
-  * the Odoo XML-RPC client + outbox worker for event reporting;
+  * the Odoo HTTP client + outbox worker for event reporting;
   * the Reconciler (initial + on-demand + periodic state pulls from Odoo);
   * the HTTP server (Bearer for Odoo, basic-auth for the dashboard);
   * a heartbeat loop that pings Odoo on a configurable interval.
@@ -28,13 +28,8 @@ from .config import (
 from .constants import (
     IPSET_AUTHENTICATED,
     IPSET_BANNED,
-    IPSET_BLACKLIST,
-    IPSET_EXPIRE_LONG,
-    IPSET_EXPIRE_SHORT,
-    IPSET_WHITELIST,
-    IPV6_SET_SUFFIX,
 )
-from . import iptables_manager, ipset_manager
+from . import ipset_manager
 from .esl import ESLClient
 from .esl_handler import ESLHandler
 from .event_bus import EventBus
@@ -67,37 +62,6 @@ def setup_logging(level: str) -> None:
     # Quiet down very noisy libraries even at DEBUG level.
     for name in ("httpcore", "httpcore.http11", "httpcore.connection", "httpx"):
         logging.getLogger(name).setLevel(logging.INFO)
-
-
-def install_firewall_baseline(settings: ServiceSettings) -> None:
-    # Every set exists per address family: base name = IPv4 (inet),
-    # "6"-suffixed twin = IPv6 (inet6).
-    for family, suffix in (("inet", ""), ("inet6", IPV6_SET_SUFFIX)):
-        ipset_manager.ensure_set(
-            IPSET_WHITELIST + suffix, family=family, set_type="hash:net",
-        )
-        ipset_manager.ensure_set(
-            IPSET_BLACKLIST + suffix, family=family, set_type="hash:net",
-        )
-        ipset_manager.ensure_set(
-            IPSET_AUTHENTICATED + suffix, family=family,
-            timeout=settings.firewall_authenticated_timeout,
-        )
-        ipset_manager.ensure_set(
-            IPSET_BANNED + suffix, family=family,
-            timeout=settings.firewall_banned_timeout,
-        )
-        ipset_manager.ensure_set(
-            IPSET_EXPIRE_SHORT + suffix, family=family,
-            timeout=settings.firewall_expire_short_timeout,
-        )
-        ipset_manager.ensure_set(
-            IPSET_EXPIRE_LONG + suffix, family=family,
-            timeout=settings.firewall_expire_long_timeout,
-        )
-    iptables_manager.apply_baseline(
-        settings.firewall_tcp_ports, settings.firewall_udp_ports,
-    )
 
 
 async def esl_loop(handler: ESLHandler, client: ESLClient) -> None:
@@ -145,35 +109,22 @@ async def run(settings: ServiceSettings) -> None:
         settings.firewall_enabled,
     )
 
-    # We always install the kernel baseline so the ESL handler can move
-    # IPs around even before the operator flips firewall_enabled in
-    # Odoo. The chain just isn't useful until they do — until then the
-    # default-ACCEPT terminator at the bottom keeps traffic flowing.
-    try:
-        install_firewall_baseline(settings)
-    except Exception:
-        logger.exception(
-            "install_firewall_baseline failed — check that the container "
-            "runs with --cap-add=NET_ADMIN and ipset/iptables are available"
-        )
-
     odoo = OdooClient(
         base_url=settings.odoo_url, token=settings.agent_token,
     )
 
     reconciler = Reconciler(settings=settings, odoo=odoo)
-    # First sync is fire-and-forget; the Reconciler loop handles errors.
+    # Apply cached settings before the first sync. No cache means the
+    # operator's intent is unknown, so leave existing rules untouched.
+    if "firewall_enabled" in settings.model_fields_set:
+        try:
+            reconciler.apply_baseline()
+        except Exception:
+            logger.exception("Could not restore the cached firewall settings")
     reconciler.trigger("all")
 
     event_bus = EventBus()
-    handler = ESLHandler(
-        odoo=odoo,
-        event_bus=event_bus,
-        banned_ttl=settings.firewall_banned_timeout,
-        trust_ttl=settings.firewall_authenticated_timeout,
-        expire_short_ttl=settings.firewall_expire_short_timeout,
-        expire_long_ttl=settings.firewall_expire_long_timeout,
-    )
+    handler = ESLHandler(odoo=odoo, event_bus=event_bus, settings=settings)
     esl_client = ESLClient(
         host=settings.fs_esl_host,
         port=settings.fs_esl_port,

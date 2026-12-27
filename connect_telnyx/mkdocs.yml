@@ -1,0 +1,28 @@
+site_name: Telnyx
+nav:
+  - User Guide:
+      - Follow a call with Aria: user/aria-calls.md
+      - Calls and transfers: user/web-phone.md
+      - Queues and follow-up: user/queues.md
+      - Phones and contacts: user/phones.md
+      - AI conversations: user/ai-calls.md
+      - Messaging: user/messages.md
+      - Listen to sounds: user/sounds.md
+      - Voicemail: user/voicemail.md
+  - Admin Guide:
+      - Account setup: admin/telnyx-setup.md
+      - Upgrade and recovery: admin/upgrade.md
+      - Verify your installation: admin/verify-installation.md
+      - Numbers and porting: admin/numbers.md
+      - Call flows and IVR: admin/routing.md
+      - Queues and supervision: admin/queues.md
+      - Transfers and voicemail: admin/transfers.md
+      - Web phone and SIP: admin/devices.md
+      - Recordings and transcripts: admin/recordings.md
+      - Messaging channels: admin/channels.md
+      - SMS and MMS: admin/sms.md
+      - AI voice assistants: admin/agents.md
+      - AI tools and workflows: admin/ai-tools.md
+      - AI testing and scheduling: admin/ai-testing.md
+      - Webhooks and diagnostics: admin/diagnostics.md
+      - Voice acceptance on Odoo 19: admin/voice-acceptance.md

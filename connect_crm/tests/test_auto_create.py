@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import ConnectCrmTestCommon
@@ -5,6 +8,49 @@ from .common import ConnectCrmTestCommon
 
 @tagged('post_install', '-at_install', 'connect_crm_autocreate')
 class TestAutoCreateLead(ConnectCrmTestCommon):
+
+    def test_display_only_caller_does_not_match_or_fill_a_phone(self):
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True)
+        call = self._create_call(caller='Anonymous caller')
+        with patch.object(type(call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['crm.lead']), 'get_lead_by_number') as lookup:
+            call._match_call_records()
+            self.assertNotIn('default_phone', call.create_lead_button()['context'])
+            lookup.assert_not_called()
+            self.assertTrue(call._auto_create_lead())
+        self.assertEqual(call.lead.name, call.caller)
+        self.assertFalse(call.lead.phone)
+
+    def test_scoped_calls_use_the_route_company_on_both_directions(self):
+        office = self.env['res.company'].create({'name': 'Customer response team'})
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True, auto_create_leads_for_out_calls=True)
+        for direction in ('incoming', 'outgoing'):
+            call = self._create_call(direction=direction, routing_company_id=office.id)
+            self.assertTrue(call._auto_create_lead())
+            self.assertEqual(call.lead.company_id, office)
+            self.assertFalse(call.lead.user_id)
+        self.salesperson.write({'company_ids': [(4, office.id)]})
+        assigned = self._create_call(routing_company_id=office.id)
+        self.assertTrue(assigned._auto_create_lead())
+        self.assertEqual(assigned.lead.company_id, office)
+        self.assertEqual(assigned.lead.user_id, self.salesperson)
+
+    def test_scoped_lookup_excludes_shared_and_foreign_leads(self):
+        office = self.env['res.company'].create({'name': 'Qualified sales'})
+        call = self._create_call(routing_company_id=office.id)
+        params = dict(phone=call.caller, user_id=False)
+        shared = self._create_lead(**params, company_id=False)
+        foreign = self._create_lead(**params, company_id=self.env.company.id)
+        action = call.create_lead_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['default_company_id'], office.id)
+        for other in (shared, foreign):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                call.lead = other.id
+        own = self._create_lead(**params, company_id=office.id)
+        self._create_lead(**params, company_id=False)
+        call._match_call_records()
+        self.assertEqual(call.lead, own)
 
     def test_incoming_answered_unknown_caller_creates_lead(self):
         self._set_autocreate_flags(
@@ -16,6 +62,21 @@ class TestAutoCreateLead(ConnectCrmTestCommon):
         self.assertTrue(call.lead)
         self.assertEqual(call.lead.type, 'lead')
         self.assertEqual(call.lead.phone, '+380670000001')
+
+    def test_incoming_known_caller_skips_unknown_rule(self):
+        # The unknown-callers rule must not fire for known contacts.
+        self._set_autocreate_flags(
+            auto_create_leads_for_in_calls=True,
+            auto_create_leads_for_in_answered_calls=False,
+            auto_create_leads_for_in_missed_calls=False,
+            auto_create_leads_for_in_unknown_callers=True,
+        )
+        call = self._create_call(
+            caller='+380671010101', status='completed',
+            partner=self.partner.id,
+        )
+        self.assertFalse(call._auto_create_lead())
+        self.assertFalse(call.lead)
 
     def test_incoming_missed_creates_lead(self):
         self._set_autocreate_flags(

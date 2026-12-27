@@ -1,8 +1,16 @@
 {
     'name': 'Oduist Connect Helpdesk',
-    'version': '15.0.1.0.4',
+    'version': '15.0.1.0.5',
+    'author': 'Oduist',
+    'maintainer': 'Oduist',
+    'website': 'https://oduist.com',
+    'support': 'support@oduist.com',
+    'live_test_url': 'https://connect-demo-18.oduist.com/',
     'category': 'Phone',
-    'summary': 'Helpdesk integration for Oduist Connect',
+    'license': 'Other proprietary',
+    'price': 0,
+    'currency': 'EUR',
+    'summary': 'Link calls to open tickets and create follow-ups from missed calls',
     'depends': ['connect', 'helpdesk'],
     'data': [
         'security/webhook.xml',
@@ -10,8 +18,7 @@
         'views/call_views.xml',
         'views/settings_views.xml',
     ],
-    'images': ['static/description/icon.png'],
+    'images': ['static/description/banner.png'],
     'installable': True,
     'application': False,
-    'license': 'Other proprietary',
 }

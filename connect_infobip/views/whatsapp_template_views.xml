@@ -4,13 +4,13 @@
         <field name="name">connect.infobip.whatsapp_template.tree</field>
         <field name="model">connect.infobip.whatsapp_template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="sender_id"/>
                 <field name="language"/>
                 <field name="category"/>
                 <field name="display_status" string="Status"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -20,8 +20,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_in_infobip" string="Submit for Approval" type="object"
-                            class="btn-primary" invisible="infobip_id != False"/>
+                    <button name="create_in_infobip" string="Submit for Approval" type="object" class="btn-primary" attrs="{'invisible': [('infobip_id', '!=', False)]}"/>
                     <button name="action_sync" string="Sync" type="object"/>
                 </header>
                 <sheet>
@@ -34,21 +33,19 @@
                             <field name="language"/>
                             <field name="category"/>
                             <field name="display_status" string="Status"/>
-                            <field name="rejection_reason" invisible="not rejection_reason"/>
+                            <field name="rejection_reason" attrs="{'invisible': [('rejection_reason', '=', False)]}"/>
                         </group>
                         <group string="Identifiers">
                             <field name="infobip_id"/>
                         </group>
                     </group>
                     <group string="Body">
-                        <field name="body" nolabel="1" colspan="2"
-                               placeholder="Hello {{1}}, your order {{2}} is ready!"/>
+                        <field name="body" nolabel="1" colspan="2" placeholder="Hello {{1}}, your order {{2}} is ready!"/>
                     </group>
                     <group string="Sample Variables (JSON)">
-                        <field name="variables" nolabel="1" colspan="2"
-                               placeholder='{"1": "John", "2": "SO0042"}'/>
+                        <field name="variables" nolabel="1" colspan="2" placeholder="{&quot;1&quot;: &quot;John&quot;, &quot;2&quot;: &quot;SO0042&quot;}"/>
                     </group>
-                    <group string="Structure" invisible="not structure">
+                    <group string="Structure" attrs="{'invisible': [('structure', '=', False)]}">
                         <field name="structure" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                 </sheet>
@@ -59,13 +56,8 @@
     <record id="action_infobip_whatsapp_template" model="ir.actions.act_window">
         <field name="name">WhatsApp Templates</field>
         <field name="res_model">connect.infobip.whatsapp_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_infobip_whatsapp_templates"
-              name="WhatsApp Templates"
-              parent="menu_infobip_messages"
-              action="action_infobip_whatsapp_template"
-              groups="connect.group_admin"
-              sequence="40"/>
+    <menuitem id="menu_infobip_whatsapp_templates" name="WhatsApp Templates" parent="menu_infobip_messages" action="action_infobip_whatsapp_template" groups="connect.group_admin" sequence="40"/>
 </odoo>

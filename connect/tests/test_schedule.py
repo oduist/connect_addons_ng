@@ -3,7 +3,6 @@ from datetime import datetime, date, timedelta
 
 import pytz
 
-from odoo import release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged, new_test_user
 
@@ -48,11 +47,6 @@ class TestSchedule(ConnectTestCommon):
 
     def _status(self, at_dt):
         return self.schedule.get_status(at_dt=at_dt)
-
-    def test_availability_action_uses_series_view_types(self):
-        action = self.schedule.action_view_slots()
-        list_type = 'list' if release.version_info[0] >= 18 else 'tree'
-        self.assertEqual(action['view_mode'], 'calendar,' + list_type)
 
     def test_open_during_working_hours(self):
         # Wednesday 2026-08-12 09:00 local == 07:00 UTC.

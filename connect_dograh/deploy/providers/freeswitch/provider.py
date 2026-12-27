@@ -30,6 +30,9 @@ from api.services.telephony.base import (
     TelephonyProvider,
 )
 
+from .media import outbound_media_url, resolve_call_uuid
+from .strategies import OdooHangupStrategy
+
 if TYPE_CHECKING:
     from fastapi import WebSocket
 
@@ -80,21 +83,10 @@ class FreeswitchProvider(TelephonyProvider):
         if not self.validate_config():
             raise ValueError("FreeSWITCH provider not properly configured")
 
-        workflow_id = kwargs.get("workflow_id")
-        organization_id = kwargs.get("organization_id")
-        if not (workflow_id and organization_id and workflow_run_id):
-            raise ValueError(
-                "FreeSWITCH outbound calls need workflow_id, "
-                "organization_id and workflow_run_id"
-            )
-
         # Call-control style (like Telnyx): build the media WebSocket URL
         # here and let Odoo attach mod_audio_fork to it on answer.
         _, wss_backend_endpoint = await get_backend_endpoints()
-        websocket_url = (
-            f"{wss_backend_endpoint}/api/v1/telephony/ws/"
-            f"{workflow_id}/{organization_id}/{workflow_run_id}"
-        )
+        websocket_url = outbound_media_url(wss_backend_endpoint, workflow_run_id, kwargs)
 
         endpoint = f"{self.odoo_url}/dograh/api/originate"
         payload = {
@@ -102,6 +94,7 @@ class FreeswitchProvider(TelephonyProvider):
             "from_number": from_number,
             "workflow_run_id": workflow_run_id,
             "websocket_url": websocket_url,
+            "media_watchdog": True,
         }
 
         logger.info(
@@ -215,27 +208,36 @@ class FreeswitchProvider(TelephonyProvider):
             else "user_id"
         )
 
-        workflow_run = await db_client.get_workflow_run(
-            workflow_run_id, **{scope_kwarg: scope_id}
+        call_uuid = await resolve_call_uuid(
+            db_client.get_workflow_run, workflow_run_id, {scope_kwarg: scope_id}
         )
-        call_uuid = ""
-        if workflow_run and workflow_run.gathered_context:
-            call_uuid = workflow_run.gathered_context.get("call_id", "")
 
         logger.info(
             f"[FreeSWITCH] Starting pipeline for workflow_run {workflow_run_id}, "
             f"call={call_uuid}"
         )
 
-        await run_pipeline_telephony(
-            websocket,
-            provider_name=self.PROVIDER_NAME,
-            workflow_id=workflow_id,
-            workflow_run_id=workflow_run_id,
-            call_id=call_uuid,
-            transport_kwargs={"call_uuid": call_uuid},
-            **{scope_kwarg: scope_id},
-        )
+        control = OdooHangupStrategy()
+        context = {
+            "call_uuid": call_uuid,
+            "odoo_url": self.odoo_url,
+            "service_token": self.service_token,
+        }
+        try:
+            if not await control.connected(context):
+                raise RuntimeError("Could not acknowledge FreeSWITCH media connection")
+            await run_pipeline_telephony(
+                websocket,
+                provider_name=self.PROVIDER_NAME,
+                workflow_id=workflow_id,
+                workflow_run_id=workflow_run_id,
+                call_id=call_uuid,
+                transport_kwargs={"call_uuid": call_uuid, "hangup_strategy": control},
+                **{scope_kwarg: scope_id},
+            )
+        finally:
+            # The serializer may never see EndFrame on a dropped WebSocket.
+            await control.execute_hangup(context)
 
     # ======== INBOUND CALL METHODS ========
 
@@ -312,6 +314,7 @@ class FreeswitchProvider(TelephonyProvider):
             {
                 "websocket_url": websocket_url,
                 "workflow_run_id": workflow_run_id,
+                "media_watchdog": True,
             }
         )
 

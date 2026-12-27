@@ -5,7 +5,7 @@ from odoo.tests import TransactionCase, new_test_user
 
 
 def make_response(status_code=200, json_data=None, content=b'{}'):
-    """Build a requests.Response-like mock for infobip_api_request tests."""
+    """Build a requests.Response-like mock for _infobip_api_request tests."""
     response = MagicMock()
     response.status_code = status_code
     response.content = content

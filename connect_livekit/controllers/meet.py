@@ -5,6 +5,7 @@ Guests authenticate purely by the unguessable guest_token in the URL
 (ADR-148); logged-in internal users join under their real identity so
 their ledger channels resolve to connect.user.
 """
+from odoo.addons.connect import compat
 import json
 import logging
 import secrets
@@ -21,7 +22,7 @@ class LivekitMeetController(http.Controller):
     @staticmethod
     def _get_room(guest_token):
         return request.env['connect.livekit.room'].sudo(
-        ).get_room_by_guest_token(guest_token)
+        )._get_room_by_guest_token(guest_token)
 
     @http.route('/livekit/meet/<string:guest_token>', methods=['GET'],
                 type='http', auth='public', csrf=False)
@@ -39,7 +40,7 @@ class LivekitMeetController(http.Controller):
     def meet_join(self, guest_token, **kw):
         room = self._get_room(guest_token)
         if not room:
-            return request.make_json_response(
+            return compat.json_response(
                 {'error': 'not found'}, status=404)
         try:
             payload = json.loads(
@@ -63,10 +64,10 @@ class LivekitMeetController(http.Controller):
                 # Recording must not block joining the meeting.
                 logger.error('LiveKit auto-record failed for %s: %s',
                              room.room_name, e)
-        token = settings.livekit_create_token(
+        token = settings._livekit_create_token(
             identity=identity, name=display_name,
             room_name=room.room_name, ttl=3600)
-        return request.make_json_response({
+        return compat.json_response({
             'token': token,
             'ws_url': settings.get_param('livekit_ws_url'),
             'room_name': room.room_name,

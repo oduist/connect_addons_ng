@@ -3,6 +3,7 @@ import re
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 
 from .passphrase import generate_passphrase
 
@@ -27,6 +28,7 @@ AUTO_ANSWER_HEADERS = [
 SIP_TRANSPORT_SELECTION = [
     ('udp', 'UDP'),
     ('tcp', 'TCP'),
+    ('tls', 'TLS'),
     ('webrtc', 'WebRTC'),
 ]
 
@@ -38,6 +40,7 @@ class ConnectEndpoint(models.Model):
     name = fields.Char(string='Name', required=True)
     connect_user_id = fields.Many2one('connect.user', string='Connect User', ondelete='cascade')
     active = fields.Boolean(default=True)
+    owner_changed_at = fields.Datetime(readonly=True, copy=False, groups='connect.group_admin')
     # Asterisk numbering lives in the customer's dialplan; Odoo only mirrors
     # a plain string per endpoint (used as caller-id fallback for originate).
     exten_number = fields.Char(string='Extension Number')
@@ -114,6 +117,76 @@ class ConnectEndpoint(models.Model):
         for record in self:
             record.asterisk_sip_password = generate_passphrase()
         return True
+
+    def write(self, vals):
+        if (not self.env.su and not self.env.user.has_group('connect.group_admin')
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')
+                and set(vals) - {'name', 'asterisk_originate_enabled'}):
+            raise ValidationError('Only administrators can change managed device settings.')
+        moved = self.browse()
+        if ('connect_user_id' in vals
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            moved = self.filtered(lambda e: e.connect_user_id.id != vals['connect_user_id'])
+        result = super().write(vals)
+        if 'connect_user_id' in vals:
+            invalidate_read_access(self.env, self._name)
+        moved._change_owner()
+        return result
+
+    def _change_owner(self):
+        for endpoint in self.sudo():
+            super(ConnectEndpoint, endpoint).write({
+                'asterisk_sip_password': generate_passphrase(),
+                'owner_changed_at': fields.Datetime.now(),
+            })
+
+    @api.model
+    def _applied_phone_plan(self, *, event_time=None, revision=None):
+        settings = self.env['connect.settings'].sudo()
+        if not settings.get_param('asterisk_managed'):
+            return None
+        revisions = self.env['connect.asterisk.revision'].sudo()
+        if revision is not None:
+            # Events and status reports travel independently. Use the plan in
+            # force at AMI intake even before its acknowledgement reaches Odoo.
+            if type(revision) is not int or not 0 < revision <= 2147483647:
+                return {}
+            rev = revisions.browse(revision).exists()
+            return (rev.phone_plan or {}) if rev else {}
+        applied = settings.get_param('asterisk_pbx_applied')
+        rev = revisions.browse(applied).exists() if applied else None
+        plan = (rev.phone_plan or {}) if rev else {}
+        target = settings.get_param('asterisk_pbx_revision_id')
+        if plan and target and target.id > applied:
+            # Older agents cannot identify an intermediate publication.
+            # Only bindings shared by all possible plans are unambiguous.
+            for pending in revisions.search([('id', '>', applied), ('id', '<=', target.id)]):
+                proposed = pending.phone_plan or {}
+                plan = {login: item for login, item in plan.items() if login in proposed
+                        and all(proposed[login].get(k) == item.get(k) for k in ('owner', 'number'))}
+        if type(event_time) in (float, int):
+            # An outbox can drain after a new revision has already taken effect.
+            return {login: item for login, item in plan.items() if item.get('since', 0) <= event_time}
+        return plan
+
+    def _owned_phones(self, plan, *, at=None):
+        if plan is None:
+            return self
+        return self.filtered(lambda e: (
+            e.active and e.connect_user_id.active and e.connect_user_id.user.active
+            and plan.get(e.asterisk_sip_user, {}).get('owner') == e.connect_user_id.user.id
+            and not (at and e.owner_changed_at and at <= e.owner_changed_at)))
+
+    @api.model
+    def _managed_destination(self, plan, number):
+        # A dialed extension can equal an unrelated device's numeric SIP login.
+        owners = {item['owner'] for item in plan.values()
+                  if item.get('number') == number and item.get('owner')}
+        if len(owners) != 1:
+            return False
+        return self.env['connect.user'].sudo().search([
+            ('user', '=', owners.pop()), ('user.active', '=', True),
+        ], limit=1).id
 
     @api.model_create_multi
     def create(self, vals_list):

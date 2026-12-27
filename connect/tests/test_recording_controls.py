@@ -47,7 +47,7 @@ class TestRecordingControls(TransactionCase):
         channel = self._create_channel()
         result = self.env['connect.channel'].with_user(
             self.owner_user).get_softphone_recording_state({
-                'provider': 'telnyx',
+                'provider': 'unregistered_test_provider',
                 'channel_sid': channel.sid,
             })
         self.assertFalse(result['supported'])

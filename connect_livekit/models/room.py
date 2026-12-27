@@ -77,7 +77,7 @@ class LivekitRoom(models.Model):
     def _ensure_livekit_room(self):
         """Create the room on the LiveKit server (idempotent by name)."""
         self.ensure_one()
-        room = self.env['connect.settings'].livekit_api_call(
+        room = self.env['connect.settings']._livekit_api_call(
             'room.create_room',
             lk_api.CreateRoomRequest(
                 name=self.room_name,
@@ -110,7 +110,7 @@ class LivekitRoom(models.Model):
             self._ensure_livekit_room()
         # Audio-only OGG by default: the recording feeds the transcription
         # pipeline; video composites can be added later.
-        info = self.env['connect.settings'].livekit_api_call(
+        info = self.env['connect.settings']._livekit_api_call(
             'egress.start_room_composite_egress',
             lk_api.RoomCompositeEgressRequest(
                 room_name=self.room_name,
@@ -126,15 +126,16 @@ class LivekitRoom(models.Model):
         self.ensure_one()
         if not self.egress_sid:
             raise ValidationError('No recording is running!')
-        self.env['connect.settings'].livekit_api_call(
+        self.env['connect.settings']._livekit_api_call(
             'egress.stop_egress',
             lk_api.StopEgressRequest(egress_id=self.egress_sid))
-        self.egress_sid = False
+        # A later guest must not restart a deliberately stopped recording.
+        self.write({'egress_sid': False, 'record': False})
 
     def action_close(self):
         self.ensure_one()
         try:
-            self.env['connect.settings'].livekit_api_call(
+            self.env['connect.settings']._livekit_api_call(
                 'room.delete_room',
                 lk_api.DeleteRoomRequest(room=self.room_name))
         except ValidationError as e:
@@ -143,7 +144,7 @@ class LivekitRoom(models.Model):
         self.write({'state': 'finished', 'egress_sid': False})
 
     @api.model
-    def get_room_by_guest_token(self, guest_token):
+    def _get_room_by_guest_token(self, guest_token):
         """Resolve a meet link. Called with sudo from the public controller."""
         if not guest_token:
             return self.browse()

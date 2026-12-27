@@ -1,0 +1,95 @@
+<odoo>
+    <record id="view_telnyx_queue_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.queue.list</field>
+        <field name="model">connect.telnyx.queue</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="exten"/>
+                <field name="ring_group"/>
+                <field name="strategy"/>
+                <field name="capacity"/>
+                <field name="timeout"/>
+                <field name="schedule_id"/>
+            </tree>
+        </field>
+    </record>
+    <record id="view_telnyx_queue_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.queue.form</field>
+        <field name="model">connect.telnyx.queue</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_dispatch_board" type="object" string="Waiting calls" class="btn-primary" groups="connect.group_admin" attrs="{'invisible': [('id', '=', False)]}"/>
+                    <button name="create_extension" type="object" string="Extension" groups="connect.group_admin"/>
+                    <button name="action_open_callbacks" type="object" string="Callback requests" groups="connect.group_admin" attrs="{'invisible': [('id', '=', False)]}"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Routing">
+                            <field name="name"/>
+                            <field name="exten"/>
+                            <field name="ring_group"/>
+                            <field name="extra_groups" widget="many2many_tags"/>
+                            <field name="direct_agents" widget="many2many_tags" options="{'no_create':True}"/>
+                            <field name="require_login"/>
+                            <field name="agent_codes"/>
+                            <field name="record_calls"/>
+                            <field name="supervisors" widget="many2many_tags" groups="connect.group_admin" options="{'no_create':True,'no_open':True}" domain="[('telnyx_client_enabled','=',True), ('telnyx_practice','=',False)]" placeholder="No supervision"/>
+                            <field name="strategy"/>
+                            <field name="paused" widget="many2many_tags" options="{'no_create':True}"/>
+                            <field name="playlist"/>
+                        </group>
+                        <group string="Limits">
+                            <field name="capacity"/>
+                            <field name="timeout"/>
+                            <field name="ring_time"/>
+                            <field name="retry"/>
+                            <field name="overflow_exten" placeholder="Hang up"/>
+                            <field name="timeout_exten" placeholder="Hang up"/>
+                        </group>
+                    </group>
+                    <group string="Leave the queue for a callback" groups="connect.group_admin">
+                        <group>
+                            <field name="callback_candidates" invisible="1"/>
+                            <field name="callback_employee" options="{'no_create':True}" domain="[('id', 'in', callback_candidates)]" placeholder="Disabled"/>
+                            <field name="callback_minutes" attrs="{'invisible': [('callback_employee', '=', False)], 'required': [('callback_employee', '!=', False)]}"/>
+                        </group>
+                        <group attrs="{'invisible': [('callback_employee', '=', False)]}">
+                            <field name="callback_prompt" rows="2" attrs="{'required': [('callback_employee', '!=', False)]}"/>
+                            <field name="callback_confirmation" rows="2" attrs="{'required': [('callback_employee', '!=', False)]}"/>
+                            <div colspan="2" class="text-muted">
+                                Ask callers to press 1. Use {minutes} for the callback window.
+                                Silence keeps the caller in the queue.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Working Hours">
+                        <group>
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <field name="closed_exten" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <field name="closed_message" groups="connect.group_admin" attrs="{'invisible': ['|', ('schedule_id', '=', False), ('closed_exten', '!=', False)]}"/>
+                        </group>
+                        <group attrs="{'invisible': [('schedule_id', '=', False)]}">
+                            <field name="month_from"/>
+                            <field name="month_to"/>
+                            <field name="day_from"/>
+                            <field name="day_to"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_queue" model="ir.actions.act_window">
+        <field name="name">Queues</field>
+        <field name="res_model">connect.telnyx.queue</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_telnyx_queues" name="Queues" parent="menu_connect_telnyx" action="action_telnyx_queue" sequence="32" groups="connect.group_user,connect.group_admin"/>
+    <record id="action_telnyx_my_queues" model="ir.actions.client">
+        <field name="name">My Queues</field>
+        <field name="tag">connect_telnyx.my_queues</field>
+    </record>
+    <menuitem id="menu_telnyx_my_queues" name="My Queues" parent="menu_connect_telnyx" action="action_telnyx_my_queues" sequence="12" groups="connect.group_user,connect.group_admin"/>
+</odoo>

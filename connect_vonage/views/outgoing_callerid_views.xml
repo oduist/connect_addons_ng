@@ -1,0 +1,8 @@
+<odoo>
+    <record id="action_vonage_callerid" model="ir.actions.act_window">
+        <field name="name">Outgoing Caller IDs</field>
+        <field name="res_model">connect.vonage.outgoing_callerid</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_vonage_callerid" parent="menu_connect_vonage" action="action_vonage_callerid" sequence="40"/>
+</odoo>

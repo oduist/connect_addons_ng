@@ -6,3 +6,17 @@ from . import user
 from . import channel
 from . import recording
 from . import res_users
+from . import pbx
+from . import firewall
+from . import diagnostics
+from . import trace
+from . import capture
+from . import sip
+from . import features
+from . import queue
+from . import supervision
+from . import archive
+from . import provisioning
+from . import application
+from . import routing_map
+from . import announcement

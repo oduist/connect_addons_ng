@@ -3,10 +3,12 @@
 Module-specific guidance. The repository-wide rules in the root `AGENTS.md`
 still apply.
 
-Read the [spec](../specs/connect_telnyx.md) and [Odoo 15 compatibility notes](../specs/decisions/172-15-series-branch-policy.md).
-Preserve the post-load capture of raw request bytes before form parsing.
-Exercise signed form and JSON requests and test the OWL 1 client with the
-legacy field registry.
+Read the [spec](../specs/connect_telnyx.md) and the bridge guide for the
+affected Odoo app. Preserve the signed raw body, timestamp and Ed25519
+validation in `controllers/telnyx_webhooks.py`. Check retries, consent and
+account changes before sending messages or repeating a tool action.
+For employee calls, preserve [identity checks](../specs/decisions/130-telnyx-employee-assistant.md).
+Run affected Node suites for changes to web phone behavior.
 
 ## Debugging a call
 
@@ -106,3 +108,5 @@ Provider behavior that only appears on a real account — outbound voice
 profiles, whitelisted destinations, SIP URI calling preference, credential
 provisioning — is not reproducible with mocks. Test against a real environment
 and a real phone before claiming a fix works.
+
+Read the [15.0 client and request conventions](../specs/decisions/172-15-series-branch-policy.md). Preserve raw webhook body capture and OWL 1 assets.

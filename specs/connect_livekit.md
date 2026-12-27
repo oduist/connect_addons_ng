@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect LiveKit
 - **Technical:** `connect_livekit`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.1
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
@@ -37,8 +37,9 @@ E.164/is_default logic is a deliberate copy of the other providers
 
 **Access rights (owner decision, [ADR-148](decisions/148-connect-livekit-provider.md)):** all module models are
 admin-only. `connect.group_user` has no ACLs; browser features go through
-model methods with internal sudo. `connect.group_webhook` gets read-only
-rows needed by the webhook controllers.
+model methods with internal sudo. `connect.group_webhook` gets no rows
+either — the webhook handlers run their livekit-model reads/writes under
+sudo.
 
 Room-name prefixes encode the scenario and drive the ledger mapping:
 `meet-` (meeting), `did-<number_id>-` (inbound SIP), `out-`
@@ -64,18 +65,25 @@ secret masked via `display_livekit_api_secret`), `livekit_sip_uri` (info
 for carrier-side trunk config), `livekit_verify_webhooks` (default on),
 `livekit_auto_sync` (default on), `livekit_agent_token` (Bearer secret of
 the worker/uploader sidecar + `action_generate_livekit_agent_token()`),
-`deepgram_api_key`, `elevenlabs_api_key` (masked AI vendor keys, no
-livekit_ prefix on purpose).
+`deepgram_api_key`, `elevenlabs_api_key` (masked via
+`display_deepgram_api_key` / `display_elevenlabs_api_key`; AI vendor
+keys, no livekit_ prefix on purpose), `livekit_worker_last_seen`
+(readonly heartbeat marker written by the worker sidecar).
 
-Methods: `livekit_api_call("<service>.<method>", request)` — sync wrapper
+Methods: `_livekit_api_call("<service>.<method>", request)` — sync wrapper
 running one asyncio loop per call around `livekit.api.LiveKitAPI`
-(threaded workers only); `livekit_create_token(identity, ...)` — sync JWT
+(threaded workers only); `_livekit_create_token(identity, ...)` — sync JWT
 mint; `livekit_sync()` — connectivity check + push of trunk/number/
 callerid resources; `originate_call()` override with the standard
 `_get_originate_provider(user) != 'livekit'` fall-through. Click-to-call
 creates room `out-…`, creates the ledger call before notifying the browser,
 dials the PSTN leg with `CreateSIPParticipant`, links the returned SIP call
 id channel to that call, then pushes `connect_livekit.call` over the bus.
+The web phone sets `livekit_web_phone=True` to receive the same join
+payload directly in the originating tab. The tab closes a late room after
+cancellation and tears down the carrier leg if joining fails. LiveKit
+requires an enabled phone, a Connect user and a configured WS URL before
+dialing. Other providers still handle their own originate requests.
 
 ### user.py — `connect.user` (inherit)
 
@@ -85,6 +93,19 @@ id channel to that call, then pushes `connect_livekit.call` over the bus.
 `get_livekit_phone_config()` (systray bootstrap: enabled/ws_url/identity)
 and `get_livekit_room_token(room_name)` (join authorization + short-TTL
 token, sudo inside). Browser identity format: `user-<connect_user_id>`.
+The web phone can join or hang up only the participant's active `out-`
+or `did-` calls. Meetings use the guest link and the room form.
+
+All three JS-callable methods are guarded on the Connect groups, in the
+two-tier split the other providers use. `get_livekit_phone_config` is called on
+**every** web client load for every internal user, so it returns the neutral
+`{}` (the JS already reads that as "not enabled" and skips registering the
+widget), matching `connect_twilio.get_client_token` returning
+`{'token': False}`. `get_livekit_room_token` and `livekit_hangup_room` must
+give a definite answer and raise `ValidationError`, matching
+`connect.user.get_user_by_exten_number`. Without the guard a regular user's
+browser did a `connect.user` lookup on every page load; it did not raise only
+because `env.user` is a sudo recordset.
 
 ### room.py — `connect.livekit.room`
 
@@ -96,7 +117,8 @@ ledger link). Actions: `action_join`, `action_start_recording` /
 `action_stop_recording` (RoomComposite Egress, audio OGG by default,
 filepath `/out/{room_name}-{time}` so the uploader sees it),
 `action_close` (DeleteRoom). `_ensure_livekit_room()` creates the LiveKit
-room on first join.
+room on first join. Stopping a recording clears both `record` and
+`egress_sid` to prevent subsequent joins from restarting Egress.
 
 ### trunk.py — `connect.livekit.trunk`
 
@@ -105,6 +127,10 @@ Inbound: `inbound_trunk_sid` (readonly), `inbound_addresses`,
 `outbound_trunk_sid` (readonly), `outbound_address`, `outbound_transport`,
 `outbound_auth_username/password`. `sync()` + auto-push on write
 (`livekit_auto_sync`, `skip_livekit_sync` context guard).
+Replacing an inbound trunk refreshes all its DID rules with the new
+trunk SID, including the remaining rules on a trunk a DID moved away from.
+Removing the last caller ID or the carrier address clears the outbound
+trunk remotely and locally.
 
 ### number.py — `connect.livekit.number`
 
@@ -115,6 +141,9 @@ user → Individual rule (`room_prefix='did-<id>-'`) + bus ring;
 agent → Individual rule with `room_config.agents=[RoomAgentDispatch(
 agent_name='connect-livekit-agent', metadata={'agent_id': id})]`;
 room → Direct rule to `room.room_name`.
+The nested `CreateSIPDispatchRuleRequest.dispatch_rule` stores the
+dialed DID in `SIPDispatchRuleInfo.numbers`. The caller filter
+`inbound_numbers` remains empty.
 
 ### outgoing_callerid.py — `connect.livekit.outgoing_callerid`
 
@@ -130,24 +159,36 @@ M2o (which outbound trunk carries the number) and `callerid_users` O2m.
 `language`, `time_limit_secs` (30..14400), `record_calls`,
 `enable_contact_tools`, `enable_crm_tools`, `enable_helpdesk_tools`,
 `tool_token` (secret per agent, `action_rotate_tool_token()`).
-`execute_tool(tool_name, payload, channel_sid)` — allowlisted
+`_execute_tool(tool_name, payload, channel_sid)` — allowlisted
 lookup_contact / add_contact_note / upsert_crm_lead /
 upsert_helpdesk_ticket (Telnyx AI adaptation).
 `_agent_config_payload()` — worker contract (config + tool_token +
 webhook base + AI keys). `action_call_with_agent()` opens the outbound
 wizard.
 
+The CRM and Helpdesk tools require the respective Connect bridge lookup
+methods. Realtime prompts use `generate_reply` and pipeline prompts use
+`say`. The worker starts audio Egress when `record_calls` is enabled,
+closes the room at the time limit, and reports elapsed session seconds
+and a short extract of the caller's first message and last agent reply.
+
 ### call.py / channel.py / recording.py — ledger (inherit)
 
 `connect.call.livekit_room_name` (indexed), `livekit_agent` (M2o);
-`on_livekit_webhook(event)` — idempotent dispatcher of room_started /
+`_on_livekit_webhook(event)` — idempotent dispatcher of room_started /
 participant_joined / participant_left / room_finished / egress_*.
-`connect.channel.livekit_process_event()` maps participants to
+`connect.channel._livekit_process_event()` maps participants to
 `process_channel_event()` params. `connect.recording`: egress recordings
 (`source='livekit'`, file arrives from the uploader, transcription via
 core `transcription_pending`), AI transcripts
-(`livekit_apply_agent_transcript`, `source='livekit-ai'`,
+(`_livekit_apply_agent_transcript`, `source='livekit-ai'`,
 `skip_transcription=True`).
+Inbound SIP callers ring the destination until its browser joins as the
+answering leg. An abandoned ring is `no-answer`. Browser legs retain the
+outbound number for redial. Terminal participant events are final for
+that SID, preventing duplicate chatter and late joins reopening a call.
+The uploader retries files still growing at its polling limit and
+records successful deliveries only for HTTP 2xx responses.
 
 ---
 
@@ -155,37 +196,47 @@ core `transcription_pending`), AI transcripts
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `POST /livekit/webhook` | public, readonly=False | WebhookReceiver JWT verification → `on_livekit_webhook` as webhook user |
-| `POST /livekit/webhook/agent/<id>/tool/<name>` | public, readonly=False | `X-Odoo-LiveKit-Token` == `agent.tool_token` → `execute_tool` (64KB cap) |
-| `POST /livekit/webhook/agent/<id>/transcript` | public, readonly=False | same token → `livekit_apply_agent_transcript` |
-| `PUT /livekit/webhook/recording/<fname>` | none, readonly=False | Bearer `livekit_agent_token` → `recording_attachment` |
+| `POST /livekit/webhook` | public, readonly=False | WebhookReceiver JWT verification → `_on_livekit_webhook` as webhook user |
+| `POST /livekit/webhook/agent/<id>/tool/<name>` | public, readonly=False | `X-Odoo-LiveKit-Token` == `agent.tool_token` → `_execute_tool` (64KB cap) |
+| `POST /livekit/webhook/agent/<id>/transcript` | public, readonly=False | same token → `_livekit_apply_agent_transcript` |
+| `PUT /livekit/webhook/recording/<fname>` | none, readonly=False | Bearer `livekit_agent_token` → `connect.recording._livekit_store_recording_file()` |
 | `GET /livekit/api/agent_config` | none | Bearer → `_agent_config_payload()` |
 | `POST /livekit/api/heartbeat` | none, readonly=False | Bearer → `livekit_worker_last_seen` marker; the worker posts it at startup and on every dispatched job |
 | `GET /livekit/meet/<guest_token>` | public | QWeb meet page |
 | `POST /livekit/meet/<guest_token>/join` | public, readonly=False | guest/internal join token |
 
-## Frontend (connect_livekit/static/src/)
+## Frontend (connect_livekit/static/)
 
-Vendored pinned `livekit-client` UMD build in `lib/`. Web phone: Twilio
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
+Vendored pinned `livekit-client` UMD build in `static/lib/` (sources in
+`static/src/`). Web phone: Twilio
 main.js layout (service + systray + main_components gated by
 `get_livekit_phone_config`), bus channel `connect_livekit.call`
 (`join`/`ring` actions), lazy SDK load, fresh token per join. Meet page:
 standalone asset bundle, name entry → join → participant tiles,
-mute/camera/leave, recording indicator.
+mute/camera/leave controls.
 
 ## Deploy (connect_livekit/deploy/)
 
 `docker-compose.yml`: pinned `livekit/livekit-server`, `redis:7-alpine`,
 `livekit/sip`, `livekit/egress` (shared egress-out volume),
-`oduist/livekit-agent` (`run` + `upload-recordings` commands), optional
-TLS proxy. `livekit.yaml` carries the webhook URL of the paired Odoo
+`oduist/livekit-agent` (`run` + `upload-recordings` commands); TLS is
+provided by the customer's existing reverse proxy, not by the stack.
+`livekit.yaml` carries the webhook URL of the paired Odoo
 (one stack = one Odoo). Sidecar image versioning: rebuilt only when a
 release changes `deploy/agent/`; tag = short manifest version;
 multi-arch amd64+arm64.
 
 ## Security
 
-All `connect.livekit.*` models: admin full CRUD, webhook read where the
-controllers need it (agent, number, room), **no user-group rows**
-(ADR-148 owner decision). Secrets (`livekit_api_secret`, AI keys,
-`livekit_agent_token`, `tool_token`) never reach the webhook group.
+All `connect.livekit.*` models: admin full CRUD only — **no user-group
+rows and no webhook-group rows** ([ADR-148](decisions/148-connect-livekit-provider.md) owner decision); the webhook
+handlers run their livekit-model reads/writes under sudo. Secrets
+(`livekit_api_secret`, AI keys, `livekit_agent_token`, `tool_token`)
+never reach non-admin groups.
+Token signing, SDK calls, tool execution, webhook processing and recording
+ingestion are private model methods. Server synchronization and token
+rotation check the Connect administrator group before using elevated access.

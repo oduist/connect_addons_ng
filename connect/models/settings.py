@@ -1,3 +1,4 @@
+from odoo.addons.connect import compat
 import functools
 import inspect
 import json
@@ -237,8 +238,8 @@ class Settings(models.Model):
         try:
             if not (number and res_model and res_id) or res_model not in self.env:
                 return
-            record = self.env[res_model].sudo().browse(int(res_id)).exists()
-            if not record or not hasattr(record, 'message_post'):
+            record = self.env[res_model].browse(int(res_id)).exists()
+            if not record or not hasattr(record, 'message_post') or not compat.has_access(record, 'read'):
                 return
             if isinstance(user, int):
                 user = self.env['res.users'].browse(user)
@@ -356,7 +357,7 @@ class Settings(models.Model):
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
             return super(Settings, self).write(vals)
-        if not self.openai_api_key and vals.get("display_openai_api_key"):
+        if vals.get("display_openai_api_key") and not self.sudo().openai_api_key:
             vals.update({"transcript_calls": True})
         res = super(Settings, self).write(vals)
         changed_fields = {}
@@ -374,6 +375,7 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
+        return res
 
     @api.model
     def get_openai_client(self):

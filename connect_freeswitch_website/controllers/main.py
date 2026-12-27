@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect import compat
 import logging
 from datetime import datetime, timedelta
 
 import pytz
 from werkzeug.exceptions import NotFound
 
+from odoo import _ as translate
 from odoo import http
 from odoo.http import request
 from odoo.tools import format_date, format_time
@@ -39,31 +41,34 @@ class ConnectFreeswitchWebsite(http.Controller):
         def local(dt_utc):
             return pytz.utc.localize(dt_utc).astimezone(tz)
 
+        def day_label(date):
+            pattern = 'EEEE, MMM d' if (date - today).days >= 7 else 'EEEE'
+            return format_date(env, date, date_format=pattern)
+
         status_text = ''
         if status['available'] and status['until']:
             until = local(status['until'])
             time_str = format_time(env, until.time(), time_format='short')
             if until.date() == today:
-                status_text = env._('available until %s', time_str)
+                status_text = translate('available until %s', time_str)
             else:
-                status_text = env._(
+                status_text = translate(
                     'available until %(day)s %(time)s',
-                    day=format_date(env, until.date(), date_format='EEEE'),
+                    day=day_label(until.date()),
                     time=time_str)
         elif not status['available'] and status['next_open']:
             next_open = local(status['next_open'])
             time_str = format_time(env, next_open.time(), time_format='short')
             if next_open.date() == today:
-                status_text = env._('opens at %s', time_str)
+                status_text = translate('opens at %s', time_str)
             elif next_open.date() == today + timedelta(days=1):
-                status_text = env._('opens tomorrow %s', time_str)
+                status_text = translate('opens tomorrow %s', time_str)
             else:
-                status_text = env._(
+                status_text = translate(
                     'opens %(day)s %(time)s',
-                    day=format_date(
-                        env, next_open.date(), date_format='EEEE'),
+                    day=day_label(next_open.date()),
                     time=time_str)
-        return request.make_json_response({
+        return compat.json_response({
             'available': status['available'],
             'phone_number': number.phone_number,
             'status_text': status_text,
@@ -90,7 +95,7 @@ class ConnectFreeswitchWebsite(http.Controller):
                         format_time(env, e.time(), time_format='short'))
                     for s, e in day['windows'])
             else:
-                hours = env._('Closed')
+                hours = translate('Closed')
             day_list.append({
                 'date_short': format_date(
                     env, day['date'], date_format='dd.MM.yyyy'),
@@ -100,7 +105,7 @@ class ConnectFreeswitchWebsite(http.Controller):
                 'label': day['label'] or '',
                 'closed': not day['windows'],
             })
-        return request.make_json_response({
+        return compat.json_response({
             'phone_number': number.phone_number,
             'days': day_list,
         })

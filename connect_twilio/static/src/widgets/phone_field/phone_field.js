@@ -5,6 +5,7 @@ import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
 import {user} from "@web/core/user"
+import {session} from "@web/session"
 
 patch(PhoneField.prototype, {
 
@@ -13,19 +14,23 @@ patch(PhoneField.prototype, {
         this.action = useService("action")
     },
 
-    _onClickCallButton(e) {
-        e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
-        const args = [this.props.record.data[this.props.name], resModel, resId]
-        this.env.model.orm.call("connect.settings", "originate_call", args, {})
+    get twilioShortcuts() {
+        return session.connect_twilio_shortcuts || {}
     },
 
-    _onClickWhatsappCallButton(e) {
+    async _onClickCallButton(e) {
         e.preventDefault()
         const {resModel, resId} = this.props.record.model.config
         const args = [this.props.record.data[this.props.name], resModel, resId]
-        // Pass whatsapp_call flag via kwargs to avoid breaking positional args
-        this.env.model.orm.call("connect.settings", "originate_call", args, { whatsapp_call: true })
+        const result = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        if (result?.type) return this.action.doAction(result)
+    },
+
+    async _onClickWhatsappCallButton(e) {
+        e.preventDefault()
+        const record = this.props.record
+        const args = [record.data[this.props.name], record.resModel, record.resId]
+        await this.env.model.orm.call("connect.settings", "originate_twilio_whatsapp", args)
     },
 
     async _onClickWhatsappMessageButton(e){

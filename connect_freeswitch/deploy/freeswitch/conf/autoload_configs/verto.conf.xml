@@ -4,7 +4,7 @@
   </settings>
   <profiles>
     <profile name="default-v4">
-      <param name="bind-local" value="$${local_ip_v4}:48081"/>
+      <param name="bind-local" value="127.0.0.1:48081"/>
       <param name="bind-local" value="$${local_ip_v4}:48082" secure="true"/>
       <param name="secure-combined" value="$${certs_dir}/wss.pem"/>
       <param name="secure-chain" value="$${certs_dir}/wss.pem"/>

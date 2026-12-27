@@ -47,7 +47,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
             calls.append((command, args))
             return self._api_side_effect(command, args)
 
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=fake_api):
             result = self.env['connect.channel'].with_user(
                 self.owner_user).start_softphone_recording({
@@ -55,6 +55,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                     'call_id': 'uuid-1',
                 })
         self.assertEqual(result['state'], 'on')
+        self.assertNotIn('fs-token-', repr(result))
         record_calls = [args for command, args in calls
                         if command == 'uuid_record']
         self.assertEqual(len(record_calls), 1)
@@ -74,7 +75,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
             return self._api_side_effect(command, args)
 
         self.connect_user.record_calls = True
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=fake_api):
             result = self.env['connect.channel'].with_user(
                 self.owner_user).stop_softphone_recording({
@@ -91,7 +92,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
 
     def test_record_calls_without_record_session_stays_off(self):
         self.connect_user.record_calls = True
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=self._api_side_effect):
             result = self.env['connect.channel'].with_user(
                 self.owner_user).get_softphone_recording_state({
@@ -112,7 +113,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                 return '-ERR no such channel'
             return self._api_side_effect(command, args)
 
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=fake_api):
             with self.assertRaises(UserError):
                 self.env['connect.channel'].with_user(
@@ -142,7 +143,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                 return '-ERR no such recording'
             return self._api_side_effect(command, args)
 
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=fake_api):
             with self.assertRaises(UserError):
                 self.env['connect.channel'].with_user(
@@ -155,7 +156,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                       setvars[('uuid-1', 'odoo_recording_error')])
 
     def test_other_user_cannot_control_uuid(self):
-        with patch.object(type(self.Settings), 'freeswitch_api',
+        with patch.object(type(self.Settings), '_freeswitch_api',
                           side_effect=self._api_side_effect):
             with self.assertRaises(AccessError):
                 self.env['connect.channel'].with_user(

@@ -2,6 +2,10 @@
 
 [Design and contracts](../specs/connect_elevenlabs.md)
 
-This series integrates ElevenLabs with Twilio directly. Keep number and
-extension routing in sync with agent configuration. Exercise initiation,
-call history and routing tests. Check optional tools with their own bridges.
+Keep this module usable without Twilio, Sales and Helpdesk. Test tool authentication
+separately from signed post-call events and scope tool actions to the current conversation.
+
+Knowledge storage lives here. Follow the [knowledge
+spec](../specs/connect_elevenlabs_knowledge.md) and preserve document and attachment
+identities on upgrade. Check the contract suite for tool changes and the Node audio suite
+for playback.

@@ -34,7 +34,7 @@ messageActionsRegistry
                         default_number_field_name: component.message.record_name,
                         default_recipient_single_number_itf: numbers.from_number,
                         default_recipient_single_number: numbers.from_number,
-                        default_outgoing_callerid: numbers.to_number,
+                        default_vonage_callerid: numbers.to_number,
                         default_composition_mode: "comment",
                     },
                 },

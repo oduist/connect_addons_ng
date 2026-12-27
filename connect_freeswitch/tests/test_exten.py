@@ -104,7 +104,7 @@ class TestFsExten(FsTestCommon):
             second.write({
                 'model': 'connect.user', 'res_id': self.connect_user.id})
             self.env.flush_all()
-        self.env.invalidate_all()
+        self.env.cache.invalidate()
         self.assertEqual(self.connect_user.freeswitch_exten, self.exten)
 
     def test_moving_an_extension_releases_the_previous_user(self):
@@ -128,7 +128,7 @@ class TestFsExten(FsTestCommon):
 
     def test_generate_dialplan_no_dst(self):
         exten = self.env['connect.freeswitch.exten'].create({'number': '777'})
-        xml = exten.generate_dialplan({})
+        xml = exten._generate_dialplan({})
         self.assertIn('respond', xml)
 
     def test_repair_relinks_a_destination_missing_its_back_link(self):

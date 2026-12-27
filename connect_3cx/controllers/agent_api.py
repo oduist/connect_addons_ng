@@ -22,7 +22,7 @@ class ThreeCXAgentAPIController(http.Controller):
     @staticmethod
     def _check_token():
         settings = request.env['connect.settings'].sudo()
-        if not settings.get_param('threecx_enabled'):
+        if not (settings.get_param('threecx_enabled') and settings.get_param('threecx_agent_enabled')):
             return False
         expected = settings.get_param('threecx_api_key') or ''
         if not expected:
@@ -43,7 +43,7 @@ class ThreeCXAgentAPIController(http.Controller):
                 content_type='application/json',
                 headers=[('WWW-Authenticate', 'Bearer')],
             )
-        payload = request.env['connect.settings'].threecx_get_agent_config()
+        payload = request.env['connect.settings']._threecx_get_agent_config()
         return Response(
             json.dumps(payload),
             status=200,

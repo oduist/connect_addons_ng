@@ -25,22 +25,17 @@
                                     <field name="livekit_api_url" placeholder="https://livekit.example.com"/>
                                     <field name="livekit_api_key" string="API Key"/>
                                     <field name="display_livekit_api_secret" string="API Secret" password="1"/>
-                                    <button colspan="2" name="livekit_sync" type="object"
-                                            string="SYNC LIVEKIT SERVER" class="btn btn-primary"/>
+                                    <button colspan="2" name="livekit_sync" type="object" string="SYNC LIVEKIT SERVER" class="btn btn-primary"/>
                                 </group>
                                 <group string="SIP" name="livekit_sip">
-                                    <field name="livekit_sip_uri" placeholder="sip.example.com:5060"
-                                           help="Address of the livekit-sip service. Configure it as the destination of your SIP trunk at the carrier."/>
+                                    <field name="livekit_sip_uri" placeholder="sip.example.com:5060" help="Address of the livekit-sip service. Configure it as the destination of your SIP trunk at the carrier."/>
                                 </group>
                             </group>
                             <group>
                                 <group string="Agent Worker" name="livekit_agent_worker">
                                     <field name="livekit_agent_token" string="Agent Token" password="1"/>
                                     <field name="livekit_worker_last_seen" string="Worker Last Seen" readonly="1"/>
-                                    <button colspan="2" name="action_generate_livekit_agent_token"
-                                            type="object" string="GENERATE AGENT TOKEN"
-                                            class="btn btn-info"
-                                            confirm="Regenerate the agent token? The worker environment must be updated with the new value."/>
+                                    <button colspan="2" name="action_generate_livekit_agent_token" type="object" string="GENERATE AGENT TOKEN" class="btn btn-info" confirm="Regenerate the agent token? The worker environment must be updated with the new value."/>
                                 </group>
                             </group>
                         </page>
@@ -81,11 +76,6 @@
         <field name="code">action = model.open_settings_form("connect_livekit.connect_settings_form_livekit", "LiveKit Settings")</field>
     </record>
 
-    <menuitem id="menu_livekit_settings"
-              name="Settings"
-              parent="menu_livekit_config"
-              action="livekit_settings_action"
-              groups="connect.group_admin"
-              sequence="10"/>
+    <menuitem id="menu_livekit_settings" name="Settings" parent="menu_livekit_config" action="livekit_settings_action" groups="connect.group_admin" sequence="10"/>
 
 </odoo>

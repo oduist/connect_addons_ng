@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_book.Alchemy" owl="1">
+        <div class="o_connect_book o_alchemy h-100 overflow-auto" t-att-class="{light: state.light}">
+            <div class="al_wrap">
+                <header class="al_top">
+                    <ConnectBrand variant="'catalog'"/>
+                    <div class="al_search" t-att-class="{searching: props.searching}">
+                        <t t-slot="default"/>
+                    </div>
+                    <button class="al_control" type="button" t-on-click="theme" title="Switch theme" aria-label="Switch theme">
+                        <i t-att-class="state.light ? 'fa fa-moon-o' : 'fa fa-sun-o'"/>
+                    </button>
+                </header>
+                <div class="al_heading">
+                    <h1>Connect <span>Alchemy</span></h1>
+                    <span><t t-esc="elements.length"/> modules · <t t-esc="integrationCount"/> integrations</span>
+                </div>
+                <div t-if="elements.length" class="al_filters">
+                    <button type="button" t-att-aria-pressed="!state.category ? 'true' : 'false'"
+                            t-on-click="() => this.filter('')">All modules <small t-esc="elements.length"/></button>
+                    <button t-foreach="families" t-as="family" t-key="family.id" type="button"
+                            t-att-data-family="family.id" t-on-click="() => this.filter(family.id)"
+                            t-att-aria-pressed="state.category === family.id ? 'true' : 'false'">
+                        <i/><t t-esc="family.label"/> <small t-esc="family.count"/>
+                    </button>
+                    <button type="button" class="al_control al_motion" t-on-click="() => state.paused = !state.paused"
+                            aria-label="Toggle shimmer" title="Toggle shimmer">
+                        <i t-att-class="state.paused ? 'fa fa-play' : 'fa fa-pause'"/>
+                    </button>
+                </div>
+                <div t-if="!elements.length" class="p-3" role="status">No documentation found.</div>
+                <div t-else="" class="al_layout">
+                    <div>
+                        <div class="al_grid" t-ref="grid"
+                             t-att-class="{al_medium: elements.length >= 4 and elements.length &lt;= 12, al_six: elements.length === 6}">
+                            <div t-foreach="visible" t-as="mod" t-key="mod.id" t-att-data-family="mod.family"
+                                 t-att-class="{chosen: mod.id === selected.id, required: selected.dependencies.includes(mod)}">
+                                <button class="al_tile" type="button" t-att-aria-label="mod.label"
+                                        t-on-mouseenter="() => state.current = mod.id"
+                                        t-on-focus="() => state.current = mod.id"
+                                        t-on-click="() => props.openGuide(mod.pages[0].id)">
+                                    <span class="al_number"><t t-esc="mod.stats?.lines ?? '—'"/>
+                                        <i t-att-class="'fa fa-' + icons[mod.family]"/></span>
+                                    <b t-esc="mod.symbol"/><span class="al_name" t-esc="mod.label"/>
+                                </button>
+                                <button class="al_info" t-att-class="{al_more: mod.integrations.length}" type="button" t-on-click="() => this.preview(mod)"
+                                        t-att-aria-label="'Preview ' + mod.label"><span t-if="mod.integrations.length">+<t t-esc="mod.integrations.length"/></span><i t-else="" class="fa fa-info-circle"/></button>
+                            </div>
+                        </div>
+                        <button t-if="props.saved" type="button" class="al_resume"
+                                t-on-click="() => props.openGuide(props.saved.id)">
+                            <i class="fa fa-history"/> Continue reading · <t t-esc="props.saved.module.title"/> /
+                            <t t-esc="props.saved.title"/>
+                        </button>
+                        <footer class="al_credit"><t t-call="connect.Credit"/></footer>
+                    </div>
+                    <div class="al_desktop"><t t-call="connect_book.Specimen"/></div>
+                    <dialog t-ref="dialog" class="al_dialog" aria-label="Module preview">
+                        <t t-call="connect_book.Specimen"/>
+                        <button type="button" class="al_close" t-on-click="() => this.dialog.el.close()">Close</button>
+                    </dialog>
+                </div>
+            </div>
+        </div>
+    </t>
+    <t t-name="connect_book.Specimen" owl="1">
+        <t t-set="item" t-value="selected"/>
+        <aside class="al_card" t-att-data-family="item.family">
+            <div class="al_sky">
+                <div class="al_row">
+                    <span><i t-att-class="'fa fa-' + icons[item.family]"/> <t t-esc="labels[item.family]"/></span>
+                    <span t-if="item.stats?.lines != null" title="Counted from installed files by Odoo"><t t-esc="item.stats.lines"/> lines of code</span>
+                </div>
+                <div class="al_atom">
+                    <div t-att-style="'transform:rotate(' + elements.indexOf(item) * 13 + 'deg)'">
+                        <i/><i/><i/>
+                    </div>
+                    <b t-esc="item.symbol"/>
+                </div>
+                <div class="al_row al_files" t-if="item.stats">
+                    <span>Files</span>
+                    <span><strong t-esc="item.stats.python"/> Python</span>
+                    <span><strong t-esc="item.stats.xml"/> XML</span>
+                    <span><strong t-esc="item.stats.js"/> JS</span>
+                </div>
+            </div>
+            <div class="al_details">
+                <h2 t-esc="item.label"/><code t-esc="item.id"/>
+                <p t-esc="item.description"/>
+                <div class="al_deps" t-if="item.integrations.length">
+                    <small>Integrations</small>
+                    <button t-foreach="item.integrations" t-as="child" t-key="child.id"
+                            type="button" t-on-click="() => props.openGuide(child.pages[0].id)"
+                            t-att-title="child.stats ? child.stats.lines + ' lines of code' : child.title"
+                            t-esc="child.label"/>
+                </div>
+                <div t-if="item.dependencies.length" class="al_deps">
+                    <small>Connect dependencies</small>
+                    <button t-foreach="item.dependencies" t-as="dep" t-key="dep.id" type="button"
+                            t-on-click="() => props.openGuide(dep.pages[0].id)" t-esc="dep.label"/>
+                </div>
+                <div class="al_actions">
+                    <button type="button" t-on-click="() => props.openGuide(item.pages[0].id)">Open guide <i class="fa fa-arrow-right"/></button>
+                    <t t-if="visible.length > 1">
+                        <button type="button" aria-label="Previous module" t-on-click="() => this.cycle(-1)"><i class="fa fa-angle-left"/></button>
+                        <button type="button" aria-label="Next module" t-on-click="() => this.cycle(1)"><i class="fa fa-angle-right"/></button>
+                    </t>
+                </div>
+            </div>
+        </aside>
+    </t>
+</templates>

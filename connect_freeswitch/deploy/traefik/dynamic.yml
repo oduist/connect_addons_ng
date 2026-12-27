@@ -1,4 +1,4 @@
-# Traefik dynamic configuration: route HTTPS control-plane traffic to the
+# Traefik dynamic configuration: route HTTPS and Verto signaling to the
 # host-networked FreeSWITCH and firewall services.
 #
 # mod_xml_rpc has no native TLS, so Traefik terminates HTTPS here (the cert is
@@ -12,6 +12,16 @@
 
 http:
   routers:
+    verto:
+      rule: >-
+        Host(`{{ env "FS_DOMAIN" }}`) && Path(`/verto`) && Method(`GET`) &&
+        HeaderRegexp(`Upgrade`, `(?i)^websocket$`) &&
+        HeaderRegexp(`Connection`, `(?i)(^|,) *upgrade *(,|$)`)
+      entryPoints:
+        - websecure
+      service: verto
+      tls:
+        certResolver: letsencrypt
     freeswitch-xmlrpc:
       rule: 'Host(`{{ env "FS_DOMAIN" }}`) && PathPrefix(`/RPC2`)'
       entryPoints:
@@ -28,6 +38,10 @@ http:
         certResolver: letsencrypt
 
   services:
+    verto:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:48081"
     freeswitch-xmlrpc:
       loadBalancer:
         servers:

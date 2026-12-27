@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_messaging_consent_list" model="ir.ui.view">
+        <field name="name">connect.twilio.messaging.consent.list</field>
+        <field name="model">connect.twilio.messaging.consent</field>
+        <field name="arch" type="xml">
+            <tree string="Messaging consent" duplicate="0">
+                <header>
+                    <button name="action_export_consent" type="object" string="Export consent" confirm="Send the selected decisions to Twilio? An opt-in may lift an existing STOP. Review both sender and service before exporting."/>
+                    <button name="action_export_contact" type="object" string="Export contacts" confirm="Send the selected recipients, countries and postal codes to Twilio?"/>
+                </header>
+                <field name="recipient"/>
+                <field name="sender"/>
+                <field name="region"/>
+                <field name="decision" widget="badge" decoration-success="decision == 'opt-in' and not provider_hold and sync_state not in ['pending','failed']" decoration-danger="decision in ['opt-out', 'deactivated']"/>
+                <field name="source"/>
+                <field name="decided_at"/>
+                <field name="local_hold"/>
+                <field name="provider_hold"/>
+                <field name="sync_state" decoration-danger="sync_state == 'failed'"/>
+                <field name="contact_state" optional="hide"/>
+                <field name="account_sid" optional="hide"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_twilio_messaging_consent_form" model="ir.ui.view">
+        <field name="name">connect.twilio.messaging.consent.form</field>
+        <field name="model">connect.twilio.messaging.consent</field>
+        <field name="arch" type="xml">
+            <form string="Messaging consent" duplicate="0">
+                <header>
+                    <field name="may_export" invisible="1"/>
+                    <button type="object" name="action_opt_out" string="Record opt-out" confirm="Block new messages on this route? Review any scheduled messages separately."/>
+                    <button type="object" name="action_opt_in" string="Record opt-in" confirm="Confirm that the current recipient granted consent for this scope and the evidence reference is correct."/>
+                    <button type="object" name="action_export_consent" string="Export consent" confirm="Send this decision to Twilio? An opt-in may lift an existing STOP." attrs="{'invisible': ['|', '|', '|', ('may_export', '=', False), ('region', '!=', 'us1'), ('decision', 'not in', ['opt-in', 'opt-out']), ('sender', '=', '*')]}"/>
+                    <button type="object" name="action_export_contact" string="Export contact" confirm="Send this recipient, country and postal code to Twilio?" attrs="{'invisible': ['|', '|', '|', ('may_export', '=', False), ('region', '!=', 'us1'), ('zip_code', '=', False), ('country_code', '=', False)]}"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': ['&amp;', '&amp;', ('local_hold', '=', False), ('provider_hold', '=', False), ('sync_state', 'not in', ['pending', 'failed'])]}">
+                        New sends are blocked. Check both the service and the sending address.
+                        Review scheduled messages and cancel them before their send time.
+                    </div>
+                    <group>
+                        <group string="Scope">
+                            <field name="recipient" placeholder="+12025550144" attrs="{'readonly': [('id', '!=', False)]}"/>
+                            <field name="sender" placeholder="MG… or sending address" attrs="{'readonly': [('id', '!=', False)]}"/>
+                            <field name="region"/>
+                            <field name="account_sid"/>
+                        </group>
+                        <group string="Current decision">
+                            <field name="decision"/>
+                            <field name="decided_at"/>
+                            <field name="source"/>
+                            <field name="reference"/>
+                            <field name="carrier_date" attrs="{'invisible': [('carrier_date', '=', False)]}"/>
+                            <field name="local_hold"/>
+                            <field name="provider_hold"/>
+                        </group>
+                        <group string="Record a decision">
+                            <field name="next_source"/>
+                            <field name="next_reference" placeholder="Case ID or consent receipt"/>
+                        </group>
+                        <group string="Twilio confirmation" attrs="{'invisible': [('region', '!=', 'us1')]}">
+                            <field name="sync_state"/>
+                            <field name="sync_error" attrs="{'invisible': [('sync_error', '=', False)]}"/>
+                            <field name="contact_state"/>
+                            <field name="contact_error" attrs="{'invisible': [('contact_error', '=', False)]}"/>
+                        </group>
+                        <group string="Contact for quiet hours" attrs="{'invisible': [('region', '!=', 'us1')]}">
+                            <field name="country_code" placeholder="US"/>
+                            <field name="zip_code"/>
+                        </group>
+                        <group string="US quiet hours" attrs="{'invisible': [('region', '!=', 'us1')]}">
+                            <field name="quiet_channel"/>
+                            <field name="quiet_use"/>
+                            <field name="quiet_at" placeholder="Now"/>
+                            <button name="action_check_quiet_hours" type="object" string="Check quiet hours" confirm="Submit the recipient, ZIP code if present, channel, time and use case to Twilio Compliance Signals? Charges may apply." attrs="{'invisible': ['|', ('quiet_use', '=', False), ('quiet_channel', '=', False)]}"/>
+                            <field name="quiet_checked" attrs="{'invisible': [('quiet_result', '=', False)]}"/>
+                            <field name="quiet_result" attrs="{'invisible': [('quiet_result', '=', False)]}"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_twilio_messaging_consent" model="ir.actions.act_window">
+        <field name="name">Messaging consent</field>
+        <field name="res_model">connect.twilio.messaging.consent</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+    <menuitem id="menu_twilio_messaging_consent" name="Messaging consent" parent="menu_twilio_messages" groups="connect.group_admin" action="action_twilio_messaging_consent" sequence="68"/>
+</odoo>

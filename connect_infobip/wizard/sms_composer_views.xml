@@ -6,7 +6,10 @@
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
-                <field name="outgoing_callerid"/>
+                <field name="infobip_can_send_sms" invisible="1"/>
+                <group groups="connect.group_user" attrs="{'invisible': [('infobip_can_send_sms', '=', False)]}">
+                    <field name="outgoing_callerid" string="From" placeholder="Default SMS number"/>
+                </group>
             </xpath>
         </field>
     </record>

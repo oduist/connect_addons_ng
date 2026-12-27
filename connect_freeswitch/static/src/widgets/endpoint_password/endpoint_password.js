@@ -1,11 +1,12 @@
 /** @odoo-module **/
 "use strict"
 
-import {Component, useState} from "@odoo/owl"
+const { Component } = owl;
+const { useState } = owl.hooks;
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
 import {_t} from "@web/core/l10n/translation"
-import {standardFieldProps} from "@web/views/fields/standard_field_props"
+import {standardFieldProps, registerField} from "@connect/utils/fields"
 
 /**
  * Read-only display for an auto-generated SIP endpoint password.
@@ -54,4 +55,4 @@ export const endpointPasswordField = {
     supportedTypes: ["char"],
 }
 
-registry.category("fields").add("endpoint_password", endpointPasswordField)
+registerField("endpoint_password", endpointPasswordField)

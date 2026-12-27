@@ -36,7 +36,7 @@ Asterisk — authenticates both directions as `Authorization: Bearer
 | `AMI_USER` / `AMI_PASSWORD` | `connect-agent` / — | manager.conf account |
 | `AMI_PING_INTERVAL` | `30` | Keepalive ping (detects half-open TCP) |
 | `HTTP_BIND_HOST` / `HTTP_BIND_PORT` | `0.0.0.0` (Docker) / `8082` | Odoo → agent API |
-| `RECORDINGS_ENABLED` | `true` | Requires the monitor dir mounted |
+| `RECORDINGS_ENABLED` | `true` | Local permission to upload, also requires Odoo to enable uploads and the monitor directory to be mounted |
 | `RECORDING_PATHS` | `/var/spool/asterisk/monitor` | Informational; actual paths come from `MIXMONITOR_FILENAME` |
 | `RECORDING_UPLOAD_DELAY` | `5` | Seconds to wait after Hangup before reading the file |
 | `RECORDING_MAX_MB` | `200` | Upload size cap |
@@ -45,8 +45,14 @@ Asterisk — authenticates both directions as `Authorization: Bearer
 | `EVENT_BATCH_SIZE` / `EVENT_BATCH_WINDOW` | `50` / `0.2` | Webhook batching |
 | `RECONCILE_INTERVAL` / `HEARTBEAT_INTERVAL` | `60` / `60` | Loop periods (seconds) |
 | `CALL_STATE_TTL` | `21600` | In-memory channel registry TTL |
-| `STATE_PATH` | `/var/lib/connect-asterisk/state.json` | Pending uploads + config cache |
+| `STATE_PATH` | `/var/lib/connect-asterisk/state.json` | Pending uploads, with active channel snapshots and the config cache in adjacent files |
 | `LOG_LEVEL` / `AMI_TRACE` | `INFO` / `false` | `AMI_TRACE=true` dumps raw events at DEBUG |
+
+The agent waits for the first successful Odoo config pull before permitting
+uploads. It refreshes config and reconciles channels every
+`RECONCILE_INTERVAL` seconds, as well as responding to sync requests.
+Preserve the state volume across upgrades. It holds AMI credentials and
+the channel and recording information needed for restart recovery.
 
 ## Asterisk-side configuration
 
@@ -82,16 +88,17 @@ filename arrives via the `VarSet MIXMONITOR_FILENAME` event.
 
 ## Run
 
+Export the four environment variables below from the deployment's
+secret store. Set `AGENT_BIND_IP` to a private host address reachable
+from Odoo or to loopback for a reverse proxy on that host.
+
 ```bash
 docker run -d --name connect-asterisk-agent \
-  -e ODOO_URL=https://odoo.example.com \
-  -e AGENT_TOKEN=<asterisk_agent_token> \
-  -e AMI_HOST=host.docker.internal \
-  -e AMI_PASSWORD=<asterisk_ami_password> \
+  -e ODOO_URL -e AGENT_TOKEN -e AMI_HOST -e AMI_PASSWORD \
   -v /var/spool/asterisk/monitor:/var/spool/asterisk/monitor:ro \
   -v connect-asterisk-state:/var/lib/connect-asterisk \
-  -p 8082:8082 \
-  oduist/asterisk-agent:latest
+  -p "${AGENT_BIND_IP:?Set AGENT_BIND_IP}:8082:8082" \
+  oduist/asterisk-agent:2.2.1
 ```
 
 ## Build & publish

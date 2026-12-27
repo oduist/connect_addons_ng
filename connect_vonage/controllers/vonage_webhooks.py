@@ -11,7 +11,7 @@ from odoo.http import Controller, Response, request, route
 logger = logging.getLogger(__name__)
 
 # Models allowed in the generic call_action route.
-CALL_ACTION_MODELS = ('connect.user', 'connect.callflow')
+CALL_ACTION_MODELS = ('connect.user', 'connect.vonage.callflow')
 
 
 class ConnectVonageController(Controller):
@@ -85,9 +85,9 @@ class ConnectVonageController(Controller):
         params = self._json_params() or dict(kw)
         if params.get('from_user'):
             # Outbound call placed from the Client SDK web phone.
-            ncco = self._webhook_model('connect.user').on_client_call(params)
+            ncco = self._webhook_model('connect.user').vonage_on_client_call(params)
         else:
-            ncco = self._webhook_model('connect.number').route_call(params)
+            ncco = self._webhook_model('connect.vonage.number').route_call(params)
         return self._ncco_response(ncco)
 
     @route('/vonage/webhook/event', methods=['POST'], type='http',
@@ -96,7 +96,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.call').on_voice_event(params)
+        self._webhook_model('connect.call').vonage_on_voice_event(params)
         return 'OK'
 
     @route('/vonage/webhook/recording', methods=['POST'], type='http',
@@ -105,7 +105,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.recording').on_recording_event(params)
+        self._webhook_model('connect.recording').vonage_on_recording_event(params)
         return 'OK'
 
     @route('/vonage/webhook/vm_recording', methods=['POST'], type='http',
@@ -114,7 +114,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.recording').on_vm_recording_event(params)
+        self._webhook_model('connect.recording').vonage_on_vm_recording_event(params)
         return 'OK'
 
     @route('/vonage/webhook/ncco/<int:ncco_id>', methods=['GET', 'POST'],
@@ -137,8 +137,11 @@ class ConnectVonageController(Controller):
             logger.error('call_action for unexpected model %s', model_name)
             return Response('Not found', status=404)
         params = self._json_params()
-        res = self._webhook_model(model_name).on_call_action(
-            record_id, params)
+        model = self._webhook_model(model_name)
+        if model_name == 'connect.user':
+            res = model.on_vonage_call_action(record_id, params)
+        else:
+            res = model.on_call_action(record_id, params)
         if res is None:
             # An empty body tells Vonage to continue the current NCCO.
             return Response('', status=204)
@@ -150,7 +153,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        ncco = self._webhook_model('connect.callflow').gather_action(
+        ncco = self._webhook_model('connect.vonage.callflow').gather_action(
             flow_id, params)
         return self._ncco_response(ncco)
 
@@ -160,7 +163,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.message').receive(params)
+        self._webhook_model('connect.message').receive_vonage(params)
         return 'OK'
 
     @route('/vonage/webhook/message_status', methods=['POST'], type='http',
@@ -169,7 +172,7 @@ class ConnectVonageController(Controller):
         if not self.check_signature():
             return self._unauthorized()
         params = self._json_params()
-        self._webhook_model('connect.message').update_message_status(params)
+        self._webhook_model('connect.message').vonage_update_message_status(params)
         return 'OK'
 
     @route('/vonage/webhook/rtc', methods=['POST'], type='http',

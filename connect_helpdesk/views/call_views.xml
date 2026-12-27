@@ -18,8 +18,7 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <button name="create_partner_button" position="after">
-                <button string="Ticket" name="create_ticket_button" type="object"
-                        class="oe_stat_button" icon="fa-ticket"/>
+                <button string="Ticket" name="create_ticket_button" type="object" class="oe_stat_button" icon="fa-ticket"/>
             </button>
             <notebook position="inside">
                 <page name="helpdesk" string="Helpdesk">
@@ -28,8 +27,7 @@
                             <field name="ticket"/>
                         </group>
                         <group>
-                            <button name="unlink_ticket" type="object" string="Unlink"
-                                    invisible="not ticket"/>
+                            <button name="unlink_ticket" type="object" string="Unlink" attrs="{'invisible': [('ticket', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

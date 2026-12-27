@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 15.0.2.2.7
+- **Version:** 19.0.2.2.7
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -37,7 +37,10 @@ Major features:
 - mod_fifo-backed call queues with static dialplan consumers ([ADR-013](decisions/013-freeswitch-fifo-queues.md)), reachable as a callflow/IVR fallback without a dedicated extension via the `fs_fifo_<id>` handle (ADR-048) and auto-refreshed in FreeSWITCH on change (ADR-049);
 - call parking with BLF subscriptions ([ADR-012](decisions/012-call-parking.md));
 - gateway / outgoing route management;
-- piper TTS module embedded in the image;
+- Piper TTS module embedded in the image. The image applies
+  `deploy/patches/mod_piper_tts-language-cache.patch` to cache each prompt
+  as `v2-<md5(language|text)>.wav`. The prefix prevents reuse of legacy
+  text-only files even if an old prompt contained the language and separator.
 - vendored `mod_audio_fork` for bidirectional 16 kHz L16 WebSocket media
   used by `connect_pipecat` ([ADR-147](decisions/147-pipecat-ai-voice-agent.md));
 - SIP brute-force firewall integration (see below, ADR-014).
@@ -80,7 +83,12 @@ firewall-related fields:
 dialplan generators; it returns `''` (recording disabled) when the base
 URL or the token is missing.
 
-XML-RPC connectivity to FreeSWITCH (ADR-004, ADR-142, ADR-030):
+`get_voicemail_webhook_url()` builds the voicemail upload URL
+(`<web.base.url>/freeswitch/webhook/voicemail/<token>`) used by the
+callflow/user voicemail dialplan generators; same fail-closed behavior
+(returns `''` when the base URL or the token is missing).
+
+XML-RPC connectivity to FreeSWITCH ([ADR-004](decisions/004-freeswitch-xml-rpc.md), [ADR-142](decisions/142-freeswitch-status-failure-modes.md), ADR-030):
 * `_freeswitch_rpc(command, args)` — low-level `mod_xml_rpc` call
   returning a `(result, error)` tuple. `error` is `None` on success or
   one of `NOT CONFIGURED` / `UNREACHABLE` / `AUTH FAILED` /
@@ -156,7 +164,7 @@ Beyond firewall, the module contains:
 | `connect.user` (`_inherit`) | adds `freeswitch_exten` / `freeswitch_exten_number` (registered in `_pbx_number_fields()`), `freeswitch_outgoing_callerid`, `freeswitch_endpoint_ids`, WebRTC fields and dial-string generation; `originate_provider` `selection_add` `'freeswitch'`; the user-bridge voicemail prompt is spoken by Piper with `voicemail_lang = connect.user.language` ([ADR-037](decisions/037-user-prompt-language-voice.md)) |
 | `connect.freeswitch.endpoint` (own model, ADR-031) | SIP endpoint management (formerly `connect.endpoint`). `auth_password` is auto-generated as a typeable passphrase (`models/passphrase.py`, `secrets`-based), `readonly` + `copy=False`, defaulted on create; `action_regenerate_auth_password()` issues a new one. Empty passwords on existing endpoints are backfilled non-destructively by `backfill_endpoint_passwords(env)` (post-migration). UI uses the `endpoint_password` OWL widget (mask + Show/Hide + Copy) — see ADR-022 |
 | `connect.freeswitch.exten` (own model, ADR-031) | extension routing (formerly `connect.exten`); dst Reference → `connect.user` / `connect.freeswitch.callflow` / `connect.freeswitch.endpoint` / `connect.fs_fifo`. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
-| `connect.freeswitch.callflow` + `_choice` (own models, ADR-031) | IVR configuration and FreeSWITCH destinations (formerly `connect.callflow`); `_get_piper_language()` returns the BCP-47 code used as the Piper TTS model key (must match a `<model language="...">` entry in `piper_tts.conf.xml`) |
+| `connect.freeswitch.callflow` + `connect.freeswitch.callflow_choice` (own models, ADR-031) | IVR configuration and FreeSWITCH destinations (formerly `connect.callflow`); `_get_piper_language()` returns the BCP-47 code used as the Piper TTS model key (must match a `<model language="...">` entry in `piper_tts.conf.xml`) |
 | `connect.freeswitch.number` (own model, ADR-031) | DID assignment (formerly `connect.number`). Working schedule (issue #57, [ADR-153](decisions/153-working-schedule.md)): `schedule_enabled` + `schedule_id` (`connect.schedule`) switch the regular destination fields into the "available" route and add a `closed_destination`/`closed_user`/`closed_callflow`/`closed_fs_fifo_id` after-hours route; `generate_dialplan()` evaluates `schedule_id.get_status()` per call, and a public-holiday `prompt_message` is spoken via piper (`schedule_prompt_language`) before the after-hours transfer (see the `dialplan_inbound_did` template's `schedule_prompt`/`schedule_prompt_lang` vars; with no after-hours destination the call is hung up after the prompt instead of a 404) |
 | `connect.freeswitch.outgoing_callerid` (own model, ADR-031) | outbound caller IDs (formerly `connect.outgoing_callerid`); E.164 `+` constraint, single default |
 | `connect.freeswitch.gateway` | SIP gateway records, rendered into pjsip_wizard XML |
@@ -164,6 +172,40 @@ Beyond firewall, the module contains:
 | `connect.freeswitch.template` | Jinja2 templates for dialplan / directory XML |
 | `connect.fs_fifo` | mod_fifo queue records ([ADR-013](decisions/013-freeswitch-fifo-queues.md)); user agents list resolves via `freeswitch_exten_number`. `_dialplan_target()` = the queue's extension or, when none, the internal `fs_fifo_<id>` handle that `_route_internal` resolves back to the queue dialplan — so a queue is a routable callflow/IVR fallback without a user-facing extension (ADR-048). `create`/`write(members, max_wait_time)`/`unlink` schedule one post-commit `reload mod_fifo` (`freeswitch_api`) so FreeSWITCH re-reads its consumers (ADR-049) |
 | `connect.freeswitch.parking.slot` | call parking ([ADR-012](decisions/012-call-parking.md)) |
+
+### XML templates and routing
+
+The Jinja environment escapes XML values. The controller passes already
+rendered gateway XML and explicitly escaped voicemail prompts as trusted
+fragments. Module updates refresh `default_content` while keeping edited
+`content`. The XML controller omits raw parameters and response bodies
+from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
+
+Both regular and closed DID routes resolve each destination through its
+extension or the internal `fs_callflow_<id>` or `fs_fifo_<id>` handle.
+An invalid IVR choice returns to the same target. Queue and IVR recording
+starts with `record_session` after answer. A transfer carrying an active
+`odoo_recording_state` skips the duplicate start. Queue voicemail uses the
+recipient's prompt, stamps `odoo_called_user_id`, and uploads through
+the shared voicemail callback using the dialplan `record` application.
+
+Changes to a queue member's extension, SIP login or active status,
+deletion of a member, and domain edits schedule the same post-commit
+`mod_fifo` reload as a membership edit. The extension backlink write
+covers renumbering and reassignment (ADR-049).
+
+For click-to-call, the directory resolves each `fs_ep+<id>+` alias to the
+selected SIP endpoint alone. Internal destinations use the extension's XML
+dialplan. External calls and transfers use `_matching_route()`, which skips
+inactive gateways and invalid legacy expressions. Route writes validate
+the pattern, and transfers prefer `Hunt-Destination-Number`. The phone field
+executes any returned Odoo action for the user's selected provider.
+
+Parking release callbacks include the original channel UUID. A stale
+release cannot clear another UUID. Legacy releases without a UUID remain
+accepted. Firewall settings changes request synchronization even on
+disable. Odoo only confirms removal when the agent returns `removed=true`
+and lets the service publish the audit event.
 
 ### Outbound Caller ID resolution
 
@@ -221,6 +263,7 @@ compares the shared `freeswitch_webhook_token` with
 | `POST /freeswitch/webhook/cdr` | mod_xml_cdr | Basic auth (`cred`) |
 | `GET/POST /freeswitch/webhook/parking` | dialplan `curl` app | `token` query param (Odoo renders the URL) |
 | `PUT/POST /freeswitch/webhook/recording/<token>/<filename>` | `record_session` | path segment (a query string after `.wav` would break format detection) |
+| `PUT/POST /freeswitch/webhook/voicemail/<token>/<filename>` | dialplan `record` app (callflow/user voicemail) | path segment (same reason as recording) |
 
 Recording uploads are additionally capped at 256 MB.
 
@@ -248,6 +291,10 @@ sudoed controller.
 
 ### WebRTC password lifecycle (ADR-141)
 
+The directory and phone use `<local><id>` for ordinary Verto logins.
+When the local part ends in a digit, they use `<local>_<id>_` to keep
+the user ID unambiguous (ADR-016).
+
 Each WebRTC-enabled `connect.user` holds a `webrtc_password` used to
 authenticate the Verto softphone against `mod_verto`. It is **rotated on
 every credential issuance**: `connect.user._rotate_webrtc_password()`
@@ -274,6 +321,20 @@ trace shows the outbound method or inbound message type. It omits
 request parameters, responses, and event payloads in every mode. Failed
 RPCs surface a generic error with the numeric server code when available.
 
+### Web phone layout
+
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
+The floating and dropdown modes share a 356 × 548 CSS pixel panel capped
+to the available viewport. The header displays Verto state and a hide
+button on both tabs. An incoming event selects Dialer, including when
+Parking was open. The same key layout edits the number when idle and
+sends DTMF when active. The current destination identifies an outgoing
+call until caller information arrives. Parking slots are keyboard-accessible
+buttons. The dark bundle overrides the panel colour variables.
+
 ### Softphone connection state
 
 The phone service starts Verto before the Odoo interface mounts. The panel
@@ -281,6 +342,19 @@ and systray read the current connection and call state after subscribing to
 events so early registration and incoming calls appear as soon as the
 interface is ready. The Call button and Enter require a registered client,
 an idle line, and a destination number.
+
+Verto owns one dialog at a time. Overlapping invites receive busy and
+stale dialog events are ignored. Cancelling during microphone or ICE setup
+prevents an invitation. The client gathers candidates until completion or
+timeout, treats early media as a provisional answer and preserves mute on
+recovery. The timer follows the active dialog's answer time.
+
+Parking retrieval and click-to-call share `connect.call._fs_callback_legs`.
+The callback rings only selected SIP and Verto devices. An auto-answered
+callback returns the panel to Dialer. The Verto BYE sends the rejection
+cause alongside `dialogParams`. When the caller's dialplan ends normally
+after an unanswered bridge, the CDR parser preserves a rejected or busy
+`originate_disposition` so the ledger can display Busy.
 
 ### Softphone recording controls
 
@@ -297,10 +371,18 @@ calls the core `connect.channel` softphone recording RPCs with provider
 * stores `odoo_recording_state`, `odoo_recording_ref`,
   `odoo_recording_path` and `odoo_recording_error` on the live UUID.
 
+The browser receives an empty `recording_path` because the upload URL
+contains a shared credential. Stop reads the path from the live channel.
+
 User-level `record_calls=True` is not enough to infer an active recording by
 itself, because Odoo-originated click-to-call legs do not start
 `record_session`. Failed start/stop attempts reset the live state out of
 `starting` / `stopping` so the softphone can retry.
+
+The phone renders `off` as a purple circular badge with a white dot and `REC`
+label, and `on` as a purple `fa-stop-circle` active action; transitions use a
+spinner. The button exposes a dynamic accessible label and `aria-pressed`;
+disabling automatic recording does not remove the manual start action.
 
 ---
 
@@ -350,8 +432,8 @@ Connect > FreeSWITCH (seq 50)
   +-- Call Flows (seq 30)
   +-- Endpoints (seq 40)
   +-- Outgoing Caller IDs (seq 50)
-  +-- FIFO Queues (seq 60)
-  +-- Parking Slots (seq 70)
+  +-- FIFO Queues (seq 60, admin)
+  +-- Parking Slots (seq 70, admin)
   +-- Firewall (seq 80, admin)
   |   +-- Agent Status / Whitelist / Blacklist / Events
   +-- Configuration (seq 100, admin)
@@ -385,6 +467,10 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
   `connect.freeswitch.callflow`, …), transfers the legacy `connect_user`
   columns (`exten`, `outgoing_callerid`) into the new per-provider columns,
   and restores the stashed fifo FKs.
+* **connect_freeswitch 19.0.2.0.1 post-migration** drops the obsolete
+  `is_default` column from `connect_freeswitch_number` — the field never had
+  behavior; outbound defaults are owned by
+  `connect.freeswitch.outgoing_callerid`.
 * **connect_freeswitch 19.0.2.1.2 post-migration** removes the obsolete
   operator-managed XML-RPC fields, rotates the hidden XML-RPC password once,
   and runs the idempotent deployment bootstrap so both service tokens exist
@@ -395,15 +481,18 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
 ## Deploy
 
 `deploy/docker-compose.yml` is the default production FreeSWITCH host
-stack. It starts only Traefik, `oduist/freeswitch:2.1.2` and
-`oduist/freeswitch-firewall:2.1.1`; Odoo and Postgres are deliberately
+stack. It starts only Traefik, `oduist/freeswitch:2.2.6` and
+`oduist/freeswitch-firewall:2.1.7`; Odoo and Postgres are deliberately
 not part of that file. `deploy/docker-compose.full.yml` is the
 standalone local all-in-one variant that also starts Odoo 19 and
 Postgres.
 
 Traefik runs with `network_mode: host` and is the public TLS edge for
-both XML-RPC (`/RPC2` → `127.0.0.1:8080`) and the firewall
-dashboard/API (`/firewall` → `127.0.0.1:8081`). The firewall service
+Verto WebSocket upgrades (`/verto` → `127.0.0.1:48081`), XML-RPC
+(`/RPC2` → `127.0.0.1:8080`) and the firewall dashboard/API
+(`/firewall` → `127.0.0.1:8081`). Verto requires GET and both WebSocket
+upgrade headers. Direct WSS on 48082 supports migration of existing
+WebSocket URLs (ADR-044). The firewall service
 also runs on the host network but binds HTTP to loopback; SIP/RTP and
 kernel firewall handling stay on the host network. The firewall image now
 defaults to `HTTP_BIND_HOST=127.0.0.1` and `HTTP_BIND_PORT=8081`. Set both
@@ -458,6 +547,20 @@ every `bridge` so inbound callers hear ringing instead of silence
 * calls Odoo HTTP controllers at `/freeswitch/firewall/api/*`
   authenticated with the shared `firewall_service_token` Bearer.
 
+Service version 1.2.2 uses a shared settings object for the reconciler
+and ESL handler. An enabled-state or port change reconfigures the INPUT
+hooks for both address families. Old hooks are identified by their actual
+rules, independently of the new port list. Disabled mode keeps the
+control endpoints online, skips registration events and detaches the
+service hooks. Re-enabling reloads both Odoo lists. The cache records
+the first configuration even when all values are defaults.
+
+Timeouts apply at insertion and renewal. The event bus expires one-hour
+and 24-hour statistics on ingestion as well as read. Manual unban uses
+strict deletion and emits an audit and dashboard event only on confirmed
+removal. The local service tests use mocked kernel calls and in-process
+HTTP requests.
+
 The original six-table / iptables design is captured in
 **`specs/decisions/014-freeswitch-firewall-service.md`**; the shift
 from portal-user RPC to shared-bearer HTTP controllers (v1.1.0) is
@@ -475,6 +578,11 @@ Operational guide for admins lives in **`docs/admin/firewall.md`**.
 `controllers/freeswitch_cdr.py` receives `mod_xml_cdr` POSTs at
 `/freeswitch/webhook/cdr`, parses the XML into a dict, and hands it to
 `connect.call.on_freeswitch_cdr`.
+
+The CDR handler takes a chain lock followed by a channel lock, and the
+upload handler takes the same channel lock. Both refresh the snapshot after
+acquisition and commit or roll back before releasing the locks. Rejoining
+an orphan channel also moves its recordings to the surviving call.
 
 Call **direction** is resolved from the dialplan-stamped business direction,
 not FreeSWITCH's transport-level direction. The dialplan sets
@@ -508,6 +616,11 @@ update the catalog in the same commit.
 
 ## Tests
 
+`test_routing_regressions.py` covers non-admin dialing, Verto login
+resolution, routing, template updates, queue voicemail, and CDR lock cleanup.
+Run the browser signaling tests locally with
+`node --test connect_freeswitch/tests/verto_client.test.mjs`.
+
 `connect_freeswitch/tests/test_i18n.py` covers the i18n catalog: web and
 python code-translation bundles for de_DE/fr_CH/it_CH/ru_RU load and
 contain key softphone terms (proves po validity and base-lang fallback).
@@ -532,3 +645,8 @@ available/after-hours destination switch in `generate_dialplan()`, the piper
 prompt on public holidays (XML escaping, prompt-before-transfer order), the
 hangup-after-prompt fallback without an after-hours destination and the
 `closed_destination` mutual field clearing.
+
+The upload URL helpers, template and dialplan renderers, CDR ingestion and
+`freeswitch_api` are private to the server. They remain callable from
+trusted server code, including provider extensions. Browser actions use the
+dedicated call-control methods with their own permission checks.

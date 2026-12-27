@@ -19,7 +19,7 @@ def _env_from_args(args):
     Odoo 16+ passes a single ``env``; Odoo 15 passes ``(cr, registry)``.
     """
     if len(args) == 1:
-        return args[0]
+        return args[0] if isinstance(args[0], api.Environment) else api.Environment(args[0], SUPERUSER_ID, {})
     cr, _registry = args
     return api.Environment(cr, SUPERUSER_ID, {})
 

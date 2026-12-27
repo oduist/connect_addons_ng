@@ -5,7 +5,7 @@
 
 # --- Voice-AI agent worker --------------------------------------------------
 - name: livekit-agent
-  image: oduist/livekit-agent:1.0.0
+  image: oduist/livekit-agent:1.0.1
   command: run
   environment:
     ODOO_URL: ${ODOO_URL}
@@ -21,7 +21,7 @@
 
 # --- Egress recording uploader ----------------------------------------------
 - name: livekit-uploader
-  image: oduist/livekit-agent:1.0.0
+  image: oduist/livekit-agent:1.0.1
   command: upload-recordings
   environment:
     ODOO_URL: ${ODOO_URL}

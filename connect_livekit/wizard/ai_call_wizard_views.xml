@@ -12,8 +12,7 @@
                     <field name="partner"/>
                 </group>
                 <footer>
-                    <button name="action_call" type="object" string="Call"
-                            class="btn-primary"/>
+                    <button name="action_call" type="object" string="Call" class="btn-primary"/>
                     <button string="Cancel" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
