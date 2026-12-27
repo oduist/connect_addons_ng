@@ -40,8 +40,9 @@ class Sound(models.Model):
 
     @api.constrains('audio')
     def _check_audio(self):
-        # Odoo 16 caches the file per bin_size context. A write refreshes only
-        # one of them, so an earlier read could validate the replaced file.
+        # Odoo 16 caches the file and its attachment per bin_size context. A write
+        # refreshes only one, so an earlier read could validate the replaced file.
+        self.env['ir.attachment'].invalidate_model(['datas', 'raw'])
         self.invalidate_recordset(['audio'])
         for rec in self:
             try:
