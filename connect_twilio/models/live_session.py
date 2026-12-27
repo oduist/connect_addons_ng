@@ -184,9 +184,9 @@ class VoiceSession(models.Model):
         client = self.env['connect.settings'].get_client()
         target = resource(client, self)(self.sid or self.name)
         reply = request('stopping live processing', target.update, status='stopped', allow_missing=True)
-        # An unconfirmed start may never have reached Twilio. Do not free the call
-        # while a slow request could still create the resource.
-        if reply is None and self.state == 'unknown' and self.create_date > fields.Datetime.now() - events.AGE:
+        # An unconfirmed or interrupted start may never have reached Twilio. Do not
+        # free the call while a slow request could still create the resource.
+        if reply is None and self.state in ('starting', 'unknown') and self.create_date > fields.Datetime.now() - events.AGE:
             raise UserError('Twilio does not show this session yet. Try to stop it again in two minutes.')
         self._finish('stopped', receipt(self, reply, 'stopped') if reply is not None else None)
 

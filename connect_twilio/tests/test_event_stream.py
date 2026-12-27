@@ -35,7 +35,7 @@ class StreamsHTTP:
         self.sink = self.sub = None
         self.events = {}
         self.posts = []
-        self.timeout = False
+        self.timeout = self.rejected = False
         self.foreign = False
         self.deprecated = False
 
@@ -48,6 +48,8 @@ class StreamsHTTP:
         params = kw.get('params') or {}
         if method != 'GET':
             self.posts.append((method, parts, body))
+            if self.rejected:
+                return response({'code': 20001, 'message': 'do not publish this'}, 400)
         if name == 'Types':
             values = [dict(type=kind, schema_id=meta[0], status='deprecated' if self.deprecated else 'available')
                       for kind, meta in TYPES.items()]
@@ -274,6 +276,16 @@ class TestEventStreams(TwilioTestCommon):
         self.assertFalse(any(method == 'DELETE' for method, _, _ in self.api.posts))
         with self.assertRaises(UserError):
             self.rec.unlink()
+
+    def test_rejected_destination_can_be_corrected(self):
+        self.api.rejected = True
+        self.rec.action_review()
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)'):
+            self.rec.with_context(twilio_review_revision=self.rec.review_revision).action_apply()
+        self.assertFalse(self.rec.uncertain or self.rec.sink_sid)
+        self.api.rejected = False
+        self._accept()
+        self.assertTrue(self.rec.sink_sid)
 
     def test_timeout_discover_by_marker_do_not_resubmit(self):
         self.api.timeout = True

@@ -316,6 +316,15 @@ class TestLiveVoice(TwilioTestCommon):
         self.assertEqual(session.state, 'stopped')
         self.assertFalse(session.reservation or session.sid)
 
+    def test_interrupted_start_is_not_freed_at_once(self):
+        session = self._reserve()
+        session._claim()
+        self.api.reject = (404, 20404)
+        with self.assertRaisesRegex(UserError, 'two minutes'):
+            session.action_stop()
+        self.assertEqual(session.state, 'starting')
+        self.assertTrue(session.reservation)
+
     def test_invalid_receipt_or_unconfirmed_stop_retains_reservation(self):
         session = self._reserve()
         self.api.drift = {'account_sid': identifier('AC')}
