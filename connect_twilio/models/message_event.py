@@ -60,7 +60,9 @@ class MessageEvent(models.Model):
         if (not account or account != self.env['connect.settings'].get_param('account_sid')
                 or not sid or (status not in ORDER and status not in TERMINAL)):
             return False
-        event = self._claim(account, sid, status, data.get('ErrorCode'), data.get('ErrorMessage'))
+        # WhatsApp and RCS callbacks explain a failure in ChannelStatusMessage.
+        event = self._claim(account, sid, status, data.get('ErrorCode'),
+                            data.get('ErrorMessage') or data.get('ChannelStatusMessage'))
         if event:
             if verified:
                 event.write({'verified': True, 'service_sid': data.get('MessagingServiceSid'),

@@ -4,6 +4,7 @@ from functools import lru_cache
 from urllib.parse import quote, urljoin, urlparse
 
 from odoo import fields, models, api, release
+from odoo.addons.connect import compat
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
 from twilio.twiml.voice_response import VoiceResponse
@@ -292,7 +293,11 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        number = strip_number(number)
+        dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
+        # Extension 0100 is not extension 100. Only a phone number loses its leading zeros.
+        internal = (not whatsapp_call and dialed.isdecimal() and len(dialed) <= MAX_EXTEN_LEN
+                    and compat.search_count(self.env['connect.twilio.exten'], [('number', '=', dialed)], limit=1))
+        number = dialed if internal else strip_number(number)
         if not number:
             raise ValidationError('Enter a phone number to call.')
         if whatsapp_call and not re.fullmatch(r'[1-9][0-9]{6,14}', number or ''):

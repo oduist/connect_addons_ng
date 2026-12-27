@@ -125,7 +125,7 @@ class Channel(models.Model):
             raise UserError('Twilio returned an alert outside this call.')
         stamp = _utc(item.date_generated if monitor else item.message_date)
         level = str(item.log_level if monitor else item.log).lower()
-        if level not in {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'warning', 'error'}:
+        if level not in {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'notice', 'warning', 'error'}:
             level = '—'
         return '%s UTC   %s   %s   Code %s' % (fields.Datetime.to_string(stamp) if stamp else '—',
                                                 item.sid, level, _digits(item.error_code))
