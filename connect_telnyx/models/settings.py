@@ -1178,21 +1178,21 @@ class Settings(models.Model):
         # callbacks. Preserve only the immutable acceptance for each request
         # position. A changed route must never start another paid call.
         cr = self.env.cr
-        position = cr.postrollback.data.get('telnyx_call', 0)
-        cr.postrollback.data['telnyx_call'] = position + 1
-        # ORM reset clears cr.cache. Keep receipts in rollback callbacks
-        # instead. A rollback re-arms the hook even if the next attempt
-        # fails before reaching this method. Commit drops both queues.
         key = 'connect_telnyx.accepted_calls'
-        accepted = cr.prerollback.data.get(key)
-        if accepted is None:
-            accepted = {}
+        # Every rollback clears this queue, so a retry starts from position zero.
+        position = cr.postcommit.data.get(key, 0)
+        cr.postcommit.data[key] = position + 1
+        # Odoo 20 rolls back again after running postrollback hooks, so a hook
+        # that re-arms itself never ends. Keep the receipts on the cursor and
+        # drop them on commit, including when the last attempt places no call.
+        accepted = cr.__dict__.setdefault(key, {})
 
-            def restore():
-                cr.prerollback.data[key] = accepted
-                cr.prerollback.add(lambda: cr.postrollback.add(restore))
+        def drop():
+            cr.__dict__.pop(key, None)
 
-            restore()
+        if not position:
+            cr.postcommit.add(drop)
+            cr.prerollback.add(lambda: cr.postcommit.add(drop))
         intent = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).digest()
         if position in accepted:
             previous, sid = accepted[position]

@@ -41,7 +41,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             captured.update(payload or {})
             sid = 'call-sid-test'
             if _self.env['connect.channel'].sudo().search_count([('sid', '=', sid)]):
-                sid += '-' + str(_self.env.cr.postrollback.data['telnyx_call'])
+                sid += '-' + str(_self.env.cr.postcommit.data['connect_telnyx.accepted_calls'])
             if captured.get('early'):
                 self.env['connect.call']._on_telnyx_call_status({
                     'CallSid': sid, 'Direction': 'outbound-api', 'From': payload['From'],
@@ -190,6 +190,8 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             retrying(call, env, close_on_commit=False)
             self.assertEqual(len(attempts), 3)
             submit.assert_called_once()
+            # The next transaction on this cursor starts without the receipt.
+            self.assertNotIn(connect_telnyx.accepted_calls, vars(cr))
             self.assertEqual(env['connect.channel'].search([('sid', '=', 'retry-leg')]).caller_user,
                              self.caller.user)
 
@@ -198,10 +200,13 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self.skipTest('Payments are optional')
         partner = self.env['res.partner'].create({
             'name': 'London buyer', 'country_id': self.env.ref('base.uk').id, 'phone': '020 7946 0001'})
+        provider = self.env['payment.provider'].create({'name': 'Test provider', 'code': 'none'})
+        method = self.env['payment.method'].create({
+            'name': 'Test method', 'code': 'telnyx_test', 'provider_id': provider.id})
         tx = self.env['payment.transaction'].create({
             'partner_id': partner.id, 'amount': 12, 'currency_id': self.env.company.currency_id.id,
-            'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
-            'payment_method_id': self.env['payment.method'].create({'name': 'Test method', 'code': 'telnyx_test'}).id,
+            'provider_id': provider.id,
+            'payment_method_id': method.id,
             'reference': 'telnyx-payment-test'})
         partner.country_id = self.env.ref('base.be')
         defaults = self.env['connect.telnyx.whatsapp_composer'].with_context(
