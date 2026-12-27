@@ -9,7 +9,15 @@ const uid = session.uid
 
 export const phoneService = {
     dependencies: ["orm", "user"],
-    async start(env, {orm, user}) {
+    async start(env, services) {
+        try {
+            return await this.startPhone(services)
+        } catch (e) {
+            // A rejected service stops the whole web client from loading.
+            console.error('[Phone] Failed to start:', e)
+        }
+    },
+    async startPhone({orm, user}) {
         if (!await user.hasGroup('connect.group_user') &&
             !await user.hasGroup('connect.group_admin')) return
 
@@ -21,8 +29,10 @@ export const phoneService = {
 
             if (config && config.user_config) {
                 let bus = new EventBus()
-                registry.category("systray").add('phoneSysTray', {Component: PhoneSysTray, props: {bus}})
-                registry.category("main_components").add('mainPhone', {Component: Phone, props: {bus}})
+                // Other providers register phones too. A shared key would throw here
+                // and stop the whole web client from starting.
+                registry.category("systray").add('connect_asterisk.tray', {Component: PhoneSysTray, props: {bus}})
+                registry.category("main_components").add('connect_asterisk.phone', {Component: Phone, props: {bus}})
                 return settings.originate ? bus : null
             }
         } else {

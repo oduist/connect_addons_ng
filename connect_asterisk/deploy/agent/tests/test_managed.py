@@ -122,6 +122,7 @@ def test_restart_recovers_stable_config_and_rotates_local_ami(managed_home):
     settings = SimpleNamespace()
     pbx.bootstrap(settings)
     assert (managed_home / 'current').resolve() == managed_home / 'initial'
+    assert not staged.exists()
     assert settings.ami_password not in original
     assert settings.ami_password in (pbx.RUN / 'manager-local.conf').read_text()
     assert 'tlsenable=yes' in (pbx.RUN / 'http-local.conf').read_text()
@@ -546,3 +547,34 @@ def test_features_are_activated_together(tmp_path):
                    dict(slots=110), dict(abort=';code'), dict(blind='#')):
         with pytest.raises(ValidationError):
             Snapshot(**dict(spec, features=change))
+
+
+async def test_empty_recordings_expire_with_retention(tmp_path, monkeypatch):
+    import os
+    from connect_asterisk_agent import recordings
+
+    monkeypatch.setattr(recordings, 'STABLE_POLL_DELAY', 0)
+    client = AsyncMock()
+    uploader = recordings.RecordingUploader(client, str(tmp_path / 'state.json'), managed=True, retention_days=2)
+    path = tmp_path / '1.1.wav'
+    path.write_bytes(bytes(44))
+    assert not await uploader._upload('1.1', str(path))
+    client.put_file.assert_not_called()
+    os.utime(tmp_path / '1.1.wav.uploaded', (10, 10))
+    uploader.expire_uploaded(tmp_path)
+    assert not list(tmp_path.glob('*.wav*'))
+
+
+def test_managed_entry_point_accepts_an_unknown_log_level(monkeypatch):
+    import runpy
+    from connect_asterisk_agent import __main__ as agent
+
+    for key, value in dict(ODOO_URL='https://odoo.invalid', AGENT_TOKEN='x' * 32,
+                           MANAGED_PBX='true', LOG_LEVEL='verbose').items():
+        monkeypatch.setenv(key, value)
+    levels = []
+    monkeypatch.setattr(agent, 'setup_logging', levels.append)
+    monkeypatch.setattr('asyncio.run', lambda coro: coro.close())
+    monkeypatch.setattr('os.umask', lambda mask: 0)
+    runpy.run_module('connect_asterisk_agent.pbx', run_name='__main__')
+    assert levels == ['verbose']

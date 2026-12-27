@@ -1,4 +1,8 @@
 """AMI wire-protocol parsing tests."""
+import asyncio
+from contextlib import suppress
+
+from connect_asterisk_agent import ami
 from connect_asterisk_agent.ami import parse_lines
 
 
@@ -37,3 +41,26 @@ def test_parse_last_value_wins():
         "Variable: B=2",
     ])
     assert message["Variable"] == "B=2"
+
+
+async def test_silent_peer_does_not_block_reconnects(monkeypatch):
+    monkeypatch.setattr(ami, "OPEN_TIMEOUT", 0.05)
+    attempts = asyncio.Queue()
+
+    async def accept(reader, writer):
+        attempts.put_nowait(writer)
+
+    server = await asyncio.start_server(accept, "127.0.0.1", 0)
+    client = ami.AMIClient("127.0.0.1", server.sockets[0].getsockname()[1], "test", "test")
+    task = asyncio.create_task(client.run())
+    try:
+        async with asyncio.timeout(5):
+            writers = [await attempts.get(), await attempts.get()]
+        assert not client.is_connected
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        for writer in writers:
+            writer.close()
+        server.close()

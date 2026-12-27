@@ -336,7 +336,7 @@ class Settings(models.Model):
             raise ValidationError("Asterisk is disabled.")
         managed = self.sudo().get_param("asterisk_managed")
         # A leading plus and zeros are significant parts of a managed dial string.
-        number = re.sub(r"[\s()\-]", "", str(number or "")) if managed else strip_number(number)
+        number = re.sub(r"[\s()./\-]", "", str(number or "")) if managed else strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")
         user = user or self.env.user
@@ -355,7 +355,8 @@ class Settings(models.Model):
         if res_model and res_id and res_model != "connect.call":
             obj = self.env[res_model].browse(int(res_id))
             if obj.exists() and hasattr(obj, "name") and obj.name:
-                callerid_name = "To: {}".format(obj.name)
+                # A line break is not valid in an AMI header.
+                callerid_name = "To: {}".format(" ".join(str(obj.name).split()))
         timeout = int(self.sudo().get_param("asterisk_originate_timeout") or 60)
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
@@ -372,7 +373,7 @@ class Settings(models.Model):
             other_channel_id = str(uuid.uuid4())
             # The first AMI event identifies the actual destination plan.
             # A publication may switch numbers after this transaction.
-            channel = Channel.process_channel_event({
+            channel = Channel.with_context(asterisk_event=True).process_channel_event({
                 "sid": channel_id,
                 "caller": connect_user.asterisk_exten_number or endpoint.asterisk_sip_user,
                 "called": number,
@@ -401,12 +402,7 @@ class Settings(models.Model):
             }
             if managed:
                 action.update(Context="from-internal", Variable=[], CallerID=number)
-                self._queue_asterisk_originate(action, channel.id, user.id)
-            else:
-                result = self._asterisk_ami_action(action, raise_exc=False)
-                message = self._asterisk_originate_error(result)
-                if message:
-                    self._fail_asterisk_originate(message, channel.id, user.id)
+            self._queue_asterisk_originate(action, channel.id, user.id)
         return True
 
     @api.model
@@ -419,6 +415,7 @@ class Settings(models.Model):
             try:
                 with registry.cursor() as cr:
                     settings = api.Environment(cr, uid, {})['connect.settings']
+                    managed = settings.sudo().get_param('asterisk_managed')
                     result = settings._asterisk_ami_action(action, raise_exc=False)
                     message = settings._asterisk_originate_error(result)
                 # Read a fresh snapshot after the network round trip. A timeout
@@ -426,9 +423,10 @@ class Settings(models.Model):
                 if message:
                     with registry.cursor() as cr:
                         settings = api.Environment(cr, uid, {})['connect.settings']
-                        if result is False:
+                        if result is False and managed:
                             # The agent may already have handed this request to
                             # Asterisk. Never redial or seal the leg on a timeout.
+                            # Only managed status reports can expire it later.
                             channel = settings.env['connect.channel'].sudo().browse(channel_id).exists()
                             if channel and channel.status == 'queued':
                                 settings.connect_notify(

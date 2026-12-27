@@ -37,6 +37,11 @@ export function maskNumber(phoneNumber) {
     return phoneNumber.substring(0, halfNumberLength - 1) + '**' + phoneNumber.substring(halfNumberLength + 1)
 }
 
+/** The number as a list may show it; `isMasked` is the user's own setting. */
+export function shownNumber(number, isMasked) {
+    return isMasked && number ? maskNumber(number) : number
+}
+
 export function dialTone(key) {
     const keyFrequency = {
         1: [697.0, 1209.0],
@@ -83,6 +88,8 @@ export function dialTone(key) {
         setTimeout(() => {
             oscillator1.disconnect()
             oscillator2.disconnect()
+            // Browsers limit how many contexts may stay open.
+            context.close?.()
         }, 100)
     }
 }

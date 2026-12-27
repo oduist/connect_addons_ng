@@ -54,15 +54,18 @@ class ActiveBans extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/bans");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.items = await r.json();
         } catch (_) { /* keep last data */ }
     }
 
     _tick() {
         // Re-render so the countdown updates without re-fetching.
-        this.items = this.items.map(e =>
-            e.timeout != null ? { ...e, timeout: Math.max(0, e.timeout - 1) } : e
-        );
+        // A zero timeout from ipset means "permanent"; anything that counts
+        // down to zero has just expired in the kernel.
+        this.items = this.items
+            .map(e => (e.timeout ? { ...e, timeout: e.timeout - 1, expires: true } : e))
+            .filter(e => !e.expires || e.timeout > 0);
     }
 
     async _unban(ip) {

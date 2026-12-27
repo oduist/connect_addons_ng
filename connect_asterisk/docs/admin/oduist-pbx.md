@@ -297,9 +297,11 @@ free space, at 1,000 pending events or on a failed publication. Set
 `RECORDING_DELETE_AFTER_UPLOAD=true` to remove local copies immediately
 after successful upload. Alternatively set `RECORDING_RETENTION_DAYS` to
 a number from 1 to 3650. The hourly cleanup targets only unchanged files
-acknowledged since enabling retention. Zero retains them indefinitely.
+acknowledged since enabling retention, plus empty files from unanswered
+calls. Zero retains them indefinitely.
 This setting does not delete Odoo attachments. Voice messages are deleted
-locally after upload and have separate permissions.
+locally after upload and have separate permissions. A message for a
+deleted Odoo user is discarded, and Odoo logs a warning.
 
 Before restarting the service, wait for **Live Calls** to empty. Stop the
 container normally and allow at least ten seconds for shutdown. The agent

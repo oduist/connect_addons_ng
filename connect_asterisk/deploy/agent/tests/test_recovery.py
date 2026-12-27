@@ -6,13 +6,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import FastAPI
 import httpx
+from pydantic import ValidationError
 import pytest
 
 from connect_asterisk_agent import __main__ as agent, recordings
 from connect_asterisk_agent.ami import AMIClient
 from connect_asterisk_agent.ami_handler import AMIHandler
 from connect_asterisk_agent.call_state import CallState
-from connect_asterisk_agent.config import AgentSettings
+from connect_asterisk_agent.config import AgentSettings, load_runtime_cache, save_runtime_cache
 from connect_asterisk_agent.reconciler import Reconciler
 
 
@@ -281,3 +282,33 @@ async def test_external_agent_forwards_events_and_stops_cleanly(tmp_path, monkey
         assert [x["Event"] for x in calls] == ["Newchannel", "Hangup"]
         assert not json.loads((tmp_path / "state.channels.json").read_text())
         assert not json.loads((tmp_path / "config.json").read_text())["recordings_enabled"]
+
+
+def test_startup_errors_and_cache_protect_credentials(tmp_path, monkeypatch):
+    monkeypatch.delenv("ODOO_URL", raising=False)
+    monkeypatch.setenv("AGENT_TOKEN", "synthetic-token")
+    with pytest.raises(ValidationError) as error:
+        AgentSettings()
+    assert "synthetic-token" not in str(error.value)
+    with pytest.raises(ValidationError):
+        AgentSettings(odoo_url="https://odoo.invalid", agent_token="")
+    path = tmp_path / "config.json"
+    path.write_text("{}")
+    path.chmod(0o644)
+    save_runtime_cache(str(path), {"ami_password": "synthetic"})
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert load_runtime_cache(str(path)) == {"ami_password": "synthetic"}
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_recording_is_scheduled_when_the_event_queue_is_full():
+    client, uploader, state = MagicMock(), MagicMock(), CallState()
+    handler = AMIHandler(client, state, uploader)
+    channel = dict(Uniqueid="1.1", Linkedid="1.1", Channel="PJSIP/101-00000001")
+    handler.handle(dict(channel, Event="Newchannel"))
+    handler.handle(dict(channel, Event="VarSet", Variable="MIXMONITOR_FILENAME", Value="/tmp/1.1.wav"))
+    client.enqueue_event.side_effect = OSError("disk full")
+    with pytest.raises(OSError):
+        handler.handle(dict(channel, Event="Hangup"))
+    uploader.schedule.assert_called_once_with("1.1", "/tmp/1.1.wav")
+    assert state.get("1.1") is None

@@ -4,7 +4,7 @@ import {session} from "@web/session"
 import {useService} from "@web/core/utils/hooks"
 import {deserializeDateTime, today} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart, onWillDestroy} from "@odoo/owl"
-import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
+import {contactInitial, contactTone, shownNumber} from "@connect_asterisk/js/utils"
 
 const uid = session.uid
 
@@ -22,6 +22,7 @@ export class Recents extends Component {
     static template = 'connect_asterisk.recents'
     static props = {
         bus: Object,
+        isMasked: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -58,8 +59,14 @@ export class Recents extends Component {
         })
 
         onWillStart(async () => {
-            await this._getFavorites()
-            await this._getCalls()
+            try {
+                await this._getFavorites()
+                await this._getCalls()
+            } catch (e) {
+                // Odoo removes the whole phone, and its call, when a part fails to start.
+                console.error(e)
+                this.notification.add('Could not load recent calls.', {title: 'Phone', type: 'warning'})
+            }
         })
     }
 
@@ -129,11 +136,15 @@ export class Recents extends Component {
         // A call can reach the ledger with neither a peer nor a number (a
         // misdialled empty call used to be able to do exactly that). Leave the
         // row readable rather than blank.
-        const label = name || number || 'Unknown'
+        // A colleague's extension stays readable, as on the call screen.
+        const isColleague = !call.partner && peerUserId
+        const shown = shownNumber(number, this.props.isMasked && !isColleague)
+        const label = name || shown || 'Unknown'
         return {
             id: call.id,
             name: label,
             number,
+            shown,
             avatar,
             initial: contactInitial(label),
             tone: contactTone(label),

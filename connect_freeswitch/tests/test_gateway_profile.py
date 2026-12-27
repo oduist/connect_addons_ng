@@ -7,6 +7,7 @@ and the reload must be deferred to post-commit so FreeSWITCH's separate
 xml_curl request reads the committed gateway row.
 """
 from unittest import mock
+from xml.etree import ElementTree as ET
 
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
@@ -85,6 +86,13 @@ class TestGatewaySofiaReload(TransactionCase):
         with patcher:
             self.Gateway._apply_acl_reload()
         self.assertIn(("reloadacl", ""), calls)
+
+    def test_acl_template_uses_freeswitch_list_element(self):
+        """FreeSWITCH only loads <list>; an Odoo <tree> leaves the ACL empty."""
+        xml = ET.fromstring(self.env["connect.freeswitch.template"].render(
+            "config_acl", {"acl_entries": [{"ip": "192.0.2.1/32"}]}))
+        node = xml.find("network-lists/list[@name='gateways']/node")
+        self.assertEqual(node.get("cidr"), "192.0.2.1/32")
 
     # ------------------------------------------------------------------
     # create/write/unlink defer the reload to post-commit, not inline

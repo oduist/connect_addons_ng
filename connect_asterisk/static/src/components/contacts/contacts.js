@@ -2,7 +2,7 @@
 
 import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
-import {setFocus} from "@connect_asterisk/js/utils"
+import {setFocus, shownNumber} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart} from "@odoo/owl"
 
 const searching = {
@@ -19,6 +19,7 @@ export class Contacts extends Component {
         isContact: {type: Boolean, optional: true},
         isForward: {type: Boolean, optional: true},
         contactSearch: {type: String, optional: true},
+        isMasked: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -70,12 +71,13 @@ export class Contacts extends Component {
         this.searchPartner()
     }
 
-    _onSearchContact(ev) {
-        if (ev.key === "Enter") {
-            this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
-        }
+    /** Pasted and dropped text arrives without a key event. */
+    _onInputContact(ev) {
+        this._contactSearchQuery({searchQuery: ev.target.value})
+    }
+
+    _onEnterContact(ev) {
+        if (ev.key === "Enter") this._contactCall()
     }
 
     _onClickClearSearchContact(ev) {
@@ -104,6 +106,10 @@ export class Contacts extends Component {
         }
 
         this._onClickContact(phoneNumber)
+    }
+
+    shownNumber(number) {
+        return shownNumber(number, this.props.isMasked)
     }
 
     get actionLabel() {

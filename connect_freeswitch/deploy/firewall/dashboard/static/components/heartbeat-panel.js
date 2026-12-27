@@ -43,6 +43,7 @@ class HeartbeatPanel extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/heartbeat");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.data = await r.json();
             this.connected = true;
         } catch (_) {
@@ -73,6 +74,9 @@ class HeartbeatPanel extends LitElement {
     }
 
     render() {
+        if (this.data && !this.connected) {
+            return html`<span class="pill bad">Service unreachable</span>`;
+        }
         return html`
             ${this._eslPill()}
             ${this._odooPill()}
