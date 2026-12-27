@@ -9,7 +9,7 @@
             <table class="table table-sm">
                 <tbody>
                     <tr>
-                        <td><i class="fa fa-phone me-1" role="presentation"/>Opening hours</td>
+                        <td><i class="oi oi-filled me-1" data-icon="phone" role="presentation"/>Opening hours</td>
                         <td class="text-muted">Select a phone number in the snippet options</td>
                     </tr>
                 </tbody>

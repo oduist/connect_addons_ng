@@ -23,7 +23,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_schedule_slots" type="object"
-                                class="oe_stat_button" icon="fa-calendar"
+                                class="oe_stat_button" icon="calendar_today"
                                 string="Availability"
                                 invisible="not schedule_enabled or not schedule_id"/>
                     </div>

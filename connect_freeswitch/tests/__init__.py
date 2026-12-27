@@ -23,3 +23,4 @@ from . import test_xmlrpc_tls
 from . import test_routing_regressions
 from . import test_exten_destination
 from . import test_view_migration
+from . import test_icons

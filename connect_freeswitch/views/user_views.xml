@@ -12,7 +12,7 @@
             </xpath>
             <div class="oe_button_box" position="inside">
                 <button name="%(connect_freeswitch.action_freeswitch_endpoint)d" type="action"
-                        class="oe_stat_button" icon="fa-headphones"
+                        class="oe_stat_button" icon="headphones"
                         context="{'default_connect_user_id': id, 'search_default_connect_user_id': id}">
                     <field name="freeswitch_endpoint_count" widget="statinfo" string="Endpoints"/>
                 </button>
