@@ -276,9 +276,9 @@ class ConnectMessageContentTemplate(models.Model):
                               category=self.category or 'UTILITY')
         result = request('submitting WhatsApp approval', self._content(verify=True).approval_create.create,
                          content_approval_request=payload)
-        values = approval_values({'status': result.status or 'received', 'category': result.category or self.category,
-                                  'rejection_reason': result.rejection_reason,
-                                  'allow_category_change': result.allow_category_change})
+        values = approval_updates({'status': result.status or 'received', 'category': result.category or self.category,
+                                   'rejection_reason': result.rejection_reason,
+                                   'allow_category_change': result.allow_category_change})
         self.with_context(skip_check=True).write(values)
         return True
 
