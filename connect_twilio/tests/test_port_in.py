@@ -220,6 +220,14 @@ class TestPortIn(TwilioTestCommon):
         self.assertEqual(order.port_status, 'canceled')
         self.assertFalse(order.reservation)
 
+    def test_expired_request_with_a_canceled_number_ends_the_cancellation(self):
+        order = self._cancel('port_cancel')
+        self.api.child.update(port_in_phone_number_status='Canceled')
+        self.api.transfer['port_in_request_status'] = 'Expired'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('done', 'canceled'))
+        self.assertFalse(order.reservation)
+
     def test_expired_request_is_closed_and_does_not_block_the_directory(self):
         order = self._submit(self._order())
         self.api.transfer['port_in_request_status'] = 'Expired'

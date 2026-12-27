@@ -126,7 +126,9 @@ class User(models.Model):
         """Lookup connect.user by SIP/client URI using username."""
         if not userinfo:
             return super().get_user_by_uri(userinfo)
-        re_call_uri = re.compile(r'^(?:sip|client):([^@]+)@')
+        # Other providers pass their own addresses here, such as
+        # client:alice@infobip. The same name there can be another employee.
+        re_call_uri = re.compile(r'^(?:sip|client):([^@]+)@[^@:;?]+\.twilio\.com(?:[:;?]|$)')
         found_username = re_call_uri.search(userinfo)
         if found_username:
             user = self.env['connect.user'].search([
