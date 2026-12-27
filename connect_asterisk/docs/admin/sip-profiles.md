@@ -85,6 +85,8 @@ The SIP user part must contain up to 20 digits with an optional leading
 plus. Strip characters first, then prepend. The plus counts as a character.
 For example, stripping 2 and prepending `+` changes `0015550101` to
 `+15550101`. Use the normalized number on the DID rule. Missing or
-malformed explicitly selected headers reject the call. A legacy account
-name in the default Request URI can still reach a catch-all. A header can
-only select a configured inbound destination.
+malformed explicitly selected headers reject the call. With the default
+caller ID, a withheld, non-numeric or already prefixed caller is accepted
+without rewriting. A legacy account name in the default Request URI can
+still reach a catch-all. A header can only select a configured inbound
+destination.

@@ -159,6 +159,15 @@ class AsteriskWebhooksController(http.Controller):
         file_data = request.httprequest.get_data()
         if not file_data:
             return Response('No file data', status=400)
+        # The agent retries when a slow upload exceeds its timeout. Nothing is
+        # written yet: start a new snapshot that sees a finished first attempt,
+        # and refuse to run next to one that is still storing the same audio.
+        request.env.cr.commit()
+        request.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+            ('connect_asterisk.recording', uniqueid))
+        if not request.env.cr.fetchone()[0]:
+            return Response('Upload in progress', status=503)
         try:
             # Returning a 500 response still commits the request. Roll back a
             # partial recording so the agent's retry starts from scratch.
@@ -338,6 +347,11 @@ class AsteriskWebhooksController(http.Controller):
             return Response('Expected WAV', status=400)
         Mail = request.env['connect.asterisk.voicemail'].sudo()
         if not Mail.search_count([('filename', '=', filename)]):
+            if not request.env['res.users'].sudo().browse(int(owner)).exists():
+                # Stored messages are deleted with their owner. Acknowledge this
+                # one too, or the PBX keeps uploading it forever.
+                logger.warning('Discarded voicemail %s: its owner no longer exists.', filename)
+                return Response('OK')
             channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
             Mail.create({'owner_id': int(owner), 'filename': filename,
                          'call_id': channel.call.id if channel else False,

@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 19.0.2.2.9
+- **Version:** 19.0.2.2.10
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -197,7 +197,9 @@ recording also starts at once when the caller is already answered, because
 `execute_on_answer` no longer fires. An unanswered call clears that hook, or
 stops the running recording, before voicemail so the message is not stored twice.
 Every voicemail step also stops a recording inherited from an earlier menu or
-queue. Queue voicemail uses the
+queue, including one that a ring group's answer hook starts when the fallback
+queue answers. A voicemail prompt can read record fields but not call methods,
+and a prompt that fails to render is skipped. Queue voicemail uses the
 recipient's prompt, stamps `odoo_called_user_id`, and uploads through
 the shared voicemail callback using the dialplan `record` application.
 
@@ -279,7 +281,8 @@ compares the shared `freeswitch_webhook_token` with
 | `PUT/POST /freeswitch/webhook/recording/<token>/<filename>` | `record_session` | path segment (a query string after `.wav` would break format detection) |
 | `PUT/POST /freeswitch/webhook/voicemail/<token>/<filename>` | dialplan `record` app (callflow/user voicemail) | path segment (same reason as recording) |
 
-Recording uploads are additionally capped at 256 MB.
+Recording and voicemail uploads are additionally capped at 256 MB by the
+controller. Odoo 16 has no request size limit of its own (Odoo 19 has 128 MiB).
 
 The FreeSWITCH container receives the token via the `FS_WEBHOOK_TOKEN`
 env var (`vars.xml` → `$${webhook_token}` in `xml_curl.conf.xml` /
@@ -374,7 +377,9 @@ returns its SDP answer with the same method. The reattached list in
 reattached calls it does not own. A login rejected with a stale password is
 repeated when the rotated credentials arrive. Otherwise the phone fetches new
 credentials and retries every 30 seconds, because FreeSWITCH keeps the socket
-open. A lost connection stops an incoming call that is still ringing. Hidden tabs delay auto-answer so
+open. A login without any answer closes the socket so the phone reconnects.
+A connection lost again during recovery keeps the call for the next login.
+A lost connection stops an incoming call that is still ringing. Hidden tabs delay auto-answer so
 the visible tab takes a click-to-call leg. Reconnecting continues at 30-second
 intervals for as long as the server is unreachable.
 
@@ -592,6 +597,11 @@ strict deletion and emits an audit and dashboard event only on confirmed
 removal. The local service tests use mocked kernel calls and in-process
 HTTP requests.
 
+Since version 1.2.5 only the first unanswered challenge adds an IP to
+`expire_short`; later ones renew `expire_long` alone, so the pass ends as
+ADR-014 intends. Manual unban also clears `expire_long`. A list entry that
+ipset refuses fails the sync after the remaining entries are applied.
+
 The original six-table / iptables design is captured in
 **`specs/decisions/014-freeswitch-firewall-service.md`**; the shift
 from portal-user RPC to shared-bearer HTTP controllers (v1.1.0) is
@@ -618,7 +628,9 @@ an orphan channel also moves its recordings and called users to the surviving
 call. Registration in the chatter waits until the legs have joined and happens
 once, on the parent CDR. Queue
 member legs name their caller in `fifo_bridge_uuid`. A leg with talk time is
-`completed` whatever its hangup cause.
+`completed` whatever its hangup cause. A `LOSE_RACE` leg without a parent is a
+click-to-call or parking callback that another device answered, and is not
+logged.
 
 Call **direction** is resolved from the dialplan-stamped business direction,
 not FreeSWITCH's transport-level direction. The dialplan sets
@@ -629,7 +641,9 @@ routes — `data/fs_templates.xml`); `_parse_cdr_xml` reads it and
 absent does it fall back to FreeSWITCH's native `<channel_data><direction>`.
 This prevents `originate`-launched outbound calls — whose UA / origination leg
 is `inbound` from FreeSWITCH's own perspective — from being mislabelled as
-incoming. See **`specs/decisions/144-cdr-direction-from-dialplan-variable.md`**.
+incoming. A leg with `odoo_number_id` came in through a DID, so it stays inbound
+and keeps the caller's own number even after a transfer to an outside number.
+See **`specs/decisions/144-cdr-direction-from-dialplan-variable.md`**.
 
 ---
 

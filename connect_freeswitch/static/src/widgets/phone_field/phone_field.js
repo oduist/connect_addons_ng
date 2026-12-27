@@ -14,8 +14,10 @@ patch(PhoneField.prototype, "connect_freeswitch.phone", {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record
-        const args = [this.props.record.data[this.props.name], resModel, resId]
+        const {record, name} = this.props
+        // An edited number reaches record.data only after its onchange.
+        await record.askChanges()
+        const args = [record.data[name], record.resModel, record.resId]
         const result = await this.env.services.orm.call("connect.settings", "originate_call", args, {})
         if (result?.type) return this.action.doAction(result)
     },
