@@ -1,3 +1,4 @@
+from . import ir_ui_view
 from . import settings
 from . import twiml
 from . import call

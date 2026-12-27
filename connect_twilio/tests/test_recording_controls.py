@@ -30,7 +30,7 @@ class TestTwilioRecordingControls(TransactionCase):
             })
         cls.Settings = cls.env['connect.settings']
         set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
-        cls.Settings.invalidate_model(['api_url'])
+        cls.Settings.invalidate_cache(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 
     def _channel(self, sid='CAREC1', status='in-progress'):
@@ -130,6 +130,25 @@ class TestTwilioRecordingControls(TransactionCase):
         self.assertEqual(find.args, ('GET', root + '.json'))
         self.assertEqual(stop.args, ('POST', root + '/' + active['sid'] + '.json'))
         self.assertEqual(stop.kwargs['data']['Status'], 'stopped')
+
+    def test_stop_after_the_other_party_stopped_the_recording(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        channel = self._channel('CA' + '7' * 32)
+        channel.twilio_account_sid = account
+        done = {'sid': 'RE' + '3' * 32, 'account_sid': account, 'call_sid': channel.sid, 'status': 'completed'}
+        client = Client(account, 'fixture')
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        payload = {'provider': 'twilio', 'channel_sid': channel.sid}
+        for ref, reply, method in ((done['sid'], response(done), 'GET'),
+                                   (done['sid'], response({'code': 20404, 'message': 'Not found'}, 404), 'GET'),
+                                   (False, response({'code': 20404, 'message': 'Not found'}, 404), 'POST')):
+            channel.write({'recording_state': 'on', 'recording_control_ref': ref})
+            with self.subTest(ref=ref), patch.object(type(self.Settings), 'get_client', return_value=client), \
+                    patch.object(client.http_client, 'request', side_effect=[
+                        response({'recordings': [done]}), reply]) as http:
+                self.assertEqual(user.stop_softphone_recording(payload)['state'], 'off')
+            self.assertEqual(http.call_args.args[0], method)
 
     def test_no_remote_action_after_an_account_switch(self):
         self.Settings.set_param('account_sid', 'AC' + '1' * 32)

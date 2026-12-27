@@ -16,7 +16,7 @@ class TestMessageEvents(TwilioTestCommon):
         super().setUp()
         self.settings = self.env['connect.settings'].sudo()
         set_system_param(self.env, 'connect.api_url', 'https://messages.example.org/')
-        self.settings.invalidate_model(['api_url'])
+        self.settings.invalidate_cache(['api_url'])
         self.settings.set_param('account_sid', 'ACtest')
         self.messages = self.env['connect.message']
         self.events = self.env['connect.twilio.message.event']
@@ -59,9 +59,11 @@ class TestMessageEvents(TwilioTestCommon):
         self.assertNotIn('media_url', request)
         self.assertEqual(request['content_variables'], variables)
         self.assertEqual(request['content_sid'], 'HXtest')
-        self.events._ingest({'AccountSid': 'ACtest', 'SmsSid': msg.message_sid,
-                             'SmsStatus': 'undelivered', 'ErrorCode': '63016'})
+        self.events._ingest({'AccountSid': 'ACtest', 'SmsSid': msg.message_sid, 'ChannelPrefix': 'whatsapp',
+                             'SmsStatus': 'undelivered', 'ErrorCode': '63016',
+                             'ChannelStatusMessage': 'Outside the allowed window'})
         self.assertTrue(msg.has_error)
+        self.assertEqual(msg.error_message, 'Outside the allowed window')
         self.assertEqual(msg.error_code, '63016')
         msg.action_retry()
         self.assertEqual(request, self.client.messages.create.call_args.kwargs)

@@ -16,6 +16,7 @@ ROUTES = frozenset({
     'amd', 'callaction', 'callflow', 'callstatus', 'domain', 'number', 'queue', 'conference',
     'recordingstatus', 'twiml', 'vm_recordingstatus', 'connect.user', 'connect.twilio.callflow',
     'message', 'message_status', 'voice_message', 'usage', 'batch_transcription', 'link_event',
+    'live', 'outgoing_callerid',
 })
 
 
@@ -124,7 +125,7 @@ class Channel(models.Model):
             raise UserError('Twilio returned an alert outside this call.')
         stamp = _utc(item.date_generated if monitor else item.message_date)
         level = str(item.log_level if monitor else item.log).lower()
-        if level not in {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'warning', 'error'}:
+        if level not in {'0', '1', '2', '3', '4', '5', 'debug', 'info', 'notice', 'warning', 'error'}:
             level = '—'
         return '%s UTC   %s   %s   Code %s' % (fields.Datetime.to_string(stamp) if stamp else '—',
                                                 item.sid, level, _digits(item.error_code))

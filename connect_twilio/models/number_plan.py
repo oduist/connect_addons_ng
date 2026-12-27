@@ -6,7 +6,7 @@ from odoo.exceptions import UserError, ValidationError
 from .catalog import CALLER, NUMBER, SENDER, Catalog, check_rows
 from .messaging_service import MEMBER
 from .number_inventory import INVALID, TYPED, TYPES, capabilities, checked, describe, verify
-from .pricing import display
+from .pricing import display, entered
 from .twilio_api import read_pages, request, revision
 from .whatsapp import is_phone
 
@@ -32,6 +32,7 @@ def local_dependencies(order):
                                          ('status', 'in', ['queued', 'initiated', 'ringing', 'in-progress']),
                                          '|', ('caller', '=', phone), ('called', '=', phone)]),
     ]
+    # Record rules must not hide a dependency from the administrator who releases the number.
     return [label for label, model, domain in checks
             if compat.search_count(order.env[model].sudo().with_context(active_test=False), domain, limit=1)]
 
@@ -88,7 +89,7 @@ class NumberPlan:
         self.lines.append('%s · %s · %s' % (ACTIONS[self.op], inv.phone, inv.account))
         if not is_phone(inv.phone) or not (self.order.reference or '').strip():
             raise ValidationError('Enter an E.164 number and an approval reference.')
-        self.lines.append(display(self.order.reference, 255))
+        self.lines.append(entered(self.order.reference, 255))
         if self.op == 'buy':
             self._buy()
         else:
@@ -111,10 +112,11 @@ class NumberPlan:
         item = available[inv.phone]
         if inv.owned():
             raise ValidationError('This account already owns the number. Link the existing number.')
+        # Record rules must not hide an existing record for the number being purchased.
         for model, column in ((NUMBER, 'phone_number'), (CALLER, 'number'), (SENDER, 'number')):
             if order.env[model].sudo().with_context(active_test=False).search_count([(column, '=', inv.phone)]):
                 self.blockers.append('Existing Connect record · ' + model)
-        self.body.update(phone_number=inv.phone, friendly_name=display(order.label or inv.phone, 64))
+        self.body.update(phone_number=inv.phone, friendly_name=entered(order.label or inv.phone, 64))
         self.lines += [country + ' · ' + TYPES[inv.kind], describe(inv.phone, item), 'Label · ' + self.body['friendly_name'],
                        'Rental estimate · ' + inv.price(), 'Taxes, usage, setup and registration charges may apply.',
                        'Purchase this number only. Routing and local import are separate.']

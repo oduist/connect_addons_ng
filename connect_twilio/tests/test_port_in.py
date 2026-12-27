@@ -10,6 +10,7 @@ from odoo.tests import HttpCase, tagged
 from .common import TwilioTestCommon
 from .port_http import KW, OTHER, PORT, PU, PortHTTP, setup_transfer, timestamp
 from ..models import number_order
+from ..models.number_inventory import moment
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
 
@@ -218,6 +219,92 @@ class TestPortIn(TwilioTestCommon):
         self.assertEqual(order.state, 'closed')
         self.assertEqual(order.port_status, 'canceled')
         self.assertFalse(order.reservation)
+
+    def test_expired_request_with_a_canceled_number_ends_the_cancellation(self):
+        order = self._cancel('port_cancel')
+        self.api.child.update(port_in_phone_number_status='Canceled')
+        self.api.transfer['port_in_request_status'] = 'Expired'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('done', 'canceled'))
+        self.assertFalse(order.reservation)
+
+    def test_expired_request_is_closed_and_does_not_block_the_directory(self):
+        order = self._submit(self._order())
+        self.api.transfer['port_in_request_status'] = 'Expired'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('closed', 'expired'))
+        self.assertFalse(order.reservation)
+        cancel = self._review(self._order(operation='port_cancel', port_request_sid=KW))
+        self.assertTrue(cancel.blocked)
+        self.api.directory_status = 'Expired'
+        cancel.action_port_directory()
+        self.assertIn('expired', cancel.results)
+
+    def test_transfer_is_tracked_before_portability_is_evaluated(self):
+        self.api.child.update(phone_number_type=None, country=None)
+        order = self._submit(self._order())
+        self.assertEqual((order.state, order.receipt_sid), ('tracking', KW))
+        self.api.child.update(phone_number_type='unknown', portable=False, not_portability_reason_code=22130)
+        order.action_reconcile()
+        self.assertIn('22130', order.result)
+        self.api.child['phone_number_type'] = 'MOBILE'
+        with self.assertRaises(UserError):
+            order.action_reconcile()
+
+    def test_unknown_status_stays_open_and_blocks_cancellation(self):
+        order = self._submit(self._order())
+        self.api.child['port_in_phone_number_status'] = 'Carrier Review'
+        self.api.directory_status = 'Carrier Review'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('tracking', 'carrier_review'))
+        cancel = self._review(self._order(operation='port_cancel', port_request_sid=KW))
+        self.assertTrue(cancel.blocked)
+        cancel.action_port_directory()
+        self.assertIn('carrier_review', cancel.results)
+
+    def test_number_that_cannot_be_ported_is_reported(self):
+        order = self._order()
+        for changes in (dict(country='CA'),
+                        dict(portable=False, country=None, number_type=None, pin_and_account_number_required=None)):
+            self.api.check.update(changes)
+            order.action_portability()
+            self.assertIn('unavailable for port-in', order.results)
+            order.action_review()
+            self.assertTrue(order.blocked)
+
+    def test_canceled_request_ends_a_number_with_a_stale_status(self):
+        order = self._submit(self._order())
+        self.api.transfer['port_in_request_status'] = 'Canceled'
+        order.action_reconcile()
+        self.assertEqual((order.state, order.port_status), ('closed', 'canceled'))
+
+    def test_fractional_and_unreadable_timestamps_keep_the_receipt(self):
+        self.api.transfer['date_created'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.123Z')
+        self.api.child['port_date'] = '2099-01-05T10:00:00.000Z'
+        order = self._submit(self._order())
+        self.assertEqual(order.state, 'tracking')
+        self.assertIn('2099-01-05', order.result)
+        order._save(dict(state='submitted', receipt_sid=False, port_phone_sid=False))
+        self.api.child['port_date'] = 'soon'
+        with patch.object(number_order.PortPlan, 'submit', return_value=KW), \
+                patch.object(type(order), '_approved', lambda rec: number_order.PortPlan(rec._inventory())):
+            order._send(('carrier-private', ''))
+        self.assertEqual((order.state, order.receipt_sid), ('uncertain', KW))
+        for fraction, micros in (('1', 100000), ('123', 123000), ('1234567', 123456)):
+            self.assertEqual(moment('2026-01-05T10:00:00.%sZ' % fraction),
+                             datetime(2026, 1, 5, 10, 0, 0, micros, tzinfo=timezone.utc))
+
+    def test_later_transfer_does_not_block_closing_a_lost_one(self):
+        self.api.timeout = True
+        order = self._submit(self._order())
+        order.case_reference = 'Support 7781'
+        case = order.with_context(twilio_case_reference=order.case_reference)
+        with self.assertRaises(UserError):
+            case.action_close_rejected()
+        later = self._order(phone='+12025550188')
+        later._save(dict(state='tracking', receipt_sid=KW, submitted=order.submitted + timedelta(minutes=1)))
+        case.action_close_rejected()
+        self.assertEqual(order.state, 'closed')
 
     def test_whole_request_cancel_and_deadline(self):
         self.api.child.update(port_date=timestamp(1))

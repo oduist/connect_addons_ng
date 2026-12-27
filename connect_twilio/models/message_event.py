@@ -60,7 +60,9 @@ class MessageEvent(models.Model):
         if (not account or account != self.env['connect.settings'].get_param('account_sid')
                 or not sid or (status not in ORDER and status not in TERMINAL)):
             return False
-        event = self._claim(account, sid, status, data.get('ErrorCode'), data.get('ErrorMessage'))
+        # WhatsApp and RCS callbacks explain a failure in ChannelStatusMessage.
+        event = self._claim(account, sid, status, data.get('ErrorCode'),
+                            data.get('ErrorMessage') or data.get('ChannelStatusMessage'))
         if event:
             if verified:
                 event.write({'verified': True, 'service_sid': data.get('MessagingServiceSid'),
@@ -75,9 +77,11 @@ class MessageEvent(models.Model):
             if not msg:
                 # The send may still be uncommitted. Enrich its earlier
                 # status-only event, without replacing an address already seen.
+                # An empty From is stored as '', which "= False" does not match on
+                # Odoo 15.
                 pending = self.search([('account_sid', '=', account), ('message_sid', '=', sid),
                                        ('status', '=', status), ('processed', '=', False),
-                                       ('verified', '=', True), ('sender', '=', False)], limit=1)
+                                       ('verified', '=', True), ('sender', 'in', [False, ''])], limit=1)
                 if (pending and (not pending.recipient or pending.recipient == data.get('To'))
                         and (not pending.service_sid or pending.service_sid == data.get('MessagingServiceSid'))):
                     pending.write({'sender': data['From'], 'recipient': data.get('To'),

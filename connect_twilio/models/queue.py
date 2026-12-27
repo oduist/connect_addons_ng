@@ -8,10 +8,9 @@ from psycopg2.errors import DeadlockDetected, SerializationFailure
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
-from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
 
-from .twilio_api import valid_sid
+from .twilio_api import REST_ERRORS, valid_sid
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
@@ -332,7 +331,7 @@ class QueueEntry(models.Model):
                 status_callback_event=['initiated', 'ringing', 'answered', 'completed'])
             if call.account_sid == leg.twilio_account_sid and valid_sid(call.sid, 'CA'):
                 sid, error = call.sid, False
-        except TwilioRestException as exc:
+        except REST_ERRORS as exc:
             if exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 error = str(exc.code or exc.status)
         except Exception as exc:
@@ -429,8 +428,10 @@ class QueueEntry(models.Model):
         response = VoiceResponse()
         options = {}
         if self.queue_id.record_calls:
+            # The route answers 503 until the audio is confirmed. Twilio does
+            # not retry 5xx unless the callback URL asks for it.
             options.update(record='record-from-answer', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
-                self.env['connect.settings'].get_param('api_url'), 'twilio/webhook/recordingstatus'))
+                self.env['connect.settings'].get_param('api_url'), 'twilio/webhook/recordingstatus#rp=ct,rt,5xx&rc=2'))
         response.dial(**options).queue(self.queue_id.name, url=self.queue_id._url('bridge/%s' % self.id))
         return response.to_xml()
 

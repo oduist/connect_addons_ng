@@ -21,6 +21,7 @@ class PortHTTP(NumberHTTP):
     def __init__(self, account):
         super().__init__(account)
         self.present = self.second = self.loop = False
+        self.directory_status = 'in_review'
         self.check = dict(account_sid=None, country='US', portable=True, phone_number=PHONE,
                           number_type='LOCAL', pin_and_account_number_required=False)
         self.transfer = dict(port_in_request_sid=KW, account_sid=account, port_in_request_status='In Review',
@@ -45,7 +46,7 @@ class PortHTTP(NumberHTTP):
             ids = [OTHER] if data.get('Token') else ([KW] if self.present else [])
             next_token = OTHER if self.loop or self.second and 'Token' not in data else None
             return response(dict(meta={'next_token': next_token}, port_in_requests=[
-                dict(port_in_request_sid=sid, port_in_request_status='in_review', phone_numbers_requested=1,
+                dict(port_in_request_sid=sid, port_in_request_status=self.directory_status, phone_numbers_requested=1,
                      phone_numbers_ported=0, suggested_action='PRIVATE') for sid in ids]))
         if path == PORT and method == 'POST':
             if kwargs['headers']['Content-Type'] != 'application/json':

@@ -29,7 +29,13 @@ def dates(name, lower, upper, day=None):
         raise ValidationError('Enter dates in chronological order.')
     if day or lower and lower == upper:
         return {name: (day or lower).isoformat()}
-    return {name + suffix: value.isoformat() for suffix, value in (('_after', lower), ('_before', upper)) if value}
+    bounds = {}
+    if lower:
+        bounds[name + '_after'] = lower.isoformat()
+    if upper:
+        # Twilio reads a bare date here as its midnight, which drops the last day.
+        bounds[name + '_before'] = upper.isoformat() + 'T23:59:59Z'
+    return bounds
 
 
 def addresses(origin, destination):

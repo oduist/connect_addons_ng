@@ -21,6 +21,10 @@ INBOUND = 'com.twilio.messaging.inbound-message.received'
 TEST = 'com.twilio.eventstreams.test-event'
 SCHEMAS = 'https://events-schemas.twilio.com/'
 CALL_STATUS = {'initiated': 'initiated', 'ringing': 'ringing', 'answered': 'in-progress', 'completed': 'completed'}
+# Voice Insights has its own call states. A complete summary always describes
+# an ended call, even when its state does not name a ledger outcome.
+SUMMARY_STATUS = {**{status: status for status in CALL_END_STATUSES}, 'noanswer': 'no-answer', 'fail': 'failed',
+                  'undialed': 'ended', 'ringing': 'ended', 'answered': 'ended'}
 TYPES = {
     **{VOICE + name: ('Voice.WebhookEvent', 2) for name in CALL_STATUS},
     SUMMARY: ('VoiceInsights.CallSummary', 10),
@@ -131,9 +135,10 @@ def normalize(stream, event):
         family, sid, status = _voice(stream, event, data, kind)
     elif kind == SUMMARY:
         _account(stream, [event, data])
-        family, sid, status = 'call', data.get('call_sid'), data.get('call_state')
-        if not valid_sid(sid, 'CA') or status not in CALL_END_STATUSES:
+        family, sid, state = 'call', data.get('call_sid'), data.get('call_state')
+        if not valid_sid(sid, 'CA') or not isinstance(state, str) or state not in SUMMARY_STATUS:
             raise ValidationError(INVALID)
+        status = SUMMARY_STATUS[state]
     else:
         family, sid, status = _message(stream, event, data, kind)
     at = timestamp(event.get('time') or data.get('timestamp') or data.get('end_time'))

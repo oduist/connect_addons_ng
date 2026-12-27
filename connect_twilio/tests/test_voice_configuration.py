@@ -30,6 +30,13 @@ class TestVoiceConfiguration(ProfileCommon):
         self.assertFalse(profile.review_revision)
         self.assertTrue(all(i[0] == 'GET' for i in self.service.requests))
 
+    def test_empty_remote_description_matches_an_unset_one(self):
+        from ..models.voice_configuration_values import compatible_payload
+        intent = {'displayName': 'cards', 'fields': ['PAN'], 'categories': []}
+        for description, expected in ((None, True), ('', True), ('Other', False)):
+            with self.subTest(description=description):
+                self.assertEqual(compatible_payload(dict(intent, description=description), intent), expected)
+
     def test_profile_and_account_defaults_omit_explicit_recording_arguments(self):
         explicit = self.settings._twilio_capture_options()
         self.assertIn('recording_status_callback', explicit)
@@ -84,6 +91,17 @@ class TestVoiceConfiguration(ProfileCommon):
         self._save(profile, 'delete')
         self._save(processor, 'delete')
         self.assertEqual(processor.state, 'removed')
+
+    def test_labels_and_unset_options_in_the_response_stay_compatible(self):
+        self.service.verbose = True
+        self.settings.write({'twilio_batch_mode': 'expect', 'twilio_require_redaction': True})
+        processor = self._save(self._profile('Transcription', speech_model='twilio_managed'))
+        redactor = self._save(self._profile('Redaction', redaction_fields='NAME'))
+        profile = self._save(self._profile('Recording', batch_id=processor.id, redaction_id=redactor.id))
+        self.assertEqual((processor.state, profile.state), ('ready', 'ready'))
+        profile.action_refresh()
+        self.assertEqual((profile.state, profile.batch_id, profile.redaction_id), ('ready', processor, redactor))
+        self.assertEqual(self._save(self._profile('Account')).state, 'ready')
 
     def test_redaction_etag_and_listing(self):
         profile = self._save(self._profile('Redaction', redaction_fields='NAME'))

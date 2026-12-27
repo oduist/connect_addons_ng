@@ -19,7 +19,16 @@ def response(payload=None, status=200):
     return Response(status, json.dumps(payload) if payload is not None else '', {})
 
 
-class TwilioTestCommon(TransactionCase):
+class PatcherCase:
+    """Odoo 15 test cases have no startPatcher()."""
+
+    def startPatcher(self, patcher):
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mock
+
+
+class TwilioTestCommon(PatcherCase, TransactionCase):
 
     @classmethod
     def setUpClass(cls):

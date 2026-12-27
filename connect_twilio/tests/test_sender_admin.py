@@ -204,6 +204,17 @@ class TestSenderAdmin(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self.sender.action_twilio_review_sender()
 
+    def test_sender_stays_usable_while_twilio_applies_a_profile_change(self):
+        self.online()
+        self.api.additional['status'] = 'ONLINE:UPDATING'
+        self.sender.wa_new_about = 'By appointment'
+        self.sender.action_twilio_review_sender()
+        self.apply()
+        self.assertEqual(self.sender.status, 'ONLINE')
+        self.api.additional['status'] = 'OFFLINE'
+        self.sender.action_twilio_read_sender()
+        self.assertEqual(self.sender.status, 'OFFLINE')
+
     def test_ownership_and_sender_identity_are_rechecked(self):
         self.online()
         self.api.additional['sender_id'] = 'whatsapp:' + CUSTOMER

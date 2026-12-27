@@ -1,7 +1,7 @@
 """An authenticated download, never a redirect or stored attachment."""
 
 from odoo.exceptions import AccessError, MissingError, UserError
-from odoo.http import Controller, request, route
+from odoo.http import Controller, Response, request, route
 
 from .recording_results import download_reply
 
@@ -16,5 +16,5 @@ class BulkExport(Controller):
         except (AccessError, MissingError):
             return request.not_found()
         except UserError:
-            return request.make_response('File unavailable. Refresh available days in Twilio exports.', status=502)
+            return Response('File unavailable. Refresh available days in Twilio exports.', status=502)
         return download_reply(content, name)

@@ -194,6 +194,10 @@ class BulkExport(models.Model):
             if self.operation == 'submit':
                 result['state'] = 'uncertain'
         else:
+            if receipt.get('rejected'):
+                self._save(dict(result, reservation=False, result='Twilio rejected the export (%s). Nothing was created.'
+                                                                  % receipt['rejected']))
+                return reload_form()
             result.update(receipt, result='Accepted by Twilio')
             if self.operation in ('submit', 'cancel'):
                 result['checked'] = now
@@ -209,8 +213,10 @@ class BulkExport(models.Model):
                  for day, row in sorted(days.items(), reverse=True)]
         values = dict(files_checked=fields.Datetime.now(), inventory=days,
                       available='\n'.join(items) or 'No generated files available')
+        if selected not in days:
+            values['file_day'] = max(days, default=False)
         if selected not in days or days[selected] != (self.inventory or {}).get(selected):
-            values.update(file_day=max(days, default=False), compared=False, comparison=False)
+            values.update(compared=False, comparison=False)
         self._save(values)
         return reload_form()
 

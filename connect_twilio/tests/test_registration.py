@@ -102,6 +102,11 @@ class TestMessagingRegistration(ServiceCommon):
             self.review('vettings', brand=BRAND, vetter='aegis')
         self.assertEqual(self.api.calls[-1][3], {'VettingProvider': 'aegis'})
 
+    def test_brand_without_vettings_says_so(self):
+        self.api.populated = False
+        plan = self.review('vettings', brand=BRAND)
+        self.assertIn('No vettings returned.', plan.twilio_registration_preview)
+
     def test_review_expiry_change_and_access(self):
         operator = self.panel.with_user(self.operator)
         for action in (operator.action_twilio_read_registration, operator.action_twilio_submit_registration,
@@ -153,6 +158,10 @@ class TestMessagingRegistration(ServiceCommon):
         self.api.brand.update(status='APPROVED', brand_type='STANDARD')
         with self.assertRaisesRegex(UserError, 'sole proprietor'):
             self.review('otp', brand=BRAND)
+        for status in ('PENDING', 'IN_PROGRESS'):
+            self.api.vetting['vetting_status'] = status
+            with self.assertRaisesRegex(UserError, 'vetting is pending'):
+                self.review('new_vetting', brand=BRAND, vetter='campaign-verify', token='private-token')
         self.api.populated = False
         method, path, body = self.send('new_vetting', brand=BRAND, vetter='campaign-verify', token='private-token')
         self.assertEqual((method, path), ('POST', VETTINGS))

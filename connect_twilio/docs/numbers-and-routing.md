@@ -29,6 +29,9 @@ inbound call uses the new destination. Otherwise [compare and publish the
 route](configuration.md#publish-a-route). Publish SMS and region changes
 individually.
 
+The phone number of a linked record cannot be edited. Import another number
+instead.
+
 ## Call queues
 
 1. Configure webhook verification and check the public HTTPS URL.
@@ -110,7 +113,8 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
 - **Number** — the extension digits, unique within Twilio. There is no enforced
   length limit, but keep extensions to 4 digits or fewer: click-to-call treats
   anything longer as an external number, and the caller-ID mapping heuristics
-  only recognize extensions up to 4 digits.
+  only recognize extensions up to 4 digits. Leading zeros count: `0100` and
+  `100` are different extensions.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
   (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
 - A **TwiML preview** shows what the extension renders.
@@ -132,7 +136,7 @@ flows and TwiML apps) that creates or edits the extension.
     destination, pointing it at someone else, or deleting it.
 
     **Duplicate** gives you the next free number with no destination set, for
-    the same reason.
+    the same reason. Only plain numbers can be duplicated, not dial patterns.
 
 ## Outgoing caller IDs
 

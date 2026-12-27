@@ -40,6 +40,8 @@ class Channel(models.Model):
     def create(self, vals_list):
         legs = super().create(vals_list)
         if any(vals.get('twilio_account_sid') for vals in vals_list):
+            # Charge fields are restricted to administrators, while webhooks
+            # and employees can create or finish a leg.
             legs.sudo()._twilio_queue_charges()
         return legs
 
@@ -52,6 +54,7 @@ class Channel(models.Model):
                     raise ValidationError('A Twilio charge cannot be reassigned to another call, leg or account.')
         result = super().write(vals)
         if PRICE_INPUTS.intersection(vals):
+            # Charge fields are restricted. See create().
             self.sudo()._twilio_queue_charges()
         return result
 

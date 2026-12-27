@@ -1,5 +1,6 @@
 """Read the account's published price bands without writing ledger charges (ADR-120)."""
 
+from decimal import Decimal
 import re
 
 from odoo import api, fields, models
@@ -27,11 +28,20 @@ def display(value, size=130):
     return value.strip()
 
 
+def entered(value, size):
+    """Explain a rejected form value instead of blaming the provider's data."""
+    try:
+        return display(value, size)
+    except UserError:
+        raise ValidationError('Enter 1 to %d printable characters on a single line.' % size) from None
+
+
 def amount(price):
     if price is None:
         return UNAVAILABLE
     if isinstance(price, (int, float)):
-        price = str(price)
+        # str() alone returns an exponent for small floats such as 0.00005.
+        price = format(Decimal(str(price)), 'f') if type(price) is not bool else ''
     if not isinstance(price, str) or not re.fullmatch(r'[0-9]{1,14}(?:\.[0-9]{1,18})?', price):
         raise UserError(ERROR)
     return price

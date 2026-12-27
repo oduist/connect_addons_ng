@@ -20,7 +20,7 @@ class AudioCommon(TwilioTestCommon):
             'twilio_delete_audio_results': False, 'transcript_calls': False,
         })
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.owner = new_test_user(cls.env, login='audio_owner', groups='base.group_user,connect.group_user')
         cls.other = new_test_user(cls.env, login='audio_other', groups='base.group_user,connect.group_user')
         cls.records = cls.env['connect.recording']

@@ -36,7 +36,7 @@ class ExportHTTP:
         self.link = LINK
         self.reply_code = 307
         self.job = None
-        self.timed_out = False
+        self.timed_out = self.rejected = False
         self.generated = '2026-02-03T01:10:00Z'
         self.config = dict(resource_type=resource, enabled=False, webhook_url='')
         self.calls = []
@@ -76,6 +76,8 @@ class ExportHTTP:
         if method == 'GET':
             return page('jobs', [self.job] if self.job else [])
         assert set(data) == {'FriendlyName', 'StartDay', 'EndDay'}
+        if self.rejected:
+            return response({'code': 20001, 'message': 'confidential'}, 400)
         self.job = dict(resource_type=self.name, job_sid='JS' + uuid4().hex, friendly_name=data['FriendlyName'],
                         start_day=data['StartDay'], end_day=data['EndDay'], job_queue_position='1',
                         details=[{'status': 'Submitted', 'count': 1, 'days': [DAY]}])
@@ -197,6 +199,17 @@ class TestBulkExport(TwilioTestCommon):
         self.assertEqual(self.report.daily, 'off')
         self.assertFalse(self.report.job_sid)
 
+    def test_rejected_job_releases_the_range(self):
+        self.api.rejected = True
+        self.settings.twilio_manage_bulk_exports = True
+        self._review().action_apply()
+        self.assertFalse(self.report.uncertain or self.report.reservation or self.report.job_sid)
+        self.assertEqual(self.report.state, 'draft')
+        self.assertIn('20001', self.report.result)
+        self.api.rejected = False
+        self._review().action_apply()
+        self.assertTrue(self.report.job_sid)
+
     def test_timeout_discovery_preserves_original_reference(self):
         self.api.timed_out = True
         self.settings.twilio_manage_bulk_exports = True
@@ -254,6 +267,21 @@ class TestBulkExport(TwilioTestCommon):
         self.assertFalse(self.settings.twilio_manage_bulk_exports or self.settings.twilio_read_bulk_files)
         with self.assertRaises(ValidationError):
             self.report.action_status()
+
+    def test_refresh_keeps_an_available_selected_day(self):
+        days = {day: {'size': 20, 'created': day} for day in (DAY, '2026-02-02')}
+        with patch.object(bulk_files, 'inventory', side_effect=lambda *args: days):
+            self.report.file_day = DAY
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), DAY)
+            self.report._save({'comparison': 'Earlier file'})
+            days = dict(days, **{DAY: {'size': 21, 'created': '2026-02-03'}})
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), DAY)
+            self.assertFalse(self.report.comparison)
+            days = {'2026-02-02': days['2026-02-02']}
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), '2026-02-02')
 
     def test_compare_unique_legs_and_messages_without_touching_status(self):
         self.settings.twilio_read_bulk_files = True

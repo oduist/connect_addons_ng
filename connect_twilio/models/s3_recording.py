@@ -12,20 +12,65 @@ logger = logging.getLogger(__name__)
 PRESIGNED_URL_TTL = 3600
 
 
+def playback_url(env, bucket, key):
+    """Sign a player URL. A storage misconfiguration must not break the view."""
+    try:
+        return env['connect.settings'].sudo()._get_s3_client().generate_presigned_url(
+            'get_object',
+            Params={'Bucket': bucket, 'Key': key},
+            ExpiresIn=PRESIGNED_URL_TTL,
+        )
+    except Exception as error:
+        logger.warning('Cannot sign an S3 playback URL (%s)', type(error).__name__)
+        return ''
+
+
+class Call(models.Model):
+    _inherit = 'connect.call'
+
+    def _get_voicemail_src(self, proxy_recordings):
+        src = super()._get_voicemail_src(proxy_recordings)
+        settings = self.env['connect.settings'].sudo()
+        bucket = settings.get_param('aws_s3_bucket_name')
+        # The bucket is private, so the browser cannot play its raw URL.
+        if settings.get_param('s3_recordings_enabled') and s3_utils.is_s3_media_url(src, bucket):
+            return playback_url(self.env, bucket, s3_utils.parse_s3_key(src, bucket))
+        return src
+
+    def _get_voicemail_widget(self):
+        super()._get_voicemail_widget()
+        calls = self.filtered('voicemail_url')
+        # Do not read call.recording_ids with sudo. Its cache is shared with the
+        # user, who may not have access to every recording of the call.
+        clips = self.env['connect.recording'].sudo().search(
+            [('call', 'in', calls.ids), ('twilio_voicemail', '=', True)]) if calls else ()
+        for call in calls:
+            # The voicemail SID is restricted to administrators. Only the
+            # expiry of this call's own clip is used.
+            sid = call.sudo().twilio_voicemail_sid
+            clip = [row for row in clips if row.call.id == call.id and row.sid == sid]
+            if any(row.recording_expired for row in clip):
+                call.voicemail_widget = '<i>Recording expired</i>'
+
+
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
     recording_expired = fields.Boolean(compute='_compute_recording_expired')
 
     def _compute_recording_expired(self):
-        days = self.env['connect.settings'].sudo().get_param('s3_retention_days')
+        settings = self.env['connect.settings'].sudo()
+        days = settings.get_param('s3_retention_days')
+        folder = (settings.get_param('aws_s3_prefix') or '').strip('/')
         now = fields.Datetime.now()
         for rec in self:
             # Only audio that actually lives in our bucket is subject to the
             # lifecycle rule. A provider-hosted recording (pre-switch Twilio, or
             # another provider's attachment) never had one applied, so retention
             # being configured must not mark it expired and hide a working player.
-            if not rec._s3_object():
+            # The same applies to objects outside the folder the rule covers.
+            target = rec._s3_object()
+            if not target or folder and not target[1].startswith(folder + '/'):
                 rec.recording_expired = False
                 continue
             rec.recording_expired = s3_utils.is_recording_expired(
@@ -66,12 +111,7 @@ class Recording(models.Model):
         target = self._s3_object()
         if not target:
             return super()._get_media_src(proxy_recordings)
-        bucket, key = target
-        return self.env['connect.settings'].sudo()._get_s3_client().generate_presigned_url(
-            'get_object',
-            Params={'Bucket': bucket, 'Key': key},
-            ExpiresIn=PRESIGNED_URL_TTL,
-        )
+        return playback_url(self.env, *target)
 
     def _get_recording_widget(self):
         super()._get_recording_widget()

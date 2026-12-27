@@ -2,6 +2,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from ..models.rcs_content import VARIABLE
 from ..models.twilio_api import require_us1
 from ..models.whatsapp import address, is_bsuid, is_phone
 
@@ -84,8 +85,7 @@ class ConnectWhatsappComposer(models.TransientModel):
         return vals
 
     def _extract_template_variables(self, template_body):
-        import re
-        indices = re.findall(r"{{\s*(\d+)\s*}}", template_body or "")
+        indices = VARIABLE.findall(template_body or "")
         seen = set()
         ordered_unique = []
         for idx in indices:
@@ -101,6 +101,8 @@ class ConnectWhatsappComposer(models.TransientModel):
                 self.content_template_id.is_call_request or self.content_template_id.is_contact_request):
             self.twilio_send_at = False
         if self.content_template_id:
+            # The file field is hidden for a template, which cannot carry uploads.
+            self.twilio_upload_ids = False
             tmpl_vars_json = (self.content_template_id.variables or '').strip()
             parsed = None
             if tmpl_vars_json:
@@ -134,11 +136,14 @@ class ConnectWhatsappComposer(models.TransientModel):
             mapping = json.loads(variables_json) if variables_json else {}
         except Exception:
             mapping = {}
-        import re
+        if not isinstance(mapping, dict):
+            # The send path reports invalid variables. Do not fail in the preview.
+            mapping = {}
+
         def repl(match):
             key = match.group(1).strip()
             return str(mapping.get(key, match.group(0)))
-        return re.sub(r"{{\s*(\d+)\s*}}", repl, template_body)
+        return VARIABLE.sub(repl, template_body)
 
     @api.onchange('content_variables')
     def _onchange_content_variables(self):
@@ -180,7 +185,8 @@ class ConnectWhatsappComposer(models.TransientModel):
                         json_text = json.dumps(auto_vals)
             if json_text:
                 kwargs['content_variables'] = json_text
-            body_to_send = self._render_preview(self.content_template_id._preview_body(), self.content_variables)
+            # Record the values Twilio receives, including the template defaults.
+            body_to_send = self._render_preview(self.content_template_id._preview_body(), json_text)
         self.whatsapp_sender_id.send_whatsapp(
             recipient=self.phone,
             body=body_to_send,

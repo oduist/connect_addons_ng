@@ -1,7 +1,10 @@
+import re
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TwilioTestCommon
 
@@ -40,6 +43,44 @@ class TestTwilioSmsComposer(TwilioTestCommon):
                 wizard.action_send_sms()
             send.assert_called_once()
         self.assertEqual(self.contact.phone, '+12025550126')
+
+    def test_number_cleared_in_the_form_is_not_restored(self):
+        form = Form(self.env['sms.composer'].with_context(
+            default_res_model='res.partner', default_res_id=self.contact.id, default_composition_mode='comment'))
+        self.assertEqual(form.recipient_single_number_itf, self.contact.phone)
+        form.body = 'Test'
+        form.recipient_single_number_itf = False
+        wizard = form.save()
+        # The web client reads the form again before it runs the button.
+        wizard.read(['recipient_single_number', 'recipient_single_number_itf'])
+        self.assertFalse(wizard.recipient_single_number_itf)
+        with patch.object(type(self.messages), 'send') as send, self.assertRaises(UserError):
+            wizard.action_send_sms()
+        send.assert_not_called()
+
+    def test_view_modifiers_do_not_compare_lists_or_numbers_with_false(self):
+        """The client compares strictly. Neither [] nor 0 equals False there."""
+        data = self.env['ir.model.data'].search([('module', '=', 'connect_twilio'), ('model', '=', 'ir.ui.view')])
+        checked = set()
+        for view in self.env['ir.ui.view'].with_context(active_test=False).browse(data.mapped('res_id')):
+            if view.type == 'qweb':
+                continue
+            for node in etree.fromstring(view.get_combined_arch()).iter(etree.Element):
+                # A field name can have another type on the model of a nested list.
+                model = self.env[view.model]
+                for outer in reversed(list(node.iterancestors('field'))):
+                    model = self.env[model._fields[outer.get('name')].comodel_name]
+                conditions = ' '.join(value for name, value in node.attrib.items()
+                                      if name == 'attrs' or name.startswith('twilio_hide_'))
+                for name, value in re.findall(r"\('(\w+)', '!?=', (\w+|\[\])", conditions):
+                    field = model._fields.get(name)
+                    # The client evaluates the ID of a new record as False.
+                    # Other installed providers check their own fields.
+                    if (field is not None and name != 'id' and field._module in ('connect', 'connect_twilio')
+                            and field.type in ('one2many', 'many2many', 'integer', 'float')):
+                        checked.add(name)
+                        self.assertNotIn(value, ('False', 'True'), (view.name, name))
+        self.assertIn('twilio_upload_ids', checked)
 
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',
@@ -108,3 +149,27 @@ class TestTwilioSmsComposer(TwilioTestCommon):
             self.assertFalse(wizard.twilio_can_send_sms)
             with self.assertRaisesRegex(UserError, 'Choose a provider'):
                 wizard.action_send_sms()
+
+    def test_reply_to_an_sms_received_before_accounts_were_recorded(self):
+        received = self.messages.create({
+            'message_type': 'sms', 'status': 'received', 'from_number': self.contact.phone,
+            'to_number': self.number.phone_number, 'body': 'Is it ready?',
+            'res_model': 'res.partner', 'res_id': self.contact.id})
+        self.assertFalse(received.account_sid)
+        mail = self.contact.message_post(body='Is it ready?')
+        mail.connect_message = received
+        ctx = self.messages.action_twilio_chatter_reply(mail.id)['context']
+        self.assertEqual(ctx['default_recipient_single_number_itf'], self.contact.phone)
+        self.assertEqual(ctx['default_outgoing_callerid'], self.number.phone_number)
+        received.to_number = '+12025550129'
+        with self.assertRaisesRegex(ValidationError, 'current Twilio number'):
+            self.messages.action_twilio_chatter_reply(mail.id)
+
+    def test_empty_sender_uses_the_default_caller_id(self):
+        callers = self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True)
+        callers.create({'friendly_name': 'Default', 'number': self.number.phone_number,
+                        'callerid_type': 'number', 'is_default': True})
+        self.env.user.connect_user.twilio_outgoing_callerid = False
+        with patch.object(type(self.messages), '_twilio_send') as send:
+            self.messages.send(self.contact.phone, 'Test')
+        self.assertEqual(send.call_args.args[1], self.number.phone_number)
