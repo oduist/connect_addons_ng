@@ -169,6 +169,7 @@ class ConnectMessageContentTemplate(models.Model):
                         if not (rec.body or '').strip():
                             raise ValidationError('Enter the request text.')
 
+    @api.depends('status')
     def _compute_display_status(self):
         icon_map = {
             'approved': ('fa fa-check-circle text-success', 'Approved'),
@@ -227,15 +228,17 @@ class ConnectMessageContentTemplate(models.Model):
         """Find res.lang by ISO code like 'en' or 'en-US'. Returns record or False."""
         if not code:
             return False
-        code = str(code)
+        code = str(code).replace('-', '_')
         # Exact match
         lang = self.env['res.lang'].search([('code', '=', code)], limit=1)
         if lang:
             return lang
         # Match prefix e.g. 'en' -> 'en_US'
-        prefix = code.split('-')[0].split('_')[0]
+        prefix = code.split('_')[0]
         if prefix:
-            lang = self.env['res.lang'].search([('code', '=ilike', prefix + '%')], limit=1)
+            # Match the whole language subtag. 'ka' must not select 'kab_DZ'.
+            lang = self.env['res.lang'].search([
+                '|', ('code', '=ilike', prefix), ('code', '=ilike', prefix + r'\_%')], limit=1)
             if lang:
                 return lang
         return False

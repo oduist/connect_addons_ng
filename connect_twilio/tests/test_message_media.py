@@ -380,6 +380,28 @@ class TestMessageMedia(TwilioTestCommon):
         other = self._receive(OriginalRepliedMessageSid=key('SM'))
         self.assertTrue(other.twilio_unmatched)
 
+    def test_replies_keep_the_document_after_legacy_and_unlinked_sends(self):
+        target = self.alice.partner_id
+        legacy = self._send(res_model='res.partner', res_id=target.id)
+        # Receipts created before company scoping have no company.
+        legacy.sudo().twilio_company_id = False
+        self._send(res_model='res.partner', res_id=target.id)
+        # The web phone sends without a document.
+        self._send()
+        msg = self._receive()
+        self.assertFalse(msg.twilio_unmatched)
+        self.assertEqual((msg.res_model, msg.res_id), ('res.partner', target.id))
+        self.assertEqual(msg.twilio_company_id, self.env.company)
+        self.assertTrue(msg.with_user(self.alice).has_access('read'))
+
+    def test_unlinked_send_from_another_company_stays_ambiguous(self):
+        self._send(res_model='res.partner', res_id=self.alice.partner_id.id)
+        other = self._send()
+        other.sudo().twilio_company_id = self.env['res.company'].create({'name': 'Second office'})
+        msg = self._receive()
+        self.assertTrue(msg.twilio_unmatched)
+        self.assertFalse(msg.res_id)
+
     def test_same_phone_in_two_companies_has_no_automatic_target(self):
         company = self.env['res.company'].create({'name': 'Second office'})
         self.env['res.partner'].create({'name': 'Other customer', 'phone': CUSTOMER, 'company_id': company.id})

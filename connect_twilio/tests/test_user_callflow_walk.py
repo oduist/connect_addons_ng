@@ -113,6 +113,17 @@ class TestUserCallflowWalk(TwilioTestCommon):
             [('call', '=', call.id)])
         self.assertIn(self.client_flow, done.mapped('callflow'))
 
+    def test_username_completes_a_phone_enabled_during_installation(self):
+        user = self._create_connect_user('walk_upgraded', voicemail_enabled=False)
+        domain = self.env['connect.twilio.domain'].create({'friendly_name': 'Walk', 'subdomain': 'walkupgraded'})
+        # Column initialization fills the switch in SQL, so no constraint runs.
+        self.env.cr.execute('UPDATE connect_user SET client_enabled = true WHERE id = %s', (user.id,))
+        user.invalidate_recordset(['client_enabled'])
+        flows = self.env['connect.twilio.user_callflow'].search([('user', '=', user.id)])
+        self.assertFalse(flows)
+        user.write({'username': 'walkupgraded', 'domain': domain.id})
+        self.assertEqual(flows.search([('user', '=', user.id)]).mapped('callflow_type'), ['client'])
+
     def test_batch_callflow_update(self):
         users = self.pbx_user | self._create_connect_user('walk_second')
         users.write({'voicemail_enabled': True, 'sip_enabled': False, 'client_enabled': False})

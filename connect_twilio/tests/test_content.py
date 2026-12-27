@@ -139,6 +139,16 @@ class TestContent(TwilioTestCommon):
                 self.draft(**options).create_in_twilio()
         self.assertFalse(self.api.calls)
 
+    def test_language_lookup_matches_the_whole_subtag(self):
+        languages = self.env['res.lang'].with_context(active_test=False)
+        languages.search([('code', '=like', 'ka%')]).active = False
+        kabyle = languages.search([('code', '=', 'kab_DZ')])
+        self.assertTrue(kabyle)
+        kabyle.active = True
+        self.assertFalse(self.templates._find_lang_by_code('ka'))
+        self.assertEqual(self.templates._find_lang_by_code('kab'), kabyle)
+        self.assertEqual(self.templates._find_lang_by_code('en-US').code, 'en_US')
+
     def test_import_retains_language_card_buttons_and_fallback_unchanged(self):
         expected = {'twilio/text': {'body': 'Pickup {{1}}'}, 'twilio/card': EXAMPLES['twilio/card'][0]}
         self.api.content['types'] = expected

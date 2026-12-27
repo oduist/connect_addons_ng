@@ -237,6 +237,8 @@ export class Recents extends Component {
 
     async _onClickFavorite(ev, call) {
         ev.stopPropagation()
+        // The number is what a favourite is; a row without one cannot be kept.
+        if (!call.number) return
         const existing = await this.orm.search(
             'connect.favorite', [["phone_number", "=", call.number]])
         if (existing.length) {
