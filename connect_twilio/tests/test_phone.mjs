@@ -226,12 +226,14 @@ test("a failed stop is retried as a stop", async () => {
     const {phone} = setup()
     phone.session = {parameters: {CallSid: "live"}}
     phone.state.recordingState = "on"
+    phone.state.recordingRef = "RE1"
     const actions = []
     phone.orm = {call: async (model, method) => {
         actions.push(method)
         throw Object.assign(new Error("Odoo Server Error"), {data: {message: "Check Twilio."}})
     }}
     await phone._onClickRecordingToggle()
+    assert.equal(phone.state.recordingRef, "")
     assert.equal(phone.state.recordingError, "Check Twilio.")
     await phone._onClickRecordingToggle()
     assert.deepEqual(actions, ["stop_softphone_recording", "stop_softphone_recording"])

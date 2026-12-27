@@ -453,7 +453,8 @@ the colleague's availability before removing the original operator.
 Resume requires a confirmed pair. If customer hold drops during a
 consultation, recheck, restore hold or cancel the consultation. If a
 conference cannot be closed before its first bridge, verify and stop the
-remaining reserved call by SID. The separate supervisor option calls
+remaining reserved call by SID. Once the room ends, cancel invitations
+that never joined, including one whose SID arrives later. The separate supervisor option calls
 the administrator's own endpoint for listen, coach or barge. No supervisor
 can join a private consultation. The admin can reconcile by exact name,
 inspect participants, end the room and manage its optional recording.
@@ -501,7 +502,9 @@ callflow emits `<Dial record='record-from-answer-dual'>` on the inbound leg
 while the softphone holds the client child leg; without it a recorded callflow
 call reports `off`. `_softphone_recording_stop_twilio` resolves the same way, so
 stop targets the leg that actually carries the recording and falls back to
-`channel.sid` + `Twilio.CURRENT` only when no live recording is found. Lookup
+the stored reference or `Twilio.CURRENT` on `channel.sid` only when no live
+recording is found. A stored recording that has finished, or a 404 there, means
+the other party already stopped it, so the state becomes `off`. Lookup
 failures leave the idle widget off and block a stop command. Never select
 the first of several active recordings. Validate the company and account
 before control and check recording responses against a bound leg. Reuse
@@ -701,7 +704,7 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | Method | Description |
 |--------|-------------|
 | `render()` | Generate TwiML `<Gather>` with `<Say>` prompt. A ring group called from a SIP or browser phone presents the active account's default caller ID |
-| `gather_action()` | Webhook: match DTMF or a case-insensitive speech phrase, route to extension |
+| `gather_action()` | Webhook: match DTMF or the longest case-insensitive speech phrase, route to extension |
 | `_render_voicemail()` | Voicemail prompt and `<Record>`. Its action ends the call, otherwise Twilio requests the same document again |
 | `_get_gather_action_url()` | Compute gather action webhook URL |
 | `on_call_action()` | Handle call action from gather input |
@@ -1513,7 +1516,8 @@ receipt and document access and selects the customer for both directions.
 For a service-selected sender, the reply omits a prefilled caller ID.
 The message action adapter supports Odoo 18 `onClick` and Odoo 19
 `onSelected` for SMS, WhatsApp and RCS. All three actions open a composer
-through `connect.message.action_twilio_chatter_reply`.
+through `connect.message.action_twilio_chatter_reply`. An SMS stored by an
+older release without an account is matched by its current Twilio number.
 
 `models/sms_region.py` extends the reviewed settings route workflow with
 `sms_number_region` and `sms_short_region`. V3 reads and writes run only
@@ -1587,7 +1591,8 @@ same choice again at file submission and manual retry.
 ### Short links
 
 `models/link_domain.py` extends the Messaging Service. Link domain reads
-check DNS, v2 TLS metadata and per-service configuration. Reviewed writes
+check DNS, v2 TLS metadata and per-service configuration. The DNS response
+may omit its domain SID. Reviewed writes
 require management switches and domain-level acknowledgement. The
 customer-managed deletion path checks both v1 and v2 certificate identities.
 A supplied PEM is restricted to the matching worker secret. See ADR-111.
@@ -1616,6 +1621,10 @@ and the other variants. `models/content_types.py` validates publication
 for 15 schema types. The operator preview exposes a display title without
 providing raw type properties. Separate v1 inventory and legacy lookup,
 plus filtered v2 reads with or without approvals, leave the catalog alone.
+`ContentAndApprovals` returns a flat `approval_requests` object, unlike the
+`whatsapp` key of a single approval fetch. Read both. Map the former
+TRANSACTIONAL and OTP categories. List a template with an unknown approval
+status or a representation refused locally and import the others.
 
 Edits detach the original. For an account-bound unsubmitted template the
 previous SID can be used in a reviewed PUT that preserves the full set of
@@ -1632,7 +1641,8 @@ default. See [ADR-112](decisions/112-twilio-content.md).
 `models/sender_admin.py` extends `connect.whatsapp_sender`. Use the
 authenticated account for the Channels API, check the WABA and existing
 numbers, then verify the XE and channel address. Profile changes have their
-own reviewed request and leave routes untouched. Only an owned XE can
+own reviewed request and leave routes untouched. Store the transitional
+`ONLINE:UPDATING` status as ONLINE so messaging continues. Only an owned XE can
 be deleted after rechecking dependent records and remote service membership.
 The protected ownership marker is independent of import. An XE snapshot
 on new messages (`twilio_wa_registration`) scopes sessions, replies,
@@ -1870,7 +1880,8 @@ allows a refresh to mark it removed. Other failures leave it pending.
 
 `connect.recording` stores a unique job per account, profile ID, state, error code,
 external media fingerprint, optional conversation and the review reference.
-`action_twilio_start_batch` submits once with an idempotency key. A timeout
+`action_twilio_start_batch` submits once with an idempotency key. A definite
+4xx rejection leaves the recording untouched. A timeout, 408, 409 or 17534
 requires `action_twilio_refresh_batch`. Core recognition is bypassed for an
 expected or existing job. `POST /twilio/webhook/batch_transcription` validates
 signed JSON and account, region, job, configuration, call and recording before
@@ -1985,6 +1996,8 @@ trunk. The reviewed return to the default is local only. It also works
 when the selected trunk has an unconfirmed remote update.
 The telephone customer gets the BYOC trunk via Dial/Number or the conference
 participant option. The initial employee invitation has no BYOC argument.
+Imported target URIs can have a SIP user or other parameters. A password is
+never stored. Targets entered in Connect stay limited to host, port and transport.
 `twilio_byoc_sid` is private on channel records. The call projects the
 boolean `twilio_byoc_requested` to readers without granting registry access.
 
@@ -2088,6 +2101,9 @@ the model. The same request passes them in memory to postcommit dispatch.
 No credentials are stored for retry. The account/number is reserved while
 `state=tracking`. `action_reconcile` reads the carrier status, checks the
 bill, time and number on recovery and verifies ownership on completion.
+An empty or unknown number type or country is accepted until Twilio evaluates
+portability. An unknown status is never final and blocks a cancellation.
+A canceled or expired parent request ends a number with a stale status.
 Single-number cancellation and removal from a larger request share a
 separate reservation per KW SID. Neither starts another transfer.
 A terminal provider outcome opposite to the instruction closes it as
@@ -2134,7 +2150,8 @@ change. The current administrator must present the reviewed revision.
 A unique reservation protects equal active account/resource/range tuples.
 Recover an unconfirmed POST by its generated reference and scope. No
 external notification endpoint is provisioned. Completed and canceled
-jobs release their reservation. A confirmed absence after eight days
+jobs release their reservation, as does a definite 4xx rejection other
+than 408, which returns to draft. A confirmed absence after eight days
 can retire an unconfirmed submission without assuming success.
 
 `action_files` reads Day metadata. `action_compare` compares account
