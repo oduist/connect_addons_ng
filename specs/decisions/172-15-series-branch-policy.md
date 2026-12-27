@@ -7,6 +7,11 @@ loads the same vendored Telnyx SDK as the other series. Saved records offer Teln
 readonly phone fields. Use the messaging menu for composers in place of
 the newer Discuss message actions.
 
+OWL 1.4.11 has no t-out, t-portal or .bind suffix for component properties.
+Templates use t-esc and the owl.misc.Portal component, and need one root node.
+Component.setup runs inside the parent constructor, so it cannot read fields
+assigned after super(). Dialogs extend the Dialog class of the web client.
+
 Odoo 15 consumes form bodies before ir.http dispatch and normally treats
 JSON posts as JSON-RPC. A post_load hook captures original request bytes
 before form parsing and selects ordinary HTTP dispatch for Telnyx webhook

@@ -15,7 +15,6 @@ const { useState } = owl.hooks;
 const { useRef } = owl.hooks;
 const { onWillStart } = owl.hooks;
 const { onMounted } = owl.hooks;
-const { markup } = owl;
 import {debounce as useDebounced} from "@web/core/utils/timing"
 import {user} from "@connect/utils/client"
 
@@ -53,6 +52,8 @@ export class Phone extends Component {
             accepted: 'accepted',
             ended: 'ended'
         }
+        // OWL 1 has no .bind suffix for component properties.
+        this._onClickClose = this._onClickClose.bind(this)
         this.initial = contactInitial
         this.tone = contactTone
         this.title = _t('Phone')
@@ -818,7 +819,7 @@ export class Phone extends Component {
             let message = `${cause}<br/>Check permission for:`
             message += sound ? '' : '<br/>&emsp; - Sound'
             message += microphone ? '' : '<br/>&emsp; - Microphone'
-            this.notification.add(markup(message), {title: 'Phone', sticky: true, type: 'danger'})
+            this.notification.add(message, {title: 'Phone', sticky: true, type: 'danger', messageIsHtml: true})
         }
     }
 

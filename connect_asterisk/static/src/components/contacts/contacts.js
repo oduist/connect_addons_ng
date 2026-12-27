@@ -34,7 +34,6 @@ export class Contacts extends Component {
         this.isContact = isContact
         this.contactSearch = contactSearch
         this.searchQuery = ''
-        this.users = []
     }
 
     setup(props) {
@@ -45,7 +44,7 @@ export class Contacts extends Component {
         this.state = useState({
             isContactMode: false,
             partners: [],
-            users: this.users,
+            users: [],
         })
 
         onWillStart(async () => {

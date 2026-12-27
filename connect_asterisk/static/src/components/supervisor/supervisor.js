@@ -14,7 +14,6 @@ const model = "connect.asterisk.supervision"
 
 export class Supervisor extends Component {
     static template = "connect_asterisk.Supervisor"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

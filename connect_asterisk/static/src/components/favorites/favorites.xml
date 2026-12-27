@@ -25,10 +25,10 @@
                                 t-on-click="() => this._onClickContactCall(favorite.phone_number)">
                             <img t-if="avatar" class="o_csp_av o_csp_av_md" alt="Avatar" t-att-src="avatar"/>
                             <span t-else="" class="o_csp_av o_csp_av_md o_csp_av_ph"
-                                  t-attf-style="background:{{ tone(caller_id) }}" t-out="initial(caller_id)"/>
+                                  t-attf-style="background:{{ tone(caller_id) }}" t-esc="initial(caller_id)"/>
                             <div>
-                                <div class="o_csp_n" t-out="caller_id"/>
-                                <div t-if="caller_id !== shownNumber(favorite)" class="o_csp_favsub" t-out="shownNumber(favorite)"/>
+                                <div class="o_csp_n" t-esc="caller_id"/>
+                                <div t-if="caller_id !== shownNumber(favorite)" class="o_csp_favsub" t-esc="shownNumber(favorite)"/>
                             </div>
                         </button>
                         <button class="o_csp_rowbtn o_csp_favdel"

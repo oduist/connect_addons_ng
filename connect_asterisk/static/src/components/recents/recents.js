@@ -28,13 +28,9 @@ export class Recents extends Component {
         isMasked: {type: Boolean, optional: true},
     }
 
-    constructor() {
-        super(...arguments)
-        this.bus = this.props.bus
-    }
-
     setup() {
         super.setup()
+        this.bus = this.props.bus
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService('notification')
