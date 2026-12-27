@@ -80,6 +80,27 @@ test("an SDP-free final answer completes early media", async () => {
     assert.equal(client.callState, "active");
 });
 
+test("early media works in a browser without provisional answers", async () => {
+    const client = phone();
+    client.currentCall = { callId: "out" };
+    const descriptions = [];
+    client.peerConnection = {
+        signalingState: "have-local-offer",
+        async setRemoteDescription(description) {
+            if (description.type === "pranswer") {
+                throw Object.assign(new Error("not implemented"), { name: "NotSupportedError" });
+            }
+            descriptions.push(description);
+            this.signalingState = "stable";
+        },
+    };
+    client._handleMedia({ sdp: "early" });
+    await client._handleAnswer({});
+    assert.deepEqual(descriptions, [{ type: "answer", sdp: "early" }]);
+    assert.equal(client.callState, "active");
+    assert.deepEqual(client.sent, []);
+});
+
 test("a previous call's mute state does not carry into a new stream", async () => {
     const client = phone();
     const track = { enabled: true };
@@ -186,6 +207,44 @@ test("muting while a recovered call reopens the microphone is kept", async () =>
     await attaching;
     assert.equal(client.localStream, reopened);
     assert.equal(client.isMuted(), true);
+});
+
+test("a newer recovery replaces one still opening the microphone", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const fails of [false, true]) {
+        const client = phone();
+        client.ws = { readyState: WebSocket.OPEN };
+        client.currentCall = { callId: "live" };
+        client._setCallState("active");
+        client._createPeerConnection = () => ({
+            iceGatheringState: "complete",
+            localDescription: { sdp: "local" },
+            addTrack() {},
+            async createAnswer() {},
+            async setLocalDescription() {},
+            async setRemoteDescription() {},
+        });
+        const microphones = [];
+        client._getMediaStream = () => new Promise((resolve, reject) => {
+            microphones.push({ resolve, reject });
+        });
+        const stream = () => {
+            const track = { enabled: true, stopped: false, stop() { this.stopped = true; } };
+            return { track, getTracks: () => [track], getAudioTracks: () => [track] };
+        };
+        const first = client._handleAttach({ callID: "live", sdp: "first" });
+        const second = client._handleAttach({ callID: "live", sdp: "second" });
+        const [stale, current] = [stream(), stream()];
+        if (fails) microphones[0].reject(new Error("Microphone access failed"));
+        else microphones[0].resolve(stale);
+        await first;
+        microphones[1].resolve(current);
+        await second;
+        assert.equal(stale.track.stopped, !fails);
+        assert.equal(client.localStream, current);
+        assert.equal(client.callState, "active");
+        assert.deepEqual(client.sent.map(({ method }) => method), ["verto.attach"]);
+    }
 });
 
 test("answering is reported before the media is ready", async () => {

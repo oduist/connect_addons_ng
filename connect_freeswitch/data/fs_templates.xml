@@ -716,10 +716,10 @@ Variables:
     {% endif %}
     <action application="set" data="fifo_music={{ moh }}"/>
     <!-- mod_fifo's max-wait is expressed as an orbit-exten with timeout in
-         the form "exten:seconds". Leaving the exten empty makes the caller
-         simply leave the fifo after <max_wait> seconds and fall through to
-         the next dialplan action (timeout_action below). -->
-    <action application="set" data="fifo_orbit_exten=:{{ max_wait }}"/>
+         the form "exten:seconds". The reserved exten "_continue_" makes the
+         caller leave the fifo and run the next dialplan action
+         (timeout_action below). An empty exten transfers to "service". -->
+    <action application="set" data="fifo_orbit_exten=_continue_:{{ max_wait }}"/>
     <action application="set" data="fifo_caller_exit_key=#"/>
     <action application="set" data="continue_on_fail=true"/>
     <action application="set" data="hangup_after_bridge=true"/>
@@ -760,10 +760,10 @@ Variables:
     {% endif %}
     <action application="set" data="fifo_music={{ moh }}"/>
     <!-- mod_fifo's max-wait is expressed as an orbit-exten with timeout in
-         the form "exten:seconds". Leaving the exten empty makes the caller
-         simply leave the fifo after <max_wait> seconds and fall through to
-         the next dialplan action (timeout_action below). -->
-    <action application="set" data="fifo_orbit_exten=:{{ max_wait }}"/>
+         the form "exten:seconds". The reserved exten "_continue_" makes the
+         caller leave the fifo and run the next dialplan action
+         (timeout_action below). An empty exten transfers to "service". -->
+    <action application="set" data="fifo_orbit_exten=_continue_:{{ max_wait }}"/>
     <action application="set" data="fifo_caller_exit_key=#"/>
     <action application="set" data="continue_on_fail=true"/>
     <action application="set" data="hangup_after_bridge=true"/>
@@ -798,6 +798,7 @@ Variables:
 
 Variables:
   slot          - Slot extension number (e.g. "701")
+  slot_regex    - Slot extension number escaped for regex
   lot_name      - Valet parking lot name (usually "default")
   webhook_url   - Odoo base URL (https://...) for parking event callbacks
   webhook_token - Shared secret authenticating the callbacks (ADR-025)
@@ -805,25 +806,25 @@ Variables:
   caller_name   - URL-encoded name of the arriving caller. Never use
                   ${caller_id_name} here: FreeSWITCH expands its value again</field>
         <field name="content"><![CDATA[<extension name="connect_valet_parking_{{ slot }}">
-  <condition field="destination_number" expression="^{{ slot }}$">
+  <condition field="destination_number" expression="^{{ slot_regex|default(slot) }}$">
     <action application="answer"/>
     <action application="set" data="valet_hold_music=silence_stream://-1"/>
     <action application="set" data="presence_id={{ slot }}@${domain_name}"/>
     <action application="set" data="execute_on_hangup=event Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Idle,rpid=away,answer-state=terminated"/>
-    <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
-    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
+    <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot|urlencode }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
+    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot|urlencode }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
     <action application="event" data="Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Parked,rpid=active,answer-state=confirmed"/>
     <action application="valet_park" data="{{ lot_name }} {{ slot }}"/>
   </condition>
 </extension>]]></field>
         <field name="default_content"><![CDATA[<extension name="connect_valet_parking_{{ slot }}">
-  <condition field="destination_number" expression="^{{ slot }}$">
+  <condition field="destination_number" expression="^{{ slot_regex|default(slot) }}$">
     <action application="answer"/>
     <action application="set" data="valet_hold_music=silence_stream://-1"/>
     <action application="set" data="presence_id={{ slot }}@${domain_name}"/>
     <action application="set" data="execute_on_hangup=event Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Idle,rpid=away,answer-state=terminated"/>
-    <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
-    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
+    <action application="set" data="api_hangup_hook=bgapi curl {{ webhook_url }}/freeswitch/webhook/parking?event=released&amp;slot={{ slot|urlencode }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}"/>
+    <action application="curl" data="{{ webhook_url }}/freeswitch/webhook/parking?event=entered&amp;slot={{ slot|urlencode }}&amp;uuid=${uuid}&amp;token={{ webhook_token }}&amp;caller_number={{ caller_number|default('') }}&amp;caller_name={{ caller_name|default('') }} background"/>
     <action application="event" data="Event-Name=PRESENCE_IN,proto=sip,login=${presence_id},from=${presence_id},event_type=presence,alt_event_type=dialog,status=Parked,rpid=active,answer-state=confirmed"/>
     <action application="valet_park" data="{{ lot_name }} {{ slot }}"/>
   </condition>

@@ -199,7 +199,8 @@ wait_for_odoo() {
     [ "$WAIT_SECS" -gt 0 ] || return 0
     DEADLINE=$(($(date +%s) + WAIT_SECS))
     echo "Waiting up to ${WAIT_SECS}s for Odoo..."
-    until wget -q --timeout=5 --tries=1 -O /dev/null "${ODOO_URL%/}/web/health"; do
+    # FreeSWITCH accepts any certificate from Odoo, so this probe must too.
+    until wget -q --no-check-certificate --timeout=5 --tries=1 -O /dev/null "${ODOO_URL%/}/web/health"; do
         if [ "$(date +%s)" -ge "$DEADLINE" ]; then
             echo "WARNING: Odoo does not answer. Starting without it; restart" >&2
             echo "WARNING: this container once Odoo is up to load SIP settings." >&2
