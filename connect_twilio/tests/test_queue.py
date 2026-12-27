@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 from odoo import fields, release
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 from twilio.rest import Client
 
 from .common import TwilioTestCommon, response
@@ -89,8 +90,6 @@ class TestQueue(TwilioTestCommon):
         self.assertEqual(dial.get('record'), 'record-from-answer')
         self.assertEqual(dial.find('Queue').text, self.queue.name)
         self.assertIn('Hangup', entry._answer({'CallSid': self.sids[0]}))
-        self.assertIn('Hangup', entry._bridge({'CallSid': 'CAsecond', 'DequeingCallSid': self.sids[1]}))
-        self.assertFalse(entry.connected_at)
         entry._bridge(dict(self.data, DequeingCallSid=self.sids[1], QueueTime='6'))
         self.assertEqual(entry.assigned_agent_id, self.bob)
         self.client.calls.assert_called_once_with(self.sids[0])
@@ -101,7 +100,43 @@ class TestQueue(TwilioTestCommon):
         self.assertIn('Hangup', self.queue._wait(self.data))
         self.assertEqual(self.client.calls.create.call_count, 2)
 
-    def test_round_robin_and_no_repeat_after_unknown_outcome(self):
+    def _inbound(self, sid, status='ringing'):
+        self.env['connect.call'].on_call_status(dict(
+            self.data, CallSid=sid, Caller=self.data['From'], Called='+12025550120',
+            To='+12025550120', Direction='inbound', CallStatus=status))
+
+    def test_next_caller_takes_the_answering_agent(self):
+        second = dict(self.data, CallSid='CAsecond', QueuePosition='2')
+        for sid in ('CAcaller', 'CAsecond'):
+            self._inbound(sid)
+        self.queue._wait(second)
+        self.queue._wait(self.data)
+        first = self.queue._entry(self.data)
+        leg = first.channel_ids.filtered(lambda c: c.sid == self.sids[1])
+        self.assertIn('Queue', first._answer({'CallSid': self.sids[1]}))
+        # The reserved caller hangs up before Twilio runs the dial, so the
+        # agent dequeues the next caller through the first caller's URL.
+        self._inbound('CAcaller', 'completed')
+        xml = first._bridge(dict(second, DequeingCallSid=self.sids[1], QueueTime='9'))
+        self.assertNotIn('Hangup', xml)
+        entry = self.queue._entry(second)
+        channels = self.env['connect.channel']
+        self.assertFalse(first.connected_at)
+        self.assertFalse(first.reserved_sid)
+        self.assertEqual(entry.assigned_agent_id, self.bob)
+        self.assertEqual(entry.reserved_sid, self.sids[1])
+        self.assertEqual(entry.wait_seconds, 9)
+        self.assertEqual(leg.twilio_queue_entry_id, entry)
+        self.assertEqual(leg.parent_sid, 'CAsecond')
+        self.assertEqual(leg.status, 'in-progress')
+        self.assertEqual(leg.call, channels.search([('sid', '=', 'CAsecond')]).call)
+        self.assertNotEqual(leg.call, channels.search([('sid', '=', 'CAcaller')]).call)
+        self.assertNotIn(leg, first.channel_ids)
+        # A repeated request must not move or reconnect anything.
+        first._bridge(dict(second, DequeingCallSid=self.sids[1]))
+        self.assertEqual(entry.wait_seconds, 9)
+
+    def test_round_robin_and_unknown_outcome(self):
         self.queue.strategy = 'round_robin'
         self.queue._wait(self.data)
         entry = self.queue._entry(self.data)
@@ -112,11 +147,67 @@ class TestQueue(TwilioTestCommon):
         self.assertEqual(entry.channel_ids.sorted('id')[-1].called_pbx_user, self.bob)
         entry.channel_ids.write({'status': 'failed'})
         self.client.calls.create.side_effect = TimeoutError()
-        for _ in range(2):
-            entry.last_attempt = fields.Datetime.now() - timedelta(minutes=1)
+        # The unconfirmed call can ring until the timeout. Do not repeat
+        # it inside the margin that follows.
+        for seconds in (60, 30):
+            entry.last_attempt = fields.Datetime.now() - timedelta(seconds=seconds)
             self.queue._wait(self.data)
+        lost = entry.channel_ids.sorted('id')[-1]
         self.assertEqual(entry.attempts, 3)
         self.assertEqual(entry.dispatch_error, 'unknown')
+        self.assertEqual(lost.status, 'queued')
+        # Past the margin the caller must not stay on hold forever.
+        self.client.calls.create.side_effect = [SimpleNamespace(sid=self.sids[5], account_sid=self.account)]
+        entry.last_attempt = fields.Datetime.now() - timedelta(minutes=1)
+        self.queue._wait(self.data)
+        self.assertEqual(lost.status, 'failed')
+        self.assertEqual(entry.attempts, 4)
+        self.assertFalse(entry.dispatch_error)
+        self.assertEqual(entry.channel_ids.sorted('id')[-1].sid, self.sids[5])
+        self.client.calls.return_value.update.assert_not_called()
+
+    def test_lost_final_callback_does_not_hold_the_caller(self):
+        self.queue.strategy = 'round_robin'
+        self._inbound('CAcaller')
+        self.queue._wait(self.data)
+        entry = self.queue._entry(self.data)
+        leg = entry.channel_ids
+        entry._leg_status(leg, self._ringing(leg))
+        self.assertEqual(leg.status, 'ringing')
+        entry.last_attempt = fields.Datetime.now() - timedelta(seconds=30)
+        self.queue._wait(self.data)
+        self.assertEqual(entry.attempts, 1)
+        entry.last_attempt = fields.Datetime.now() - timedelta(minutes=1)
+        self.queue._wait(self.data)
+        self.assertEqual(leg.status, 'no-answer')
+        self.client.calls.assert_called_once_with(self.sids[0])
+        self.client.calls.return_value.update.assert_called_once_with(status='canceled')
+        self.assertEqual(entry.attempts, 2)
+        self.assertEqual(entry.channel_ids.sorted('id')[-1].sid, self.sids[1])
+
+    @mute_logger('odoo.addons.connect_twilio.models.queue')
+    def test_duplicate_and_render_without_verification(self):
+        duplicate = self.queue.copy()
+        self.assertEqual(duplicate.name, 'Sales & Service (copy)')
+        self.assertEqual(self.queue.copy().name, 'Sales & Service (copy 2)')
+        self.assertEqual(duplicate.agents, self.queue.agents)
+        self.assertFalse(duplicate.entry_ids)
+        self.env['connect.settings'].sudo().set_param('twilio_verify_requests', False)
+        xml = ElementTree.fromstring(self.queue.render())
+        self.assertIsNone(xml.find('Enqueue'))
+        self.assertIsNotNone(xml.find('Say'))
+        self.assertIsNotNone(xml.find('Hangup'))
+
+    def test_ivr_choice_renders_the_queue_as_the_webhook_user(self):
+        exten = self.env['connect.twilio.exten'].create({
+            'number': '7374', 'model': self.queue._name, 'res_id': self.queue.id})
+        webhook = self.env.ref('connect.user_connect_webhook')
+        with self.assertRaises(AccessError):
+            self.queue.with_user(webhook).read(['name'])
+        # A call flow choice renders its extension without elevation.
+        enqueue = ElementTree.fromstring(exten.with_user(webhook).render()).find('Enqueue')
+        self.assertEqual(enqueue.text, self.queue.name)
+        self.assertEqual(enqueue.get('waitUrl'), self.queue.wait_url)
 
     def test_full_queue_and_longest_idle(self):
         self.queue.strategy = 'longest_idle'

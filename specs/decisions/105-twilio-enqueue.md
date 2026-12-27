@@ -74,3 +74,22 @@ because Twilio can cancel a queued call without sending a callback.
 Only local bookkeeping may retry a database conflict.
 
 Source: [Call status values](https://www.twilio.com/docs/voice/api/call-resource#call-status-values).
+
+## Unconfirmed dispatch and FIFO drift
+
+An uncertain create response must not strand the caller. Keep the rule of
+never replaying a paid request that may still be live, but bound it: the
+leg was created with the queue ring timeout, so after that timeout plus a
+30-second margin it can no longer ring. Close such legs locally, ask Twilio
+to cancel the confirmed ones and start the next round. A signed callback
+that binds the SID still resolves the uncertainty earlier. A SID conflict
+keeps stopping the visit.
+
+Dial Queue always takes the head of the FIFO. The membership check before
+the dial leaves a short gap in which the reserved caller can leave, and
+Twilio then connects the answering agent to the next caller. The pre-bridge
+URL runs on that caller's leg, where only Play, Say, Pause and Redirect are
+documented, so it cannot refuse the bridge. Record what happened instead:
+move the answering leg to the entry and call of the dequeued caller.
+Rejected: hanging up from the pre-bridge URL, which drops or misattributes
+a caller who did nothing wrong.

@@ -45,10 +45,13 @@ Operators can open assigned queues and read **Queue history** for all agents
 in those queues. Open a row for the caller, timestamps and connection result.
 Only administrators can inspect the associated technical channel links.
 A ringing agent is not yet a connected agent. The result
-arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
-check the Twilio call log before taking further action. Connect will not
-repeat an unconfirmed paid request for that queue visit. A matching status
-event can resolve the uncertainty. **SID conflict** stops new attempts if
+arrives after the parties disconnect. **Dispatch error** shows **unknown**
+when Twilio did not confirm a call to an agent. Connect does not repeat that
+request while the agent could still be ringing. A matching status event can
+resolve the uncertainty. Otherwise, once the ring timeout and a 30-second
+margin have passed, Connect closes the unanswered attempt and rings again,
+so the caller is not left on hold. Check the Twilio call log if the error
+keeps coming back. **SID conflict** stops new attempts if
 two different call IDs are reported for a single endpoint. Compare the
 visit and the Twilio call log before taking further action.
 
@@ -57,6 +60,13 @@ of each other ringing endpoint, including those identified only by a late
 response. A confirmed cancellation also updates the channel when Twilio
 sends no final event. A device may briefly ring until cancellation arrives
 or the ring timeout expires.
+
+If a caller hangs up at the moment an agent answers, Twilio connects that
+agent to the next caller in line. Queue history shows the agent on the
+caller who was actually connected.
+
+Duplicating a queue adds **(copy)** to its name, because Twilio needs a
+unique name. Rename it before use.
 
 ### Wait limits and caller exits
 

@@ -242,7 +242,7 @@ Extends core message with Twilio message handling - implements the abstract `sen
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `message_sid` | Char | **Core field** (`connect.message`) — re-declared here as a plain Char; not required |
+| `message_sid` | Char | **Core field** (`connect.message`) — re-declared here as an indexed Char (receipts and the reconciliation cron look messages up by SID); not required |
 | `account_sid` | Char | Twilio Account SID |
 | `messaging_service_sid` | Char | Twilio Messaging Service SID |
 
@@ -381,9 +381,25 @@ even before the create response. twilio_queue_sequence stores the last
 accepted SequenceNumber plus one. Only the bridged agent gets a completed
 leg. Later answers are canceled in the ledger. Ring all, round robin and
 longest idle use enabled agent endpoints. Known failed attempts can rotate
-on a later wait after the timeout. Uncertain POST results stop automatic retries.
-`answer/<channel_id>` verifies caller membership by SID and reserves one leg. `bridge/<entry_id>` checks CallSid and
-DequeingCallSid before setting assigned_agent_id and cancelling other legs.
+on a later wait after the timeout. An uncertain POST result sets
+`dispatch_error` to `unknown` and blocks a new round while the call could
+still ring. A signed callback that binds the SID clears it. After
+`ring_timeout` plus `STALE_MARGIN` (30 s) `_expire` closes the legs that never
+reported a final status (`failed` without a SID, `no-answer` with one, plus a
+`canceled` request to Twilio) and the next round starts. `SID conflict` still
+stops the visit.
+`answer/<channel_id>` verifies caller membership by SID and reserves one leg.
+`bridge/<entry_id>` runs on the dequeued caller. For the reserved caller it
+checks DequeingCallSid before `_connect` sets assigned_agent_id and cancels
+other legs. For any other CallSid it never returns Hangup: the reserved
+caller left after the membership check and Twilio handed the agent the next
+caller in the FIFO, so `_bridge_next` moves the answering leg to that
+caller's entry, parent channel and call and connects it there.
+`render` elevates with `sudo()`: an IVR choice renders its destination as
+the webhook user, which has no access to queues. With request verification
+off it speaks an unavailable prompt instead of Enqueue, because every queue
+callback would be refused. Duplicating a queue appends " (copy)", then
+" (copy 2)" and so on, to keep the name unique.
 `on_action` records QueueResult and QueueTime, including exits without a wait.
 Optional TwiML apps cover wait, pre-bridge and exit. Dial recording uses the
 standard recording callback. Admins manage both models. Group rules scope

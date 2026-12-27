@@ -14,6 +14,9 @@ from .twilio_api import valid_sid
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
+# Twilio stops ringing at the dial timeout. A leg still open this many
+# seconds later has lost its final callback.
+STALE_MARGIN = 30
 
 
 class Queue(models.Model):
@@ -63,6 +66,18 @@ class Queue(models.Model):
             if not queue.name.strip() or len(queue.name) > 64:
                 raise ValidationError('Enter a queue name of up to 64 characters.')
 
+    def copy_data(self, default=None):
+        vals_list = super().copy_data(default=default)
+        if 'name' not in (default or {}):
+            for queue, vals in zip(self, vals_list):
+                # Twilio identifies the queue by this unique name.
+                name, number = '%s (copy)' % queue.name[:57], 1
+                while self.sudo().search_count([('name', '=', name)]):
+                    number += 1
+                    name = '%s (copy %s)' % (queue.name[:54], number)
+                vals['name'] = name
+        return vals_list
+
     def _url(self, path):
         return urljoin(self.env['connect.settings'].get_param('api_url') or '',
                        'twilio/webhook/queue/%s/%s' % (self.id, path))
@@ -79,10 +94,19 @@ class Queue(models.Model):
 
     def render(self, request=None, params=None):
         self.ensure_one()
+        # An IVR choice renders its destination as the webhook user, which
+        # has no access to queues.
+        self = self.sudo()
         if not self._queue_matches({}):
             return HANGUP
         response = VoiceResponse()
-        response.enqueue(self.name, action=self.action_url, wait_url=self.wait_url)
+        if self.env['connect.settings'].get_param('twilio_verify_requests'):
+            response.enqueue(self.name, action=self.action_url, wait_url=self.wait_url)
+        else:
+            # The queue callbacks refuse unsigned traffic. An Enqueue would
+            # hold the caller with no prompt and no agent ever rung.
+            _logger.warning('Queue %s is unavailable while request verification is off', self.id)
+            response.say('This queue is unavailable. Please try again later.')
         response.hangup()
         return response.to_xml()
 
@@ -216,14 +240,20 @@ class QueueEntry(models.Model):
         _sql_constraints = [('visit_unique', 'UNIQUE(queue_id, caller_sid)', 'Duplicate queue entry.')]
 
     def _schedule_round(self):
-        """Commit the reservation before a paid POST. Never replay a timeout."""
+        """Commit the reservation before a paid POST. Never replay a live timeout."""
         self.ensure_one()
         now = fields.Datetime.now()
         if self.last_attempt:
-            if (self.dispatch_error in ('unknown', 'SID conflict')
-                    or now < self.last_attempt + timedelta(seconds=self.queue_id.ring_timeout)
-                    or any(c.status not in CALL_END_STATUSES for c in self.channel_ids)):
+            rung = self.last_attempt + timedelta(seconds=self.queue_id.ring_timeout)
+            if self.dispatch_error == 'SID conflict' or now < rung:
                 return
+            live = self.channel_ids.filtered(lambda c: c.status not in CALL_END_STATUSES)
+            if live or self.dispatch_error == 'unknown':
+                # An unconfirmed call may still ring an agent. Past the
+                # margin it cannot, so the caller is not left on hold.
+                if now < rung + timedelta(seconds=STALE_MARGIN):
+                    return
+                self._expire(live)
         targets = self._targets()
         self.write({'attempts': self.attempts + 1, 'last_attempt': now, 'reserved_sid': False,
                     'dispatch_error': False if targets else 'No enabled endpoints'})
@@ -243,6 +273,14 @@ class QueueEntry(models.Model):
                     'called': endpoint, 'to': endpoint, 'caller': caller, 'status': 'queued',
                 })
                 self._after_commit(QueueEntry._dispatch, leg.id)
+
+    def _expire(self, legs):
+        """Close legs whose final callback never came."""
+        confirmed = legs.filtered('sid')
+        (legs - confirmed).write({'status': 'failed'})
+        if confirmed:
+            confirmed.write({'status': 'no-answer', 'twilio_queue_cancel_requested': True})
+            self._after_commit(QueueEntry._cancel_legs, confirmed.ids, True)
 
     def _after_commit(self, method, *args):
         registry, uid, entry_id = self.env.registry, self.env.uid, self.id
@@ -435,23 +473,49 @@ class QueueEntry(models.Model):
 
     def _bridge(self, data):
         sid = data.get('DequeingCallSid')
-        if (not sid or sid != self.reserved_sid or data['CallSid'] != self.caller_sid
-                or self.completed_at or self.exit_reason):
+        if data['CallSid'] != self.caller_sid:
+            return self._bridge_next(data, sid)
+        if not sid or sid != self.reserved_sid or self.completed_at or self.exit_reason:
             return HANGUP
         if not self.connected_at:
             leg = self.channel_ids.filtered(lambda c: c.sid == sid)
             if not leg:
                 return HANGUP
-            self.write({'assigned_agent_id': leg.called_pbx_user.id,
-                        'connected_at': fields.Datetime.now(),
-                        'wait_seconds': max(self.wait_seconds, int(data.get('QueueTime') or 0))})
-            if leg.status not in CALL_END_STATUSES:
-                leg.status = 'in-progress'
-                if leg.call:
-                    self.env['connect.call'].process_call_event(leg)
-            self._schedule_reconciliation()
+            self._connect(leg, data)
         app = self.queue_id.connect_app
         return app.render(data) if app else '<Response/>'
+
+    def _bridge_next(self, data, sid):
+        """The reserved caller left after the membership check.
+
+        Twilio then hands the answering agent the next caller in the FIFO
+        and runs this TwiML on that caller's leg. Record the bridge there.
+        A Hangup would drop a caller who did nothing wrong.
+        """
+        entry = self.queue_id._entry(data)
+        leg = self.channel_ids.filtered(lambda c: sid and c.sid == sid == self.reserved_sid)
+        if leg and not entry.connected_at and not entry.completed_at:
+            left = leg.parent_channel
+            parent = leg.search([('sid', '=', entry.caller_sid)], limit=1)
+            self.reserved_sid = False
+            leg.write({'twilio_queue_entry_id': entry.id, 'parent_sid': entry.caller_sid,
+                       'parent_channel': parent.id, 'call': parent.call.id})
+            entry._connect(leg, data)
+            if left.call:
+                # The abandoned call no longer waits for this leg to end.
+                self.env['connect.call'].process_call_event(left)
+        app = self.queue_id.connect_app
+        return app.render(data) if app else '<Response/>'
+
+    def _connect(self, leg, data):
+        self.write({'reserved_sid': leg.sid, 'assigned_agent_id': leg.called_pbx_user.id,
+                    'connected_at': fields.Datetime.now(),
+                    'wait_seconds': max(self.wait_seconds, int(data.get('QueueTime') or 0))})
+        if leg.status not in CALL_END_STATUSES:
+            leg.status = 'in-progress'
+            if leg.call:
+                self.env['connect.call'].process_call_event(leg)
+        self._schedule_reconciliation()
 
     def _schedule_reconciliation(self):
         # Both the exit and the first SID binding schedule a fresh read.
@@ -474,14 +538,15 @@ class QueueEntry(models.Model):
             pending.write({'twilio_queue_cancel_requested': True})
             self._after_commit(QueueEntry._cancel_legs, pending.ids)
 
-    def _cancel_legs(self, leg_ids):
+    def _cancel_legs(self, leg_ids, expired=False):
+        # An expired leg is already closed here. Still ask Twilio to stop it.
         if not self.queue_id._queue_matches({}):
             return
         client = self.env['connect.settings'].get_client()
         canceled = []
         for leg in self.env['connect.channel'].browse(leg_ids).exists():
             if (leg.twilio_queue_entry_id != self or not leg.twilio_queue_cancel_requested
-                    or leg.status in CALL_END_STATUSES or not valid_sid(leg.sid, 'CA')
+                    or (leg.status in CALL_END_STATUSES and not expired) or not valid_sid(leg.sid, 'CA')
                     or leg.sid == self.caller_sid or (self.connected_at and leg.sid == self.reserved_sid)
                     or not self.queue_id._queue_matches({'AccountSid': leg.twilio_account_sid})):
                 continue

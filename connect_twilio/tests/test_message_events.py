@@ -120,6 +120,9 @@ class TestMessageEvents(TwilioTestCommon):
         self.messages.receive(dict(self.inbound, SmsSid='SMhtml', Body='<b>inbound</b>'))
         post = self.env['mail.message'].search([('connect_message.message_sid', '=', 'SMhtml')])
         self.assertIn('&lt;b&gt;', post.body)
+        # An unknown number has no partner, and the post still needs an author.
+        inbound = self.messages.search([('message_sid', '=', 'SMhtml')])
+        self.assertEqual(post.author_id, inbound.partner or self.env.ref('connect.user_connect_webhook').partner_id)
 
     def test_preview_uses_default_us_messaging_hosts_only_in_us1(self):
         for region in ('us1', 'ie1'):

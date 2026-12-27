@@ -19,6 +19,9 @@
         <field name="name">connect.message.form.twilio</field>
         <field name="model">connect.message</field>
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <!-- This view replaces the Retry visibility rule. Apply it before
+             the providers that only append conditions to that rule. -->
+        <field name="priority">10</field>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="1"/>

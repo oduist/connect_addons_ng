@@ -21,7 +21,8 @@ _logger = logging.getLogger(__name__)
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    message_sid = fields.Char('Message SID')
+    # Every receipt and the reconciliation cron look messages up by SID.
+    message_sid = fields.Char('Message SID', index=True)
     account_sid = fields.Char('Account SID', readonly=True)
     twilio_message_region = fields.Selection(
         [('us1', 'US1'), ('ie1', 'IE1'), ('au1', 'AU1')], 'Messaging region', readonly=True, copy=False)
@@ -228,14 +229,15 @@ class ConnectMessage(models.Model):
                     return
                 incoming = self.direction == 'incoming'
                 author = self.partner if incoming else self.sender_user.partner_id
+                # An unknown number has no partner, and a post needs an author.
+                webhook = self.env.ref('connect.user_connect_webhook').partner_id
                 body = Markup('<div>%s</div>') % (note or self.body or '')
                 body += Markup('<small><a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">'
                                'Message</a></small>') % self.id
                 kind = self.message_type if self.message_type in ('RCS', 'WhatsApp') else 'sms'
                 chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body, subtype_xmlid='mail.mt_comment' if incoming else 'mail.mt_note',
-                    message_type=kind, author_id=(self.env.ref('connect.user_connect_webhook').partner_id.id
-                                                 if note else author.id))
+                    message_type=kind, author_id=(webhook if note or not author else author).id)
                 chatter.connect_message = self
                 if not incoming and not note:
                     self.env['mail.notification'].create({
