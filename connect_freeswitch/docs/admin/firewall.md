@@ -47,7 +47,15 @@ they even reach FreeSWITCH.
 3. An INVITE without an established session emits
    `sofia::wrong_call_state` → treated as toll-fraud, IP banned.
 
-A whitelisted IP / CIDR short-circuits the whole pipeline.
+A whitelisted IP / CIDR short-circuits the whole pipeline. Service version
+1.2.4 and newer also never auto-bans it.
+
+With service version 1.2.5 and newer, only the first unanswered challenge
+opens the 30-second window. An IP that keeps sending requests without
+credentials is dropped when the window ends. It stays blocked for the
+Default-Deny TTL and is not listed under active auto-bans. If a phone was
+blocked this way before you finished configuring it, add its IP to the
+whitelist.
 
 ## Components
 
@@ -168,12 +176,24 @@ With service version 1.2.2 or newer, saving the settings refreshes port
 lists and timeouts without a restart. Supply up to 15 comma-separated
 port numbers per protocol. Clear a list to stop filtering that protocol.
 Timeouts apply when entries are added or renewed. Existing entries keep
-their remaining lifetime.
+their remaining lifetime. Use values from 1 to 2147483 seconds (about 24
+days): service version 1.2.3 and newer ignores zero and negative values and
+caps larger ones at that limit.
+
+If a host tool such as `iptables -F` removes the rules, service version 1.2.3
+and newer restores them at the next sync, within five minutes.
+
+With service version 1.2.7 and newer, a changed Heartbeat Interval applies
+within seconds of the next sync. Older versions first wait for the previous
+interval to end.
 
 Turning **Firewall Enabled** off detaches the service's rules and stops
 processing registration events. The dashboard and heartbeat stay online.
 Turning it back on refreshes both lists, including changes made while
-disabled. Check **Agent Status** and the dashboard after saving.
+disabled. Check **Agent Status** and the dashboard after saving. With
+service version 1.2.6 and newer, the dashboard shows **Sync failed** when the
+last change could not be applied, for example because of an invalid port list.
+Hover over it to see the reason.
 
 ## Daily operations
 
@@ -199,7 +219,7 @@ disabled. Check **Agent Status** and the dashboard after saving.
 | Firewall Service Token | *generated* | Shared Bearer secret. ≥24 chars, `[A-Za-z0-9_-]` only. The service uses the same value for both directions; restart the container after changing it. |
 | Heartbeat Interval | 60 s | How often the service pings Odoo. |
 | Event Retention | 30 days | How long the audit log is kept; the daily cron prunes older. |
-| Firewall TCP/UDP Ports | `5060,5061,5080,5081` | Where the chain hooks in. Must match the ports `sofia` actually listens on. |
+| Firewall TCP/UDP Ports | `5060,5061,5080,5081` | Where the chain hooks in. Must match the ports `sofia` actually listens on. Up to 15 comma-separated ports per protocol; a range such as `5060:5080` counts as two. |
 | Auto-ban TTL | 86400 s (24 h) | How long an auto-ban stays in `connect_fw_banned`. |
 | Trust TTL | 604800 s (7 d) | How long a successful registration buys trust. |
 | Challenge Window | 30 s | `expire_short` lifetime. |
@@ -211,8 +231,9 @@ disabled. Check **Agent Status** and the dashboard after saving.
 # 1a. Process-level liveness (no auth, always 200 while the service is up).
 #     Wire this to Kubernetes / Traefik / Docker liveness probes — it must
 #     not flap when Odoo is down, otherwise the orchestrator restarts the
-#     container in a loop while the upstream recovers.
-curl -sk https://<host>/healthz
+#     container in a loop while the upstream recovers. Run it on the
+#     FreeSWITCH host: Traefik does not route this path.
+curl -s http://127.0.0.1:8081/healthz
 
 # 1b. Dependency-aware readiness check (no auth, the URL to point external
 #     monitoring at — Uptime Kuma, Prometheus blackbox exporter, etc.).
@@ -252,7 +273,8 @@ If the agent stays *offline* in Odoo:
   container — Odoo sends notifications to this URL, not the service
   to Odoo.
 
-If you see events arrive in Odoo but no auto-bans land in `ipset`:
+If you see **Service Error** events (*Could not ban this IP*) in Odoo and no
+auto-bans land in `ipset`:
 
 * the container is running without `NET_ADMIN` — `ipset add` returns
   `Operation not permitted`, visible in the service logs;

@@ -1,11 +1,20 @@
 import logging
 import re
+from markupsafe import escape
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 logger = logging.getLogger(__name__)
+
+
+def plain_number(number):
+    """The number, or an empty string for a dial pattern such as 98[45]9.
+
+    Nobody can call a pattern back, and a trunk may reject it as caller ID.
+    """
+    return number if re.fullmatch(r'[0-9A-Za-z*#+]+', number or '') else ''
 
 
 class Exten(models.Model):
@@ -190,6 +199,18 @@ class Exten(models.Model):
                         rec.dst.display_name if rec.dst else rec.model,
                         other.number))
 
+    @api.constrains('number', 'model', 'res_id')
+    def _check_endpoint_login(self):
+        """Refuse a number that is the SIP login of someone else's handset."""
+        for rec in self:
+            endpoint = self.env['connect.freeswitch.endpoint'].sudo().search(
+                [('auth_user', '=', rec.number)], limit=1)
+            if endpoint and endpoint._captured_extension() == rec:
+                raise ValidationError(
+                    'Extension {} is the SIP login of endpoint {}, which would '
+                    'receive its calls. Change that login first.'.format(
+                        rec.number, endpoint.display_name))
+
     def unlink(self):
         for rec in self:
             if rec.dst:
@@ -199,16 +220,19 @@ class Exten(models.Model):
     def copy_data(self, default=None):
         default = dict(default or {})
         data_list = super().copy_data(default)
-        extensions = self.search([('model', '=', data_list[0]['model'])])
-        last_number = extensions[-1].number
-        new_number = int(last_number) + 1
-        data_list[0]['number'] = str(new_number)
+        taken = set(self.search([]).mapped('number'))
         # The copy is a spare number, not a second way to reach the same
         # place: a destination has exactly one extension
         # (_check_destination_available), so carrying the original's over
         # would make every duplicate fail.
-        data_list[0]['model'] = False
-        data_list[0]['res_id'] = False
+        for source, vals in zip(self, data_list):
+            if not source.number.isdecimal():
+                raise ValidationError('Create a new extension to assign a different dial pattern.')
+            number = int(source.number) + 1
+            while str(number) in taken:
+                number += 1
+            taken.add(str(number))
+            vals.update(number=str(number), model=False, res_id=False)
         return data_list
 
     @api.depends('model', 'res_id')
@@ -227,12 +251,11 @@ class Exten(models.Model):
                 rec.dst_name = None
 
     def _set_dst(self):
-        for rec in self:
-            # Capture the destination before writing model/res_id: reading
-            # rec.dst again after the write can transiently recompute to None
-            # (non-stored Reference field), which broke the back-link and
-            # crashed _link_dst with an AttributeError on None.
-            dst = rec.dst
+        # Capture every destination before writing model/res_id: reading
+        # rec.dst again after a write can transiently recompute to None
+        # (non-stored Reference field), which broke the back-link and left
+        # all but the first imported employee extension without a destination.
+        for rec, dst in [(rec, rec.dst) for rec in self]:
             if dst:
                 rec.write({'model': dst._name, 'res_id': dst.id})
                 self._link_dst(dst, rec)
@@ -255,14 +278,69 @@ class Exten(models.Model):
             }
         }
 
+    @api.model
+    def _find_by_dialed_number(self, destination):
+        """Extension for a dialed number: exact number first, then patterns."""
+        exten = self.search([('number', '=', destination)], limit=1)
+        if exten:
+            return exten
+        for candidate in self.search([]):
+            try:
+                if re.fullmatch(candidate.number, destination):
+                    return candidate
+            except re.error:
+                continue
+        return self.browse()
+
+    def _dialed_number(self, params):
+        """Number the rendered condition has to match.
+
+        The controller also accepts an extension number as a pattern. The
+        condition is rendered escaped, so it needs the number actually dialed.
+        """
+        self.ensure_one()
+        dialed = (params or {}).get('Hunt-Destination-Number') or (
+            params or {}).get('Caller-Destination-Number')
+        if dialed and dialed != self.number:
+            try:
+                if re.fullmatch(self.number, dialed):
+                    return dialed
+            except re.error:
+                pass
+        return self.number
+
+    @api.model
+    def _already_recording(self, params):
+        """Whether an earlier step left a recording running.
+
+        A ring group only sets the answer hook, which fires when a fallback
+        queue answers the caller.
+        """
+        params = params or {}
+        state = params.get('variable_odoo_recording_state')
+        if state:
+            return state == 'on'
+        return 'record_session' in (params.get('variable_execute_on_answer') or '')
+
+    @api.model
+    def _record_now(self, params):
+        """Whether automatic recording must start without waiting for answer.
+
+        execute_on_answer never fires for a caller an IVR, a queue or a
+        schedule prompt has already answered.
+        """
+        return ((params or {}).get('Answer-State') == 'answered'
+                and not self._already_recording(params))
+
     @api.private
     def generate_dialplan(self, params):
         """Generate FreeSWITCH dialplan XML for this extension."""
         self.ensure_one()
         if not self.dst:
+            number = escape(re.escape(self._dialed_number(params)))
             return ('<extension name="ext_{number}">'
                     '<condition field="destination_number" expression="^{number}$">'
                     '<action application="respond" data="404"/>'
-                    '</condition></extension>').format(number=re.escape(self.number))
+                    '</condition></extension>').format(number=number)
 
         return self.dst.generate_dialplan(params, exten=self)

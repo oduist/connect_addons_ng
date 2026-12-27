@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_review, review_values
 from .insights_exports import ID, TYPES, filters, phone_csv, report_result, submit_report
 from .insights_settings import ADMIN, insights_client
-from .twilio_api import account_sid, paid_request, region, reload_form, require_admin, revision
+from .twilio_api import account_sid, paid_request, region, rejection, reload_form, require_admin, revision
 
 INPUTS = {'name', 'kind', 'start', 'end', 'size', 'filter_text', 'approval'}
 UNIQUE = 'UNIQUE(account_sid, region, report_id)'
@@ -77,9 +77,13 @@ class Report(models.Model):
                 raise UserError('A submitted job cannot be changed. Create a new request.')
         return super().write(dict(vals, **review_values(self, 'review', False, False)))
 
+    def _account_matches(self):
+        settings = self.env['connect.settings']
+        return self.account_sid == settings.get_param('account_sid') and self.region == region(self.env) == 'us1'
+
     def _account(self):
         self.ensure_one()
-        if self.account_sid != account_sid(self.env) or self.region != region(self.env) or self.region != 'us1':
+        if not self._account_matches():
             raise ValidationError('Use the same US1 account as this report.')
 
     def _compute_can_submit(self):
@@ -92,8 +96,10 @@ class Report(models.Model):
         require_admin(self, 'read')
         for rec in self:
             rec.json_file = rec.csv_file = rec.csv_name = rec.json_name = False
-            if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()):
-                rec._account()
+            # Withhold files after an account or region change without
+            # blocking access to the rest of the form.
+            if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()
+                    and rec._account_matches()):
                 rec.json_file = binary_value(rec.payload.encode())
                 rec.json_name = rec.report_id + '.json'
                 if rec.kind != 'account':
@@ -147,7 +153,11 @@ class Report(models.Model):
         try:
             receipt = paid_request(self.env, 'VoiceInsightsReport', digest, body,
                                    lambda: submit_report(client, self.kind, self.account_sid, body))
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                # No report was ordered. Keep the draft for a correction.
+                raise UserError('Twilio rejected the report (%s). Nothing was ordered. Correct it and review it again.'
+                                % rejection(exc)) from None
             receipt = {'state': 'uncertain'}
         super().write(dict(review_values(self, 'review', False, False), submitted=now, expires=now + LIFETIME,
                            **receipt))

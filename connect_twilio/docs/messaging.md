@@ -184,7 +184,7 @@ again before approval submission or deletion. Check any use outside Odoo first.
 | **Category** | Utility, Authentication, or Marketing. |
 | **Language** | Template language. |
 | **Content Type** | Text, media, list-picker, card, carousel, etc. |
-| **Variables** | Placeholder variables (`{{1}}`, `{{2}}`, …). |
+| **Variables** | Placeholder variables (`{{1}}` or named, such as `{{name}}`). |
 | **Approval Status** | Unsubmitted, pending, approved, rejected, paused, disabled. |
 
 ### Sending WhatsApp messages
@@ -324,6 +324,7 @@ routing and keeps the original timestamp. It cannot grant calling permission.
 A repeated recovery opens the existing receipt. Review messages marked
 **Needs routing review** before sharing them. An ambiguous reply does not
 create a chatter post or select a document automatically.
+Texts sent from the web phone without a document do not make a reply ambiguous.
 
 If a send is **unconfirmed**, look up the receipt in Twilio before
 resending. For immediate text or files, compare the recipient, sender,

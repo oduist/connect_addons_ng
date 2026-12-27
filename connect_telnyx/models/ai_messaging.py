@@ -380,7 +380,9 @@ class Assistant(models.Model):
     def _before_assistant_sync(self):
         super()._before_assistant_sync()
         profile = self._messaging_profile()
-        if not profile:
+        # A draft configuration has nothing published yet. It must not block
+        # the first push, which supplies the assistant ID for its review.
+        if not profile or (not self.sid and profile.state == 'draft'):
             return
         if not self.env.su and profile.company_id not in self.env.companies:
             raise AccessError('Select the company that owns the messaging profile.')

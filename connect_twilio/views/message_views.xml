@@ -19,9 +19,6 @@
         <field name="name">connect.message.form.twilio</field>
         <field name="model">connect.message</field>
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
-        <!-- This view replaces the Retry visibility rule. Apply it before
-             the providers that only append conditions to that rule. -->
-        <field name="priority">10</field>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="1"/>
@@ -239,7 +236,12 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">twilio_exclusion_notice or (account_sid and error_code == '21610') or (status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
+                <!-- Another provider may hide its own messages here. -->
+                <attribute name="invisible" add="twilio_exclusion_notice or (account_sid and (error_code == '21610' or not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))" separator=" or "/>
+            </xpath>
+            <xpath expr="//button[@name='action_retry']" position="after">
+                <button name="action_retry" type="object" string="Retry" class="btn-primary"
+                        invisible="not account_sid or status != 'undelivered' or twilio_exclusion_notice or error_code == '21610' or not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)"/>
             </xpath>
         </field>
     </record>

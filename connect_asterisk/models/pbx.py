@@ -3,6 +3,7 @@ from datetime import datetime
 import hashlib
 import io
 import json
+import logging
 import re
 import time
 import wave
@@ -14,6 +15,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 
+_logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
 EXT = 'connect.asterisk.exten'
 SOUND = 'connect.asterisk.sound'
@@ -171,15 +173,19 @@ class Extension(models.Model):
             raise ValidationError(f'The approved mobile number for {self.number} does not match {route.name}.')
         return dict(number=self.mobile_number, route=routes.ids.index(route.id), timeout=self.mobile_timeout)
 
-    def _reset_personal_settings(self):
-        """A new owner cannot inherit another employee's choices or approvals."""
+    def _reset_personal_settings(self, keep=()):
+        """A new owner cannot inherit another employee's choices or approvals.
+
+        Values in ``keep`` were entered for the new owner in the same change.
+        """
         if not self:
             return
         self.env['connect.asterisk.forwarding'].sudo().search([
             ('extension_id', 'in', self.ids),
         ]).write(dict(no_answer_id=False, busy_id=False, unavailable_id=False, ring_mobile=False))
-        super(Extension, self.sudo()).write(dict(
-            mobile_number=False, mobile_route_id=False, supervisor=False, coachable=False))
+        super(Extension, self.sudo()).write({
+            key: False for key in ('mobile_number', 'mobile_route_id', 'supervisor', 'coachable')
+            if key not in keep})
 
     def _mirrored_users(self):
         if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
@@ -202,7 +208,7 @@ class Extension(models.Model):
             invalidate_read_access(self.env, 'connect.asterisk.forwarding')
         if mirrored:
             mirrored.write({'asterisk_exten_number': False})
-        changed._reset_personal_settings()
+        changed._reset_personal_settings(keep=vals)
         if {'mobile_number', 'mobile_route_id'} & vals.keys():
             # A change in the approved destination requires fresh consent.
             self.env['connect.asterisk.forwarding'].sudo().search([
@@ -546,6 +552,11 @@ class Revision(models.Model):
                     return False
         return True
 
+    def _refresh_windows(self, spec):
+        for index, cal_id in (self.calendar_ids or {}).items():
+            cal = self.env['connect.schedule'].browse(cal_id).exists()
+            spec['routes'][int(index)]['windows'] = _windows(cal) if cal else []
+
     def action_restore(self):
         require_admin(self.env)
         self.ensure_one()
@@ -556,6 +567,8 @@ class Revision(models.Model):
         if not self._current_phones(spec):
             raise ValidationError('This revision contains a retired phone, credential or mailbox owner. '
                                   'Publish the current employee and device settings instead.')
+        # The stored windows cover only 62 days from the original publication.
+        self._refresh_windows(spec)
         self._publish(spec, self.calendar_ids, f'Restore #{self.id}')
 
     @api.model
@@ -566,10 +579,10 @@ class Revision(models.Model):
             return
         spec = json.loads(current.snapshot)
         if not self._current_phones(spec):
+            _logger.warning('Calendar refresh skipped: PBX revision %s has a retired phone or owner. '
+                            'Publish the current settings before its working hours run out.', current.id)
             return
-        for index, cal_id in current.calendar_ids.items():
-            cal = self.env['connect.schedule'].browse(cal_id).exists()
-            spec['routes'][int(index)]['windows'] = _windows(cal) if cal else []
+        current._refresh_windows(spec)
         self._publish(spec, current.calendar_ids, 'Scheduled calendar refresh')
 
 
@@ -727,4 +740,4 @@ class Settings(models.Model):
                 Forward.create({'extension_id': d.id})
         self.env[VERSION]._publish(spec, calendars, '{} extensions, {} routes'.format(
             len(spec['destinations']), len(spec['routes'])))
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}

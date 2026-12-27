@@ -39,7 +39,8 @@ class CalendarController(http.Controller):
             return ZoneInfo(user.partner_id.tz or 'UTC')
         try:
             return ZoneInfo(str(value))
-        except (KeyError, ValueError):
+        except (KeyError, ValueError, OSError):
+            # A region without a city, such as "Europe", names a directory.
             return timezone(timedelta(hours=int(str(value))))
 
     @staticmethod

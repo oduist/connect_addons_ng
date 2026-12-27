@@ -95,6 +95,15 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         self.assertFalse(self.tool('list_pending_quotations')['ok'])
         self.assertEqual(len(self.verifications), 1)
 
+    def test_empty_email_arguments_only_preview_the_recipient(self):
+        for empty in ({'request_code': False}, {'code': ''}, {'request_code': False, 'code': ''}):
+            result = self.tool('send_quotation', **empty, **self.selection)
+            self.assertEqual((result.get('status'), result.get('recipient')), ('confirm_email', self.partner.email))
+        self.assertEqual(len(self.verifications), 1)
+        self.assertEqual(self.tool('send_quotation', request_code=True, code='', **self.selection)['status'], 'code_sent')
+        self.assertEqual(self.tool('send_quotation', request_code=False, code='012345', **self.selection)['status'],
+                         'queued')
+
     def test_late_confirmation_preserves_full_code_lifetime(self):
         now = fields.Datetime.now()
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
@@ -103,6 +112,24 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
         with patch.object(fields.Datetime, 'now', return_value=now + timedelta(seconds=250)):
             self.assertEqual(self.tool('send_quotation', code='012345', **self.selection)['status'], 'queued')
             self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+        self.assertEqual(len(self.verifications), 2)
+
+    def test_email_code_follows_login_after_an_earlier_call(self):
+        tools = {'list_pending_quotations', 'get_quotation_details', 'call_quotation_customer', 'send_quotation'}
+        self.assertLessEqual(tools, self.assistant._local_voice_writes())
+        earlier = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called, 'direction': 'incoming', 'status': 'completed'})
+        earlier.sudo()._store_voice_state(telnyx_employee_session={
+            'closed': True, 'sms': [fields.Datetime.to_string(fields.Datetime.now() - timedelta(minutes=20))]})
+        self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+        # The sign-in SMS of this call is seconds old, yet its first approval needs no pause.
+        self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['status'], 'code_sent')
+        self.assertEqual(len(self.verifications), 2)
+        later = fields.Datetime.now() + timedelta(seconds=190)
+        with patch.object(fields.Datetime, 'now', return_value=later):
+            self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
+            # The earlier call, this sign-in and this approval spent the hourly allowance.
+            self.assertEqual(self.tool('send_quotation', request_code=True, **self.selection)['error'], 'sms_limit')
         self.assertEqual(len(self.verifications), 2)
 
     def test_renew_expired_code_after_reconfirming_recipient(self):

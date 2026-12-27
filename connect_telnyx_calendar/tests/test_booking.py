@@ -88,6 +88,24 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             self.assistant.with_user(self.owner).read(['booking_enabled'])
 
+    def test_empty_earliest_time_lists_the_whole_day(self):
+        slots = self._slots()
+        self.assertTrue(slots)
+        for placeholder in ('', None):
+            self.assertEqual(self._slots(after=placeholder), slots)
+        for invalid in ('noon', 0, False):
+            result = self._act('find_booking_slots', date=self.day.isoformat(), after=invalid)
+            self.assertEqual(result['error'], 'invalid_date_or_time')
+
+    def test_manual_booking_accepts_the_empty_proposal_from_the_form(self):
+        vals = {'name': 'Brake inspection', 'phone': '+12025550129', 'start_at': self.start,
+                'assistant_id': self.assistant.id, 'note': False}
+        with self.assertRaises(AccessError):
+            self.Booking.create(dict(vals, proposed_at=self.start + timedelta(hours=1)))
+        row = self.Booking.create(dict(vals, proposed_at=False))
+        self.assertEqual((row.state, row.start_at, row.event_id.start), ('booked', self.start, self.start))
+        self.assertFalse(row.proposed_at)
+
     def test_employee_mode_and_appointments_are_mutually_exclusive(self):
         config = {'receptionist_mode': 'employee', 'employee_company_id': self.env.company.id,
                   'employee_profile': '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a'}
@@ -529,6 +547,18 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.assistant_id, self.assistant)
         self.assertEqual(self.assistant.booking_sms_sender, sender)
         self.assertEqual(settings.telnyx_account_sid, 'original')
+
+    def test_reminder_sender_must_be_replaced_before_number_release(self):
+        number = self._sms_enabled()
+        self.assistant.with_context(skip_telnyx_ai_sync=True).active = False
+        with patch('odoo.addons.connect_telnyx.models.number_lifecycle._messaging_route',
+                   return_value=(False, False)):
+            number.action_pause_inbound()
+            remote = {'id': number.sid, 'phone_number': number.phone_number, 'deletion_lock_enabled': False}
+            with self.assertRaisesRegex(UserError, 'reminder sender'):
+                number._check_unused(remote, 'account')
+            self.assistant.with_context(skip_telnyx_ai_sync=True).write({'booking_sms_sender': False})
+            number._check_unused(remote, 'account')
 
     def test_account_reset_detaches_unused_calendar_sender_locally(self):
         sender = self._sms_enabled()

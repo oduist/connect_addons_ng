@@ -323,6 +323,9 @@ class Queue(models.Model):
         if not created:
             return False
         call._finish_queue('callback')
+        return self._confirm_callback()
+
+    def _confirm_callback(self):
         response = VoiceResponse()
         response.say(self.callback_confirmation)
         response.hangup()
@@ -451,7 +454,9 @@ class Queue(models.Model):
         if not agent:
             raise UserError('Select an available agent in the same company.')
         self._advance_revision()
-        until = min(call.telnyx_queue_deadline, now + timedelta(seconds=self.retry + 5))
+        # A spoken callback offer keeps the caller longer than a plain waiting turn.
+        grace = 25 if call.telnyx_queue_step.get('callback') else 5
+        until = min(call.telnyx_queue_deadline, now + timedelta(seconds=self.retry + grace))
         agent.sudo()._set_queue_reservation(call.id, until)
         call.telnyx_queue_step = dict(call.telnyx_queue_step, offer=agent.id)
         return True
@@ -671,6 +676,11 @@ class Queue(models.Model):
             return hangup()
         if call.telnyx_queue_state == 'timeout':
             return queue._replay_exit(call, 'timeout', request)
+        if (call.telnyx_queue_state == 'callback' and step.get('callback') and key == str(step['index'])
+                and request.get('Digits') == '1' and request.get('CallStatus') not in CALL_END_STATUSES
+                and not call._telnyx_dial_ended(parent.sid)):
+            # The first confirmation was lost. The request itself is already saved.
+            return queue._confirm_callback()
         if call.telnyx_queue_state not in OPEN:
             return hangup()
         if (request.get('CallStatus') in CALL_END_STATUSES

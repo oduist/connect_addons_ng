@@ -9,12 +9,16 @@ creates a dedicated credential connection.
 - `connect.settings.telnyx_website_connection` stores the guest connection ID.
   `action_setup_website_calls` creates or verifies that connection. Each
   session checks the Telnyx binding, guest isolation, parking and webhooks.
+  Keep the ID of a newly created connection if its first check fails.
   Switching accounts clears the local connection ID in `_telnyx_reset_bindings`.
+  It first drops local guest credential references, since a revoked key can
+  no longer clean them up and they would block deleting the old numbers.
 - `connect.telnyx.number.website_ids` publishes a number for selected websites.
   Only Connect Admin can edit this mapping. `website._telnyx_route` checks
   company ownership, ambiguity, number status and pending release.
   Pausing preserves the website assignment. Confirmed release clears it
-  before the number becomes immutable.
+  before the number becomes immutable. Odoo caches rendered public pages
+  for an hour, so changing a published number clears the `templates` cache.
 - Website designers control `telnyx_call_label`, `telnyx_call_team`,
   `telnyx_call_color` and `telnyx_call_position`. The layout and the
   `s_telnyx_call` snippet mount the same Owl component. Edit mode previews
@@ -38,9 +42,17 @@ address and browser session. `session` returns the login token for a new
 ten-minute credential and an opaque ticket. `invite` consumes the ticket
 within 90 seconds to originate one call to the guest with an invitation
 nonce. `state` returns public progress for this browser and ticket only.
+Bind the ticket to the stable part of the Odoo session ID, as the CSRF token
+does, because Odoo rotates the rest for signed-in visitors.
 The SDK accepts one matching inbound invitation. Page exit, cancellation
 and failures stop local audio and close the connection. When an invitation
 ends before the HTTP response, only a matching nonce ends the attempt.
+After a network change the SDK replaces the call object under the same ID.
+Follow `recoveredCallId` so mute, keypad and a remote hangup keep working.
+Clear the SDK's saved session before connecting. A page reload during a call
+otherwise fails the next attempt with `SESSION_NOT_REATTACHED`. A microphone
+that disappears is replaced by the browser's current one. The call ends only
+if no microphone is available.
 
 Signed TeXML forms arrive on `/telnyx/webhook/website/voice` and
 `/telnyx/webhook/website/status`. Correlate by the server's outbound SID

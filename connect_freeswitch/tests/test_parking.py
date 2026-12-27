@@ -3,6 +3,7 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase
+from odoo.tools import convert_file
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_parking')
@@ -48,6 +49,7 @@ class ParkingSlotTestCase(TransactionCase):
             'caller': '+48123456789',
             'called': '1001',
             'status': 'active',
+            'freeswitch_leg': True,
         })
 
     # ------------------------------------------------------------------
@@ -67,6 +69,13 @@ class ParkingSlotTestCase(TransactionCase):
         })
         found = self.slot_701.with_user(self.user)._find_remote_leg_uuid(self.call)
         self.assertEqual(found, 'uuid-remote-leg-xxx')
+
+    def test_upgrade_does_not_restore_a_deleted_slot(self):
+        """Its number may belong to an extension by now, which the slot would take over."""
+        # setUpClass deleted the defaults and created another slot 701.
+        convert_file(self.env, 'connect_freeswitch', 'data/parking_slots.xml', {}, mode='update')
+        self.assertFalse(self.env['connect.freeswitch.parking.slot'].with_context(
+            active_test=False).search([('exten', '=', '706')]))
 
     def test_action_park_call_success(self):
         """Successful park writes slot state and calls freeswitch_api."""
@@ -90,6 +99,8 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_uuid, 'uuid-remote-leg-xxx')
         self.assertEqual(self.slot_701.parked_call, self.call)
         self.assertEqual(result['params']['type'], 'success')
+        # Closing the action reloads the view, so the button state updates.
+        self.assertEqual(result['params']['next']['type'], 'ir.actions.act_window_close')
 
     def test_action_park_already_occupied(self):
         """Parking onto an occupied slot raises UserError."""
@@ -162,6 +173,13 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_caller_number, '1')
         self.assertEqual(self.slot_701.parked_at, parked_at_first)
 
+    def test_webhook_entered_forgets_who_parked_before(self):
+        self.slot_701.write({'parked_uuid': 'stale', 'parked_by_user': self.env.user.id})
+        with patch.object(type(self.env['connect.settings']), 'freeswitch_api', return_value='<lots/>'):
+            self.Slot.on_parking_entered(exten='701', uuid='fs-uuid-new')
+        self.assertEqual(self.slot_701.parked_uuid, 'fs-uuid-new')
+        self.assertFalse(self.slot_701.parked_by_user)
+
     def test_webhook_entered_unknown_slot(self):
         """Webhook for non-existent slot returns False, doesn't error."""
         result = self.Slot.on_parking_entered(
@@ -187,6 +205,31 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_uuid, 'current')
         self.Slot.on_parking_released(exten='701', uuid='current')
         self.assertFalse(self.slot_701.parked_uuid)
+
+    def test_retrieval_frees_slot(self):
+        for lot, expected in [
+                ('<extension uuid="parked">701</extension>', False),
+                ('<lots></lots>', 'agent')]:
+            self.slot_701.parked_uuid = 'parked'
+            with patch.object(type(self.env['connect.settings']), 'freeswitch_api', return_value=lot):
+                self.Slot.on_parking_entered(exten='701', uuid='agent')
+            self.assertEqual(self.slot_701.parked_uuid, expected)
+
+    def test_other_provider_call_cannot_be_parked(self):
+        self.assertTrue(self.call.fs_call)
+        self.channel.freeswitch_leg = False
+        self.assertFalse(self.call.fs_call)
+        with patch.object(type(self.env['connect.settings']), 'freeswitch_api') as fs_api:
+            with self.assertRaises(UserError):
+                self.call.action_fs_park()
+            fs_api.assert_not_called()
+
+    def test_cdr_marks_freeswitch_leg(self):
+        self.env['connect.call'].sudo()._process_cdr_locked({
+            'uuid': 'cdr-marked-leg', 'caller': '+48123', 'called': '1001',
+            'hangup_cause': 'NORMAL_CLEARING'})
+        channel = self.env['connect.channel'].search([('sid', '=', 'cdr-marked-leg')])
+        self.assertTrue(channel.freeswitch_leg)
 
     def test_webhook_released_idempotent_on_empty_slot(self):
         """Releasing an already-empty slot is safe."""

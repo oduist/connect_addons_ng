@@ -9,6 +9,7 @@ from odoo.tests import new_test_user, tagged
 from .common import TwilioTestCommon
 from .number_http import ADDRESS, BUNDLE, IDENTITY, NUMBER, PHONE, NumberHTTP
 from ..models.catalog import CALLER, NUMBER as PBX_NUMBER
+from ..models.number_address import label as address_label
 from ..models.number_inventory import TYPES
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
@@ -212,6 +213,31 @@ class TestNumberOrder(TwilioTestCommon):
         self.assertEqual((number.friendly_name, number.destination), ('Office', 'user'))
         self.assertFalse(self.api.changes)
 
+    def test_linked_number_keeps_its_phone_number(self):
+        number = self.env[PBX_NUMBER].create(dict(phone_number=PHONE, sid=NUMBER))
+        with self.assertRaises(ValidationError):
+            number.phone_number = '+12025550199'
+        number.write(dict(phone_number=PHONE, friendly_name='Office'))
+        self.assertEqual(number.friendly_name, 'Office')
+
+    def test_submission_keeps_the_reviewed_companies(self):
+        company = self.env['res.company'].create({'name': 'Second office'})
+        self.reviewer.company_ids += company
+        self.settings.twilio_buy_numbers = True
+        order = self._order().with_context(allowed_company_ids=[company.id])
+        with patch('odoo.addons.connect_twilio.models.number_order.dispatch') as worker:
+            self._review(order).action_confirm()
+            self.env.cr.postcommit.run()
+        self.assertEqual(worker.call_args.args[-1], {'allowed_company_ids': [company.id]})
+
+    def test_long_address_label_explains_its_limit(self):
+        with self.assertRaisesRegex(ValidationError, 'label'):
+            address_label(self._order(label='A' * 64))
+
+    def test_invalid_form_text_is_not_reported_as_provider_data(self):
+        with self.assertRaisesRegex(ValidationError, 'printable characters'):
+            self._order(reference='R' * 256).action_review()
+
     def test_release_checks_local_and_provider_dependencies(self):
         self.api.seed(trunk_sid='TK' + uuid4().hex, emergency_status='Active',
                       sms_url='https://owner.example.org/hidden?token=sensitive')
@@ -254,6 +280,20 @@ class TestNumberOrder(TwilioTestCommon):
         order.action_reconcile()
         self.assertEqual(order.state, 'done')
         self.assertEqual(len(self.api.changes), 1)
+
+    def test_immediate_rejection_closes_the_order_with_its_code(self):
+        order = self._queue(self._order())
+        self.api.reject = (400, 21631)
+        self._dispatch(order)
+        self.assertEqual(order.state, 'closed')
+        self.assertIn('21631', order.result)
+        self.assertNotIn('sensitive', order.result)
+        self.assertFalse(order.reservation or order.receipt_sid or order.closed_by)
+        self.api.reject = (503, 20503)
+        second = self._queue(self._order())
+        self._dispatch(second)
+        self.assertEqual(second.state, 'uncertain')
+        self.assertTrue(second.reservation)
 
     def test_provider_rejection_needs_a_case_and_unchanged_inventory(self):
         order = self._queue(self._order())

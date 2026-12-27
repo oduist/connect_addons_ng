@@ -17,7 +17,7 @@
         <div t-if="state.isContactMode" class="o_csp_search">
             <t t-call="connect_twilio.icon_search"/>
             <input t-ref="contact-input" placeholder="Name, number or extension"
-                   autocomplete="off" t-on-keyup="_onSearchContact"/>
+                   autocomplete="off" t-on-keyup="_onSearchContact" t-on-input="_onInputSearchContact"/>
             <button t-if="searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear"
                     t-on-click="_onClickClearSearchContact">
                 <t t-call="connect_twilio.icon_close"/>
@@ -31,7 +31,7 @@
                     Colleagues <span class="o_csp_count" t-out="state.users.length"/>
                 </div>
                 <t t-foreach="state.users" t-as="pbxUser" t-key="pbxUser.id">
-                    <div class="o_csp_row" t-attf-title="{{ actionLabel }} {{ pbxUser.exten_number }}"
+                    <div class="o_csp_row" t-att-title="pbxUser.exten_number ? actionLabel + ' ' + pbxUser.exten_number : 'No extension'"
                          t-on-click="() => this._onClickContact(pbxUser.exten_number)">
                         <img class="o_csp_av" alt="Avatar"
                              t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ pbxUser.user_id }}"/>
@@ -43,10 +43,12 @@
                                 </t>
                             </div>
                             <div class="o_csp_m">
-                                <span class="o_csp_ext" t-out="pbxUser.exten_number"/>
+                                <span t-if="pbxUser.exten_number" class="o_csp_ext" t-out="pbxUser.exten_number"/>
+                                <t t-else="">No extension</t>
                             </div>
                         </div>
-                        <button class="o_csp_callbtn" t-attf-aria-label="{{ actionLabel }} {{ pbxUser.name }}">
+                        <button t-if="pbxUser.exten_number" class="o_csp_callbtn"
+                                t-attf-aria-label="{{ actionLabel }} {{ pbxUser.name }}">
                             <t t-if="isForward" t-call="connect_twilio.icon_arrow_right"/>
                             <t t-else="" t-call="connect_twilio.icon_phone"/>
                         </button>
@@ -61,7 +63,7 @@
                 </div>
                 <t t-foreach="state.partners" t-as="partner" t-key="partner.id">
                     <t t-set="number" t-value="partnerNumber(partner)"/>
-                    <div class="o_csp_row" t-attf-title="{{ actionLabel }} {{ number }}"
+                    <div class="o_csp_row" t-att-title="number ? actionLabel + ' ' + number : 'No phone number'"
                          t-on-click="() => this._onClickContact(number)">
                         <img class="o_csp_av" alt="Avatar" title="Open the contact"
                              t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}"
@@ -88,7 +90,7 @@
             <!-- Dialling something that matches nobody is still a valid thing to do -->
             <t t-if="isForward">
                 <div class="o_csp_sectionhead">Or dial a number</div>
-                <div class="o_csp_row" t-on-click="() => this._onClickContact(state.searchQuery)">
+                <div class="o_csp_row" t-on-click="_onClickTyped">
                     <span class="o_csp_av"><t t-call="connect_twilio.icon_keypad"/></span>
                     <div class="o_csp_rowmain">
                         <div class="o_csp_n">Forward to what you typed</div>

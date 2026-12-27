@@ -1,6 +1,7 @@
 """Protocol tests run in Odoo. The isolated relay environment also opens a loopback socket."""
 import asyncio
 import json
+import sys
 import unittest
 
 if __name__ == '__main__':
@@ -36,6 +37,8 @@ def turn(event_id, content):
 
 
 class TestSpeechSession(TransactionCase):
+    # The upstream uses asyncio.timeout, which Python 3.10 does not provide.
+    @unittest.skipIf(sys.version_info < (3, 11), 'The Speech Engine upstream requires Python 3.11 or newer.')
     def test_interruption_and_duplicate_turn(self):
         async def exercise():
             socket = Connection()

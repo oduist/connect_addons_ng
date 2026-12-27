@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import re
 from functools import lru_cache
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
@@ -52,7 +52,7 @@ def strip_number(number):
     """Strip number formatting"""
     if not isinstance(number, str):
         return number
-    pattern = r"[\s\(\)\-\+]"
+    pattern = r"[\s().\-+]"
     return re.sub(pattern, "", number).lstrip("0")
 
 
@@ -149,9 +149,13 @@ class Settings(models.Model):
         settings = self.sudo()
         account_sid = settings.get_param('account_sid')
         auth_token = settings.get_param('auth_token')
-        if not (account_sid and auth_token):
-            return super().get_media_auth(media_url)
-        return (account_sid, auth_token)
+        if account_sid and auth_token:
+            return (account_sid, auth_token)
+        # REST also runs on an API key pair alone. Its recordings need it too.
+        key, secret = settings.get_param('twilio_api_key'), settings.get_param('twilio_api_secret')
+        if account_sid and key and secret:
+            return (key, secret)
+        return super().get_media_auth(media_url)
 
     @api.model
     def get_client(self):
@@ -288,7 +292,13 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        number = strip_number(number)
+        dialed = re.sub(r'[\s().-]', '', number) if isinstance(number, str) else ''
+        # Extension 0100 is not extension 100. Only a phone number loses its leading zeros.
+        internal = (not whatsapp_call and dialed.isdecimal() and len(dialed) <= MAX_EXTEN_LEN
+                    and self.env['connect.twilio.exten'].search_count([('number', '=', dialed)], limit=1))
+        number = dialed if internal else strip_number(number)
+        if not number:
+            raise ValidationError('Enter a phone number to call.')
         if whatsapp_call and not re.fullmatch(r'[1-9][0-9]{6,14}', number or ''):
             raise ValidationError('WhatsApp calling requires an international phone number.')
         if len(number) > MAX_EXTEN_LEN:
@@ -316,12 +326,17 @@ class Settings(models.Model):
         ], order='prio', limit=1)
         if first_flow.callflow_type == 'sip':
             to = self.compute_sip_uri(user)
+        elif not (user.connect_user.client_enabled and user.connect_user.username and user.connect_user.domain):
+            # Twilio accepts an unregistered client, even client:False@False, and silently rings nobody.
+            raise ValidationError('Set a Twilio username and SIP domain and enable a phone for this user first.')
         else:
             to = (
                 "client:{}?autoAnswer=yes&Partner={}&CallerName={}".format(
                     user.connect_user.uri,
                     partner_id or '',
-                    caller_name or ''
+                    # The browser SDK splits this query on & and =, then
+                    # percent-decodes each value.
+                    quote(caller_name or '', safe='')
                 )
             )
         if "client:" in to:
@@ -477,7 +492,7 @@ class Settings(models.Model):
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_', 'twilio_sms_ie_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)
-                    and (display not in vals or vals[display] == '****')):
+                    and not (vals.get(display) or '').strip('*')):
                 vals[display] = False
         for display in TWILIO_PROTECTED_FIELDS:
             if display in vals:

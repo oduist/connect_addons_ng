@@ -6,9 +6,12 @@ failure surfaces to the caller as "I am not able to create the booking" — so
 both the access path and the timezone arithmetic are worth pinning.
 """
 import json
+from unittest.mock import patch
 
 from odoo import Command
 from odoo.tests import HttpCase, tagged, new_test_user
+
+from ..controllers import calendar
 
 AGENT_TOKEN = 'calendar_tool_test_token'
 
@@ -144,6 +147,10 @@ class TestCalendarTools(HttpCase):
                 'stop': '2026-03-29 05:15:00', 'timezone': 'Europe/Chisinau'}
         for values in ({}, {'timezone': 'nowhere'}, {'timezone': 40}, {'start': []}, {'stop': None}):
             self.assertEqual(self._post('create_event', dict(data, **values)).json()['status'], 400)
+        # With the tzdata package a region without a city names a directory.
+        with patch.object(calendar, 'ZoneInfo', side_effect=IsADirectoryError(21, 'Is a directory')):
+            self.assertEqual(self._post('create_event', dict(data, timezone='Europe')).json()['status'], 400)
+        self.assertEqual(self._post('create_event', dict(data, timezone='Europe')).json()['status'], 400)
         self.assertEqual(self._post('get_available_slots', {'user_id': self.organizer.id,
                                                             'start': 'tomorrow'}).json()['status'], 400)
         self.assertEqual(self._post('remove_meeting', {'event_id': [234]}).json()['status'], 400)

@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import check_review, review_values
 from .recording_access import TRACKS
-from .twilio_api import account_sid, callback_url, paid_request, region, reload_form, require_admin, revision
+from .twilio_api import account_sid, callback_url, paid_request, region, rejection, reload_form, require_admin, revision
 from .voice_configuration_api import (
     ADMIN, KINDS, MODEL, Resource, catalog, change_client_default, client_default, fingerprint, voice_client,
 )
@@ -248,7 +248,7 @@ class VoiceProfile(models.Model):
         if op in ('create', 'update', 'patch'):
             body = publication(self)
             if op == 'patch':
-                if (body.get('description') != current.get('description')
+                if ((body.get('description') or '') != (current.get('description') or '')
                         or body['displayName'] != current.get('displayName')):
                     raise ValidationError('Use Publish changes to update the redaction name or description.')
                 body = {k: body[k] for k in ('fields', 'categories')}
@@ -291,7 +291,10 @@ class VoiceProfile(models.Model):
 
         try:
             receipt = paid_request(self.env, 'VoiceConfiguration', (self.id, digest), body, submit)
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             self._save(dict(review_values(self, 'review', False, False), state='uncertain'))
             return reload_form()
         if op in ('assign', 'clear'):
@@ -349,7 +352,7 @@ class Settings(models.Model):
         if settings.get_param('twilio_recording_trim'):
             options['trim'] = settings.get_param('twilio_recording_trim')
         if settings.get_param('api_url'):
-            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus'),
+            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus') + '&rp=ct,rt,5xx&rc=2',
                            recording_status_callback_method='POST')
         else:
             options.pop('recording_status_callback_event')

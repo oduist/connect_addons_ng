@@ -7,7 +7,8 @@
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
                 <button name="create_freeswitch_extension" type="object"
-                        string="FreeSWITCH Extension" class="btn btn-primary"/>
+                        string="FreeSWITCH Extension" class="btn btn-primary"
+                        groups="connect.group_admin"/>
             </xpath>
             <div class="oe_button_box" position="inside">
                 <button name="%(connect_freeswitch.action_freeswitch_endpoint)d" type="action"

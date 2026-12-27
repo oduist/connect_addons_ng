@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
+from twilio.base.exceptions import TwilioException
 
 from . import s3_utils
 from .batch_audio import CONVERSATION, JOB, TRANSCRIPTIONS, conversation_text, pages, transcript_text
@@ -18,12 +19,6 @@ STATES = [('uncertain', 'Check Twilio'), ('pending', 'Pending'), ('running', 'Ru
           ('completed', 'Waiting for transcript'), ('failed', 'Failed'), ('text', 'Transcript available')]
 UNIQUE = 'UNIQUE(twilio_account_sid, twilio_batch_job)'
 DUPLICATE = 'This transcription belongs to another recording.'
-
-
-def _metadata(row):
-    return {'id': row.id, 'sourceId': row.source_id, 'mediaUrl': row.media_url, 'accountId': row.account_id,
-            'status': row.status, 'conversationId': row.conversation_id,
-            'transcriptionConfigurationId': row.transcription_configuration_id}
 
 
 class BatchRecording(models.Model):
@@ -178,15 +173,32 @@ class BatchRecording(models.Model):
             body = self._batch_external_audio(profile) if storage else {'inputSource': 'SOURCE_ID', 'sourceId': self.sid}
             media_ref = revision(body['mediaUrl']) if storage else False
             body['transcriptionConfigurationId'] = config
+            rejected = []
+
+            def create(**options):
+                try:
+                    return client.voice.v3.transcriptions.create_with_http_info(**options)
+                except TwilioException as exc:
+                    # Voice v3 reports errors as TwilioServiceException. A definite
+                    # rejection created no job. A conflict (409, 17534) means that
+                    # an earlier request with this key may have.
+                    status, code = getattr(exc, 'status', None) or 0, str(getattr(exc, 'code', None) or '')
+                    if 400 <= status < 500 and status not in (408, 409) and code != '17534':
+                        rejected.append(code if code.isdecimal() else str(status))
+                        return None
+                    raise
+
             try:
-                reply = request('batch transcription', client.voice.v3.transcriptions.create_with_http_info,
+                reply = request('batch transcription', create,
                                 create_v3_transcriptions_request=JsonPayload(body), idempotency_key=intent)
-                if reply.status_code != 202:
-                    raise UserError('Twilio did not confirm the job.')
-                return self._check_batch_data(reply.data.transcription, config, media_ref=media_ref)
+                if not rejected:
+                    if reply.status_code != 202:
+                        raise UserError('Twilio did not confirm the job.')
+                    return self._check_batch_data(reply.data.transcription, config, media_ref=media_ref)
             except UserError:
                 return {'twilio_batch_state': 'uncertain', 'twilio_batch_config': config,
                         'twilio_batch_media_ref': media_ref}
+            raise UserError('Twilio rejected the transcription (%s). No job was created.' % rejected[0])
 
         receipt = paid_request(self.env, 'VoiceBatch', self.id, intent, submit)
         self._apply_batch(receipt)
@@ -213,8 +225,10 @@ class BatchRecording(models.Model):
         if job:
             if not JOB.fullmatch(job):
                 raise ValidationError('Check the Voice transcription job ID.')
-            item = request('transcription status', client.voice.v3.transcriptions(job).fetch)
-            row = _metadata(item)
+            # Unlike a list entry, a single job is wrapped in a status envelope.
+            row = request('transcription status', client.voice.v3.transcriptions(job).fetch).transcription
+            if not isinstance(row, dict):
+                raise UserError('Missing transcription response.')
         else:
             if self._s3_object():
                 raise UserError('Enter the Twilio job ID to reconcile an external recording.')

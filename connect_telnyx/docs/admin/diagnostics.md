@@ -8,6 +8,8 @@ unique name, type **model.method**, model `connect.telnyx.domain` and method
 `route_call`. Executable TeXPy and model-method configurations require
 Settings administrator access because they run with elevated privileges.
 A Connect administrator can edit ordinary TeXML templates.
+Connect users cannot see the Python code, model or method of an application.
+Caller values inserted into a template are XML-escaped automatically.
 
 Before replacing a domain connection, unlink its devices. With automatic
 sync enabled, Odoo requests all replacement credentials for the employee
@@ -96,7 +98,8 @@ no error is shown. If the client gives up, the phone rebuilds it once with a
 fresh login; only when that fails as well does a single red notification say
 that the phone could not reconnect. It disappears as soon as the phone is
 connected again, which it retries when the browser reports the network is
-back.
+back. If Odoo itself cannot be reached for a fresh login, for example during
+a restart, the phone tries again every 30 seconds.
 
 ## Call-failure notifications
 

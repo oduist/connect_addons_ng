@@ -7,7 +7,10 @@ from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender
-from .twilio_api import account_sid, paid_request, region, reload_form, request, require_admin, require_us1, valid_sid
+from .twilio_api import (
+    account_sid, messaging_client, paid_request, region, rejection, reload_form, request, require_admin, require_us1,
+    valid_sid,
+)
 from .whatsapp import is_phone
 
 CONSENT = 'connect.twilio.messaging.consent'
@@ -25,7 +28,7 @@ DUPLICATE = 'Review the existing consent for this recipient and sender or servic
 
 def scope_valid(value):
     return valid_sid(value, 'MG') or is_phone(value) or ie_sender(value) or bool(
-        isinstance(value, str) and re.fullmatch(r'rcs:[a-zA-Z0-9._-]{1,128}', value))
+        isinstance(value, str) and re.fullmatch(r'rcs:[a-zA-Z0-9._@-]{1,255}', value))
 
 
 def targets(service, sender):
@@ -307,7 +310,7 @@ class MessagingConsent(models.Model):
                             status=rec.decision, date_of_consent=rec.decided_at.isoformat() + 'Z')
             items[rec.id] = item
         method = 'CreateBulkContacts' if contact else 'CreateBulkConsents'
-        client = settings.get_client().accounts.v1
+        client = messaging_client(settings).accounts.v1
         resource = client.bulk_contacts if contact else client.bulk_consents
 
         def submit():
@@ -315,7 +318,11 @@ class MessagingConsent(models.Model):
             body = [dict(items[key], correlation_id=cid) for cid, key in mapping.items()]
             try:
                 result = request('contact export' if contact else 'consent export', resource.create, items=body)
-            except UserError:
+            except UserError as exc:
+                if rejection(exc):
+                    # Nothing was exported. Do not block a recipient who could be written to before.
+                    raise UserError('Twilio rejected the export (%s). Nothing was changed. Check the records and '
+                                    'the access of this account.' % rejection(exc)) from None
                 return {}
             rows = getattr(result, 'items', None)
             if not isinstance(rows, list) or len(rows) > len(items):

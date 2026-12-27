@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import re
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import ValidationError
@@ -22,12 +23,13 @@ class TestWhatsappOriginate(TwilioTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # No client_enabled: that needs a username + SIP domain, and this
-        # test only inspects the arguments handed to the Twilio client.
+        domain = cls.env['connect.twilio.domain'].create({
+            'friendly_name': 'Originate', 'subdomain': 'originatetest'})
         # originate_provider is explicit: with more than one telephony
         # module installed the dispatcher refuses to guess.
         cls.pbx_user = cls._create_connect_user(
-            'wa_caller', originate_provider='twilio')
+            'wa_caller', originate_provider='twilio',
+            username='wacaller', domain=domain.id, client_enabled=True)
         cls.caller = cls.pbx_user.user
         cls.pbx_user.whatsapp_sender_id = cls.env['connect.whatsapp_sender'].sudo().create({
             'number': '+19990001111', 'status': 'ONLINE'})
@@ -51,7 +53,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self._originate('+37360681783', True)
 
-    def _originate(self, number, whatsapp_call):
+    def _originate(self, number, whatsapp_call, **kw):
         """Run originate_call against a fake Twilio client, return its kwargs."""
         captured = {}
         fake = MagicMock()
@@ -66,7 +68,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
         fake.calls.create.side_effect = create
         with patch.object(type(self.settings), 'get_client', return_value=fake):
             self.settings.with_user(self.caller).originate_call(
-                number, whatsapp_call=whatsapp_call)
+                number, whatsapp_call=whatsapp_call, **kw)
         return captured
 
     def test_whatsapp_leg_keeps_a_voice_caller_id(self):
@@ -90,6 +92,34 @@ class TestWhatsappOriginate(TwilioTestCommon):
         self.assertFalse(str(kwargs['from_']).startswith('whatsapp:'))
         self.assertNotIn('<WhatsApp', kwargs['twiml'])
         self.assertEqual(kwargs['from_'], self.voice_id.number)
+
+    def test_contact_name_cannot_break_client_parameters(self):
+        partner = self.env['res.partner'].create({'name': 'R&D = 100% + Söhne'})
+        kwargs = self._originate('+37360681783', False, res_model='res.partner', res_id=partner.id)
+        values = parse_qs(kwargs['to'].split('?', 1)[1])
+        self.assertEqual(values['CallerName'], [partner.name])
+        self.assertEqual(values['From'], ['37360681783'])
+
+    def test_separators_are_stripped_and_an_empty_number_is_refused(self):
+        self._originate('+373.606.81-783', False)
+        self.assertEqual(self._originated_channel().called, '+37360681783')
+        for number in (False, '', '+'):
+            with self.subTest(number=number), self.assertRaises(ValidationError):
+                self._originate(number, False)
+
+    def test_user_without_a_twilio_phone_is_refused(self):
+        user = self._create_connect_user('wa_nophone', originate_provider='twilio')
+        fake = MagicMock()
+        with patch.object(type(self.settings), 'get_client', return_value=fake), self.assertRaises(ValidationError):
+            self.settings.with_user(user.user).originate_call('+12025550111')
+        fake.calls.create.assert_not_called()
+
+    def test_user_with_disabled_phones_is_refused(self):
+        self.pbx_user.client_enabled = False
+        fake = MagicMock()
+        with patch.object(type(self.settings), 'get_client', return_value=fake), self.assertRaises(ValidationError):
+            self.settings.with_user(self.caller).originate_call('+12025550111')
+        fake.calls.create.assert_not_called()
 
     def test_foreign_voice_id_cannot_start_a_phone_call(self):
         self.voice_id.twilio_account_sid = 'ACother'

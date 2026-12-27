@@ -22,7 +22,9 @@ unconditional core job could send audio to a second processor.
   administrator-bound preview of both the local intent and observed resource.
   Recheck scope, remote content and dependencies before an enabled write.
   Use conditional requests for redaction. Avoid blind replacement of unrelated
-  callbacks. An uncertain submission requires reconciliation.
+  callbacks. An uncertain submission requires reconciliation. A definite 4xx refusal
+  (except 404, 408 and 409) changed nothing and keeps the draft. A refused readback after
+  an accepted change stays uncertain.
 * Use the typed SDK resources. For lists, Client default removal and the
   [Redaction Configurations contract](https://www.twilio.com/docs/configurations/redaction/redaction-configuration-resource),
   which the pinned SDK does not expose, use fixed HTTPS paths on the same

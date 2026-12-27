@@ -10,7 +10,8 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
-from ..models.messaging_consent import CONSENT, HOLD, OUT, UNKNOWN
+from ..models.messaging_consent import CONSENT, HOLD, OUT, UNKNOWN, scope_valid
+from ..models.rcs_route import is_agent
 from .common import fixture_number, response
 from .service_http import ACCOUNT, OTHER, PHONE, SERVICE, ServiceSendHTTP
 from .test_messaging_service import ServiceCommon
@@ -20,16 +21,20 @@ NUMBER = fixture_number(49)
 
 class ConsentHTTP(ServiceSendHTTP):
     outcome = 'ok'
+    export_host = None
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
         if path not in ('/v1/Consents/Bulk', '/v1/Contacts/Bulk'):
             return super().__call__(method, url, **kwargs)
+        self.export_host = urlsplit(url).netloc
         body = kwargs['data']
         self.calls.append((method, path, body, {}))
         self.items = [json.loads(v) for v in body['Items']]
         if self.outcome == 'timeout':
             raise TimeoutError('private receipt')
+        if self.outcome == 'rejected':
+            return response({'code': 20003, 'message': 'private receipt', 'status': 403}, 403)
         rows = [{'correlation_id': r['correlation_id'], 'error_code': 0, 'error_messages': []} for r in self.items]
         if self.outcome == 'partial':
             rows[0].update(error_code=30646, error_messages=['private receipt'])
@@ -73,6 +78,18 @@ class TestMessagingConsent(ServiceCommon):
 
     def records(self):
         return self.registry_model.search([('recipient', '=', NUMBER)], order='id')
+
+    def test_every_accepted_rcs_agent_is_a_consent_scope(self):
+        for agent in ('rcs:brand_agent', 'rcs:brand@example.org', 'rcs:' + 'a' * 255):
+            self.assertTrue(is_agent(agent) and scope_valid(agent))
+            message = self.env['connect.message'].create({
+                'message_type': 'RCS', 'message_sid': 'SM' + uuid4().hex, 'account_sid': ACCOUNT,
+                'from_number': NUMBER, 'to_number': agent, 'status': 'received', 'messaging_service_sid': SERVICE,
+                'twilio_message_region': 'us1', 'twilio_verified_arrival': True})
+            keyword = self.env[CONSENT].sudo()._inbound(message, {'Body': 'STOP', 'MessagingServiceSid': SERVICE})
+            self.assertEqual(keyword, 'STOP')
+            self.assertEqual(self.records().filtered(lambda r: r.sender == agent).decision, 'opt-out')
+        self.assertFalse(scope_valid('rcs:brand agent'))
 
     def test_scopes_and_event_replays(self):
         self.reply('STOP')
@@ -225,6 +242,8 @@ class TestMessagingConsent(ServiceCommon):
         self.assertEqual(pair[0].sync_error, 'Twilio error 30646')
         self.assertEqual(pair[1].sync_state, 'confirmed')
         self.assertEqual(self.api.changes[-1][1], '/v1/Consents/Bulk')
+        # Use the same global Accounts host as risk controls and quiet hours.
+        self.assertEqual(self.api.export_host, 'accounts.twilio.com')
         self.assertEqual({i['sender_id'] for i in self.api.items}, {PHONE, SERVICE})
         for item in self.api.items:
             self.assertEqual(item['source'], 'website')
@@ -248,6 +267,19 @@ class TestMessagingConsent(ServiceCommon):
             self.assertEqual(pair._reason(ACCOUNT, 'us1', NUMBER, SERVICE, PHONE), HOLD)
             self.assertNotIn('private', str(pair.mapped('sync_error')))
         self.assertFalse(self.api.sent)
+
+    def test_rejected_export_keeps_the_previous_decision(self):
+        self.reply('START')
+        self.settings.twilio_manage_consent = True
+        pair = self.records()
+        pair.write({'country_code': 'US', 'zip_code': '10001'})
+        self.api.outcome = 'rejected'
+        for records, action in ((pair, 'action_export_consent'), (pair[0], 'action_export_contact')):
+            with self.assertRaisesRegex(UserError, r'rejected the export \(20003\)') as caught:
+                getattr(records, action)()
+            self.assertNotIn('private', str(caught.exception))
+        self.assertFalse(any(pair.mapped('sync_state')) or any(pair.mapped('contact_state')))
+        self.assertFalse(pair._reason(ACCOUNT, 'us1', NUMBER, SERVICE, PHONE))
 
     def test_contact_is_separate_and_minimal(self):
         self.reply('STOP')

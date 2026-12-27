@@ -7,12 +7,12 @@ from email.utils import parsedate_to_datetime
 from odoo.exceptions import UserError, ValidationError
 
 from .catalog import check_rows
-from .twilio_api import callback_url, read_pages, request, revision, valid_sid, verified_callbacks
+from .twilio_api import REST_ERRORS, callback_url, read_pages, request, revision, valid_sid, verified_callbacks
 from .usage_records import category_code, scalar
 
 RECUR = [('daily', 'Daily'), ('monthly', 'Monthly'), ('yearly', 'Yearly'), ('alltime', 'Once')]
 MEASURES = [('price', 'Price'), ('usage', 'Usage'), ('count', 'Count')]
-OPS = {'create': 'Create threshold', 'update': 'Update label and callback', 'delete': 'Remove threshold'}
+OPS = {'create': 'Create threshold', 'update': 'Update label', 'delete': 'Remove threshold'}
 MISMATCH = 'Check the account and original usage threshold in Twilio.'
 
 
@@ -110,8 +110,24 @@ class TriggerPlan:
             if not request('removing usage threshold', self.resource(self.sid).delete):
                 raise UserError('Twilio did not confirm threshold removal.')
             return {'sid': self.sid}
-        action = self.resource.create if self.op == 'create' else self.resource(self.sid).update
-        row = request('publishing usage threshold', action, **self.body)
+        rejected = []
+
+        def publish(**body):
+            if self.op != 'create':
+                return self.resource(self.sid).update(**body)
+            try:
+                return self.resource.create(**body)
+            except REST_ERRORS as exc:
+                # A definite rejection created nothing, so there is no UT SID
+                # to recover. A timeout or server error stays unconfirmed.
+                if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                    rejected.append(str(exc.code or exc.status))
+                    return None
+                raise
+
+        row = request('publishing usage threshold', publish, **self.body)
+        if rejected:
+            return {'sid': False, 'rejected': rejected[0]}
         if (not valid_sid(row.sid, 'UT') or self.sid and self.sid != row.sid
                 or row.account_sid != self.record.account_sid):
             raise UserError(MISMATCH)
@@ -121,9 +137,11 @@ class TriggerPlan:
 def fired_at(text):
     if not isinstance(text, str) or len(text) > 64:
         return None
-    for parse in (parsedate_to_datetime, datetime.fromisoformat):
+    # Python 3.10 and older do not read a trailing Z in an ISO timestamp.
+    for parse, value in ((parsedate_to_datetime, text),
+                         (datetime.fromisoformat, text.replace('Z', '+00:00'))):
         try:
-            stamp = parse(text)
+            stamp = parse(value)
             if stamp.tzinfo:
                 return stamp.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
         except (ValueError, TypeError, OverflowError, IndexError):

@@ -50,6 +50,19 @@ class TestManagedRouting(AsteriskTestCommon):
         self.assertEqual(self.employee.fallback_id, target)
         self.assertFalse(self.connect_user.asterisk_exten_number)
 
+    def test_reassignment_keeps_approvals_entered_for_the_new_owner(self):
+        route = self.R.create(dict(name='Mobile', direction='out', trunk_id=self.trunk.id,
+                                   caller_id='+12025550199'))
+        self.employee.write(dict(mobile_number='+12025550123', mobile_route_id=route.id,
+                                 supervisor=True, coachable=True))
+        other = new_test_user(self.env, login='approved-owner', groups='base.group_user')
+        self.employee.write(dict(user_id=self.env['connect.user'].create({'user': other.id}).id,
+                                 mobile_number='+12025550188', mobile_route_id=route.id, coachable=True))
+        self.assertEqual(self.employee.mobile_number, '+12025550188')
+        self.assertEqual(self.employee.mobile_route_id, route)
+        self.assertTrue(self.employee.coachable)
+        self.assertFalse(self.employee.supervisor)
+
     def test_relinking_the_odoo_account_also_revokes_personal_approvals(self):
         target = self.E.create(dict(name='Office', number='102', kind='conference'))
         pref = self.env['connect.asterisk.forwarding'].create(dict(
@@ -346,6 +359,7 @@ class TestManagedRouting(AsteriskTestCommon):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.E.create(dict(name='New slot', number='8104', kind='conference'))
         for change in (dict(asterisk_pickup_code='*43'), dict(asterisk_pickup_code='*9'),
+                       dict(asterisk_disconnect_call_sequence='*2'), dict(asterisk_disconnect_call_sequence='*31'),
                        dict(asterisk_blind_code='11'), dict(asterisk_park_number=100),
                        dict(asterisk_park_slots=101), dict(asterisk_park_seconds=0)):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():

@@ -1,5 +1,6 @@
 """Business-scoped message identity and separate voice consent."""
 
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -100,6 +101,23 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         self.assertEqual(ctx['default_phone'], self.external)
         self.assertEqual(ctx['default_res_id'], self.partner.id)
 
+    def test_first_message_from_a_new_contact_is_linked_to_that_contact(self):
+        msg = self.receive('SMnewcontact', fixture_number(84))
+        self.assertEqual(msg.res_model, 'res.partner')
+        self.assertEqual(msg.partner.id, msg.res_id)
+        mail = self.env['mail.message'].search([('connect_message', '=', msg.id)], limit=1)
+        self.assertEqual(mail.author_id, msg.partner)
+
+    def test_request_prefers_the_template_of_the_original_sender(self):
+        self.contact.sid = False
+        generic, own = self.contact.copy(), self.contact.copy({'sender_id': self.sender.id})
+        for template, digit in ((generic, '7'), (own, '8')):
+            template.with_context(skip_check=True).write({
+                'sid': 'HX' + digit * 32, 'twilio_account_sid': self.account})
+        hidden = self.receive('SMhidden', self.external, ExternalUserId=self.external)
+        ctx = hidden.with_user(self.user).action_twilio_request_contact()['context']
+        self.assertEqual(ctx['default_content_template_id'], own.id)
+
     def test_unsigned_and_other_business_never_supply_aliases(self):
         self.outgoing(self.customer, self.partner)
         self.receive('SMunverified', ExternalUserId=self.external, trusted=False)
@@ -151,6 +169,29 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_request_permission()
         self.assertFalse(msg.twilio_call_permission)
+
+    def test_composer_sends_and_records_named_variables(self):
+        template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
+            'friendly_name': 'pickup', 'language': self.voice.language.id, 'content_type': 'twilio/text',
+            'body': 'Hello {{name}}, order {{1}}', 'sid': 'HXpickup', 'status': 'approved'})
+        composer = self.env['connect.whatsapp_composer'].with_user(self.user)
+        form = Form(composer)
+        form.phone = self.customer
+        form.content_template_id = template
+        self.assertEqual(json.loads(form.content_variables), {'name': '', '1': ''})
+        form.content_variables = '[]'
+        self.assertEqual(form.body, template.body)
+        form.content_variables = '{"name": "Max", "1": "A7"}'
+        self.assertEqual(form.body, 'Hello Max, order A7')
+        form.save().action_send_whatsapp()
+        # Cleared values fall back to the template defaults on both sides.
+        template.with_context(skip_check=True).variables = '{"name": "Guest", "1": "B2"}'
+        composer.create({'phone': self.customer, 'whatsapp_sender_id': self.alternate.id,
+                         'content_template_id': template.id, 'content_variables': False}).action_send_whatsapp()
+        sent = [json.loads(call.kwargs['content_variables']) for call in self.client.messages.create.call_args_list]
+        self.assertEqual(sent, [{'name': 'Max', '1': 'A7'}, {'name': 'Guest', '1': 'B2'}])
+        messages = self.messages.search([('twilio_content_sid', '=', template.sid)], order='id')
+        self.assertEqual(messages.mapped('body'), ['Hello Max, order A7', 'Hello Guest, order B2'])
 
     def test_contact_window_and_template_guards(self):
         self.contact.sid = 'HXcontact'

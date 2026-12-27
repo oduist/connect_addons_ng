@@ -58,6 +58,7 @@ class Domain(models.Model):
             ("uniq_subdomain", "UNIQUE(subdomain)", "This subdomain is already used!")
         ]
 
+    @api.depends('subdomain')
     def _get_domain_name(self):
         edges = [v[0] for v in TWILIO_EDGES if v[0] != 'roaming']
         for rec in self:
@@ -113,12 +114,14 @@ class Domain(models.Model):
     def action_twilio_link_domain(self):
         """Read an explicit domain and attach one unambiguous, shared credential list."""
         account = self._domain_account()
-        if self.sid or not valid_sid(self.twilio_link_sid, 'SD'):
+        # Older releases stored the SID without its account. Verify and bind that same domain.
+        link_sid = self.sid or self.twilio_link_sid
+        if self.sid and self.twilio_account_sid or not valid_sid(link_sid, 'SD'):
             raise ValidationError('Enter an existing SIP domain SID on an unlinked domain.')
         client = self.env['connect.settings'].get_client()
-        endpoint = client.sip.domains(self.twilio_link_sid)
+        endpoint = client.sip.domains(link_sid)
         domain = api_request('SIP domain', endpoint.fetch)
-        if (domain.sid != self.twilio_link_sid or domain.account_sid != account
+        if (domain.sid != link_sid or domain.account_sid != account
                 or domain.domain_name != self.domain_name):
             raise ValidationError('The SIP domain does not match the requested name and SID.')
         registers = read_pages(endpoint.auth.registrations.credential_list_mappings, 'SIP registrations')
@@ -287,17 +290,9 @@ class Domain(models.Model):
             return "<Response><Say>Oops</Say><Pause length='1'/><Say>Whatsapp Extension not found! Please create an extension for this Whatsapp number!</Say></Response>"
         if not exten:
             # Get all extensions and match by pattern.
-            # TODO: Handle bad exten numbers like 70[ that cannot be used by re.match.
             all_extensions = self.env["connect.twilio.exten"].sudo().search([])
-            # Handle case of extension number is defined as E1.64 (with +).
             matching_extensions = all_extensions.filtered(
-                lambda x: re.match(
-                    r"^{}$".format(
-                        "\\" + x.number if x.number.startswith("+") else x.number
-                    ),
-                    found_num,
-                )
-            )
+                lambda x: self._exten_matches(x, found_num))
             if len(matching_extensions) > 1:
                 logger.error('Multiple Twilio extensions matched the dialed number')
                 return "<Response><Say>Multiple extensions found. Check your dialplan. Goodbye! </Say></Response>"
@@ -312,6 +307,18 @@ class Domain(models.Model):
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
+    @api.model
+    def _exten_matches(self, exten, number):
+        """Match the whole number against an extension pattern."""
+        # An extension number can be defined in E.164 form (with +).
+        pattern = '\\' + exten.number if exten.number.startswith('+') else exten.number
+        try:
+            return bool(re.fullmatch(pattern, number))
+        except re.error:
+            # One malformed pattern must not break every other call.
+            logger.warning('Twilio extension %s has an invalid number pattern', exten.id)
+            return False
+
     def originate_external_call(self, number, request, params={}):
         debug(self, 'Routing outgoing Twilio call')
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
@@ -323,7 +330,7 @@ class Domain(models.Model):
         api_url = self.env["connect.settings"].get_param("api_url")
         edge = self.env['connect.settings'].get_param('twilio_edge')
         status_url = urljoin(api_url, "twilio/webhook/callstatus#e={}".format(edge))
-        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}".format(edge))
+        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2".format(edge))
         call_duration_limit = int(self.env['connect.settings'].sudo().get_param('call_duration_limit'))
         if user.record_calls:
             dial = Dial(
@@ -383,7 +390,7 @@ class Domain(models.Model):
             options = {'timeout': 60}
             if employee.record_calls:
                 options.update(record='record-from-answer',
-                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus'))
+                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus') + '&rp=ct,rt,5xx&rc=2')
             return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
         except ValidationError:
             return denied

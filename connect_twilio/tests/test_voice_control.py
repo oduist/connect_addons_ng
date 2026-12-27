@@ -102,6 +102,16 @@ class TestVoiceControl(TwilioTestCommon):
         self.assertEqual(call.duration, 17)
         self.assertFalse(call.twilio_control)
 
+    def test_error_notification_escapes_callback_text(self):
+        root = self._originate()
+        root.call.direction = 'outgoing'
+        text = 'No International Permission <img src=x> https://console.twilio.com/geo?a=1&b=2'
+        with patch.object(type(self.settings), 'connect_notify') as notify:
+            self._event('failed', ErrorCode='13227', ErrorMessage=text)
+        message = notify.call_args.kwargs['message']
+        self.assertNotIn('<img', message)
+        self.assertIn('href="https://console.twilio.com/geo?a=1&amp;b=2"', message)
+
     def test_unrelated_user_and_forged_callback(self):
         root = self._originate()
         with self.assertRaises(AccessError):
@@ -198,6 +208,20 @@ class TestVoiceControl(TwilioTestCommon):
         self.assertEqual(len(self.channels.search([('sid', 'in', [ROOT, CHILD])])), 2)
         self.client.calls.list.assert_called_with(parent_call_sid=ROOT, limit=101)
         self.remote.update.assert_not_called()
+
+    def test_recovery_links_a_child_saved_beside_its_root(self):
+        """Concurrent callbacks can store both final legs without a link."""
+        root = self._originate()
+        child = self.channels.create({
+            'sid': CHILD, 'parent_sid': ROOT, 'status': 'completed', 'twilio_account_sid': ACCOUNT,
+            'technical_direction': 'outbound-dial', 'called': '+12025550128'})
+        root.with_context(tracking_disable=True).status = 'completed'
+        self.assertFalse(child.call)
+        self.remote.fetch.return_value = snapshot('completed')
+        self.client.calls.list.return_value = [snapshot('completed', CHILD, ROOT)]
+        root.call.action_twilio_refresh()
+        self.assertEqual((child.call, child.parent_channel), (root.call, root))
+        self.assertTrue(root.twilio_registered)
 
     def test_amd_and_child_before_root(self):
         data = dict(AccountSid=ACCOUNT, CallSid=CHILD, AnsweredBy='machine_end_beep',

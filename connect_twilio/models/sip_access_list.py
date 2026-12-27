@@ -10,7 +10,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_review, review_values
 from .sip_domain_access import sip_address_rows, sip_check, sip_rows
 from .twilio_api import (
-    account_sid, paid_request, read_pages, region, reload_form, request, require_admin,
+    account_sid, paid_request, read_pages, region, rejection, reload_form, request, require_admin,
     revision, valid_sid, verified_callbacks,
 )
 
@@ -39,6 +39,14 @@ def network(value):
         raise ValidationError('Enter an IPv4 host or network boundary such as 192.0.2.0/28. /0 is not allowed.') from None
 
 
+def stored_network(address, prefix):
+    """Twilio keeps entries with host bits set. Compare the range they cover."""
+    value = IPv4Network((address, 32 if prefix is None else prefix), strict=False)
+    if not value.prefixlen:
+        raise ValueError('An entry must not cover every address.')
+    return value
+
+
 def associations(client, account, target):
     """The same access list can affect SIP domain calls and Elastic SIP Trunking."""
     impact = []
@@ -52,16 +60,21 @@ def associations(client, account, target):
             seen.add(row.sid)
             endpoint = collection(row.sid)
             if prefix == 'SD':
-                mappings = endpoint.auth.calls.ip_access_control_list_mappings
+                # Lists attached through the compatibility API are only listed on the domain itself.
+                sources = [(endpoint.auth.calls.ip_access_control_list_mappings, None),
+                           (endpoint.ip_access_control_list_mappings, row.sid)]
             else:
-                mappings = endpoint.ip_access_control_lists
-            ids = set()
-            for item in read_pages(mappings, 'SIP IP associations', deadline=deadline):
-                sip_check(item, account, 'AL')
-                if item.sid in ids or prefix == 'TK' and item.trunk_sid != row.sid:
-                    raise ValidationError('Twilio returned conflicting IP associations.')
-                ids.add(item.sid)
-            if target in ids:
+                sources = [(endpoint.ip_access_control_lists, None)]
+            attached = False
+            for mappings, domain in sources:
+                ids = set()
+                for item in read_pages(mappings, 'SIP IP associations', deadline=deadline):
+                    sip_check(item, account, 'AL', domain=domain)
+                    if item.sid in ids or prefix == 'TK' and item.trunk_sid != row.sid:
+                        raise ValidationError('Twilio returned conflicting IP associations.')
+                    ids.add(item.sid)
+                attached = attached or target in ids
+            if attached:
                 impact.append(row.sid)
     return sorted(impact)
 
@@ -268,9 +281,8 @@ class AccessList(models.Model):
                 row = request('SIP address', endpoint.ip_addresses(selected).fetch)
                 sip_check(row, self.account_sid, 'IP', selected)
                 old = members[selected]
-                if (row.ip_access_control_list_sid != self.sid or row.friendly_name != old['name']
-                        or str(network('%s/%s' % (row.ip_address, row.cidr_prefix_length
-                                                  if row.cidr_prefix_length is not None else 32))) != old['network']):
+                if (row.ip_access_control_list_sid != self.sid or (row.friendly_name or '') != old['name']
+                        or str(stored_network(row.ip_address, row.cidr_prefix_length)) != old['network']):
                     raise UserError('Twilio returned conflicting address details. Refresh the list.')
                 lines.append('%s · %s · %s' % (dict(OPS)[op], old['name'], old['network']))
             if op == 'remove':
@@ -328,6 +340,7 @@ class AccessList(models.Model):
         if self.review_revision != digest:
             raise UserError('Review this list and its affected domains again.')
         sid, created = self.sid, not self.sid
+        result = None
         try:
             result = paid_request(self.env, 'SipIpList', digest, body, lambda: self._submit(client, selected, body))
             sid = result['sid']
@@ -344,8 +357,12 @@ class AccessList(models.Model):
             after = self._snapshot(client, sid, allow_missing=self.operation == 'retire')
             if after != expected:
                 raise UserError('Twilio has not confirmed the expected list.')
-        except UserError:
+        except UserError as exc:
+            if result is None and rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             self._save(dict(review_values(self, 'review', False, False), sid=sid, state='uncertain',
+                            created_here=self.created_here or bool(sid and created),
                             result='Unconfirmed · %s UTC\n%s' % (fields.Datetime.now(), preview)))
         else:
             self._load(sid, after, created_here=created or self.created_here,

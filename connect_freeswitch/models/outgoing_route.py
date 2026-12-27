@@ -3,6 +3,9 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from .call import clean_dialstring_name
+from .exten import plain_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -57,6 +60,11 @@ class FreeSwitchOutgoingRoute(models.Model):
         route = self._matching_route(destination)
         if not route:
             return ''
+        if clean_dialstring_name(destination) != destination:
+            # A pattern without a final $ also matches a trailing ${...} or a
+            # second bridge target, which FreeSWITCH would execute (ADR-140).
+            logger.warning("Refusing outgoing destination with dialstring metacharacters")
+            return ''
 
         # Resolve the calling user's configured outgoing CallerID so the
         # called party sees the right number on PSTN. The directory entry
@@ -73,21 +81,31 @@ class FreeSwitchOutgoingRoute(models.Model):
         # the directory's extension stands (ADR-027, issue #96).
         cid_num = ''
         callerid = self.env['connect.freeswitch.outgoing_callerid']
+        user = self.env['connect.user']
         connect_user_id = params.get('variable_odoo_connect_user_id')
         if connect_user_id:
             try:
                 user = self.env['connect.user'].sudo().browse(int(connect_user_id))
             except ValueError:
-                user = self.env['connect.user']
-            if user.exists() and user.freeswitch_outgoing_callerid:
+                pass
+            user = user.exists()
+            if user.freeswitch_outgoing_callerid:
                 callerid = user.freeswitch_outgoing_callerid
         if not callerid:
             callerid = self.env['connect.freeswitch.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1)
         if callerid:
             cid_num = callerid.number or ''
+        elif (user and user.webrtc_enabled
+                and not plain_number(user.freeswitch_exten_number)
+                and not params.get('variable_odoo_endpoint_id')):
+            # The directory gives a web phone without a plain extension number
+            # the user's name instead, which must not reach the trunk (ADR-139).
+            cid_num = 'anonymous'
 
-        bridge_data = self._build_bridge_data(
+        # An empty effective name falls back to the one the phone sent, so name
+        # the FreeSWITCH value that sends no display name at all.
+        bridge_data = '[origination_caller_id_name=_undef_]' + self._build_bridge_data(
             route.gateway.name, destination,
             strip=route.strip, prefix=route.prefix or '')
 

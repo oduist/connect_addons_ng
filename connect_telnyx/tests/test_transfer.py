@@ -653,6 +653,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
         contact = self.env['res.partner'].create({'name': 'Transfer Contact 42', 'phone': '+12025550148'})
         self.assertIn(contact.id, [p['id'] for p in user.telnyx_transfer_contacts('Transfer Contact 42')])
+        self.assertIn(contact.id, [p['id'] for p in user.telnyx_transfer_contacts('+1 (202) 555-0148')])
         self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
             'phone_number': '+12025550166', 'active': False})
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send:
@@ -714,6 +715,17 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertEqual(attempt.called, '8250')
         self.assertEqual(attempt.telnyx_result, 'unreachable')
         self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
+
+    def test_consultation_destination_survives_an_earlier_status_event(self):
+        _, webhook, payload, data = self._prepare_pair()
+        for status in ('initiated', 'in-progress'):
+            webhook.env['connect.call']._on_telnyx_call_status(dict(data, CallStatus=status))
+        # The routing request can still report the previous progress.
+        xml = webhook._dial_consultation(payload['code'], self.domain.subdomain, dict(data, CallStatus='ringing'))
+        self.assertIn(self.target.telnyx_client_username, xml)
+        attempt = self.call.telnyx_consultation_ids.ensure_one()
+        self.assertEqual(attempt.called, '8250')
+        self.assertEqual(attempt.channels.called, '8250')
 
     def _waiting_for_caller(self):
         service, webhook, payload, peer = self._connected_pair()

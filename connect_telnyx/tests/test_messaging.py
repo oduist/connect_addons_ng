@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from odoo import fields, release
@@ -155,6 +156,49 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertEqual(saved.partner.id, saved.res_id)
         self.assertEqual(saved.partner.connect_messages_count, 1)
         self.assertEqual(saved.telnyx_received_id, 'telnyx-retry-message')
+
+    def test_database_error_during_contact_creation_keeps_the_inbound_message(self):
+        message = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+
+        def fail(records, *args, **kwargs):
+            records.env.cr.execute('SELECT 1 / 0', log_exceptions=False)
+
+        with patch.object(type(self.env['res.partner']), 'create_record_from_message', autospec=True,
+                          side_effect=fail):
+            message._telnyx_receive({'data': {'event_type': 'message.received', 'payload': {
+                'id': 'contact-database-error', 'text': 'New enquiry', 'from': {'phone_number': '+15550008885'},
+                'to': [{'phone_number': self.callerid.number}]}}})
+        saved = message.sudo().search([('message_sid', '=', 'contact-database-error')])
+        self.assertEqual((len(saved), saved.body, saved.res_id), (1, 'New enquiry', 0))
+
+    def test_database_error_in_chatter_keeps_the_inbound_message(self):
+        partner = self.env['res.partner'].sudo().create({'name': 'Inbound chatter', 'phone': '+12025550128'})
+        message = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+
+        def fail(records, **kwargs):
+            records.env.cr.execute('SELECT 1 / 0', log_exceptions=False)
+
+        with patch.object(type(partner), 'message_post', autospec=True, side_effect=fail):
+            message._telnyx_receive({'data': {'event_type': 'message.received', 'payload': {
+                'id': 'inbound-chatter-error', 'text': 'Hello', 'from': {'phone_number': partner.phone},
+                'to': [{'phone_number': self.callerid.number}]}}})
+        saved = message.sudo().search([('message_sid', '=', 'inbound-chatter-error')])
+        self.assertEqual((len(saved), saved.partner, saved.res_id), (1, partner, partner.id))
+
+    def test_database_error_in_chatter_keeps_the_accepted_sms(self):
+        self._grant_group(self.sender.user, 'base.group_partner_manager')
+        partner = self.env['res.partner'].sudo().create({'name': 'Chatter error', 'phone': '+12025550129'})
+
+        def fail(records, **kwargs):
+            records.env.cr.execute('SELECT 1 / 0', log_exceptions=False)
+
+        messages = self.env['connect.message']
+        with patch.object(type(messages), 'telnyx_client_send', return_value=SimpleNamespace(
+                id='accepted-before-chatter', errors=[], media=[])), patch.object(
+                    type(partner), 'message_post', autospec=True, side_effect=fail):
+            messages.send(partner.phone, 'Hello', res_id=partner.id, res_model=partner._name)
+        saved = messages.sudo().search([('message_sid', '=', 'accepted-before-chatter')])
+        self.assertEqual((len(saved), saved.res_id), (1, partner.id))
 
     def test_receipt_key_survives_two_workers_that_both_miss_the_initial_search(self):
         messages = self.env['connect.message'].sudo()
@@ -1033,6 +1077,37 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         self.assertEqual((values['phone'], values['res_model'], values['res_id']),
                          ('+33612345678', contact._name, contact.id))
 
+    def test_rcs_widget_formats_the_clicked_mobile_in_the_contact_country(self):
+        company = self.env['res.company'].create({'name': 'Dutch office', 'country_id': self.env.ref('base.nl').id})
+        contact = self.env['res.partner'].create({
+            'name': 'French customer', 'country_id': self.env.ref('base.fr').id,
+            'phone': '+33123456789', 'mobile': '0612345678'})
+        wizard = self.env['connect.telnyx.rcs_composer'].sudo().with_company(company).with_context(
+            active_model=contact._name, active_id=contact.id, default_phone=contact.mobile)
+        self.assertEqual(wizard.default_get(['phone', 'res_model', 'res_id'])['phone'], '+33612345678')
+
+    def test_database_error_in_chat_notes_keeps_the_transaction_usable(self):
+        partner = self.env['res.partner'].create({'name': 'Chat note error'})
+
+        def fail(records, **kwargs):
+            records.env.cr.execute('SELECT 1 / 0', log_exceptions=False)
+
+        with patch.object(type(partner), 'message_post', autospec=True, side_effect=fail):
+            for sender in (self.wa, self.rcs):
+                sender.chatter_post(partner._name, partner.id, self.env.user.partner_id.id, 'Sent')
+                self.assertEqual(partner.search_count([('id', '=', partner.id)]), 1)
+
+    def test_template_sync_keeps_unlisted_carrier_states_unsendable(self):
+        base = {'language': 'en', 'category': 'UTILITY', 'components': [{'type': 'BODY', 'text': 'Text'}]}
+        rows = [dict(base, id='state-%s' % index, name='state_%s' % index, status=status)
+                for index, status in enumerate(('IN_APPEAL', 'PENDING_DELETION', 'APPROVED'))]
+        rows.append(dict(base, id='category', name='legacy_category', category='TRANSACTIONAL'))
+        with patch.object(Settings, '_telnyx_api_request', return_value=self._page(*rows)):
+            self.templates.sync()
+        found = {row.telnyx_id: row.status for row in self.templates.search([('telnyx_id', '!=', False)])}
+        self.assertEqual(found, {'state-0': 'PENDING', 'state-1': 'DISABLED', 'state-2': 'APPROVED',
+                                 'category': 'PENDING'})
+
     def test_chatter_reply_prefers_the_receiving_line_only_for_telnyx(self):
         phone = '+12025550149'
         messages = self.env['connect.message'].sudo()
@@ -1084,6 +1159,42 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         row = messages.sudo().search([('message_sid', '=', payload['id'])]).ensure_one()
         self.assertEqual((row.from_number, row.to_number, row.body), (phone, self.wa.number, 'Order ready?'))
         self.wa._check_conversation_window(phone)
+
+    def test_native_whatsapp_reads_button_replies_and_captions(self):
+        from ..models.message import whatsapp_inbound
+
+        for body, text in (
+                ({'type': 'button', 'button': {'text': 'Confirm', 'payload': 'yes'}}, 'Confirm'),
+                ({'type': 'interactive', 'interactive': {
+                    'type': 'button_reply', 'button_reply': {'id': '1', 'title': 'Tomorrow'}}}, 'Tomorrow'),
+                ({'type': 'interactive', 'interactive': {
+                    'type': 'list_reply', 'list_reply': {'id': '2', 'title': 'Morning'}}}, 'Morning'),
+                ({'type': 'image', 'image': {'id': 'x', 'caption': 'Broken pump'}}, 'Broken pump'),
+                ({'type': 'location', 'location': {'latitude': 1}}, None),
+                ({'type': ['image']}, None), ({}, None)):
+            with self.subTest(body=body):
+                self.assertEqual(whatsapp_inbound({'type': 'WHATSAPP', 'body': body}).get('text'), text)
+
+    def test_inbound_chat_files_and_suggestions_reach_the_ledger(self):
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        phone = '+12025550145'
+        photo = 'https://media.example.com/photo.jpg'
+        whatsapp = {'type': 'WHATSAPP', 'to': self.wa.number}
+        rcs = {'type': 'RCS', 'from': {'phone_number': phone}, 'to': [{'agent_id': self.rcs.agent_id}]}
+        for index, (values, body, expected) in enumerate((
+                (whatsapp, {'type': 'image', 'from': phone, 'image': {
+                    'url': photo, 'mime_type': 'image/jpeg', 'caption': 'Broken pump'}},
+                 ('Broken pump', photo, 'image/jpeg', 1)),
+                (rcs, {'user_file': {'payload': {'file_uri': photo, 'mime_type': 'image/jpeg'}}},
+                 (False, photo, 'image/jpeg', 1)),
+                (rcs, {'suggestion_response': {'postback_data': 'yes', 'text': 'Confirm'}},
+                 ('Confirm', False, False, 0)))):
+            sid = 'chat-content-%s' % index
+            with self.subTest(body=body):
+                messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': dict(
+                    values, id=sid, body=body)}})
+                row = messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
+                self.assertEqual((row.body, row.media_url, row.media_content_type, row.num_media), expected)
 
     def test_native_whatsapp_body_id_threads_once_on_a_shared_sms_number(self):
         from telnyx.types.messaging_inbound_message_payload import MessagingInboundMessagePayload

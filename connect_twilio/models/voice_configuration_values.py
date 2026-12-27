@@ -151,18 +151,32 @@ def import_values(profile, row):
     return vals
 
 
+def _configured(value):
+    """Twilio can report an unset option as null or as an object without values."""
+    if isinstance(value, dict):
+        cleaned = {k: _configured(v) for k, v in value.items()}
+        return {k: v for k, v in cleaned.items() if v is not None} or None
+    return [_configured(v) for v in value] if isinstance(value, list) else value
+
+
 def compatible_payload(current, intent):
     """Compare the full effective shape, allowing only benign response normalization."""
     if not isinstance(current, dict):
         return False
     original = {k: v for k, v in current.items() if k not in ('version', 'id') and v is not None}
+    if not original.get('description'):
+        original.pop('description', None)
     if 'configuration' in original:
-        cfg = original['configuration'] = dict(original['configuration'])
+        cfg = original['configuration'] = _configured(original['configuration']) or {}
         if cfg.get('transcriptionEngine') == 'twilio_managed' and cfg.get('speechModel') == 'twilio_managed':
             cfg.pop('speechModel')
         for key in ('features', 'mediaTransformations'):
             if not cfg.get(key):
                 cfg.pop(key, None)
+            elif isinstance(cfg[key], list):
+                # The description of a linked processor is a label without any effect.
+                cfg[key] = [{k: v for k, v in item.items() if k != 'description'} if isinstance(item, dict) else item
+                            for item in cfg[key]]
         cb = cfg.get('callRecordingStatusCallback')
         if isinstance(cb, dict) and isinstance(cb.get('events'), list):
             cfg['callRecordingStatusCallback'] = dict(cb, events=sorted(cb['events']))

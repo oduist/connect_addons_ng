@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import check_review, review_values
 from .twilio_api import (
-    account_sid, paid_request, reload_form, request, require_admin, require_us1, revision, valid_sid,
+    account_sid, paid_request, rejection, reload_form, request, require_admin, require_us1, revision, valid_sid,
 )
 
 ADMIN = 'connect.group_admin'
@@ -121,7 +121,10 @@ class Settings(models.Model):
 
         try:
             status = paid_request(self.env, 'InsightSettings', digest, updates, submit)['state']
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             status = 'Update unconfirmed. Check account features before another change.'
         super().write(dict(review_values(self, PREFIX, False, False), twilio_iv_status=status,
                            twilio_iv_advanced='keep', twilio_iv_trace='keep', twilio_iv_approval=False,

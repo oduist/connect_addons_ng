@@ -158,3 +158,19 @@ leg and carries no chain information. Both refresh their database snapshot
 after acquiring locks and commit before releasing them. Roll back failed
 transactions before executing session unlocks so a pooled connection
 cannot retain a failed request's locks.
+
+## Legs without a chain variable
+
+Trunk routes, IVR ring groups and queues do not export `odoo_chain_id`. Such a
+leg locks its parent's UUID, which is the key of the parent's own CDR.
+`mod_fifo` rings members without an originating session, so those legs are
+posted even with `log-b-leg=false` and name the caller only in
+`fifo_bridge_uuid`. The parser treats that variable as the parent.
+
+A leg whose parent CDR is still missing does not register its temporary call
+in the chatter. The parent registers the joined call once, and a child that
+arrives later does not register it again.
+
+`mod_xml_cdr` repeats a CDR when the reply is late or lost. `freeswitch_leg`
+is committed together with the results, so a repeated CDR of a marked channel
+returns its call without registering it again.

@@ -11,7 +11,8 @@ class FsFifo(models.Model):
     _order = 'name'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     max_wait_time = fields.Integer(
         default=60,
@@ -114,14 +115,14 @@ class FsFifo(models.Model):
     def _member_dial_string(self, fs_domain, user=None, endpoint=None):
         """Build FreeSWITCH dial-string for a queue member."""
         if user is not None:
-            if not user.freeswitch_exten_number:
-                return ''
-            return 'user/{}@{}'.format(user.freeswitch_exten_number, fs_domain)
+            address = user._bridge_address()
+            return 'user/{}@{}'.format(address, fs_domain) if address else ''
         if endpoint is not None:
-            target = endpoint.auth_user or endpoint.exten_number
-            if not target:
+            # The login of an owned endpoint expands to all of the owner's
+            # devices, so address the selected handset by its alias.
+            if not endpoint.auth_user:
                 return ''
-            return 'user/{}@{}'.format(target, fs_domain)
+            return 'user/fs_ep+{}+@{}'.format(endpoint.id, fs_domain)
         return ''
 
     def _dialplan_target(self):
@@ -139,13 +140,14 @@ class FsFifo(models.Model):
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan XML for this FIFO queue."""
         self.ensure_one()
-        number = exten.number if exten else self._dialplan_target()
+        number = exten._dialed_number(params) if exten else self._dialplan_target()
 
         fs_domain = self.env['connect.settings'].sudo().get_param(
             'freeswitch_domain') or '${domain}'
 
         recording_url = ''
-        if self.record_calls and params.get('variable_odoo_recording_state') != 'on':
+        already_recording = self.env['connect.freeswitch.exten']._already_recording(params)
+        if self.record_calls and not already_recording:
             recording_url = self.env['connect.settings'].get_recording_webhook_url()
 
         members = []
@@ -184,6 +186,7 @@ class FsFifo(models.Model):
             'moh': self.moh_sound or '$${hold_music}',
             'record_calls': bool(self.record_calls),
             'recording_url': recording_url,
+            'already_recording': already_recording,
             'members': members,
             'timeout_action': timeout_action,
             'voicemail_user': vm_user.freeswitch_exten_number if vm_user else '',

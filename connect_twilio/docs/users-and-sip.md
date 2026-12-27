@@ -26,6 +26,10 @@ must match. REGISTER and INVITE must share exactly one credential list.
 Connect links matching enabled employees by username without changing
 passwords. Resolve inconsistent mappings in Twilio first.
 
+A domain from an older Connect release has an **SD** identifier but no
+confirmed account. Click **Link existing domain** once after the upgrade, before
+switching to another Twilio account or reviewing SIP access.
+
 For a new domain, configure verified callbacks and enable **Allow routing
 changes in Twilio** under **Settings → Routing**. Use **Create in Twilio**
 to create the domain, a credential list and two mappings. No employee or
@@ -60,6 +64,8 @@ mapping changes** in **Settings → Routing**, with webhook verification
 configured, to use **Apply SIP change**. The same administrator must confirm
 within 15 minutes. Check the result after confirmation. An unconfirmed
 outcome requires inspection in Twilio before attempting another change.
+If Twilio rejects the change, Connect shows the error code and keeps your
+entries for a correction.
 
 Leave **Use direct domain mappings** off unless an existing deployment
 uses the older domain-level endpoints. Check their availability in that
@@ -120,6 +126,13 @@ identity (ADR-058).
 | **Web Phone Priority** (`client_priority`) | Ring order across channels: `1` = first, `2` = second. |
 | **Web Phone Ring Timeout** (`client_ring_timeout`) | Seconds to ring before falling through to the next channel. |
 
+A browser can place calls once the TwiML application of its domain is
+published. Open **Connect → Twilio → TwiML Apps → SIP Domain Calls**, choose
+**Publish to Twilio** once and reload the user's page. This needs the public
+HTTPS URL and [verified webhooks](webhooks-security.md#signature-validation).
+Until then the phone registers and rings, but refuses to dial. A SIP phone
+does not need this step.
+
 ### SIP phone
 
 | Field | Description |
@@ -132,7 +145,7 @@ identity (ADR-058).
 
 | Field | Description |
 |-------|-------------|
-| **Username** | Alphanumeric PBX username, **unique**. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
+| **Username** | Alphanumeric PBX username, **unique**. It cannot be changed once saved. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
 | **Domain** | SIP domain for this user (`connect.twilio.domain`). Same conditional requirement as Username. |
 | **Password** | Use 12 or more characters, uppercase and lowercase letters and a digit. |
 | **SIP URI** (`connect_uri`) | Computed `username@subdomain.sip.twilio.com`, or the edge-specific host (`username@subdomain.sip.<edge>.twilio.com`) when the user's **Edge** is not Global Low-latency Roaming. |
@@ -144,9 +157,23 @@ on a linked employee updates the credential in Twilio. This can affect any
 other phone sharing it. Connect retains only a mask.
 
 Use **Remove credential in Twilio** before deleting an employee with a
-Connect-created credential. Imported and legacy credentials stay in
+Connect-created credential. If it was already deleted in the Twilio Console,
+the same action clears the link in Odoo. Imported and legacy credentials stay in
 Twilio on local removal. Revoke them separately in Twilio during offboarding.
+
+After switching to another Twilio account, select a **Domain** of the new
+account on each SIP employee and save. Connect forgets the old credential
+without contacting Twilio. Link or create a credential in the new account, then
+revoke the old one in the previous account.
+
 Create the user's [extension](#extension) separately.
+
+### Voicemail prompt template
+
+The shared **Voicemail Prompt** can read record fields, for example
+`{{ user.name }}`. It cannot call methods. Replace a method call in an
+existing prompt with a field or plain text before upgrading, or the
+prompt is skipped. The caller still hears the tone and can leave a message.
 
 ### Other per-user fields
 
@@ -196,11 +223,13 @@ Press the keys, or just type. The two behave differently on purpose:
 - **Typing on your keyboard** searches, and the matches take the keypad's
   place — **Colleagues** (reached on their extension) above **Customers**
   (reached on their number). For a number or extension, select **Call** or
-  press <kbd>Enter</kbd> even when no contact matches.
+  press <kbd>Enter</kbd> even when no contact matches. A name is only a
+  search: pick a contact to call it.
 
 !!! note "What colleagues can see of each other"
     Any Connect user can look a colleague up by name or extension and dial
-    them. The lookup returns **only a name and an extension** — SIP usernames,
+    them. A colleague marked **No extension** cannot be called until an
+    administrator assigns one. The lookup returns **only a name and an extension** — SIP usernames,
     passwords and SIDs stay visible to Connect administrators alone, and a
     user still cannot open another user's PBX record.
 
@@ -221,7 +250,8 @@ call** returns without dropping anything.
 
 Picking someone hands the call straight over and drops you out of it — there is
 no announcement first. Colleagues are reached on their extension and anyone
-else on their number, exactly as if you had dialled them.
+else on their number, exactly as if you had dialled them. If the transfer is
+refused, the phone shows the reason and you stay on the call.
 
 ### After a call
 
@@ -267,6 +297,9 @@ The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
 users cannot register, verify the Account SID and both key fields. During
 setup Odoo skips token generation until all three values are available.
+
+The phone renews the token every hour. If Odoo is unreachable at that moment,
+the phone tries again every 30 seconds. A reload is not needed.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.

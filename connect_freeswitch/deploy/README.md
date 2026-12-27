@@ -41,7 +41,7 @@ for Odoo integration.
 
 Includes [mod_piper_tts](https://github.com/aks-devs/mod_piper_tts) for
 local neural text-to-speech via [Piper](https://github.com/rhasspy/piper)
-with English and Russian voice models.
+with one voice model per supported prompt language.
 
 ## What's inside
 
@@ -53,9 +53,9 @@ Built from source with a minimal module set:
 | XML Interfaces | mod_xml_curl, mod_xml_cdr, mod_xml_rpc |
 | Event Handlers | mod_event_socket |
 | Endpoints | mod_sofia, mod_loopback, mod_rtc, mod_verto |
-| Applications | mod_commands, mod_curl, mod_dptools, mod_http_cache, mod_dialplan_xml |
-| Codecs | mod_opus, mod_spandsp |
-| File Formats | mod_sndfile, mod_native_file, mod_tone_stream |
+| Applications | mod_commands, mod_curl, mod_dptools, mod_http_cache, mod_fifo, mod_valet_parking, mod_audio_fork, mod_dialplan_xml |
+| Codecs | mod_opus |
+| File Formats | mod_sndfile, mod_native_file, mod_local_stream, mod_tone_stream |
 | TTS | mod_piper_tts |
 
 To add a module: edit `modules.conf` in the Dockerfile, add config in
@@ -123,8 +123,9 @@ docker push oduist/freeswitch:latest
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ODOO_URL` | `http://localhost:8069` | URL of Odoo server for webhooks |
+| `ODOO_WAIT_SECS` | `60` | How long the container waits for Odoo before FreeSWITCH starts. FreeSWITCH loads its SIP profile and XML-RPC settings from Odoo only at startup. `0` disables the wait. |
 | `FS_WEBHOOK_TOKEN` | — | Odoo-generated shared secret for XML-curl, CDR, recording, and parking callbacks. Read `freeswitch_webhook_token` from Odoo and pass it unchanged; do not invent a second value. |
-| `SOUND_RATES` | `8000:16000` | Supported sound frequencies |
+| `SOUND_RATES` | `8000:16000:32000:48000` (image), `8000:16000` (Compose) | Sample rates to download. Keep `16000`: its hold music also serves calls at other rates. |
 | `SOUND_TYPES` | `music:en-us-callie` | Sound types and languages |
 | `FS_LOG_LEVEL` | `info` | FreeSWITCH core log level |
 | `FS_SOFIA_LOG_LEVEL` | `0` | Sofia SIP log level |

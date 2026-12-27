@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
+import logging
 from urllib.parse import urljoin
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
 from .twilio_api import message_fallback
+
+logger = logging.getLogger(__name__)
 
 
 class Number(models.Model):
@@ -88,6 +92,9 @@ class Number(models.Model):
     def write(self, vals):
         # The local dial plan is resolved at call time. Publishing a webhook
         # or changing a region requires a separate routing review.
+        if 'phone_number' in vals and any(rec.sid and rec.phone_number != vals['phone_number'] for rec in self):
+            # The SID identifies this exact number. Calls to it would no longer find their route.
+            raise ValidationError('Create a separate record for another phone number.')
         if 'destination' in vals:
             vals = dict(vals)
             for field in ('user', 'callflow', 'twiml', 'queue'):
@@ -109,7 +116,13 @@ class Number(models.Model):
             whatsapp = any((request.get(key) or '').startswith('whatsapp:') for key in ('Caller', 'From', 'To', 'Called'))
             if (not whatsapp and self.sudo().twilio_conference
                     and self.env['connect.settings'].sudo().get_param('twilio_conferences')):
-                return self.env['connect.twilio.conference'].sudo()._incoming(self.sudo(), request)
+                try:
+                    with self.env.cr.savepoint():
+                        return self.env['connect.twilio.conference'].sudo()._incoming(self.sudo(), request)
+                except ValidationError:
+                    # A disabled phone or incomplete setup must not drop the caller.
+                    logger.warning('Twilio number %s cannot start a conference. Using the ordinary user route.',
+                                   self.id)
             return self.user.render(request)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request)

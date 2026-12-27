@@ -1,6 +1,7 @@
 """Catalog and routing against the real Twilio SDK with local HTTP responses."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -8,7 +9,7 @@ from uuid import uuid4
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import new_test_user, tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..models.twilio_api import TwilioTransport, validate_origin
 from .common import TwilioTestCommon, fixture_number, response
@@ -44,7 +45,7 @@ class CatalogHTTP:
         self.content = {'account_sid': ACCOUNT, 'sid': CONTENT, 'friendly_name': 'order_alert', 'language': 'en',
                         'types': {'twilio/text': {'body': 'private template body'}},
                         'date_created': '2025-01-21T11:53:22Z', 'variables': {'1': 'Alice'},
-                        'approval_requests': {'whatsapp': {'status': 'approved', 'category': 'UTILITY'}}}
+                        'approval_requests': {'status': 'approved', 'category': 'UTILITY', 'rejection_reason': ''}}
         self.sip = {'account_sid': ACCOUNT, 'domain_name': SUBDOMAIN + '.sip.twilio.com', 'sid': DOMAIN}
         self.mapping = {'account_sid': ACCOUNT, 'sid': LIST, 'friendly_name': DOMAIN}
         self.employees = [{'sid': 'CR' + '6' * 32, 'credential_list_sid': LIST,
@@ -124,6 +125,8 @@ class CatalogHTTP:
         if path.endswith('/Credentials.json'):
             return response(self.employees[0], 201) if method == 'POST' else response({'credentials': self.employees})
         if '/Credentials/' in path:
+            if not self.employees:
+                return response({'code': 20404, 'message': 'Not found'}, 404)
             return response(self.employees[0])
         if path.startswith(('/v2/PhoneNumbers/', '/v2/SipDomains/')):
             if not self.region:
@@ -583,6 +586,22 @@ class TestCatalog(TwilioTestCommon):
         self._apply_route()
         self.assertEqual(self.api.changes[1][2], {'VoiceRegion': 'us1'})
 
+    def test_upgraded_domain_is_bound_to_its_account(self):
+        domain = self._domain()
+        domain._bind_domain(SimpleNamespace(account_sid=ACCOUNT, sid=DOMAIN, domain_name=domain.domain_name),
+                            ACCOUNT, LIST)
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE connect_twilio_domain SET twilio_account_sid = NULL WHERE id = %s', [domain.id])
+        self.env.invalidate_all()
+        with patch.dict(self.api.sip, account_sid=OTHER), self.assertRaises(ValidationError):
+            domain.action_twilio_link_domain()
+        self.assertFalse(domain.twilio_account_sid)
+        domain.action_twilio_link_domain()
+        self.assertEqual((domain.sid, domain.twilio_account_sid, domain.cred_list_sid), (DOMAIN, ACCOUNT, LIST))
+        self.assertFalse(self.api.changes)
+        with self.assertRaises(ValidationError):
+            domain.action_twilio_link_domain()
+
     def test_explicit_domain_creation_never_switches_region(self):
         domain = self._domain()
         with self.assertRaises(ValidationError):
@@ -674,16 +693,57 @@ class TestCatalog(TwilioTestCommon):
         self.assertFalse(employee.twilio_sip_managed)
         self.assertEqual([entry[0] for entry in self.api.changes], ['POST', 'POST', 'DELETE'])
 
+    def test_credential_missing_in_twilio_can_be_unbound(self):
+        domain = self._domain()
+        self.settings.twilio_allow_routing = True
+        domain.action_twilio_create_domain()
+        employee = self._create_connect_user('connectcatalog', username='connectcatalog', domain=domain.id,
+                                             sip_enabled=True)
+        employee.password = employee.generate_twilio_password()
+        self.api.employees = []
+        self.api.calls.clear()
+        employee.delete_sip_account()
+        self.assertFalse(employee.sid or employee.twilio_sip_managed or employee.password)
+        self.assertFalse(self.api.changes)
+        employee.unlink()
+
+    def test_employee_moves_to_a_domain_after_an_account_switch(self):
+        domain = self._domain()
+        self.settings.twilio_allow_routing = True
+        domain.action_twilio_create_domain()
+        employee = self._create_connect_user('connectcatalog', username='connectcatalog', domain=domain.id,
+                                             sip_enabled=True)
+        employee.password = employee.generate_twilio_password()
+        other = self.domains.create({'subdomain': SUBDOMAIN + 'new', 'friendly_name': 'New account'})
+        with self.assertRaises(ValidationError):
+            employee.domain = other
+        self.assertTrue(employee.sid)
+        self.settings.account_sid = OTHER
+        self.api.calls.clear()
+        with Form(employee) as form:
+            form.domain = other
+        self.assertEqual(employee.domain, other)
+        self.assertFalse(employee.sid or employee.twilio_sip_managed or employee.password)
+        self.assertFalse(self.api.calls)
+        employee.unlink()
+
     def test_caller_id_changes_are_account_scoped(self):
         caller = self.callers.create({'friendly_name': 'External', 'number': self.api.caller['phone_number']})
+        self.assertTrue(self.callers.sudo().update_status({'AccountSid': ACCOUNT, 'Called': caller.number,
+                                                            'VerificationStatus': 'failed'}))
+        self.assertEqual(caller.status, 'validation failed')
         caller.validate()
         self.assertEqual(caller.validation_code, '987654')
+        self.assertEqual(caller.status, 'not validated')
         callback = {'AccountSid': ACCOUNT, 'VerificationStatus': 'success', 'Called': caller.number,
                     'OutgoingCallerIdSid': CALLER}
         self.assertFalse(self.callers.sudo().update_status(dict(callback, AccountSid=OTHER)))
         self.assertTrue(self.callers.sudo().update_status(callback))
         self.assertFalse(caller.validation_code)
         self.assertEqual(caller.status, 'validated')
+        for vals in ({'number': '+12025550177'}, {'callerid_type': 'number'}):
+            with self.subTest(vals=vals), self.assertRaises(ValidationError):
+                caller.write(vals)
         self.api.calls.clear()
         caller.friendly_name = 'Branch'
         self.assertEqual(self.api.changes[0][2], {'FriendlyName': 'Branch'})
@@ -720,6 +780,11 @@ class TestCatalog(TwilioTestCommon):
         template.action_approve()
         self.assertEqual(template.status, 'received')
         self.assertEqual(self.api.changes[1][2], {'name': 'order_alert', 'category': 'UTILITY'})
+        reply = SimpleNamespace(account_sid=ACCOUNT, sid=CONTENT, status='received', category='ALERT',
+                                rejection_reason=None, allow_category_change=None)
+        with patch('odoo.addons.connect_twilio.models.message_content_template.request', return_value=reply):
+            template._twilio_submit_for_approval()
+        self.assertEqual(template.category, 'UTILITY')
         template.action_fetch_approval_status()
         self.assertEqual(template.status, 'approved')
         self.assertTrue(all(path.startswith('/v1/Content') for _, path, _, _ in self.api.calls))

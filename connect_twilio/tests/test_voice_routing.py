@@ -70,8 +70,25 @@ class TestVoiceRouting(TwilioTestCommon):
         self.assertEqual(str(data['Record']).lower(), 'true')
         self.assertEqual(data['RecordingStatusCallbackEvent'], ['completed', 'absent'])
         self.assertIn('/twilio/webhook/recordingstatus#', data['RecordingStatusCallback'])
+        # The endpoint answers 503 until the media is confirmed.
+        self.assertTrue(data['RecordingStatusCallback'].endswith('&rp=ct,rt,5xx&rc=2'))
         self.assertEqual(ElementTree.fromstring(data['Twiml']).find('Dial/Number').text, self.data['Caller'])
         self.assertNotIn('Url', data)
+
+    def test_click_to_call_keeps_the_leading_zero_of_an_extension(self):
+        for number, text in (('0830', 'Right'), ('830', 'Wrong')):
+            app = self.env['connect.twilio.twiml'].create({
+                'name': text, 'twiml': '<Response><Say>%s</Say></Response>' % text})
+            self.env['connect.twilio.exten'].create({
+                'number': number, 'model': 'connect.twilio.twiml', 'res_id': app.id})
+        client = MagicMock()
+        client.calls.create.return_value.sid = 'CA' + 'e' * 32
+        client.calls.create.return_value.account_sid = self.settings.get_param('account_sid')
+        with patch.object(type(self.settings), 'get_client', return_value=client):
+            self.settings.with_user(self.agent.user).originate_call('0830')
+        self.assertIn('Right', client.calls.create.call_args.kwargs['twiml'])
+        leg = self.env['connect.channel'].search([('sid', '=', client.calls.create.return_value.sid)])
+        self.assertEqual(leg.called, '0830')
 
     def test_unrelated_call_response_cannot_create_a_channel(self):
         client = MagicMock()

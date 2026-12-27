@@ -199,7 +199,9 @@ class Assistant(models.Model):
         bookings = self.env[BOOKING]
         if action == 'find_booking_slots':
             day = date.fromisoformat(data.get('date', ''))
-            after = datetime.strptime(data.get('after', '00:00'), '%H:%M').time()
+            # Voice models can send an empty placeholder for the optional time.
+            after = data.get('after')
+            after = datetime.strptime('00:00' if after in (None, '') else after, '%H:%M').time()
             slots = (local(slot, tz) for slot in free_times(self.env, schedule, user, minutes, day))
             offered = [slot for slot in slots if slot.time() >= after][:5]
             result = {'ok': True, 'timezone': tz.zone, 'minutes': minutes,
@@ -260,6 +262,18 @@ class Assistant(models.Model):
         return {'ok': True, 'reference': row.reference, 'state': row.state,
                 'sms_reminder': row.sms_state,
                 'start': local(row.start_at, row.schedule_id._get_tz()).isoformat()}
+
+
+class Number(models.Model):
+    _inherit = 'connect.telnyx.number'
+
+    def _check_unused(self, remote, account):
+        super()._check_unused(remote, account)
+        # Assistants in other companies or the archive also keep this link after the permanent release.
+        if self.env['connect.telnyx.ai_assistant'].sudo().with_context(active_test=False).search_count([
+                ('booking_sms_sender', '=', self.id)], limit=1):
+            raise UserError(self.env._(
+                'Choose another appointment reminder sender on the AI assistants before releasing this number.'))
 
 
 class AccountChange(models.Model):

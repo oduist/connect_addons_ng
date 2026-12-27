@@ -3,7 +3,7 @@
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart} from "@odoo/owl"
 import {user} from "@web/core/user"
-import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
+import {contactInitial, contactTone, shownNumber} from "@connect_asterisk/js/utils"
 
 const uid = user.userId
 
@@ -11,6 +11,7 @@ export class Favorites extends Component {
     static template = 'connect_asterisk.favorites'
     static props = {
         bus: Object,
+        isMasked: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -41,9 +42,15 @@ export class Favorites extends Component {
             "phone_number",
         ]
 
-        this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
+        this.orm.searchRead("connect.favorite", [], fields).then((records) => {
             this.state.favorites = records
         })
+    }
+
+    /** A colleague's extension stays readable, as on the call screen. */
+    shownNumber(favorite) {
+        const isColleague = favorite.user && !favorite.partner
+        return shownNumber(favorite.phone_number, this.props.isMasked && !isColleague)
     }
 
     initial(text) {

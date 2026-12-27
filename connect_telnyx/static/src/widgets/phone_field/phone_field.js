@@ -22,7 +22,7 @@ patch(formPhoneField.component.prototype, {
     get telnyxShortcuts() {
         const shortcuts = session.connect_telnyx_shortcuts || {}
         // A second composer would link its delivery history to a transient record.
-        return this.props?.record?.resModel === "connect.telnyx.rcs_composer"
+        return ["connect.telnyx.rcs_composer", "connect.telnyx.whatsapp_composer"].includes(this.props?.record?.resModel)
             ? {...shortcuts, whatsapp: false} : shortcuts
     },
 
@@ -32,6 +32,9 @@ patch(formPhoneField.component.prototype, {
     },
 
     async _onClickCallButton(e) {
+        // Asterisk exposes this service only to its click-to-call users with a web phone.
+        // This patch would hide its handler and send the call to the server instead.
+        if (this.env?.services?.connect_asterisk_phone) return super._onClickCallButton(e)
         if (!this.telnyxShortcuts.call) return
         e.preventDefault()
         if (this.telnyxCalling) return

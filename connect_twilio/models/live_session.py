@@ -10,7 +10,7 @@ from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
 from . import live_events as events
 from .live_profile import KINDS, SESSION, TRACKS
-from .twilio_api import account_sid, callback_url, region, reload_form, request, require_admin, valid_sid
+from .twilio_api import account_sid, callback_url, region, rejection, reload_form, request, require_admin, valid_sid
 
 _logger = logging.getLogger(__name__)
 STATES = [('queued', 'Queued'), ('starting', 'Starting'), ('active', 'Active'),
@@ -158,7 +158,11 @@ class VoiceSession(models.Model):
         try:
             reply = request('starting live processing', resource(client, self).create, **values)
             sid = receipt(self, reply, 'in-progress')
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                # Nothing was started. Keep the call free for a corrected attempt.
+                _logger.warning('Live voice session %s rejected by Twilio (%s)', self.id, rejection(exc))
+                return self._finish('failed')
             self._save({'state': 'unknown'})
             return
         self._save(dict(sid=sid, state='active'))
@@ -179,8 +183,12 @@ class VoiceSession(models.Model):
             return self._finish('ended')
         client = self.env['connect.settings'].get_client()
         target = resource(client, self)(self.sid or self.name)
-        reply = request('stopping live processing', target.update, status='stopped')
-        self._finish('stopped', receipt(self, reply, 'stopped'))
+        reply = request('stopping live processing', target.update, status='stopped', allow_missing=True)
+        # An unconfirmed or interrupted start may never have reached Twilio. Do not
+        # free the call while a slow request could still create the resource.
+        if reply is None and self.state in ('starting', 'unknown') and self.create_date > fields.Datetime.now() - events.AGE:
+            raise UserError('Twilio does not show this session yet. Try to stop it again in two minutes.')
+        self._finish('stopped', receipt(self, reply, 'stopped') if reply is not None else None)
 
     def _withdraw(self):
         for session in self.filtered('reservation'):
@@ -213,7 +221,7 @@ class VoiceSession(models.Model):
         values = {}
         if status == 'content':
             if not self._owner_active():
-                self._save({'lines': False, 'caption_at': False})
+                self._save({'lines': False, 'caption_at': False, 'floor': self.last_sequence})
                 return
             values = events.caption(self, form)
             if not values:

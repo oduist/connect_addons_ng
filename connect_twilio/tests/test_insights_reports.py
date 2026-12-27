@@ -93,6 +93,18 @@ class TestInsightsReports(AudioCommon):
             self.assertEqual(job.state, 'expired')
             self.assertFalse(job.payload)
 
+    def test_unusual_carrier_name_does_not_block_the_report(self):
+        self.service.metrics['KYT'] = {'outbound_carrier_calling': {'blocked_calls_by_carrier': [
+            {'country_code': 'US', 'carriers': [{'carrier': 'verizon', 'total_calls': 7},
+                                                {'carrier': 'AT&T <a@example.org>', 'total_calls': 3}]}]}}
+        job = submit(self._job())
+        job.action_refresh()
+        self.assertEqual(job.state, 'ready')
+        carriers = json.loads(job.payload)['data']['KYT']['outbound_carrier_calling'][
+            'blocked_calls_by_carrier'][0]['carriers']
+        self.assertEqual([row['carrier'] for row in carriers], ['verizon', 'Other'])
+        self.assertEqual(carriers[1]['total_calls'], 3)
+
     def test_phone_report_empty_then_all_pages_both_directions(self):
         self.service.second_page = True
         for direction in ('inbound', 'outbound'):
@@ -148,6 +160,16 @@ class TestInsightsReports(AudioCommon):
             job.action_refresh()
         self.assertEqual(self.http.call_count, 1)
 
+    def test_rejected_report_stays_a_draft(self):
+        self.service.reject = 400
+        job = self._job('inbound')
+        with self.assertRaisesRegex(UserError, 'rejected the report .20001.'):
+            submit(job)
+        self.assertEqual(job.state, 'draft')
+        self.service.reject = None
+        job.size = 50
+        self.assertEqual(submit(job).state, 'created')
+
     def test_report_id_account_and_filter_must_match(self):
         job = submit(self._job())
         result = next(iter(self.service.jobs.values()))
@@ -158,7 +180,13 @@ class TestInsightsReports(AudioCommon):
                 with self.assertRaises(UserError):
                     job.action_refresh()
             self.assertFalse(job.payload)
+        result['status'] = 'completed'
+        job.action_refresh()
+        self.assertTrue(job.json_file)
         self.settings.account_sid = 'AC' + uuid4().hex
+        job.invalidate_recordset()
+        self.assertEqual(job.read(['name', 'json_file'])[0]['name'], job.name)
+        self.assertFalse(job.json_file)
         with self.assertRaises(ValidationError):
             job.action_refresh()
 

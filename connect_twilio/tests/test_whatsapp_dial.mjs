@@ -16,6 +16,13 @@ test("dial the number displayed before the permission check, with the original s
     assert.deepEqual(await prepareWhatsappDial(orm, state), { phone, whatsappParams: params })
 })
 
+test("accept the separators and prefix of an ordinary dial", async () => {
+    for (const phoneNumber of ["+1.202.555.0180", "0012025550180"]) {
+        const orm = { call(model, method, args) { assert.deepEqual(args, [phone]); return params } }
+        assert.equal((await prepareWhatsappDial(orm, { phoneNumber })).phone, phone)
+    }
+})
+
 test("discard a stale authorization or an incomplete destination", async () => {
     for (const change of [{ phoneNumber: "+12025550189" }, { inCall: true }]) {
         const state = { phoneNumber: phone }

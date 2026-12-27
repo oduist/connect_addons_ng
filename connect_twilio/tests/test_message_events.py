@@ -32,6 +32,12 @@ class TestMessageEvents(TwilioTestCommon):
                         'From': 'whatsapp:' + self.number, 'To': 'whatsapp:' + self.sender.number,
                         'Body': 'VOICE_CALL_REQUEST', 'ButtonPayload': 'ACCEPTED'}
 
+    def test_callback_lookups_use_an_index(self):
+        for table, column in (('connect_message', 'message_sid'), ('connect_channel', 'parent_sid')):
+            self.env.cr.execute('SELECT 1 FROM pg_indexes WHERE tablename = %s AND indexdef LIKE %s',
+                                (table, '%(' + column + ')%'))
+            self.assertTrue(self.env.cr.fetchone(), '%s.%s' % (table, column))
+
     def test_early_and_late_receipts(self):
         data = {'AccountSid': 'ACtest', 'MessageSid': 'SM' + '0' * 32, 'MessageStatus': 'delivered'}
         self.assertFalse(self.events._ingest(dict(data, AccountSid='ACforeign')))
@@ -59,9 +65,11 @@ class TestMessageEvents(TwilioTestCommon):
         self.assertNotIn('media_url', request)
         self.assertEqual(request['content_variables'], variables)
         self.assertEqual(request['content_sid'], 'HXtest')
-        self.events._ingest({'AccountSid': 'ACtest', 'SmsSid': msg.message_sid,
-                             'SmsStatus': 'undelivered', 'ErrorCode': '63016'})
+        self.events._ingest({'AccountSid': 'ACtest', 'SmsSid': msg.message_sid, 'ChannelPrefix': 'whatsapp',
+                             'SmsStatus': 'undelivered', 'ErrorCode': '63016',
+                             'ChannelStatusMessage': 'Outside the allowed window'})
         self.assertTrue(msg.has_error)
+        self.assertEqual(msg.error_message, 'Outside the allowed window')
         self.assertEqual(msg.error_code, '63016')
         msg.action_retry()
         self.assertEqual(request, self.client.messages.create.call_args.kwargs)

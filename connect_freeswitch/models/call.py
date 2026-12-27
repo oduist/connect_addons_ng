@@ -1,6 +1,7 @@
 import logging
 import re
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError
 from odoo.addons.connect.models.settings import debug
@@ -17,13 +18,28 @@ HANGUP_CAUSE_MAP = {
     'NO_USER_RESPONSE': 'no-answer',
     'CALL_REJECTED': 'busy',
     'NORMAL_TEMPORARY_FAILURE': 'failed',
-    'RECOVERY_ON_TIMER_EXPIRY': 'no-answer',
+    'RECOVERY_ON_TIMER_EXPIRE': 'no-answer',
+    'ALLOTTED_TIMEOUT': 'no-answer',
+    'PROGRESS_TIMEOUT': 'no-answer',
+    'LOSE_RACE': 'canceled',
+    'PICKED_OFF': 'canceled',
+    'BLIND_TRANSFER': 'completed',
+    'ATTENDED_TRANSFER': 'completed',
     'UNALLOCATED_NUMBER': 'failed',
     'SUBSCRIBER_ABSENT': 'failed',
     'DESTINATION_OUT_OF_ORDER': 'failed',
     'INVALID_NUMBER_FORMAT': 'failed',
     'NORMAL_UNSPECIFIED': 'completed',
 }
+
+
+def clean_dialstring_name(name):
+    """Drop originate metacharacters from a display name (ADR-140).
+
+    The colon is one of them: ":_:" starts another originate target, even
+    inside a quoted variable.
+    """
+    return re.sub(r"""[${}\[\]<>,&|'"\\:]""", '', name or '')
 
 
 class Call(models.Model):
@@ -33,6 +49,12 @@ class Call(models.Model):
         'connect.freeswitch.parking.slot',
         compute='_compute_fs_parked_slot', store=False,
         string='Parked On')
+    fs_call = fields.Boolean(compute='_compute_fs_call', string='FreeSWITCH Call')
+
+    @api.depends('channels.freeswitch_leg')
+    def _compute_fs_call(self):
+        for rec in self:
+            rec.fs_call = any(rec.sudo().channels.mapped('freeswitch_leg'))
 
     def _compute_fs_parked_slot(self):
         Slot = self.env['connect.freeswitch.parking.slot']
@@ -89,6 +111,7 @@ class Call(models.Model):
     @api.model
     def _fs_callback_legs(self, connect_user, domain, display_name, display_number):
         """Build the user's callback for click-to-call and parking retrieval."""
+        display_name = clean_dialstring_name(display_name)
         a_leg_parts = []
         # SIP endpoints with originate_ring enabled
         endpoints = self.env['connect.freeswitch.endpoint'].search([
@@ -100,16 +123,17 @@ class Call(models.Model):
         for ep in endpoints:
             leg_vars = [
                 'leg_timeout=30',
-                "origination_caller_id_name='{}'".format(
-                    display_name.replace("'", "")),
+                "origination_caller_id_name='{}'".format(display_name),
                 'origination_caller_id_number={}'.format(display_number),
             ]
             if ep.auto_answer_header:
                 # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
                 header_name, _, header_value = ep.auto_answer_header.partition(':')
                 if header_name and header_value:
-                    leg_vars.append('sip_h_{}={}'.format(
-                        header_name.strip(), header_value.strip()))
+                    # The originate API splits on spaces: quote the value, and
+                    # a SIP header name cannot contain a space at all.
+                    leg_vars.append("sip_h_{}='{}'".format(
+                        header_name.strip().replace(' ', '-'), header_value.strip()))
             a_leg_parts.append(
                 '[{}]user/fs_ep+{}+@{}'.format(','.join(leg_vars), ep.id, domain))
 
@@ -124,7 +148,7 @@ class Call(models.Model):
                 "[leg_timeout=30,origination_caller_id_name='{name}'"
                 ",origination_caller_id_number={num}"
                 ",verto_h_auto_answer=true]user/{login}@{domain}".format(
-                    name=display_name.replace("'", ""),
+                    name=display_name,
                     num=display_number,
                     login=verto_login,
                     domain=domain))
@@ -144,7 +168,9 @@ class Call(models.Model):
         """
         settings = self.env['connect.settings']
 
-        number = re.sub(r'[\s()\-]', '', number or '')
+        # Dots are separators too, as in 01.23.45.67.89. A slash is not: it
+        # often separates two numbers, which must not be dialed as one.
+        number = re.sub(r'[\s()\-.]', '', number or '')
         if not number:
             raise UserError("No phone number provided.")
         # The number is interpolated into the FreeSWITCH originate
@@ -188,13 +214,16 @@ class Call(models.Model):
             connect_user, domain, caller_name or number, number)
 
         # Check if target is an internal extension
-        exten = self.env['connect.freeswitch.exten'].search(
-            [('number', '=', number)], limit=1)
+        exten = self.env['connect.freeswitch.exten']._find_by_dialed_number(number)
 
         # Caller ID for b-leg (what the called party sees)
         first_ep = endpoints[:1]
+        # A pattern such as 10(1|2) is no caller ID and would break the string.
+        own_number = connect_user.freeswitch_exten_number or ''
+        if not re.fullmatch(r'[0-9A-Za-z*#+]+', own_number):
+            own_number = ''
         if exten:
-            caller_number = connect_user.freeswitch_exten_number or (first_ep.auth_user if first_ep else '')
+            caller_number = own_number or first_ep.auth_user or ''
         else:
             # Per-user outgoing CallerID, else the system-wide default DID
             # (is_default), else the extension — symmetric with the Twilio
@@ -204,8 +233,9 @@ class Call(models.Model):
             caller_number = (
                 connect_user.freeswitch_outgoing_callerid.number
                 or default_cid.number
-                or connect_user.freeswitch_exten_number
-                or (first_ep.auth_user if first_ep else '')
+                or own_number
+                or first_ep.auth_user
+                or ''
             )
 
         if not exten:
@@ -217,7 +247,7 @@ class Call(models.Model):
                 route.gateway.name, number, strip=route.strip, prefix=route.prefix or '')
 
         # Build originate command
-        cid_name = (caller_name or caller_number).replace("'", "")
+        cid_name = clean_dialstring_name(caller_name or caller_number)
         variables = [
             "origination_caller_id_name='{}'".format(cid_name),
             "origination_caller_id_number={}".format(caller_number),
@@ -245,10 +275,14 @@ class Call(models.Model):
             # private endpoint records under the initiating user's account.
             destination = '{} XML default'.format(number)
         else:
-            # Never disclose the internal display name to the PSTN.
+            # Never disclose the internal display name to the PSTN (ADR-139).
+            # The originate API strips quotes before `bridge` runs, so another
+            # delimiter has to protect the comma of the codec list. An empty
+            # number would fall back to the one of the user directory, which is
+            # the user's name for a web phone without an extension.
             destination = (
-                "&bridge([origination_caller_id_name='',origination_caller_id_number={},"
-                "absolute_codec_string='PCMU,PCMA']{})".format(caller_number, b_leg))
+                "&bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number={}:"
+                "absolute_codec_string=PCMU,PCMA]{})".format(caller_number or 'anonymous', b_leg))
         cmd = '{{{}}}{} {}'.format(','.join(variables), a_leg, destination)
 
         result = settings.freeswitch_api('originate', cmd)
@@ -278,13 +312,22 @@ class Call(models.Model):
                 odoo_call_direction (str): dialplan-stamped business
                     direction, 'inbound' or 'outgoing' (optional; preferred
                     over the native FreeSWITCH `direction` when present)
+                start_epoch (int): UTC start of the leg (optional)
 
         Returns:
             call id or False
         """
         self = self.sudo()
         uuid = cdr_data['uuid']
-        with self._freeswitch_event_locks(uuid, cdr_data.get('chain_id') or uuid):
+        if (cdr_data.get('hangup_cause') == 'LOSE_RACE'
+                and not cdr_data.get('other_leg_uuid')):
+            # Another device or browser tab of the user answered the callback.
+            # An API originate has no parent leg, so every loser posts a CDR.
+            return False
+        # Trunk, IVR and queue legs carry no chain variable, but their parent is
+        # the leg whose own CDR locks the same key.
+        chain_id = cdr_data.get('chain_id') or cdr_data.get('other_leg_uuid') or uuid
+        with self._freeswitch_event_locks(uuid, chain_id):
             return self._process_cdr_locked(cdr_data)
 
     @contextmanager
@@ -341,10 +384,48 @@ class Call(models.Model):
             else 'inbound'
         )
 
+    def register_call(self, channel, params):
+        # CDRs only arrive after hangup. A child joining an ended parent would
+        # post the call again: the parent has registered it already.
+        if channel.freeswitch_leg and channel.parent_channel:
+            return None
+        return super().register_call(channel, params)
+
+    @api.model
+    def _cdr_started_at(self, cdr_data):
+        """Start of the call. The CDR itself only arrives after hangup."""
+        if not cdr_data.get('start_epoch'):
+            return None
+        started = datetime.fromtimestamp(
+            cdr_data['start_epoch'], timezone.utc).replace(tzinfo=None)
+        # The clock of the FreeSWITCH host can be ahead.
+        return min(started, fields.Datetime.now())
+
+    @api.model
+    def _adopt_leg_parties(self, channel, leg):
+        """Give the call what an earlier leg knows about its parties."""
+        call = channel.call
+        call.called_users |= leg.called_user
+        call.called_pbx_users |= leg.called_pbx_user
+        if not call.partner:
+            call.partner = leg.partner
+        if leg.called_pbx_user and channel.caller_pbx_user:
+            call.direction = 'internal'
+
     @api.model
     def _process_cdr_locked(self, cdr_data):
         """Inner CDR processing, called while holding the chain lock."""
-        status = HANGUP_CAUSE_MAP.get(
+        # mod_xml_cdr sends the CDR again when the reply is late or lost. The
+        # marker is committed with the results, so nothing is left to do, and
+        # a second pass would post the call and notify users again.
+        processed = self.env['connect.channel'].search([
+            ('sid', '=', cdr_data['uuid']), ('freeswitch_leg', '=', True)], limit=1)
+        if processed:
+            return processed.call.id
+        duration = int(cdr_data.get('duration', 0))
+        # Once answered, a timeout or transport cause only says how the
+        # conversation ended.
+        status = 'completed' if duration > 0 else HANGUP_CAUSE_MAP.get(
             cdr_data.get('hangup_cause', ''), 'failed')
 
         # Map the call direction to a Twilio-compatible technical_direction,
@@ -357,7 +438,7 @@ class Call(models.Model):
             'called': cdr_data.get('called', ''),
             'technical_direction': technical_direction,
             'status': status,
-            'duration': int(cdr_data.get('duration', 0)),
+            'duration': duration,
             'call_type': 'phone',
             'parent_sid': cdr_data.get('other_leg_uuid'),
         }
@@ -370,30 +451,36 @@ class Call(models.Model):
                 generic_params['called'] = number.phone_number
 
         # Pass direct user IDs from FreeSWITCH channel variables
-        if cdr_data.get('caller_pbx_user_id'):
-            generic_params['caller_pbx_user_id'] = int(
-                cdr_data['caller_pbx_user_id'])
-        if cdr_data.get('called_pbx_user_id'):
-            generic_params['called_pbx_user_id'] = int(
-                cdr_data['called_pbx_user_id'])
+        for key in ('caller_pbx_user_id', 'called_pbx_user_id'):
+            # A user deleted during the call must not lose the whole CDR.
+            user = self.env['connect.user'].browse(
+                int(cdr_data.get(key) or 0)).exists()
+            if user:
+                generic_params[key] = user.id
 
         channel = self.env['connect.channel'].process_channel_event(
             generic_params)
-        call = self.process_call_event(channel)
-
         if channel:
-            # Reverse orphan check: find channels that arrived before this one
-            # and reference it as parent but couldn't link at the time
+            channel.freeswitch_leg = True
+            # Reverse orphan check: legs that arrived before this one and name
+            # it as parent. Linking them first defers the call registration
+            # until they have joined this call.
             orphan_channels = self.env['connect.channel'].search([
                 ('parent_sid', '=', cdr_data['uuid']),
                 ('parent_channel', '=', False),
                 ('id', '!=', channel.id),
             ])
+            orphan_channels.write({'parent_channel': channel.id})
+        dialed = channel.parent_channel.call.called
+        call = self.process_call_event(
+            channel, started_at=self._cdr_started_at(cdr_data))
+
+        if channel:
             for orphan in orphan_channels:
-                orphan.parent_channel = channel
                 if orphan.call and channel.call and orphan.call != channel.call:
                     old_call = orphan.call
                     orphan.call = channel.call
+                    self._adopt_leg_parties(channel, orphan)
                     self.env['connect.recording'].search([
                         ('channel', '=', orphan.id), ('call', '=', old_call.id),
                     ]).write({'call': channel.call.id})
@@ -412,6 +499,13 @@ class Call(models.Model):
                         old_call.unlink()
                 debug(self, 'Linked orphan channel %s to parent %s' % (
                     orphan.id, channel.id))
+            if orphan_channels:
+                # The answered leg is known only now. Recompute and register.
+                call = self.process_call_event(channel)
+            if dialed:
+                # The core takes the number from the second leg, which here may
+                # be a SIP login or a rewritten trunk number.
+                channel.call.called = dialed
 
             # Link any recording that arrived before the CDR created the channel
             orphan_recordings = self.env['connect.recording'].search([
@@ -423,10 +517,12 @@ class Call(models.Model):
                     'channel': channel.id,
                     'call': channel.call.id if channel.call else False,
                     'partner': channel.partner.id if channel.partner else False,
-                    'duration': channel.duration,
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
                 })
+                # The upload stores the length of the audio when it can read it.
+                orphan_recordings.filtered(lambda rec: not rec.duration).write({
+                    'duration': channel.duration})
                 voicemail_recordings = orphan_recordings.filtered(
                     lambda rec: rec.source == 'freeswitch_voicemail'
                     and rec.recording_attachment

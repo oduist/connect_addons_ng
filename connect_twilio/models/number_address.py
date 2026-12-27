@@ -6,7 +6,7 @@ from odoo.exceptions import UserError, ValidationError
 
 from .catalog import check_rows
 from .number_inventory import INVALID, checked, verify
-from .pricing import display
+from .pricing import entered
 from .twilio_api import read_pages, request, revision
 
 ADDRESS_ACTIONS = {
@@ -30,7 +30,7 @@ def address_fields(partner):
         if name != 'street_secondary' or values[name]:
             if not values[name]:
                 raise ValidationError('The selected contact needs a value for %s.' % name.replace('_', ' '))
-            values[name] = display(values[name], 255)
+            values[name] = entered(values[name], 255)
     return values
 
 
@@ -44,7 +44,10 @@ def signature(row):
 
 def label(order):
     suffix = ' · order %d' % order.id
-    return display(order.label or 'Connect address', 64 - len(suffix)) + suffix
+    name, limit = (order.label or '').strip() or 'Connect address', 64 - len(suffix)
+    if len(name) > limit:
+        raise ValidationError('Use a label of up to %d characters. The order number is added to it.' % limit)
+    return entered(name, limit) + suffix
 
 
 def describe(row):
@@ -94,9 +97,9 @@ class AddressPlan:
         order = inv.order
         self.inv, self.sid, self.op = inv, order.address_sid, order.operation
         self.lines = [ADDRESS_ACTIONS[self.op] + ' · ' + inv.account]
-        if not order.reference:
+        if not (order.reference or '').strip():
             raise ValidationError('Enter the approval reference for this address change.')
-        self.lines.append(display(order.reference, 255))
+        self.lines.append(entered(order.reference, 255))
         self.blockers, self.body = [], {}
         before = target = False
         key = self.sid
@@ -120,7 +123,7 @@ class AddressPlan:
             data = address_fields(contact)
             if data['iso_country'] != inv.iso or row and row.iso_country != inv.iso:
                 raise ValidationError('The contact and the address must match the market. Country changes need a new address.')
-            name = label(order) if not row else display(order.label or row.friendly_name, 64)
+            name = label(order) if not row else entered(order.label or row.friendly_name, 64)
             target = revision(data, name)
             self.lines += ['Contact #%d · %s · %s' % (contact.id, inv.iso, name),
                            'Check the contact before approval. Its name, street, city, region, postal code and country '

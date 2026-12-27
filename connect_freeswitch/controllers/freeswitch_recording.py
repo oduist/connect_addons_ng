@@ -1,5 +1,7 @@
 import base64
+import io
 import logging
+import wave
 
 from odoo import http
 from odoo.http import request, Response
@@ -8,9 +10,22 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 logger = logging.getLogger(__name__)
 
-# Upper bound for a single recording upload. A multi-hour stereo WAV at
-# 16 kHz / 16 bit stays well below this; anything larger is abuse.
+# Upper bound for a single recording upload: over two hours of stereo WAV at
+# 8 kHz / 16 bit. The routes repeat it because Odoo itself stops at 128 MiB.
 MAX_RECORDING_BYTES = 256 * 1024 * 1024
+
+
+def wav_duration(data):
+    """Length of PCM WAV audio in seconds, or 0 when it cannot be read."""
+    try:
+        with wave.open(io.BytesIO(data)) as audio:
+            frame_size = audio.getnchannels() * audio.getsampwidth()
+            # An interrupted recording can keep a placeholder frame count.
+            frames = min(audio.getnframes(), len(data) // frame_size)
+            # Zero means unknown, so a very short recording counts as a second.
+            return max(round(frames / audio.getframerate()), 1 if frames else 0)
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return 0
 
 
 class FreeSwitchRecordingController(http.Controller):
@@ -29,7 +44,7 @@ class FreeSwitchRecordingController(http.Controller):
     @http.route(
         '/freeswitch/webhook/recording/<string:token>/<string:filename>',
         type='http', auth='none', methods=['PUT', 'POST'], csrf=False,
-        readonly=False,
+        readonly=False, max_content_length=MAX_RECORDING_BYTES,
     )
     def recording_webhook(self, token, filename, **kwargs):
         """Receive a recording file from FreeSWITCH.
@@ -43,7 +58,7 @@ class FreeSwitchRecordingController(http.Controller):
     @http.route(
         '/freeswitch/webhook/voicemail/<string:token>/<string:filename>',
         type='http', auth='none', methods=['PUT', 'POST'], csrf=False,
-        readonly=False,
+        readonly=False, max_content_length=MAX_RECORDING_BYTES,
     )
     def voicemail_webhook(self, token, filename, **kwargs):
         """Receive a callflow voicemail file from FreeSWITCH."""
@@ -128,12 +143,14 @@ class FreeSwitchRecordingController(http.Controller):
             'source': source,
             'recording_attachment': base64.b64encode(file_data),
             'recording_filename': filename,
+            # A menu or queue can answer the caller long before the audio starts.
+            'duration': wav_duration(file_data),
         }
         if channel:
             vals['call'] = channel.call.id if channel.call else False
             vals['channel'] = channel.id
             vals['partner'] = channel.partner.id if channel.partner else False
-            vals['duration'] = channel.duration
+            vals['duration'] = vals['duration'] or channel.duration
             vals['caller_number'] = channel.caller_number
             vals['called_number'] = channel.called_number
 

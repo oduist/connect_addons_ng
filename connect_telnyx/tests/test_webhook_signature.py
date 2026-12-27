@@ -363,6 +363,24 @@ class TestTelnyxWebhookSignature(HttpCase):
         for field in ('Base64Result', 'Base64MessageHistory'):
             self.assertNotIn(data[field], format_telnyx_debug_payload({'form': data}))
 
+    def test_gather_after_an_unanswered_employee_accepts_the_answers(self):
+        action, data, call = self._signed_gather('signed-gather-fallback')
+        call.write({'telnyx_flow_version': False, 'telnyx_flow_cursor': False})
+        exten = self.env['connect.telnyx.exten'].create({
+            'number': '8461', 'dst': f'connect.telnyx.callflow,{self.callflow.id}'})
+        self.connect_user.write({'telnyx_no_answer_action': 'extension', 'telnyx_no_answer_exten': exten.id})
+        identity = {key: data[key] for key in ('CallSid', 'From', 'To', 'AccountSid', 'ConnectionId')}
+        # Telnyx reports the unanswered phone as To, only in the Dial action.
+        response = self._post_body(f'/telnyx/webhook/connect.user/call_action/{self.connect_user.id}', urlencode(dict(
+            identity, To='sip:gencred-phone@sip.telnyx.com', Direction='inbound', CallStatus='in-progress',
+            DialCallStatus='no-answer', DialCallSid='v3:unanswered')))
+        action = urlsplit(ElementTree.fromstring(response.content).find('AIGather').get('action')).path
+        wrong = self._post_body(action, urlencode(dict(data, From='+12025550199')))
+        self.assertIn('<Hangup', wrong.text)
+        self.assertIn('Workshop', self._post_body(action, urlencode(data)).text)
+        call.invalidate_recordset()
+        self.assertEqual(call.telnyx_gather_data, {'intake': {'order': '0047'}})
+
     def _incomplete_gather(self, extra):
         action, data, call = self._signed_gather('signed-gather-incomplete')
         self.assertIn('Reception', self._post_body(action, urlencode(data) + extra).text)
@@ -791,6 +809,9 @@ class TestTelnyxWebhookSignature(HttpCase):
 
         def event(name, **changes):
             params = dict(CallSid=leg.sid, CallStatus=name, ConversationId='voice-qa', DurationSec='1')
+            if name == 'conversation_ended':
+                # Telnyx always adds the dialogue to this event.
+                params['Messages'] = json.dumps([{'role': 'assistant', 'content': 'Hello'}])
             response = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(params, **changes)))
             self.assertEqual(response.status_code, 200)
             self.env.invalidate_all()
@@ -815,6 +836,20 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertFalse(call.has_error)
         self.assertEqual(call.sudo().telnyx_ai_ended_at, closed)
         self.assertEqual(lookup().json()['error'], 'voice_call_required')
+        # A message update that uses the call status address stays ignored.
+        call.telnyx_ai_conversation_id = False
+        event('in-progress', ConversationId='messages-only', Messages='[]')
+        self.assertFalse(call.telnyx_ai_conversation_id)
+
+    def test_failed_conversation_with_dialogue_reaches_the_call(self):
+        _agent, leg = self._live_tool()
+        leg.call.write({'telnyx_call_sid': leg.sid, 'telnyx_ai_conversation_id': 'voice-qa'})
+        self._post_body('/telnyx/webhook/callstatus', urlencode({
+            'CallSid': leg.sid, 'CallStatus': 'conversation_ended', 'ConversationId': 'voice-qa',
+            'Reason': 'greeting_error', 'DurationSec': '0', 'Messages': '[]', 'TransferStatus': ''}))
+        self.env.invalidate_all()
+        self.assertEqual(leg.call.error_code, 'greeting_error')
+        self.assertTrue(leg.call.sudo().telnyx_ai_ended_at)
 
     def test_keypad_decision_requires_signed_form_and_unique_digit(self):
         _agent, leg = self._live_tool()

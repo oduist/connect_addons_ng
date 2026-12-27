@@ -34,6 +34,7 @@ class LiveHTTP:
         self.sid = self.name = None
         self.posts = []
         self.timeout = False
+        self.reject = None
         self.status = 'in-progress'
         self.parent = root
         self.drift = {}
@@ -50,6 +51,8 @@ class LiveHTTP:
         assert method == 'POST' and parts[0] == self.root
         body = kw['data']
         self.posts.append((parts, body))
+        if self.reject:
+            return response({'code': self.reject[1], 'message': 'External content must not escape'}, self.reject[0])
         if len(parts) == 2:
             self.sid = identifier({'Transcriptions': 'GT', 'Streams': 'MZ', 'Siprec': 'SR'}[parts[1]])
             self.name = body['Name']
@@ -238,6 +241,18 @@ class TestLiveVoice(TwilioTestCommon):
         self._stop()
         self.assertFalse(session.lines or self.call.twilio_live_snapshot().get('start'))
 
+    def test_withdrawn_captions_do_not_return_on_retry(self):
+        session = self._active()
+        session._receive(utterance(session, 3))
+        self.settings.twilio_live_enabled = False
+        session._receive(utterance(session, 4))
+        self.assertFalse(session.lines)
+        self.settings.twilio_live_enabled = True
+        session._receive(utterance(session, 2))
+        self.assertFalse(session.lines)
+        session._receive(utterance(session, 5))
+        self.assertEqual([row['seq'] for row in session.lines], [5])
+
     def test_untrusted_event_and_provider_details_are_rejected(self):
         session = self._active()
         for key in ('AccountSid', 'CallSid', 'TranscriptionSid', 'Name'):
@@ -264,6 +279,51 @@ class TestLiveVoice(TwilioTestCommon):
         self._stop()
         self.assertEqual(self.api.posts[-1][0][2], session.name)
         self.assertEqual(session.state, 'stopped')
+
+    def test_rejected_start_frees_the_call(self):
+        self.api.reject = (400, 21601)
+        session = self._reserve()
+        session._claim()
+        session._start()
+        self.assertEqual(session.state, 'failed')
+        self.assertFalse(session.reservation)
+        self.assertIn('start', self.call.twilio_live_snapshot())
+        self.api.reject = (503, 20503)
+        session = self._reserve()
+        session._claim()
+        session._start()
+        self.assertEqual(session.state, 'unknown')
+        self.assertTrue(session.reservation)
+
+    def test_unconfirmed_start_that_never_reached_twilio_can_be_stopped(self):
+        session = self._reserve()
+        self.api.timeout = True
+        session._claim()
+        session._start()
+        self.api.reject = (500, 20500)
+        with self.assertRaises(UserError):
+            session.action_stop()
+        self.assertTrue(session.reservation)
+        self.api.reject = (404, 20404)
+        with self.assertRaisesRegex(UserError, 'two minutes'):
+            session.action_stop()
+        self.assertTrue(session.reservation)
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE connect_twilio_voice_session SET create_date = create_date - INTERVAL '3 minutes'"
+                            " WHERE id = %s", (session.id,))
+        session.invalidate_recordset()
+        session.action_stop()
+        self.assertEqual(session.state, 'stopped')
+        self.assertFalse(session.reservation or session.sid)
+
+    def test_interrupted_start_is_not_freed_at_once(self):
+        session = self._reserve()
+        session._claim()
+        self.api.reject = (404, 20404)
+        with self.assertRaisesRegex(UserError, 'two minutes'):
+            session.action_stop()
+        self.assertEqual(session.state, 'starting')
+        self.assertTrue(session.reservation)
 
     def test_invalid_receipt_or_unconfirmed_stop_retains_reservation(self):
         session = self._reserve()

@@ -264,7 +264,12 @@ class ConnectTwilioController(Controller):
             leg = room.leg_ids.filtered(lambda line: line.id == leg_id)
             accepted = leg and room._leg_status(leg, data)
         elif action == 'recording' and not leg_id:
-            accepted = room._recording_event(data)
+            try:
+                with request.env.cr.savepoint():
+                    accepted = room._recording_event(data)
+            except UserError:
+                # Twilio retries this callback on 5xx only.
+                return request.make_response('Recording unavailable', status=503)
         else:
             return request.not_found()
         if not accepted:

@@ -1,13 +1,15 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 from twilio.base.exceptions import TwilioRestException
+from twilio.base.version import Version
 
-from .common import TwilioTestCommon
+from odoo.addons.connect_twilio.models.twilio_api import REST_ERRORS, request
+from .common import TwilioTestCommon, response
 
 
 @tagged('at_install', '-post_install')
@@ -65,6 +67,13 @@ class TestTwilioApplications(TwilioTestCommon):
         self.client.applications.create.assert_not_called()
         local.unlink()
         self.remote.delete.assert_not_called()
+
+    def test_template_values_cannot_add_verbs(self):
+        app = self.apps.with_context(twilio_local_draft=True).create({
+            'name': 'Echo', 'twiml': '<Response><Say>{{ CallerName }}</Say></Response>'})
+        result = app.render({'CallerName': 'A & B</Say><Dial>+15550100</Dial>'})
+        self.assertIn('A &amp; B', result)
+        self.assertNotIn('<Dial>', result)
 
     def test_taking_ownership_checks_drift(self):
         local = self._link()
@@ -129,7 +138,7 @@ class TestTwilioApplications(TwilioTestCommon):
                                            client_enabled=True, application=local.id)
         self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
         with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
-            agent.with_user(agent.user).get_client_token()
+            self.assertTrue(agent.with_user(agent.user).get_client_token()['outgoing'])
             token.assert_called_once()
             token.side_effect = ValueError('sensitive signing material')
             with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
@@ -141,6 +150,16 @@ class TestTwilioApplications(TwilioTestCommon):
             self.settings.account_sid = 'AC' + uuid4().hex
             self.assertEqual(agent.with_user(agent.user).get_client_token(), {'token': False})
             token.assert_not_called()
+
+    def test_browser_phone_reports_an_unpublished_application(self):
+        domain = self.env['connect.twilio.domain'].create({
+            'friendly_name': 'First use', 'subdomain': 'firstuse',
+            'application': self.apps.with_context(twilio_local_draft=True).create({'name': 'Draft router'}).id})
+        agent = self._create_connect_user('tw_first', username='first', domain=domain.id, client_enabled=True)
+        self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
+        data = agent.with_user(agent.user).get_client_token()
+        self.assertTrue(data['token'])
+        self.assertFalse(data['outgoing'])
 
     def test_account_permissions_and_https(self):
         local = self._link()
@@ -183,6 +202,18 @@ class TestTwilioApplications(TwilioTestCommon):
         self.client.applications.create.assert_not_called()
         self.remote.update.assert_called_once()
 
+    def test_problem_responses_are_definite_answers(self):
+        # The SDK raises another class when Twilio answers in RFC 9457 form.
+        def problem(status, code):
+            return Version.exception('GET', '/application', response(
+                {'type': 'https://www.twilio.com/docs/api/errors', 'title': 'sensitive',
+                 'status': status, 'code': code}, status), 'Unable to fetch record')
+        self.assertIsInstance(problem(400, 17533), REST_ERRORS)
+        self.assertIsNone(request('test', Mock(side_effect=problem(404, 20404)), allow_missing=True))
+        with self.assertRaisesRegex(UserError, '17533') as fault:
+            request('test', Mock(side_effect=problem(400, 17533)))
+        self.assertNotIn('sensitive', str(fault.exception))
+
     def test_protect_referenced_app_and_remote_numbers(self):
         local = self.apps.create({'name': 'Published'})
         local.action_twilio_compare()
@@ -202,6 +233,17 @@ class TestTwilioApplications(TwilioTestCommon):
         self.remote.delete.assert_called_once()
         self.assertFalse(local.sid)
         self.assertTrue(local.twilio_linked)
+
+    def test_twipy_functions_see_imports_and_request(self):
+        self.settings.twilio_auto_sync = False
+        app = self.apps.create({'name': 'Helper function', 'code_type': 'twipy', 'twipy': (
+            'from twilio.twiml.voice_response import VoiceResponse\n'
+            'def build():\n'
+            '    answer = VoiceResponse()\n'
+            "    answer.say(request['Digits'])\n"
+            '    return answer\n'
+            'self.twiml = build()\n')})
+        self.assertIn('<Say>42</Say>', app.render_python(request={'Digits': '42'}))
 
     def test_handler_contract_and_verification(self):
         self.settings.twilio_auto_sync = False
