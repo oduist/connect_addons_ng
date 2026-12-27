@@ -863,7 +863,8 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
         self._post_body('/telnyx/webhook/callstatus', urlencode({
             'CallSid': leg.sid, 'CallStatus': 'conversation_ended', 'ConversationId': 'voice-qa',
             'Reason': 'greeting_error', 'DurationSec': '0', 'Messages': '[]', 'TransferStatus': ''}))
-        self.env.invalidate_all()
+        self.env['base'].flush()
+        self.env.cache.invalidate()
         self.assertEqual(leg.call.error_code, 'greeting_error')
         self.assertTrue(leg.call.sudo().telnyx_ai_ended_at)
 

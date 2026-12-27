@@ -111,6 +111,8 @@ function softphone(env) {
         on(name, handler) { this.handlers[name] = handler }
         emit(name, value) { this.handlers[name]?.(value) }
         enableMicrophone() {}
+        clearReconnectToken() {}
+        hasAutoReconnect() { return true }
         async connect() { this.emit("telnyx.ready") }
         async disconnect() {}
         newCall(options) { return new Call("outbound", options) }

@@ -39,6 +39,7 @@ class TestInfobipExtensionDestination(InfobipTestCommon):
             [f'839{index}', f'connect.user,{employee.id}'] for index, employee in enumerate(employees)])
         self.assertFalse(result['messages'])
         lines = self.env['connect.infobip.exten'].browse(result['ids'])
-        self.env.invalidate_all()
+        self.env['base'].flush()
+        self.env.cache.invalidate()
         self.assertEqual([line.dst for line in lines], employees)
         self.assertEqual([employee.infobip_exten for employee in employees], list(lines))
