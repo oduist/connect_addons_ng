@@ -16,6 +16,13 @@ UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', re.I)
 _logger = logging.getLogger(__name__)
 
 
+def dialed_address(params):
+    """Telnyx reports an international To without its domain, which stays in ToSipUri."""
+    target = (params.get('To') or '').removeprefix('sip:')
+    address = (params.get('ToSipUri') or '').removeprefix('sip:')
+    return address if target and address.partition('@')[0] == target else target
+
+
 class RecordingChannel(models.Model):
     _inherit = 'connect.channel'
 
@@ -53,7 +60,7 @@ class RecordingChannel(models.Model):
             rtc_id = params.get('SipHeader_X-RTC-CALLID') or ''
             actor = self.caller_pbx_user
             caller = actor._telnyx_caller(params).removeprefix('sip:').partition('@')[0]
-            target = (params.get('To') or '').removeprefix('sip:').partition('@')
+            target = dialed_address(params).partition('@')
             if (not self.telnyx_rtc_uuid and actor and actor.telnyx_client_enabled
                     and actor.telnyx_client_username == caller
                     and self.technical_direction == 'inbound' and not self.parent_sid
@@ -120,7 +127,9 @@ class RecordingChannel(models.Model):
             login = (channel.called or '').removeprefix('sip:').partition('@')[0]
             if (channel.called_user != user or not parent or parent.call != call
                     or (parent.status != 'in-progress' and not (just_ended and parent.status == 'completed'))
-                    or channel.technical_direction != 'inbound'
+                    # Telnyx repeats the direction of the parent on a Dial leg.
+                    # A website visitor's parent is created through the API.
+                    or channel.technical_direction not in ('inbound', 'outbound-api')
                     or login != employee.telnyx_client_username):
                 return self.browse()
         if (not employee or not employee.active or employee.user != user

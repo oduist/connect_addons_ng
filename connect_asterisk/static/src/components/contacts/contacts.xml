@@ -14,10 +14,11 @@
         differently: an extension on one side, a number on the other.
     -->
     <t t-name="connect_asterisk.contacts" owl="1">
+      <div class="o_csp_list">
         <div t-if="state.isContactMode" class="o_csp_search">
             <t t-call="connect_asterisk.icon_search"/>
             <input t-ref="contact-input" placeholder="Name, number or extension"
-                   autocomplete="off" t-on-keyup="_onSearchContact"/>
+                   autocomplete="off" t-on-input="_onInputContact" t-on-keyup="_onEnterContact"/>
             <button t-if="searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear"
                     t-on-click="_onClickClearSearchContact">
                 <t t-call="connect_asterisk.icon_close"/>
@@ -28,7 +29,7 @@
             <!-- Colleagues -->
             <t t-if="state.users.length">
                 <div class="o_csp_sectionhead">
-                    Colleagues <span class="o_csp_count" t-out="state.users.length"/>
+                    Colleagues <span class="o_csp_count" t-esc="state.users.length"/>
                 </div>
                 <t t-foreach="state.users" t-as="pbxUser" t-key="pbxUser.id">
                     <div class="o_csp_row" t-attf-title="{{ actionLabel }} {{ pbxUser.exten_number }}"
@@ -37,10 +38,10 @@
                              t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ pbxUser.user[0] }}"/>
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
-                                <t t-out="pbxUser.name"/>
+                                <t t-esc="pbxUser.name"/>
                             </div>
                             <div class="o_csp_m">
-                                <span class="o_csp_ext" t-out="pbxUser.exten_number"/>
+                                <span class="o_csp_ext" t-esc="pbxUser.exten_number"/>
                             </div>
                         </div>
                         <button class="o_csp_callbtn" t-attf-aria-label="{{ actionLabel }} {{ pbxUser.name }}">
@@ -54,20 +55,20 @@
             <!-- Customers -->
             <t t-if="state.partners.length">
                 <div class="o_csp_sectionhead">
-                    Customers <span class="o_csp_count" t-out="state.partners.length"/>
+                    Customers <span class="o_csp_count" t-esc="state.partners.length"/>
                 </div>
                 <t t-foreach="state.partners" t-as="partner" t-key="partner.id">
                     <t t-set="number" t-value="partner.phone_sanitized"/>
-                    <div class="o_csp_row" t-attf-title="{{ actionLabel }} {{ number }}"
+                    <div class="o_csp_row" t-attf-title="{{ actionLabel }} {{ shownNumber(number) }}"
                          t-on-click="() => this._onClickContact(number)">
                         <img class="o_csp_av" alt="Avatar" title="Open the contact"
                              t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}"
                              t-on-click.stop="(ev) => this._openPartner(partner.id)"/>
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
-                                <t t-out="partner.name"/>
+                                <t t-esc="partner.name"/>
                             </div>
-                            <div t-if="number" class="o_csp_m" t-out="number"/>
+                            <div t-if="number" class="o_csp_m" t-esc="shownNumber(number)"/>
                             <div t-else="" class="o_csp_m">No phone number</div>
                         </div>
                         <button t-if="number" class="o_csp_callbtn"
@@ -81,11 +82,12 @@
 
             <div t-if="!state.users.length and !state.partners.length" class="o_csp_empty">
                 <t t-if="searchQuery">
-                    Nobody matches “<t t-out="searchQuery"/>”.
+                    Nobody matches “<t t-esc="searchQuery"/>”.
                 </t>
                 <t t-else="">Type a name, a number or an extension.</t>
             </div>
         </div>
+      </div>
     </t>
 
 </templates>

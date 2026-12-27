@@ -52,6 +52,12 @@ class TestTelnyxExtensions(TelnyxTestCommon):
         self.assertEqual(self.line.copy().number, '8373')
         self.assertEqual(self.line.copy().number, '8374')
 
+    def test_copy_keeps_leading_zeros_and_an_explicit_number(self):
+        line = self.extensions.create({'number': '0100'})
+        self.assertEqual(line.copy().number, '0101')
+        self.assertEqual(line.copy().number, '0102')
+        self.assertEqual(line.copy({'number': '8390'}).number, '8390')
+
     def test_reject_invalid_pattern_on_create_and_edit(self):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.extensions.create({'number': '8('})

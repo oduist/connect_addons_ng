@@ -278,6 +278,12 @@ msgstr "ID гостевого подключения"
 #. module: connect_telnyx_website
 #. odoo-python
 #: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Guest connection created but not verified. Choose Verify connection."
+msgstr "Гостевое подключение создано, но не проверено. Выберите «Проверить подключение»."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
 msgid "Guest connection verified. Assign a website on the Telnyx number."
 msgstr "Гостевое подключение проверено. Выберите сайт в настройках номера Telnyx."
 
@@ -543,3 +549,108 @@ msgstr "На этой странице уже идёт звонок."
 #: model_terms:ir.ui.view,arch_db:connect_telnyx_website.snippets
 msgid "phone, telnyx, voice, support, call, microphone"
 msgstr "телефон, telnyx, голос, поддержка, звонок, микрофон"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.sales_desk
+msgid "Ask about your sent quotations and call a customer from this browser."
+msgstr "Спросите об отправленных предложениях и позвоните клиенту из этого браузера."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Check the guest connection in Telnyx before trying again."
+msgstr "Проверьте гостевое подключение в Telnyx, прежде чем повторить попытку."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/desk.py:0
+msgid "Choose an active Connect employee in this company."
+msgstr "Выберите активного сотрудника Connect в этой компании."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Could not verify the guest connection."
+msgstr "Не удалось проверить гостевое подключение."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Disable this employee's Sales Desk PIN?"
+msgstr "Отключить PIN-код Sales Desk этого сотрудника?"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,help:connect_telnyx_website.field_connect_telnyx_number__desk_assistant_id
+msgid "Enable /telnyx/sales-desk on the selected websites independently of visitor routing."
+msgstr "Включает /telnyx/sales-desk на выбранных сайтах независимо от маршрутизации звонков посетителей."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Invalidate the old PIN and display the replacement once?"
+msgstr "Аннулировать старый PIN-код и один раз показать новый?"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Issue PIN"
+msgstr "Выдать PIN-код"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.assistant_website_login
+msgid ""
+"Issue personal PINs on Connect Users.\n"
+"                    Select this assistant as Sales Desk assistant on the website number.\n"
+"                    Managers use /telnyx/sales-desk without signing in to Odoo."
+msgstr "Выдайте личные PIN-коды в карточках пользователей Connect. Выберите этого ассистента как ассистента Sales Desk в настройках номера сайта. Менеджеры открывают /telnyx/sales-desk без входа в Odoo."
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Replace PIN"
+msgstr "Заменить PIN-код"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Revoke PIN"
+msgstr "Отозвать PIN-код"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.sales_desk
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.user_desk_pin
+msgid "Sales Desk"
+msgstr "Sales Desk"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/desk.py:0
+msgid "Sales Desk PIN · shown once"
+msgstr "PIN-код Sales Desk · показывается один раз"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_user__desk_enabled
+msgid "Sales Desk PIN issued"
+msgstr "PIN-код Sales Desk выдан"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__desk_assistant_id
+msgid "Sales Desk assistant"
+msgstr "Ассистент Sales Desk"
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/session.py:0
+msgid "Wait for guest phone cleanup before deleting this number."
+msgstr "Прежде чем удалить номер, дождитесь удаления гостевых телефонов."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/session.py:0
+msgid "Wait for guest phone cleanup before deleting this website."
+msgstr "Прежде чем удалить сайт, дождитесь удаления гостевых телефонов."
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields.selection,name:connect_telnyx_website.selection__connect_telnyx_ai_assistant__employee_login__website
+msgid "Website PIN"
+msgstr "PIN-код на сайте"
+
+#. module: connect_telnyx_website
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.sales_desk
+msgid "Who should I call next?"
+msgstr "Кому позвонить дальше?"

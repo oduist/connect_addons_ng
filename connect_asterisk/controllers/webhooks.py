@@ -49,7 +49,8 @@ class AsteriskWebhooksController(http.Controller):
         auth = request.httprequest.headers.get('Authorization', '')
         if not auth.lower().startswith('bearer '):
             return False
-        return secrets.compare_digest(auth[7:].strip(), expected)
+        # Compare bytes: compare_digest() raises on non-ASCII strings.
+        return secrets.compare_digest(auth[7:].strip().encode(), expected.encode())
 
     @staticmethod
     def _json(payload, status=200):
@@ -158,45 +159,57 @@ class AsteriskWebhooksController(http.Controller):
         file_data = request.httprequest.get_data()
         if not file_data:
             return Response('No file data', status=400)
+        # The agent retries when a slow upload exceeds its timeout. Nothing is
+        # written yet: start a new snapshot that sees a finished first attempt,
+        # and refuse to run next to one that is still storing the same audio.
+        request.env.cr.commit()
+        request.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+            ('connect_asterisk.recording', uniqueid))
+        if not request.env.cr.fetchone()[0]:
+            return Response('Upload in progress', status=503)
         try:
-            webhook_user = request.env.ref('connect.user_connect_webhook')
-            Recording = request.env['connect.recording'].with_user(
-                webhook_user.id)
-            existing = Recording.sudo().search(
-                [('call_sid', '=', uniqueid), ('source', '=', 'asterisk')], limit=1)
-            if existing:
-                entry = existing._archive_entry()
-                if existing.asterisk_audio_removed or (entry and (entry.archived_at or entry.state == 'expired')):
+            # Returning a 500 response still commits the request. Roll back a
+            # partial recording so the agent's retry starts from scratch.
+            with request.env.cr.savepoint():
+                webhook_user = request.env.ref('connect.user_connect_webhook')
+                Recording = request.env['connect.recording'].with_user(
+                    webhook_user.id)
+                existing = Recording.sudo().search(
+                    [('call_sid', '=', uniqueid), ('source', '=', 'asterisk')], limit=1)
+                if existing:
+                    entry = existing._archive_entry()
+                    if existing.asterisk_audio_removed or (entry and (entry.archived_at or entry.state == 'expired')):
+                        return Response('OK', status=200)
+                    if not existing.with_context(bin_size=True).recording_attachment:
+                        existing.write({
+                            'recording_attachment': binary_value(file_data),
+                            'recording_filename': filename,
+                            'status': 'completed',
+                        })
+                        return Response('OK', status=200)
+                    logger.info(
+                        'Recording for %s already exists (id=%s), skipping.',
+                        uniqueid, existing.id)
                     return Response('OK', status=200)
-                if not existing.with_context(bin_size=True).recording_attachment:
-                    existing.write({
-                        'recording_attachment': binary_value(file_data),
-                        'recording_filename': filename,
-                        'status': 'completed',
-                    })
-                    return Response('OK', status=200)
+                channel = request.env['connect.channel'].sudo()._asterisk_get(uniqueid)
+                vals = {
+                    'call_sid': uniqueid,
+                    'status': 'completed',
+                    'source': 'asterisk',
+                    'recording_attachment': binary_value(file_data),
+                    'recording_filename': filename,
+                }
+                if channel:
+                    vals.update(channel._asterisk_recording_values())
+                elif settings.get_param('asterisk_managed'):
+                    vals['asterisk_link_pending'] = True
+                recording = Recording.sudo().create(vals)
+                request.env['connect.asterisk.archive'].sudo()._enqueue(recording)
                 logger.info(
-                    'Recording for %s already exists (id=%s), skipping.',
-                    uniqueid, existing.id)
-                return Response('OK', status=200)
-            channel = request.env['connect.channel'].sudo()._asterisk_get(uniqueid)
-            vals = {
-                'call_sid': uniqueid,
-                'status': 'completed',
-                'source': 'asterisk',
-                'recording_attachment': binary_value(file_data),
-                'recording_filename': filename,
-            }
-            if channel:
-                vals.update(channel._asterisk_recording_values())
-            elif settings.get_param('asterisk_managed'):
-                vals['asterisk_link_pending'] = True
-            recording = Recording.sudo().create(vals)
-            request.env['connect.asterisk.archive'].sudo()._enqueue(recording)
-            logger.info(
-                'Recording created: id=%s, uid=%s, channel=%s, %d bytes',
-                recording.id, uniqueid,
-                channel.id if channel else 'pending', len(file_data))
+                    'Recording created: id=%s, uid=%s, channel=%s, %d bytes',
+                    recording.id, uniqueid,
+                    channel.id if channel else 'pending', len(file_data))
         except Exception as e:
             logger.exception('Failed to process recording for %s: %s',
                              uniqueid, e)
@@ -213,6 +226,8 @@ class AsteriskWebhooksController(http.Controller):
             payload = self._read_payload()
         except ValueError:
             return self._json({'error': 'bad_json'}, status=400)
+        if not isinstance(payload, dict):
+            return self._json({'error': 'bad_payload'}, status=400)
         settings = request.env['connect.settings'].sudo()
         ami_ok = payload.get('ami_connected')
         settings.set_param(
@@ -319,7 +334,7 @@ class AsteriskWebhooksController(http.Controller):
         return reply
 
     @http.route('/asterisk/webhook/voicemail/<string:filename>', type='http',
-                auth='none', methods=['PUT'], csrf=False)
+                auth='none', methods=['PUT'], csrf=False, readonly=False)
     def voicemail(self, filename):
         if not self._managed():
             return self._unauthorized()
@@ -332,6 +347,11 @@ class AsteriskWebhooksController(http.Controller):
             return Response('Expected WAV', status=400)
         Mail = request.env['connect.asterisk.voicemail'].sudo()
         if not Mail.search_count([('filename', '=', filename)]):
+            if not request.env['res.users'].sudo().browse(int(owner)).exists():
+                # Stored messages are deleted with their owner. Acknowledge this
+                # one too, or the PBX keeps uploading it forever.
+                logger.warning('Discarded voicemail %s: its owner no longer exists.', filename)
+                return Response('OK')
             channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
             Mail.create({'owner_id': int(owner), 'filename': filename,
                          'call_id': channel.call.id if channel else False,

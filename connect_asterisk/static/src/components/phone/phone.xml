@@ -8,10 +8,10 @@
             <!-- ============================ header ============================ -->
             <div class="o_csp_hd" t-ref="phone-header">
                 <span t-attf-class="o_csp_dot {{ headerDotClass }}"/>
-                <span class="o_csp_who" t-out="headerTitle"/>
-                <span t-if="headerSub" class="o_csp_sub" t-out="headerSub"/>
+                <span class="o_csp_who" t-esc="headerTitle"/>
+                <span t-if="headerSub" class="o_csp_sub" t-esc="headerSub"/>
                 <span class="o_csp_spacer"/>
-                <ConnectBrand t-if="state.isDisplay and !isCallScreen" variant="'phone'" onNavigate.bind="_onClickClose"/>
+                <ConnectBrand t-if="state.isDisplay and !isCallScreen" variant="'phone'" onNavigate="_onClickClose"/>
                 <button t-if="state.isForward" class="o_csp_iconbtn" aria-label="Cancel forward"
                         title="Cancel forward" t-on-click="_onClickDialingPanel">
                     <t t-call="connect_asterisk.icon_close"/>
@@ -49,8 +49,8 @@
                 <div t-if="screen === 'forward' or screen === 'dtmf'" class="o_csp_onair">
                     <span class="o_csp_dot o_csp_dot_ring"/>
                     <span>on the line</span>
-                    <span class="o_csp_onair_who" t-out="liveCallName"/>
-                    <span class="o_csp_onair_t" t-out="state.callDurationTime"/>
+                    <span class="o_csp_onair_who" t-esc="liveCallName"/>
+                    <span class="o_csp_onair_t" t-esc="state.callDurationTime"/>
                 </div>
 
                 <!--
@@ -62,7 +62,7 @@
                 <div t-attf-class="o_csp_dialfield {{ showDialField ? '' : 'o_hide' }}">
                     <div class="o_csp_num">
                         <input class="o_csp_val" type="tel" t-ref="phone-input"
-                               t-on-keyup="_onEnterPhoneNumber"
+                               t-on-keyup="_onEnterPhoneNumber" t-on-input="_onInputPhoneNumber"
                                t-att-placeholder="screen === 'dtmf' ? 'Enter DTMF digits' : 'Name, number or extension'"
                                t-att-aria-label="screen === 'dtmf' ? 'DTMF' : 'Name, number or extension'" autocomplete="off"/>
                         <button t-if="state.phoneNumber and !state.inCall" class="o_csp_bsp" aria-label="Backspace"
@@ -71,7 +71,7 @@
                         </button>
                     </div>
                     <div t-if="screen === 'dtmf'" class="o_csp_match o_csp_match_muted">
-                        Tones sent to <t t-out="liveCallName"/>
+                        Tones sent to <t t-esc="liveCallName"/>
                     </div>
                 </div>
 
@@ -121,7 +121,7 @@
                     t-if'd into existence afterwards would never hear it.
                 -->
                 <div t-attf-class="o_csp_screen {{ showContacts ? '' : 'o_hide' }}">
-                    <Contacts bus="bus" contactSearch="contactSearch"/>
+                    <Contacts bus="bus" contactSearch="contactSearch" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <div t-if="showDialActions" class="o_csp_dialbar">
@@ -145,12 +145,12 @@
 
                 <!-- recent -->
                 <div t-if="screen === 'recents'" class="o_csp_screen">
-                    <Recents bus="bus"/>
+                    <Recents bus="bus" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <!-- favourites -->
                 <div t-if="screen === 'favorites'" class="o_csp_screen">
-                    <Favorites bus="bus" />
+                    <Favorites bus="bus" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <!-- ========================= incoming ========================= -->
@@ -158,12 +158,12 @@
                     <div class="o_csp_stage">
                         <img t-if="state.callerId.partnerIconUrl" class="o_csp_av o_csp_av_lg" alt="Avatar" t-att-src="state.callerId.partnerIconUrl"/>
                         <span t-else="" class="o_csp_av o_csp_av_lg o_csp_av_ph"
-                              t-attf-style="background:{{ tone(liveCallName) }}" t-out="initial(liveCallName)"/>
+                              t-attf-style="background:{{ tone(liveCallName) }}" t-esc="initial(liveCallName)"/>
                         <div>
                             <div t-if="state.callerId.partnerName" class="o_csp_stage_name"
-                                 t-out="state.callerId.partnerName"/>
+                                 t-esc="state.callerId.partnerName"/>
                             <div class="o_csp_stage_number">
-                                <t t-out="state.callerId.displayNumber"/>
+                                <t t-esc="state.callerId.displayNumber"/>
                             </div>
                         </div>
                         <div class="o_csp_gap"/>
@@ -208,27 +208,29 @@
                     <div class="o_csp_stage">
                         <img t-if="state.callerId.partnerIconUrl" class="o_csp_av o_csp_av_lg" alt="Avatar" t-att-src="state.callerId.partnerIconUrl"/>
                         <span t-else="" class="o_csp_av o_csp_av_lg o_csp_av_ph"
-                              t-attf-style="background:{{ tone(liveCallName) }}" t-out="initial(liveCallName)"/>
+                              t-attf-style="background:{{ tone(liveCallName) }}" t-esc="initial(liveCallName)"/>
                         <div>
                             <div t-if="state.callerId.partnerName" class="o_csp_stage_name"
-                                 t-out="state.callerId.partnerName"/>
+                                 t-esc="state.callerId.partnerName"/>
                             <div class="o_csp_stage_number">
-                                <t t-out="state.callerId.displayNumber"/>
+                                <t t-esc="state.callerId.displayNumber"/>
                             </div>
                         </div>
                         <div class="o_csp_gap"/>
-                        <div t-if="state.callDurationTime" class="o_csp_timer" t-out="state.callDurationTime"/>
+                        <div t-if="state.callDurationTime" class="o_csp_timer" t-esc="state.callDurationTime"/>
+                        <!-- only the tab that holds the call runs the timer -->
+                        <div t-elif="state.phone_status === status.accepted" class="o_csp_status">Connected</div>
                         <div t-else="" class="o_csp_status">Connecting…</div>
                         <!-- the leg this call was forwarded to -->
                         <div t-if="state.xTransferPartner" class="o_csp_leg"
-                             t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">
+                             t-on-click="() => state.xTransferPartner.partnerId and this._openPartner(state.xTransferPartner.partnerId)">
                             <t t-call="connect_asterisk.icon_forward"/>
-                            <span t-out="state.xTransferPartner.partnerName"/>
-                            <span class="o_csp_leg_num" t-out="state.xTransferPartner.displayNumber"/>
+                            <span t-esc="state.xTransferPartner.partnerName"/>
+                            <span class="o_csp_leg_num" t-esc="state.xTransferPartner.displayNumber"/>
                         </div>
                         <div t-elif="state.xTransferInfo" class="o_csp_leg">
                             <t t-call="connect_asterisk.icon_forward"/>
-                            <span t-out="state.xTransferInfo"/>
+                            <span t-esc="state.xTransferInfo"/>
                         </div>
                         <div class="o_csp_gap"/>
                     </div>

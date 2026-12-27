@@ -306,6 +306,31 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             self.assertEqual(self.parent.telnyx_rtc_uuid, key['rtc_id'])
             self.assertTrue(self.rpc.get_softphone_recording_state(key)['supported'])
 
+    def test_outgoing_uuid_accepts_an_international_number_as_reported_live(self):
+        actor = self.actor
+        self.call.caller_user = actor.user
+        self.parent.write({'caller_pbx_user': actor.id, 'caller_user': actor.user.id})
+        signed = self.parent.with_user(self.env.ref('connect.user_connect_webhook')).sudo().with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        key = {'provider': 'telnyx', 'rtc_id': str(uuid4())}
+        number = '+12025550131'
+        params = {'From': actor.telnyx_client_username + '@sip.telnyx.eu', 'To': number,
+                  'CallStatus': 'in-progress', 'SipHeader_X-RTC-CALLID': key['rtc_id']}
+        for address in (None, number + '@other.sip.telnyx.com', '+12025550132@' + actor.telnyx_domain.domain_name):
+            signed._telnyx_capture_leg(dict(params, **({'ToSipUri': address} if address else {})))
+            self.assertFalse(self.parent.telnyx_rtc_uuid)
+        signed._telnyx_capture_leg(dict(params, ToSipUri=f'{number}@{actor.telnyx_domain.domain_name}'))
+        self.assertEqual(self.parent.telnyx_rtc_uuid, key['rtc_id'])
+        self.assertTrue(self.rpc.get_softphone_recording_state(key)['supported'])
+
+    def test_employee_leg_of_an_api_call_keeps_its_controls(self):
+        # Telnyx copies outbound-api from a website visitor's parent to the Dial leg.
+        (self.parent | self.leg).write({'technical_direction': 'outbound-api'})
+        self.env['base'].flush()
+        self.assertTrue(self.rpc.get_softphone_recording_state(self.payload)['supported'])
+        self.assertFalse(self.channels.with_user(self.other.user).get_softphone_recording_state(
+            self.payload)['supported'])
+
     def test_outgoing_uuid_requires_signed_browser_and_correct_employee(self):
         actor = self.actor
         self.call.caller_user = actor.user

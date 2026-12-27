@@ -28,6 +28,7 @@ HOME = Path('/var/lib/connect-asterisk')
 RUN = Path('/var/run/asterisk')
 MAIL = Path('/var/spool/asterisk/voicemail')
 CERT = Path('/etc/oduist/tls')
+OUTDATED = 'Rejected: older than the active revision'
 COMMANDS = {
     'ready': 'core waitfullybooted', 'version': 'core show version', 'calls': 'core show channels count',
     'sip': 'module reload res_pjsip.so', 'register': 'module reload res_pjsip_outbound_registration.so', 'plan': 'dialplan reload', 'music': 'moh reload',
@@ -100,7 +101,13 @@ def bootstrap(settings):
     # A power failure halfway through activation must boot the known-good revision.
     # Older revisions predate versioned feature files.
     Features().write(HOME / 'stable', missing_only=True)
-    switch('current', (HOME / 'stable').resolve())
+    stable = (HOME / 'stable').resolve()
+    switch('current', stable)
+    # A killed activation never reached its own cleanup. These directories
+    # hold SIP credentials and audio.
+    for path in HOME.glob('revision-*'):
+        if path.name != stable.name and path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def switch(name, path):
@@ -158,7 +165,12 @@ class Publisher:
         if hashlib.sha256(payload.encode()).hexdigest() != digest:
             raise ValueError('Snapshot mismatch')
         spec = Snapshot.model_validate_json(payload)
-        if spec.revision <= self.revision:
+        if spec.revision == self.revision:
+            return
+        if spec.revision < self.revision:
+            # An Odoo database restored or replaced behind this PBX restarts
+            # its numbering. Report it, or the publication waits forever.
+            self.status = OUTDATED
             return
         if not re.search(r'^0 active channels', cli('calls'), re.M):
             self.status = 'Waiting for idle PBX'
@@ -223,6 +235,9 @@ class Publisher:
         return readings
 
     async def sync(self, odoo, revision, ami=None):
+        if revision == self.revision and self.status == OUTDATED:
+            # The matching Odoo database is back.
+            self.status = 'Applied'
         if revision and revision != self.revision and not self.blocked:
             try:
                 data = await odoo.get('/asterisk/api/pbx')
@@ -329,5 +344,6 @@ if __name__ == '__main__':
     settings = AgentSettings()
     if not settings.managed_pbx or len(settings.agent_token) < 24:
         raise SystemExit('Oduist PBX requires managed mode and a configured token')
-    logging.basicConfig(level=settings.log_level.upper())
+    from .__main__ import setup_logging
+    setup_logging(settings.log_level)
     asyncio.run(supervise(settings))

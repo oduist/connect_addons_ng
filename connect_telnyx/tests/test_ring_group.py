@@ -159,6 +159,14 @@ class TestRingGroup(TelnyxTestCommon):
         self.assertEqual(xml.find('Dial').get('record'), 'record-from-answer-dual')
         self.assertIn('<Hangup', self.action(0, 'busy', CallStatus='completed'))
 
+    def test_withheld_caller_uses_the_default_number(self):
+        callers = self.env['connect.telnyx.outgoing_callerid']
+        callers.search([('is_default', '=', True)]).write({'is_default': False})
+        callers.create({'number': '+12025550177', 'friendly_name': 'Main', 'is_default': True})
+        xml = ElementTree.fromstring(str(self.group._render(dict(self.request, Caller=''))))
+        self.assertEqual(xml.find('Dial').get('callerId'), '+12025550177')
+        self.assertIn(self.first.telnyx_client_username, xml.findtext('Dial/Sip'))
+
     def test_legacy_ring_list_survives_group_removal(self):
         flow = self.env['connect.telnyx.callflow'].create({
             'name': 'Group menu', 'ring_group': self.group.id, 'ring_users': [(4, self.other.id)],
@@ -190,6 +198,22 @@ class TestRingGroup(TelnyxTestCommon):
         self.assertIn('<Hangup', str(self.group._render(self.request)))
         self.channel.status = 'completed'
         self.assertIn('<Hangup', self.action(0, 'no-answer'))
+
+    def test_first_request_retry_keeps_fallback_when_nobody_could_ring(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'code_type': 'texml', 'texml': '<Response><Say>Outside</Say></Response>'})
+        self.group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        members = self.first | self.second
+        members.write({'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        result = str(self.group._render(self.request))
+        self.assertIn('Outside', result)
+        members.write({'telnyx_dnd_until': False})
+        self.assertEqual(str(self.group._render(self.request)), result)
+        # A menu that leads back to the exhausted group must not loop.
+        self.assertIn('<Hangup', str(self.group._render(dict(self.request, attempt='1'))))
+        self.channel.status = 'completed'
+        self.assertIn('<Hangup', str(self.group._render(self.request)))
 
     def test_invalid_settings(self):
         for vals in [{'timeout': 4}, {'fallback_exten': self.ext.id},

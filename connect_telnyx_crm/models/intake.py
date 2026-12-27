@@ -140,7 +140,7 @@ class Assistant(models.Model):
                 if not E164.fullmatch(phone or '') or payload.get('phone') not in (None, '', phone):
                     return {'ok': False, 'error': 'call_not_found'}
                 source = self.sudo().with_context({}, allowed_company_ids=[company.id])
-                partner, count = source._strict_partner_match(phone, company)
+                partner, count, conflict = source._call_partner_match(phone, call)
                 leads = source.env['crm.lead'].search([
                     ('company_id', '=', company.id), ('active', '=', True),
                     '|', ('stage_id', '=', False), ('stage_id.is_won', '=', False),
@@ -148,8 +148,7 @@ class Assistant(models.Model):
                     '|', ('phone_normalized', 'in', [phone, phone[1:]]),
                          ('mobile_normalized', 'in', [phone, phone[1:]]),
                 ], limit=2)
-                if (count > 1 or len(leads) > 1 or (call.lead and call.lead != leads)
-                        or (partner and call.partner and partner != call.partner)
+                if (conflict or count > 1 or len(leads) > 1 or (call.lead and call.lead != leads)
                         or (leads.partner_id and (partner or call.partner)
                             and leads.partner_id != (partner or call.partner))):
                     return {'ok': False, 'error': 'company_record_required'}

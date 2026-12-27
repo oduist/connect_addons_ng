@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.2.1
+- **Version:** 19.0.2.2.9
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -230,12 +230,15 @@ endpoint. External agents keep their existing contract.
 
 1. Preview validates the graph and shows routes without secrets. Apply creates
    a revision from the drafts. Its display name starts with the revision ID
-   for comparison with the active version. The standard config response includes
+   for comparison with the active version. The PBX rejects a revision older
+   than the active one, for example after an older Odoo database was restored,
+   and reports it in the status. The standard config response includes
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,
    routes, default hold music reference and base64 media. Working windows span 62 days as half-open Unix
    time intervals. A weekly job refreshes only the published calendars.
+   A restore recalculates them for the current date.
    Outside those windows use the closed destination.
 3. The agent validates the digest, schema and links. On an idle PBX it stages
    pjsip.conf, extensions.conf, features.conf, res_parking.conf,
@@ -257,11 +260,15 @@ endpoint. External agents keep their existing contract.
    The managed agent also sends Pickup. TargetLinkedid connects the picking
    employee to the original call, suppressing the standalone *8 attempt.
    The first answered child leg determines talk time after an IVR or queue.
+   Entering another queue clears the previous result. An overflow into it
+   continues the wait. A transfer after an answer starts a new wait. Queue
+   wait and an answered result only count children answered after that start.
    If a transferor leaves two active child legs, asterisk_transferred_at
    captures that time and the root remains the duration anchor until the
    last child hangs up.
    An IVR answer alone does not count as a conversation. A missed call can
    have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
+   A message for a deleted Odoo user is logged, acknowledged and discarded.
    MixMonitor uploads bridged audio through the existing recording endpoint.
    Optional retention uses a local upload receipt with file size and timestamp.
    The hourly worker skips pending, changed and unacknowledged files. The
@@ -340,9 +347,10 @@ Methods:
   to `super()`; otherwise it pre-creates the first leg
   (`technical_direction='outbound-api'`, `sid=ChannelId`) so later AMI
   events update instead of duplicate, then POSTs an AMI `Originate`
-  per originate-enabled endpoint. Managed mode dispatches the first
-  enabled endpoint after commit. A rolled-back request cannot dial.
-  An explicit AMI error fails only a still-queued leg. Transport errors
+  per originate-enabled endpoint after commit. A rolled-back request
+  cannot dial. Managed mode uses only the first enabled endpoint.
+  An explicit AMI error fails only a still-queued leg. On an external PBX
+  a transport error does the same. In managed mode transport errors
   do not prove rejection. The agent may still deliver the call, so Odoo
   warns the caller and never resends. A managed status report with zero
   active channels, an empty outbox and a connected AMI heartbeat within
@@ -350,7 +358,8 @@ Methods:
   `max(300, originate_timeout + 60)` seconds.
 - `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
-- `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.
+- `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons. An AMI refusal is stored as
+  `ERROR: <message>`, not as UP.
 
 The agent transport, configuration builder and AMI event methods are
 private Python helpers. Only authenticated controllers and specific
@@ -373,8 +382,8 @@ each builds a generic dict and calls core `process_channel_event` +
 | `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; only managed, normalized Local dialplan roots use `'outbound-api'` for local originates |
 | `_on_ami_new_callerid` | `NewCallerid` | updates caller on the active managed Local dialplan leg and its call after the route selects the outbound number |
 | `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
-| `_on_ami_new_connected_line` | `NewConnectedLine` | fills missing/`s` caller/called numbers |
-| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
+| `_on_ami_new_connected_line` | `NewConnectedLine` | fills a missing/`s` number with the other party: caller on a dialed leg, called on an originating leg. The root value also reaches the call |
+| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 0/18/19→no-answer, 26/127→canceled, else failed). Cause 0 is a ring timeout and 127 is how PJSIP reports a SIP CANCEL; replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
 | `_on_ami_var_set` | `VarSet` (`PBX_DEST`) | A managed employee's root phone call is internal when its first extension destination matches the exact dialed digits. Service-only calls may have no employee leg. Later routing steps, provider calls and external PBX events do not change direction through this marker. |
@@ -395,6 +404,7 @@ Root recordings stay pending until all legs have finished.
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).
 Recordings move with a child when its temporary call is removed.
+A terminal Hangup refreshes the metadata of audio uploaded earlier.
 Replayed creation and answer events cannot reopen completed channels.
 
 ### `connect.asterisk.endpoint` (`models/endpoint.py`, own model — ADR-031)
@@ -412,7 +422,7 @@ placeholder),
 `models/passphrase.py` — CSPRNG word+digit passphrases, a module-local
 copy of the FreeSWITCH generator; `groups=connect.group_admin`,
 regenerate button — ADR-022 style), `asterisk_sip_transport`
-(udp/tcp/webrtc), `asterisk_originate_enabled`,
+(udp/tcp/tls/webrtc), `asterisk_originate_enabled`,
 `asterisk_originate_context`, `asterisk_auto_answer_header`.
 `get_endpoint_by_channel(name)` strips the `-suffix` and matches the
 dial string. `_get_originate_variables()` builds the `Variable` list
@@ -455,6 +465,9 @@ User and webhook groups have no access** (admin-only infrastructure
 model). Defaults in `data/ast_templates.xml`.
 When an upgrade supplies both content fields, edited snippets retain their
 custom text and receive the new reset target.
+Templates run in the Jinja2 sandbox. Rendered values lose control
+characters and have semicolons escaped, so a phone name cannot add
+Asterisk directives. The header defines webrtc, udp, tcp and tls peers.
 
 ### `res.users` (`models/res_users.py`, `_inherit`)
 
@@ -468,12 +481,16 @@ custom text and receive the new reset target.
 - `POST /asterisk/webhook/events` — batch of trimmed AMI events;
   `EVENT_HANDLERS` maps `Event` → channel adapter;
 - `PUT|POST /asterisk/webhook/recording/<filename>` — raw audio,
-  `<uniqueid>.<ext>`; dedupe by `call_sid`, orphan-tolerant;
+  `<uniqueid>.<ext>`; dedupe by `call_sid`, orphan-tolerant. A retry that
+  overlaps an unfinished upload of the same file gets HTTP 503;
 - `POST /asterisk/webhook/heartbeat` — agent status into settings.
 
 Event batches commit together. Handler failures roll back the batch and
 return HTTP 500 for retry. A disabled integration acknowledges events
 without processing them. Disabled recording uploads return HTTP 403.
+A failed recording upload leaves no partial record behind.
+On Odoo 15 a `post_load` hook gives JSON posts under `/asterisk/webhook/` and `/asterisk/api/`
+ordinary HTTP dispatch in place of JSON-RPC.
 
 ### `controllers/agent_api.py` — bootstrap & dialplan assist (Bearer + sudo)
 
@@ -484,9 +501,14 @@ without processing them. Disabled recording uploads return HTTP 403.
 - `GET /asterisk/api/get_partner_manager?number=&exten=` — salesperson
   dialstring/exten routing;
 - `GET /asterisk/api/get_user_data_by_did?did=` — DID → user dialstring
-  (resolved through the `connect.asterisk.number` DID → user map);
+  (resolved through the `connect.asterisk.number` DID → user map, with
+  or without a leading `+`; archived users return an empty string);
 - `GET /asterisk/api/sip_peers` — pjsip wizard config for all endpoints;
 - `GET /asterisk/api/manager_conf` — AMI account snippet.
+
+Numbers shorter than the Odoo phone search minimum return an empty lookup.
+An unescaped leading `+` in the query string is restored before the lookup.
+Responses are marked `no-store`.
 
 ## Frontend (`static/src/`)
 
@@ -503,7 +525,17 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   The idle header mounts `ConnectBrand` and hides the panel on navigation
   to Documentation. The brand unmounts on call screens. Incoming and
   active calls replace the tabs. Forward and DTMF retain the caller and
-  timer. Keypad buttons send the digit alone, excluding letter labels;
+  timer. Keypad buttons send the digit alone, excluding letter labels.
+  Idle tabs also announce their closing, so the last open tab registers and
+  rings. A call held by one tab makes the others decline a second call.
+  When every tab gets an auto-answered call, the last open tab answers and
+  the others wait 500 ms, because two answers would end the call.
+  A ringing tab plays the sound itself when the last tab does not reply within
+  a second. Declined and second calls get SIP 486, so busy routing applies.
+  `mask_call_number` covers customer numbers on call screens and in the
+  Recent, Favourites and search lists. Colleagues' extensions stay readable.
+  The registry keys and the tab channel are prefixed with `connect_asterisk`,
+  because Odoo stops loading when two providers add the same key;
 - `components/{contacts,favorites,tray}/` — core-model-wired
   (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`);
 - `components/recents/` — searchable history grouped by day, backed by
@@ -518,7 +550,7 @@ aligned with the `connect_twilio` phone widget (already core-wired):
 - No new groups; reuses `connect.group_user/admin/webhook`.
 - `connect.asterisk.template`: admin-only (see above).
 - `connect.asterisk.endpoint`: user read+write (own records only via
-  record rule on `connect_user_id.user`), admin full CRUD, webhook read.
+  record rule on `connect_user_id.user`, only admins reassign), admin full CRUD, webhook read.
 - `connect.asterisk.number`: user read, admin full CRUD.
 - All other data lives on core models with existing ACLs.
 - Secrets: `asterisk_agent_token` masked via `PROTECTED_FIELDS` +
@@ -730,8 +762,10 @@ Synthetic hangups follow real events in the same FIFO. Skip a synthetic
 hangup if the real leg has already closed. An unresolved selective
 recording stays local when only the channel snapshot confirms the end.
 No AMI system write permission is needed. With no exceptions keep the
-existing root recording behavior. Recordings reach Odoo in both modes
-over the same authenticated upload path.
+existing root recording behavior. A transferred caller keeps the running
+root MixMonitor, or the policy of the provider matched by its inbound rule
+in selective mode. Recordings reach Odoo in both modes over the same
+authenticated upload path.
 
 On Odoo 20 the per-record read cache must be cleared in the same
 transaction when a recording becomes pending or private, a visible
@@ -762,7 +796,8 @@ unverified upload while keeping the local attachment. The archive shows
 the linked call and local audio availability. A failed transfer keeps the original
 for retry. Jobs run in due-time order. Expiry without verification retains
 the local copy and leaves a visible failure with no further automatic retries.
-Expiry or removal of the recording deletes its verified object.
+Expiry or removal of the recording deletes its verified object, also
+after new uploads are disabled.
 Operators have no archive or connection ACL.
 
 Managed calls link uploaded audio to the answering user, including

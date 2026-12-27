@@ -302,13 +302,12 @@ class TelnyxWhatsappSender(models.Model):
                 raise ValidationError(
                     'Unable to send WhatsApp message: {}'.format(
                         format_connect_response(e)))
-            logger.error('Unable to send WhatsApp message to %s via %s: %s',
-                         recipient, self.number, e)
+            logger.error('Unable to send a WhatsApp message via sender %s: %s', self.id, type(e).__name__)
             return False
         if not message or not message.id:
             if raise_on_error:
                 raise ValidationError('WhatsApp API did not return a message ID.')
-            logger.error('WhatsApp API did not return a message ID for recipient %s', recipient)
+            logger.error('WhatsApp API did not return a message ID.')
             return False
 
         # Create connect.message record mirroring ConnectMessage.send
@@ -345,17 +344,19 @@ class TelnyxWhatsappSender(models.Model):
 
     def _chatter_post(self, res_model, res_id, author, body, *, receipt=None):
         try:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].browse(res_id)
-            if hasattr(obj, 'message_post'):
-                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
-                    body=body,
-                    subtype_id=mt_note,
-                    message_type='WhatsApp',
-                    author_id=author,
-                )
-                if receipt:
-                    receipt._track_chat_notification(chatter)
-                self.env['connect.settings'].connect_reload_view(res_model)
+            # Keep an accepted message's receipt after a database error in chatter.
+            with self.env.cr.savepoint():
+                mt_note = self.env.ref('mail.mt_note').id
+                obj = self.env[res_model].browse(res_id)
+                if hasattr(obj, 'message_post'):
+                    chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
+                        body=body,
+                        subtype_id=mt_note,
+                        message_type='WhatsApp',
+                        author_id=author,
+                    )
+                    if receipt:
+                        receipt._track_chat_notification(chatter)
+                    self.env['connect.settings'].connect_reload_view(res_model)
         except Exception as e:
-            logger.warning('Failed to post WhatsApp chatter message on %s,%s: %s', res_model, res_id, e)
+            logger.warning('Failed to post WhatsApp chatter message on %s,%s: %s', res_model, res_id, type(e).__name__)

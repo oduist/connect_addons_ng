@@ -25,7 +25,6 @@ function indexBranch(node, key = "0") {
 /** A trace is a read-only server projection. No client-side PBX or provider calls. */
 export class RoutingMap extends Component {
     static template = "connect_asterisk.RoutingMap"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

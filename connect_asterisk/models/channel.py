@@ -13,12 +13,14 @@ logger = logging.getLogger(__name__)
 # Q.850 hangup causes → core call status vocabulary, for channels that were
 # never answered. An answered channel always ends 'completed'.
 UNANSWERED_CAUSE_MAP = {
+    '0': 'no-answer',    # Dial() or Queue() stopped ringing without a cause.
     '16': 'canceled',    # Normal Clearing before answer: caller gave up.
     '17': 'busy',
     '18': 'no-answer',   # No User Responding
     '19': 'no-answer',   # No Answer
     '21': 'busy',        # Call Rejected
     '26': 'canceled',    # Answered elsewhere (call pickup / queue)
+    '127': 'canceled',   # PJSIP reports a caller's CANCEL (487) as Interworking.
 }
 
 
@@ -69,6 +71,8 @@ class Channel(models.Model):
 
     @api.model
     def _asterisk_get(self, sid):
+        if not sid:
+            return self.sudo().browse()
         return self.sudo().search([('sid', '=', sid)], limit=1,
                                   order='id asc')
 
@@ -193,7 +197,8 @@ class Channel(models.Model):
     def _asterisk_relink_media(self):
         self.ensure_one()
         managed = self.env['connect.settings'].sudo().get_param('asterisk_managed')
-        finalize = managed and self.status in CALL_END_STATUSES
+        # An upload can precede the Hangup event and store a zero duration.
+        finalize = self.status in CALL_END_STATUSES
         recordings = self.env['connect.recording'].sudo().search([
             ('call_sid', '=', self.sid),
             ('source', '=', 'asterisk'),
@@ -418,13 +423,16 @@ class Channel(models.Model):
         if not connected or connected == '<unknown>':
             return False
         data = {}
-        if channel.called in (False, '', 's'):
-            data['called'] = connected
-        if channel.caller in (False, '', 's') and not (channel.asterisk_channel or '').startswith('Local/'):
-            data['caller'] = connected
+        # The connected line is always the other party: the caller of a dialed
+        # leg, or the destination of a leg that started the call.
+        field = 'caller' if channel.technical_direction == 'outbound-dial' else 'called'
+        if channel[field] in (False, '', 's'):
+            data[field] = connected
         if not data:
             return False
         channel.sudo().write(data)
+        if field == 'called' and channel.call and not channel.parent_channel and not channel.call.called:
+            channel.call.called = channel.called_number
         self.env['connect.call'].process_call_event(channel)
         return channel.id
 
@@ -475,8 +483,11 @@ class Channel(models.Model):
             # Answer() at an IVR or a queue is not an employee answer.
             legs = channel.call.channels.filtered(
                 lambda leg: leg.parent_channel == channel and leg.asterisk_answered)
+            # A caller transferred into a queue has already spoken to an employee.
+            queue_legs = legs.filtered(
+                lambda leg: not channel.asterisk_queue_at or leg.asterisk_answered >= channel.asterisk_queue_at)
             if channel.asterisk_queue_at:
-                stop = min(legs.mapped('asterisk_answered')) if legs else _event_time(event)
+                stop = min(queue_legs.mapped('asterisk_answered')) if queue_legs else _event_time(event)
                 channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
             last_step = route.split(' → ')[-1]
             if not legs and not last_step.startswith('conference-') and (
@@ -489,7 +500,7 @@ class Channel(models.Model):
                 duration = 0
             elif legs:
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
-                    channel.asterisk_queue_result = 'ANSWERED'
+                    channel.asterisk_queue_result = 'ANSWERED' if queue_legs else 'ABANDON'
                 finished = channel.sudo().asterisk_review_at or _event_time(event)
                 duration = max(0, int((finished - min(legs.mapped('asterisk_answered'))).total_seconds()))
         if answered:
@@ -499,13 +510,15 @@ class Channel(models.Model):
                       else UNANSWERED_CAUSE_MAP.get(str(event.get('Cause')), 'failed'))
         elif unanswered_route:
             status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-', 'application-'))
-                      or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
+                      or channel.asterisk_queue_result in (
+                          'TIMEOUT', 'ESCALATED', 'FULL', 'JOINEMPTY', 'LEAVEEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL')
                       else 'canceled')
         else:
             status = UNANSWERED_CAUSE_MAP.get(
                 str(event.get('Cause', '')), 'failed')
         params = channel._asterisk_update_params(status, duration=duration)
         channel = self.process_channel_event(params)
+        ended = channel
         parent = channel.sudo().parent_channel
         if (parent and parent.asterisk_transferred_at and parent.status not in CALL_END_STATUSES
                 and not parent.call.channels.filtered(
@@ -515,7 +528,7 @@ class Channel(models.Model):
                 lambda ch: ch.parent_channel == parent and ch.asterisk_answered)
             start = min(answers.mapped('asterisk_answered')) if answers else parent.asterisk_transferred_at
             elapsed = max(0, int((_event_time(event) - start).total_seconds()))
-            self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
+            ended |= self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
         if (self.env['connect.settings'].sudo().get_param('asterisk_managed')
@@ -526,8 +539,9 @@ class Channel(models.Model):
             ])
             for leg in pending.channel:
                 leg._asterisk_relink_media()
-        if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
-            self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
+        for leg in ended.sudo():
+            if leg.asterisk_queue_number and leg.asterisk_queue_revision:
+                self.env['connect.asterisk.callback'].sudo()._finish(leg, at=_event_time(event))
         return channel.id
 
     @api.model
@@ -637,8 +651,16 @@ class Channel(models.Model):
                         channel.call.direction = 'internal'
                 if value not in steps:
                     channel.asterisk_route = ' → '.join(steps + [value])
-                if value.startswith('queue-') and not channel.asterisk_queue_at:
-                    channel.asterisk_queue_at = _event_time(event)
+                if value.startswith('queue-'):
+                    # The outcome of an earlier queue does not describe this one.
+                    channel.asterisk_queue_result = False
+                    entered, previous = _event_time(event), channel.asterisk_queue_at
+                    # An overflow continues the same wait. A transfer by the employee
+                    # who answered the earlier queue starts a new one.
+                    if not previous or channel.call.channels.filtered(
+                            lambda leg: leg.parent_channel == channel and leg.asterisk_answered
+                            and previous <= leg.asterisk_answered < entered):
+                        channel.asterisk_queue_at = entered
             return channel.id
         if event.get('Variable') != 'MIXMONITOR_FILENAME':
             return False
