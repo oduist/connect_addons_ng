@@ -2,7 +2,7 @@
 import re
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.compat import invalidate_read_access
 
 from .passphrase import generate_passphrase
@@ -19,7 +19,8 @@ AUTO_ANSWER_HEADERS = [
     ('Alert-Info: <sip:>;info=alert-autoanswer', 'Alert-Info: <sip:>;info=alert-autoanswer'),
     ('Alert-Info: Ring Answer', 'Alert-Info: Ring Answer'),
     ('Answer-Mode: Auto', 'Answer-Mode: Auto'),
-    ('Call Info: Answer-After=0', 'Call Info: Answer-After=0'),
+    # The stored key keeps its original spelling. The header is sent as Call-Info.
+    ('Call Info: Answer-After=0', 'Call-Info: Answer-After=0'),
     ('Call-Info: Auto Answer', 'Call-Info: Auto Answer'),
     ('Call-Info: <sip:>;answer-after=0', 'Call-Info: <sip:>;answer-after=0'),
     ('P-Auto-Answer: normal', 'P-Auto-Answer: normal'),
@@ -123,6 +124,11 @@ class ConnectEndpoint(models.Model):
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')
                 and set(vals) - {'name', 'asterisk_originate_enabled'}):
             raise ValidationError('Only administrators can change managed device settings.')
+        if ('connect_user_id' in vals and not self.env.su
+                and not self.env.user.has_group('connect.group_admin')
+                and any(e.connect_user_id.id != vals['connect_user_id'] for e in self)):
+            # Another employee's calls would ring and be logged on this phone.
+            raise AccessError('Only administrators can reassign a phone.')
         moved = self.browse()
         if ('connect_user_id' in vals
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
@@ -230,7 +236,7 @@ class ConnectEndpoint(models.Model):
         header = self.asterisk_auto_answer_header
         if header:
             pos = header.find(':')
-            param = header[:pos].strip()
+            param = header[:pos].strip().replace(' ', '-')
             value = header[pos + 1:].strip()
             if 'PJSIP' in (self.asterisk_channel or '').upper():
                 variables.append(

@@ -71,12 +71,13 @@ export class Contacts extends Component {
         this.searchPartner()
     }
 
-    _onSearchContact(ev) {
-        if (ev.key === "Enter") {
-            this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
-        }
+    /** Pasted and dropped text arrives without a key event. */
+    _onInputContact(ev) {
+        this._contactSearchQuery({searchQuery: ev.target.value})
+    }
+
+    _onEnterContact(ev) {
+        if (ev.key === "Enter") this._contactCall()
     }
 
     _onClickClearSearchContact(ev) {
