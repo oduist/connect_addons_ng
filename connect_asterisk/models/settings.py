@@ -315,7 +315,10 @@ class Settings(models.Model):
         status = "UNKNOWN"
         if isinstance(result, dict):
             response = result.get("response")
-            if isinstance(response, dict):
+            if isinstance(response, dict) and response.get("Response") == "Error":
+                # Asterisk answered, but refused the action to this AMI user.
+                status = "ERROR: {}".format(response.get("Message") or "action refused")
+            elif isinstance(response, dict):
                 startup = response.get("CoreStartupTime", "")
                 calls = response.get("CoreCurrentCalls", "?")
                 status = "UP — started {}, {} active call(s)".format(
