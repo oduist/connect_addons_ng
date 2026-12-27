@@ -11,21 +11,21 @@ messageActionsRegistry
     .add("sms-reply", replyAction({
         title: _t("SMS Reply"),
         channel: "sms",
-        icon: "fa fa-mail-reply",
+        icon: "reply",
         sequence: 120,
         enabled: () => session.connect_twilio_shortcuts?.sms_reply,
     }))
     .add("twilio-rcs-reply", replyAction({
         title: _t("Reply via RCS"),
         channel: "RCS",
-        icon: "fa fa-commenting-o",
+        icon: "mode_comment",
         sequence: 122,
         enabled: () => session.connect_twilio_shortcuts?.rich_messages,
     }))
     .add("whatsapp-reply", replyAction({
         title: _t("WhatsApp Reply"),
         channel: "WhatsApp",
-        icon: "fa fa-whatsapp",
+        icon: "oi_whatsapp",
         sequence: 121,
         enabled: () => session.connect_twilio_shortcuts?.rich_messages,
     }))

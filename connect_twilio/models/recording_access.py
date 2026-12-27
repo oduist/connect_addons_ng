@@ -51,7 +51,7 @@ class Call(models.Model):
                     [('call', 'in', call.ids), ('twilio_voicemail', '=', False)], order='id')
                 audio = (rows.filtered(lambda row: row.twilio_audio_state != 'unavailable') or rows)[-1:]
                 call.recording = audio
-                call.recording_icon = '<span class="fa fa-file-sound-o"/>' if audio else ''
+                call.recording_icon = '<span class="oi" data-icon="audio_file"/>' if audio else ''
                 call.recording_widget = audio.recording_widget if audio else ''
 
 

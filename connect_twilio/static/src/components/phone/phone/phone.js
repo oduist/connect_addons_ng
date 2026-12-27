@@ -942,16 +942,6 @@ export class Phone extends Component {
         return this.isRecordingOn() ? 'Stop Recording' : 'Start Recording'
     }
 
-    getRecordingIconClass() {
-        if (this.state.recordingState === 'error') {
-            return 'fa fa-exclamation-triangle'
-        }
-        if (this.state.recordingBusy) {
-            return 'fa fa-spinner fa-spin'
-        }
-        return this.isRecordingOn() ? 'fa fa-stop-circle' : 'fa fa-dot-circle-o'
-    }
-
     async _onClickRecordingToggle() {
         if (this.isRecordingButtonDisabled()) {
             return
@@ -1529,6 +1519,11 @@ export class Phone extends Component {
                 // Enter on a name search must not dial the letters.
                 this.notification.add('Pick a contact or enter a number to call.',
                     {title: 'Connect', type: 'warning'})
+                return
+            }
+            if (!dialNumber(this.state.phoneNumber.trim())) {
+                // Separators alone, such as "-", name no contact and no number.
+                this.notification.add('Enter a number to call.', {title: 'Connect', type: 'warning'})
                 return
             }
             // Checked before the field is cleared, so the number is not lost.
