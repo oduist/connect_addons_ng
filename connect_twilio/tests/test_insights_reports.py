@@ -161,6 +161,16 @@ class TestInsightsReports(AudioCommon):
             job.action_refresh()
         self.assertEqual(self.http.call_count, 1)
 
+    def test_rejected_report_stays_a_draft(self):
+        self.service.reject = 400
+        job = self._job('inbound')
+        with self.assertRaisesRegex(UserError, 'rejected the report .20001.'):
+            submit(job)
+        self.assertEqual(job.state, 'draft')
+        self.service.reject = None
+        job.size = 50
+        self.assertEqual(submit(job).state, 'created')
+
     def test_report_id_account_and_filter_must_match(self):
         job = submit(self._job())
         result = next(iter(self.service.jobs.values()))
