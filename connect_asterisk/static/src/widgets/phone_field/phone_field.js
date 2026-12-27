@@ -1,4 +1,7 @@
 /** @odoo-module **/
+import basicFields from "web.basic_fields"
+import fieldRegistry from "web.field_registry"
+import "web._field_registry"
 import {webClient} from "@connect/utils/client"
 import {ConnectPhone} from "@connect/utils/phone"
 
@@ -15,3 +18,7 @@ ConnectPhone.include({
         })
     },
 })
+
+// web._field_registry adds the standard widgets. When it runs after the shared
+// widget registered itself, it puts the plain phone link back.
+if (fieldRegistry.get("phone") === basicFields.FieldPhone) fieldRegistry.add("phone", ConnectPhone)

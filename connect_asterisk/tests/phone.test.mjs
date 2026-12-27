@@ -506,10 +506,15 @@ test("a colleague opens as their own contact", async () => {
 test("click-to-call uses the web phone and leaves other users to the server", () => {
     let methods
     const services = {}, placed = [], server = []
+    const FieldPhone = {}, ConnectPhone = {include: (value) => { methods = value }}
+    // Odoo 15 adds its standard widgets after the shared one registered itself.
+    const registry = new Map([["phone", FieldPhone]])
+    registry.add = registry.set
     runInNewContext(read("widgets/phone_field/phone_field.js"), {
-        ConnectPhone: {include: (value) => { methods = value }},
+        ConnectPhone, basicFields: {FieldPhone}, fieldRegistry: registry,
         webClient: {services},
     })
+    assert.equal(registry.get("phone"), ConnectPhone)
     const click = (field = {}) => {
         let prevented = false
         methods._onClickConnectCall.call({
