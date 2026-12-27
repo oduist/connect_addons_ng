@@ -130,7 +130,7 @@ class TestEventStreams(TwilioTestCommon):
                                 twilio_region='us1', twilio_verify_requests=True, twilio_signature_mode='token'))
         cls.settings.twilio_manage_event_streams = True
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.operator = new_test_user(cls.env, login='streams-reader', groups='base.group_user,connect.group_user')
 
     def setUp(self):
@@ -214,6 +214,19 @@ class TestEventStreams(TwilioTestCommon):
         self.assertFalse(self.rec.sink_sid)
         self.assertFalse(self.api.sink)
         self.rec.unlink()
+
+    def test_sink_status_progress_does_not_block_the_next_step(self):
+        self._accept()
+        self.api.sink['status'] = 'validating'
+        self._accept()
+        self.rec._receive(self._probe())
+        self._accept()
+        self.rec.operation = 'subscribe'
+        with self.assertRaises(UserError):
+            self.rec.action_review()
+        self.api.sink['status'] = 'active'
+        self._accept()
+        self.assertTrue(self.rec.subscription_sid)
 
     def test_disabled_gate_wrong_version_and_duplicate_confirmation(self):
         self.rec.action_review()

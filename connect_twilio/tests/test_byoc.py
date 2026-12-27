@@ -34,7 +34,7 @@ class TestByoc(TwilioTestCommon):
         cls.settings.write(dict(twilio_allow_routing=True, twilio_manage_byoc=True,
                                 api_fallback_url='https://alternate.example.org/'))
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.operator = new_test_user(cls.env, login='carrier-reader', groups='base.group_user,connect.group_user')
 
     def setUp(self):
@@ -77,6 +77,12 @@ class TestByoc(TwilioTestCommon):
         with self.assertRaises(AccessError):
             self.settings.twilio_byoc_route_id = rec
         self.assertFalse(self.api.calls)
+
+    def test_trunk_application_cannot_be_detached(self):
+        app = self.env['connect.twilio.twiml'].with_context(twilio_local_draft=True).create({'name': 'Carrier'})
+        self._draft('trunk', application_id=app.id)
+        with self.assertRaises(UserError):
+            app.action_twilio_detach()
 
     def test_policy_and_targets_lifecycle(self):
         rec = self._policy()

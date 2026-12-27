@@ -11,14 +11,14 @@ from twilio.rest import Client
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, new_test_user, tagged
 
-from .common import fixture_number, response
+from .common import PatcherCase, fixture_number, response
 from .test_event_stream import delivery
 from .test_live_voice import utterance
 from ..models.stream_payload import EVENT, MESSAGE, STREAM
 
 
 @tagged('post_install', '-at_install')
-class TestWebhookRoutes(HttpCase):
+class TestWebhookRoutes(PatcherCase, HttpCase):
 
     @classmethod
     def setUpClass(cls):
@@ -33,7 +33,7 @@ class TestWebhookRoutes(HttpCase):
                 ('twilio_verify_requests', True), ('twilio_sdk_messages', True)):
             cls.settings.set_param(key, value)
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.source, cls.target = fixture_number(91), fixture_number(92)
 
     def setUp(self):
@@ -89,6 +89,16 @@ class TestWebhookRoutes(HttpCase):
         self.settings.set_param('twilio_verify_requests', False)
         self._post(path, form, code=403)
         self.http.assert_not_called()
+
+    def test_only_twilio_json_leaves_json_rpc_dispatch(self):
+        """Odoo 15 keeps JSON-RPC for every route outside the Twilio webhooks."""
+        headers = {'Content-Type': 'application/json'}
+        reply = self.url_open('/web/webclient/version_info', data='{"jsonrpc": "2.0", "id": 7}', headers=headers)
+        self.assertEqual(reply.json()['id'], 7)
+        # Bodies that JSON-RPC cannot read still reach the signature check.
+        for body in ('[]', '{"broken": '):
+            reply = self.url_open('/twilio/webhook/voice_message', data=body, headers=headers)
+            self.assertEqual((reply.status_code, reply.text), (403, 'Forbidden'))
 
     def test_signed_usage_threshold_retries_old_and_mismatched_firings(self):
         sid = 'UT' + uuid4().hex
@@ -372,7 +382,7 @@ class TestWebhookRoutes(HttpCase):
         self.assertFalse(messages.search(domain))
         self._post('message', body)
         self._post('message', dict(body, Latitude='0'))
-        messages.invalidate_model()
+        messages.invalidate_cache()
         record = messages.search(domain)
         self.assertEqual(len(record), 1)
         self.assertEqual(record.twilio_coordinates, '47.0255, 28.8308')

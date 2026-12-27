@@ -21,7 +21,7 @@ class TestTwilioApplications(TwilioTestCommon):
         cls.settings.set_param('twilio_verify_requests', True)
         cls.settings.set_param('auth_token', 'test_signature')
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.settings.set_param('api_fallback_url', False)
         cls.settings.set_param('twilio_region', 'us1')
         cls.settings = cls.settings.search([], limit=1)
@@ -65,6 +65,13 @@ class TestTwilioApplications(TwilioTestCommon):
         self.client.applications.create.assert_not_called()
         local.unlink()
         self.remote.delete.assert_not_called()
+
+    def test_template_values_cannot_add_verbs(self):
+        app = self.apps.with_context(twilio_local_draft=True).create({
+            'name': 'Echo', 'twiml': '<Response><Say>{{ CallerName }}</Say></Response>'})
+        result = app.render({'CallerName': 'A & B</Say><Dial>+15550100</Dial>'})
+        self.assertIn('A &amp; B', result)
+        self.assertNotIn('<Dial>', result)
 
     def test_taking_ownership_checks_drift(self):
         local = self._link()
@@ -151,7 +158,7 @@ class TestTwilioApplications(TwilioTestCommon):
         with self.assertRaises(AccessError):
             self.settings.with_user(self.operator).action_twilio_list_apps()
         set_system_param(self.env, 'connect.api_url', 'http://example.org/')
-        self.settings.invalidate_model(['api_url'])
+        self.settings.invalidate_cache(['api_url'])
         with self.assertRaises(ValidationError):
             local.action_twilio_compare()
         self.settings.account_sid = 'AC' + uuid4().hex

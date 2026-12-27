@@ -161,7 +161,8 @@ when its parent arrives. Queue agent outcomes use the existing bridge rule.
 and `action_twilio_search_messages`. Require at least one filter per query.
 Calls accept addresses, status, parent SID and UTC start and end bounds.
 Messages accept addresses and a single UTC day or send-date bounds.
-Encode inclusive dates as `YYYY-MM-DD` and equal bounds as one exact date.
+Encode lower and exact dates as `YYYY-MM-DD`, equal bounds as one exact date, and an
+upper date as `YYYY-MM-DDT23:59:59Z`. Twilio reads a bare upper date as its midnight.
 Consume one SDK page of at most 50 entries. Validate account, SIDs, parent
 scope and duplicate rows before saving a preview. Results contain identifiers,
 UTC timestamps, direction and status only. Filters reset their preview.
@@ -291,6 +292,8 @@ identity, status and document links from operator edits. The core message
 rule still applies. An additional global rule restricts company scope and
 reserves ambiguous threads for administrators. Matching uses the account,
 channel, address pair and quoted SID or a single unambiguous linked target.
+Receipts without a company or a document (older history, web phone sends)
+do not compete with that target. Two documents or two companies do.
 The CRM bridge rejects competing open leads. Recovered messages use
 twilio_received_at for the WhatsApp window and cannot grant calls.
 
@@ -386,7 +389,7 @@ on a later wait after the timeout. Uncertain POST results stop automatic retries
 DequeingCallSid before setting assigned_agent_id and cancelling other legs.
 `on_action` records QueueResult and QueueTime, including exits without a wait.
 Optional TwiML apps cover wait, pre-bridge and exit. Dial recording uses the
-standard recording callback. Admins manage both models. Group rules scope
+standard recording callback with 5xx retries. Admins manage both models. Group rules scope
 read-only member access via agents.user and queue_id.agents.user.
 The entry form exposes caller and routing details to queue members.
 The reverse channel_ids field shares the admin restriction of its inverse.
@@ -426,7 +429,9 @@ enable inbound routing. Changing this flag alone does not publish number
 settings to Twilio. Outbound external click-to-call additionally
 requires `twilio_conference_outbound`. Only a signed first join starts
 the next reserved invitation. Post-commit invitations are never retried
-on uncertain outcomes. Participant labels identify a reserved leg when
+on uncertain outcomes, including HTTP 408. Post-commit work retries a
+serialization conflict only until it holds the room lock. A recording
+callback returns 503 while its media cannot be confirmed so Twilio retries. Participant labels identify a reserved leg when
 a callback precedes the REST response. The customer ends the room on exit.
 Status, membership and recording events use signed POSTs below
 `/twilio/webhook/conference/<id>/` with allowlisted `event`,
@@ -537,7 +542,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `username` | Char | PBX username, `UNIQUE`, alphanumeric. **Not field-level required** (co-installation fix): a constraint on `sip_enabled`/`client_enabled`/`username`/`domain` requires username+domain only when the Twilio SIP or web phone is enabled |
+| `username` | Char | PBX username, `UNIQUE`, alphanumeric. **Not field-level required** (co-installation fix): a constraint on `sip_enabled`/`client_enabled`/`username`/`domain` requires username+domain only when the Twilio SIP or web phone is enabled. Setting it also builds the callflows of phones enabled while installing over existing users |
 | `originate_provider` | Selection | `selection_add=[('twilio', 'Twilio')]` on the core field |
 | `message_provider` | Selection | `selection_add=[('twilio', 'Twilio')]` on the core field |
 | `twilio_exten` | Many2one | `connect.twilio.exten`, readonly |
@@ -684,7 +689,8 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | Method | Description |
 |--------|-------------|
 | `render()` | Generate TwiML `<Gather>` with `<Say>` prompt |
-| `gather_action()` | Webhook: process DTMF/speech input, route to extension |
+| `gather_action()` | Webhook: match DTMF or a case-insensitive speech phrase, route to extension |
+| `_render_voicemail()` | Voicemail prompt and `<Record>`. Its action ends the call, otherwise Twilio requests the same document again |
 | `_get_gather_action_url()` | Compute gather action webhook URL |
 | `on_call_action()` | Handle call action from gather input |
 | `create_extension()` | Create associated `connect.twilio.exten` |
@@ -812,7 +818,7 @@ TwiML application management. Stores TwiML code or Python code that generates Tw
 | `action_twilio_compare()` / `action_twilio_publish()` | Check selected remote fields and local targets before an explicit update |
 | `action_twilio_detach()` / `action_twilio_delete_application()` | Separate local detachment and guarded remote removal |
 | `render()` | Main render: dispatch to twiml/twipy/model_method |
-| `render_twiml()` | Render TwiML via Jinja2 template |
+| `render_twiml()` | Render TwiML via Jinja2 with autoescape. Request values are untrusted, trusted markup needs `\| safe` |
 | `render_python()` | Execute Python code (exec) to generate TwiML |
 | `_get_twilio_urls()` | Compute webhook URLs |
 | `create_extension()` | Create associated `connect.twilio.exten` |
@@ -997,6 +1003,8 @@ with its original query string and the unmerged POST form. A verified form
 must contain the active AccountSid. Duplicate form values and collisions
 with query parameters fail before dispatch. Invalid requests return 403.
 The JSON receipt route verifies the body hash and signed URL before parsing.
+Odoo 15 dispatches JSON bodies as JSON-RPC, so a `post_load` hook selects ordinary
+HTTP dispatch for POSTs below `/twilio/webhook/`. It does not read the body.
 `twilio_signature_mode` selects account Auth Token (default), mixed migration
 or shared keys only. `twilio_signature_algorithm` pins HMAC_SHA256 (default)
 or HMAC_SHA1. Only a missing `X-Twilio-Webhooks-Signature-Settings` permits
@@ -1384,7 +1392,14 @@ file.
 converges on — keypad, contact and favourite lists, recent list, click-to-call
 from a form — and Twilio will happily accept a call with an empty `To`, ring
 nobody, and leave a nameless row in the ledger. The user gets a notification
-instead.
+instead. It also refuses to dial while an incoming call is pending, because the
+SDK drops pending calls on `connect()`.
+
+`dial_number.js` turns a dialled or forwarded number into a bare extension or
+E.164, the two forms `route_call()` accepts. End pressed before `connect()`
+resolves drops that call when the SDK returns it (`pendingDial`). An incoming
+call already closed when the SDK announces it is ignored. A failed token
+renewal is retried every 30 seconds.
 
 **`Contacts` stays mounted on every screen** (hidden with `o_hide` rather than
 `t-if`). `_onClickForward()` announces the mode over the bus *before* the
@@ -1996,6 +2011,8 @@ uses signed ledger debits and never updates operational or accounting data.
 One optional UsageTrigger is bound by account and UT SID. Directory reads
 preserve callback ownership. Create, rename and removal require the
 `twilio_manage_usage_triggers` switch, verified callbacks and a fresh review.
+A definite 4xx rejection of a create (except 408) leaves the report editable.
+Other failures stay unconfirmed until read back by SID.
 The only permitted destination is POST `/twilio/webhook/usage`. Strict
 signature verification, account and threshold matching precede an update
 of the latest firing and token digest. Older and duplicate events have no

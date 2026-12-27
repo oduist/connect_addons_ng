@@ -55,7 +55,7 @@ class TwiML(models.Model):
     voice_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
     # A linked app is already in service elsewhere. It is never a sync target.
@@ -281,6 +281,9 @@ class TwiML(models.Model):
         ):
             if compat.search_count(self.env[model].sudo().with_context(active_test=False), [(field, '=', self.id)], limit=1):
                 raise UserError('This application is still used by %s.' % self.env[model]._description)
+        if compat.search_count(self.env['connect.twilio.byoc.route'].sudo(), [
+                ('application_id', '=', self.id), ('state', '!=', 'removed')], limit=1):
+            raise UserError('This application is still used by a BYOC trunk.')
         if self.exten or self.env.ref('connect_twilio.domain_route_call', raise_if_not_found=False) == self:
             raise UserError('This application is required for routing.')
 
@@ -380,7 +383,7 @@ class TwiML(models.Model):
         self.ensure_one()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-        recording_voice_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge))
+        recording_voice_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge))
         call_voice_status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
         params.update({
             'recording_voice_status_url': recording_voice_status_url,
@@ -396,7 +399,9 @@ class TwiML(models.Model):
         return res
 
     def render_twiml(self, request=None, params=None):
-        environment = jinja2.Environment()
+        # Caller names, SIP headers and recognized speech are untrusted. Escape
+        # them so they cannot break the XML or add TwiML verbs.
+        environment = jinja2.Environment(autoescape=True)
         template = environment.from_string(self.twiml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})

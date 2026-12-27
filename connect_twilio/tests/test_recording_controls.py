@@ -30,7 +30,7 @@ class TestTwilioRecordingControls(TransactionCase):
             })
         cls.Settings = cls.env['connect.settings']
         set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
-        cls.Settings.invalidate_model(['api_url'])
+        cls.Settings.invalidate_cache(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 
     def _channel(self, sid='CAREC1', status='in-progress'):

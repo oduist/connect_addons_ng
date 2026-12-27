@@ -289,7 +289,7 @@ class Settings(models.Model):
         self.ensure_one()
         require_admin(self)
         super().write({'twilio_byoc_route_id': route.id if route else False})
-        self.env[ROUTE].invalidate_model(['outbound'])
+        self.env[ROUTE].invalidate_cache(['outbound'])
 
     def write(self, vals):
         if 'twilio_byoc_route_id' in vals:

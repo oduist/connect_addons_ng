@@ -144,7 +144,7 @@ class TestCatalog(TwilioTestCommon):
                             'twilio_verify_requests': True, 'twilio_allow_routing': False,
                             'twilio_signature_mode': 'token'})
         set_system_param(cls.env, 'connect.api_url', 'https://site.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.numbers = cls.env['connect.twilio.number']
         cls.callers = cls.env['connect.twilio.outgoing_callerid']
         cls.senders = cls.env['connect.whatsapp_sender']

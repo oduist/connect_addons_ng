@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '15.0.2.53.1',
+    'version': '15.0.2.53.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -82,6 +82,7 @@
         ],
     },
     'images': ['static/description/banner.png'],
+    'post_load': 'post_load',
     'installable': True,
     'application': False,
 }

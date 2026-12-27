@@ -19,7 +19,7 @@ class TestVoiceRouting(TwilioTestCommon):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
         set_system_param(cls.env, 'connect.api_url', 'https://pbx.example.com/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.settings.set_param('account_sid', 'AC' + 'a' * 32)
         cls.settings.set_param('auth_token', 'voice_test_token')
         cls.settings.set_param('twilio_verify_requests', True)
@@ -70,6 +70,8 @@ class TestVoiceRouting(TwilioTestCommon):
         self.assertEqual(str(data['Record']).lower(), 'true')
         self.assertEqual(data['RecordingStatusCallbackEvent'], ['completed', 'absent'])
         self.assertIn('/twilio/webhook/recordingstatus#', data['RecordingStatusCallback'])
+        # The endpoint answers 503 until the media is confirmed.
+        self.assertTrue(data['RecordingStatusCallback'].endswith('&rp=ct,rt,5xx&rc=2'))
         self.assertEqual(ElementTree.fromstring(data['Twiml']).find('Dial/Number').text, self.data['Caller'])
         self.assertNotIn('Url', data)
 

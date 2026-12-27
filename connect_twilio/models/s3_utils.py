@@ -5,8 +5,12 @@ No Odoo, boto3 or Twilio imports here on purpose: keep this unit-testable in
 isolation, and reusable if S3 storage is ever generalized beyond Twilio.
 """
 import json
+import re
 from datetime import timedelta
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
+
+# Optional bucket label(s), then the S3 endpoint in any regional spelling.
+S3_HOST = re.compile(r'(?:(.+)\.)?s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com')
 
 
 # Bucket names are auto-prefixed so they stay inside the IAM policy's allowed
@@ -77,47 +81,50 @@ def build_s3_url(bucket, region, prefix):
     return "{}/{}".format(base, prefix) if prefix else base
 
 
+def _object_path(media_url, bucket):
+    """Return the encoded object path inside `bucket`, or None for other URLs."""
+    if not media_url or not bucket:
+        return None
+    parsed = urlparse(media_url)
+    host = S3_HOST.fullmatch(parsed.hostname or "")
+    if not host:
+        return None
+    path = (parsed.path or "").lstrip("/")
+    if host[1]:
+        # Virtual-hosted style: <bucket>.s3.<region>.amazonaws.com/<key>
+        return path if host[1] == bucket else None
+    # Path style: s3.<region>.amazonaws.com/<bucket>/<key>
+    prefix = "{}/".format(bucket)
+    return path[len(prefix):] if path.startswith(prefix) else None
+
+
 def is_s3_media_url(media_url, bucket):
     """True if media_url points at our S3 bucket (any AWS S3 host style).
 
-    The bucket must match a whole host label or a whole leading path segment,
-    never a bare substring: buckets that share a prefix ("acme" / "acme2") are
-    different buckets, and a bucket name appearing inside an object key does not
-    make the URL ours.
+    The bucket must match the complete bucket part of the host, or the leading
+    path segment of a path-style URL, never a bare substring: buckets that share
+    a prefix ("acme" / "acme2") are different buckets, and a bucket name
+    appearing inside an object key does not make the URL ours.
     """
-    if not media_url or not bucket:
-        return False
-    parsed = urlparse(media_url)
-    host = parsed.hostname or ""
-    if not host.endswith("amazonaws.com"):
-        return False
-    # Virtual-hosted style: <bucket>.s3.<region>.amazonaws.com/<key>
-    if host.startswith("{}.".format(bucket)):
-        return True
-    # Path style: s3.<region>.amazonaws.com/<bucket>/<key>
-    path = (parsed.path or "").lstrip("/")
-    return path.startswith("{}/".format(bucket))
+    return _object_path(media_url, bucket) is not None
 
 
 def parse_s3_key(media_url, bucket):
     """Extract the S3 object key from a full https S3 URL.
 
     Handles virtual-hosted ("bucket.s3...amazonaws.com/key") and
-    path-style ("s3...amazonaws.com/bucket/key").
+    path-style ("s3...amazonaws.com/bucket/key"). The URL path is percent
+    encoded while the S3 API expects the literal key.
 
     NOTE: written against Twilio's documented behavior, not against an
     observed object — the exact key layout Twilio writes has never been
     confirmed live. See specs/decisions/060-s3-recording-storage.md. This is
     the first place to adjust if playback 404s.
     """
-    parsed = urlparse(media_url)
-    host = parsed.hostname or ""
-    path = (parsed.path or "").lstrip("/")
-    if host.startswith("{}.".format(bucket)):
-        return path
-    if path.startswith("{}/".format(bucket)):
-        return path[len(bucket) + 1:]
-    return path
+    path = _object_path(media_url, bucket)
+    if path is None:
+        path = (urlparse(media_url).path or "").lstrip("/")
+    return unquote(path)
 
 
 def build_lifecycle_config(prefix, days):
@@ -135,6 +142,6 @@ def build_lifecycle_config(prefix, days):
 
 def is_recording_expired(start_time, retention_days, now):
     """True if a recording's S3 object has passed its lifecycle expiry."""
-    if not retention_days or not start_time:
+    if (retention_days or 0) <= 0 or not start_time:
         return False
     return now >= start_time + timedelta(days=int(retention_days))
