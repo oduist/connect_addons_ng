@@ -103,13 +103,9 @@ class GuestSession(models.Model):
                 removed += 1
             except UserError:
                 _logger.warning('Could not remove expired credential for website session %s', guest.id)
-        if removed and self.env.context.get('ir_cron_progress_id'):
-            cron = self.env['ir.cron']
-            remaining = sessions.search_count(due)
-            if release.version_info[0] >= 19:
-                cron._commit_progress(removed, remaining=remaining)
-            else:
-                cron._notify_progress(done=removed, remaining=remaining)
+        if removed and sessions.search_count(due):
+            # Cron jobs report no progress before Odoo 18. Request the next run directly.
+            self.env.ref('connect_telnyx_website.remove_expired_guests').sudo()._trigger()
 
     @api.model
     def _reserve(self, website, number, browser, address, ticket):

@@ -18,7 +18,7 @@ class TestTelnyxStock(OrderCase):
                                                 'stock_move_sms_validation') if name in company._fields})
         cls.warehouse = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
         cls.assistant.sales_warehouse_id = cls.warehouse
-        cls.product.is_storable = True
+        cls.product.detailed_type = 'product'
         cls.quant = cls.env['stock.quant']
 
     def _stock(self, quantity, warehouse=None):
@@ -42,7 +42,7 @@ class TestTelnyxStock(OrderCase):
         other = self.env['stock.warehouse'].create({'name': 'Annex', 'code': 'TNXA'})
         self._stock(35, other)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
-        override = self.assistant.with_context(warehouse_id=other.id, location=other.lot_stock_id.id)
+        override = self.assistant.with_context(warehouse=other.id, location=other.lot_stock_id.id)
         self.assertEqual(override._execute_tool(
             'lookup_catalog_product', {'reference': 'CH-42'}, self.leg.sid)['availability'], 'unavailable')
         self._stock(1)
@@ -57,7 +57,7 @@ class TestTelnyxStock(OrderCase):
         self.assertEqual(self.lookup()['availability'], 'available')
         order = self._confirm()
         order.picking_ids.action_assign()
-        self.assertEqual(self.product.with_context(warehouse_id=self.warehouse.id).qty_available, 3)
+        self.assertEqual(self.product.with_context(warehouse=self.warehouse.id).qty_available, 3)
         self.assertEqual(self.lookup()['availability'], 'unavailable')
         self._consent(order)
         order.picking_ids.action_cancel()
@@ -81,7 +81,7 @@ class TestTelnyxStock(OrderCase):
     def test_no_warehouse_or_untracked_item_keeps_price_without_stock(self):
         self.assistant.sales_warehouse_id = False
         self.assertNotIn('availability', self.lookup())
-        self.product.is_storable = False
+        self.product.detailed_type = 'consu'
         self.assistant.sales_warehouse_id = self.warehouse
         result = self.lookup()
         self.assertEqual(result['price'], 88.75)
