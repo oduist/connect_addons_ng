@@ -383,7 +383,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 self.assertLogs('odoo.addons.connect_telnyx.models.sms_batch', 'ERROR') as logs:
             rows.send()
         self.assertEqual(failed.state, 'error')
-        self.assertEqual((rows - failed).mapped('state'), ['pending'])
+        self.assertFalse((rows - failed).exists())
         self.assertNotIn(failed.number, '\n'.join(logs.output))
 
     def test_fresh_consent_check_between_batch_recipients(self):

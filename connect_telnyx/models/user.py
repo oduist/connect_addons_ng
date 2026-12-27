@@ -609,7 +609,11 @@ class User(models.Model):
 
     def _telnyx_client_uri(self, request, params):
         caller_name = self._get_telnyx_caller_name(request, params)
-        channel = self.env['connect.channel'].search([('sid', '=', request.get('CallSid'))], limit=1)
+        # Inline click-to-call has no CallSid yet. Never match a leg without one.
+        sid = request.get('CallSid')
+        channel = self.env['connect.channel']
+        if sid:
+            channel = channel.search([('sid', '=', sid)], limit=1)
         partner = channel.call.partner or channel.caller_user.partner_id
         if partner:
             partner = partner.with_user(self.user).with_context(allowed_company_ids=[self.user.company_id.id])

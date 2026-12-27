@@ -59,8 +59,12 @@ def normalize(data, mime):
                 'RGBA' if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info)
                 else 'RGB')
             clean.info.clear()
-            result = BytesIO()
-            clean.save(result, format=IMAGE_FORMATS[mime], quality=90)
+            # A higher quality than the source inflates a photo past the size limit.
+            for quality in (90, 80, 70, 60, 50):
+                result = BytesIO()
+                clean.save(result, format=IMAGE_FORMATS[mime], quality=quality)
+                if mime == 'image/png' or result.tell() <= len(data):
+                    break
             return result.getvalue()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValidationError('Invalid or unsupported MMS image.') from exc

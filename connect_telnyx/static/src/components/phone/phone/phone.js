@@ -266,6 +266,7 @@ export class Phone extends Component {
             if (this.state.briefing?.live && (!this.canShowCaptions ||
                     !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
+            this._syncTray()
             this.peers?.publish()
         })
         useExternalListener(window, "beforeunload", event => {
@@ -387,6 +388,12 @@ export class Phone extends Component {
         this.token = null
     }
 
+    // The mini phone and dialogs hide the panel without a tray event of their own.
+    _syncTray() {
+        const {isDisplay, inCall, remote} = this.state
+        this.bus.trigger('busTraySetState', {isDisplay, inCall: Boolean(inCall || remote)})
+    }
+
     _busPhoneToggleDisplay() {
         this.state.isDisplayLastState = !this.state.isDisplay
         this.toggleDisplay()
@@ -488,6 +495,9 @@ export class Phone extends Component {
             if (!phone || this.session || this.state.remote || this.state.switchPending || this.state.handoff ||
                 phoneNumber !== this.state.phoneNumber || country !== this.state.country) return
             props = {...props, phone}
+        } else if (isDialNumber(digits)) {
+            // A stored number can contain spaces or brackets, which break the SIP address.
+            props = {...props, phone: digits}
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
