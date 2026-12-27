@@ -487,7 +487,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertEqual([button.get('invisible') for button in buttons], ['not has_published_version'])
         # The web client fails on a view that uses a field without access.
         views = flows.get_views([(False, 'form')])
-        self.assertIn('has_published_version', views['models'][flows._name]['fields'])
+        self.assertIn('has_published_version', views['models'][flows._name])
         flow = self.flow.with_user(self.employee.user)
         self.assertFalse(flow.has_published_version)
         self.publish(route(END))
