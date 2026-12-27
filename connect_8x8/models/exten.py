@@ -184,11 +184,11 @@ class Exten(models.Model):
                 rec.dst_name = None
 
     def _set_dst(self):
-        for rec in self:
-            # Capture the destination before writing model/res_id: reading
-            # rec.dst again after the write can transiently recompute to
-            # None (non-stored Reference field).
-            dst = rec.dst
+        # Capture every destination before writing model/res_id: reading
+        # rec.dst again after a write can transiently recompute to None
+        # (non-stored Reference field), which broke the back-link and left
+        # all but the first imported employee extension without a destination.
+        for rec, dst in [(rec, rec.dst) for rec in self]:
             if dst:
                 rec.write({'model': dst._name, 'res_id': dst.id})
                 self._link_dst(dst, rec)

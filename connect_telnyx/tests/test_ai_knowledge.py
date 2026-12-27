@@ -80,6 +80,17 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
         self.article.action_withdraw()
         self.assertFalse(self._find('rotor')['answers'])
 
+    def test_words_with_combining_marks_are_found(self):
+        for title, query in (
+            ('हिन्दी सेवा का समय', 'हिन्दी, सेवा'),
+            ('தமிழ் சேவை', 'சேவை?'),
+            ('Straße und Café', 'STRASSE café'),
+        ):
+            with self.subTest(query=query):
+                self.article.write({'name': title, 'keywords': False})
+                self.article.action_publish()
+                self.assertEqual([row['question'] for row in self._find(query)['answers']], [title])
+
     def test_unanswered_employee_does_not_end_the_callers_knowledge_search(self):
         self.article.action_publish()
         employee = self._create_web_phone_user('kb_fallback')

@@ -32,3 +32,13 @@ class TestEightX8ExtensionDestination(EightX8TestCommon):
         self.assertFalse(line.dst_name)
         self.assertFalse(second.eightx8_exten)
         self.assertEqual(line.name, '8397 <>')
+
+    def test_imported_employee_extensions_all_keep_their_destination(self):
+        employees = [self._create_connect_user(f'eightx8_dst_import_{index}') for index in range(3)]
+        result = self.env['connect.8x8.exten'].load(['number', 'dst'], [
+            [f'839{index}', f'connect.user,{employee.id}'] for index, employee in enumerate(employees)])
+        self.assertFalse(result['messages'])
+        lines = self.env['connect.8x8.exten'].browse(result['ids'])
+        self.env.invalidate_all()
+        self.assertEqual([line.dst for line in lines], employees)
+        self.assertEqual([employee.eightx8_exten for employee in employees], list(lines))
