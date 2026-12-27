@@ -541,13 +541,17 @@ export class VertoClient {
         if (!params.sdp) return;
 
         const call = this.currentCall;
+        // A connection lost again offers the call anew while the previous
+        // recovery may still be opening the microphone.
+        const recovery = call.recovery = {};
         this.localStream?.getTracks().forEach(track => track.stop());
         this.peerConnection?.close();
+        this.peerConnection = null;
         try {
             await this._answerOffer(call, params.sdp, 'verto.attach');
         } catch (error) {
             // The connection dropped again. The next login offers the call anew.
-            if (!this._isSocketOpen()) return;
+            if (!this._isSocketOpen() || call.recovery !== recovery) return;
             if (this.currentCall === call) {
                 this.onError('Call recovery failed');
                 await this.hangup();
@@ -612,7 +616,14 @@ export class VertoClient {
         const call = this.currentCall;
         const pc = this.peerConnection;
         if (params.sdp && call && pc && pc.signalingState !== 'stable') {
-            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp: params.sdp })
+            const { sdp } = params;
+            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp })
+                .catch(error => {
+                    // Firefox has no provisional answers. FreeSWITCH does not
+                    // send another SDP after early media, so this one is final.
+                    if (error?.name !== 'NotSupportedError') throw error;
+                    return pc.setRemoteDescription({ type: 'answer', sdp });
+                })
                 .catch(error => console.warn('[Verto] Early media unavailable:', error));
         }
     }
@@ -737,8 +748,9 @@ export class VertoClient {
     }
 
     async _prepareMedia(call) {
+        const { recovery } = call;
         const stream = await this._getMediaStream();
-        if (this.currentCall !== call) {
+        if (this.currentCall !== call || call.recovery !== recovery) {
             stream.getTracks().forEach(track => track.stop());
             return null;
         }

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 import httpx
 import pytest
 
+from connect_firewall_service import __main__ as service
 from connect_firewall_service import ipset_manager, iptables_manager
 from connect_firewall_service.config import ServiceSettings, apply_cache_to_settings, load_runtime_cache
 from connect_firewall_service.constants import IPSET_BANNED, IPSET_EXPIRE_LONG, IPTABLES_CHAIN
@@ -480,3 +481,42 @@ def test_repeated_ban_errors_are_reported_once_a_minute(settings):
         for now.return_value in (5, 6, 64, 65):
             handler.handle(event)
     assert odoo.enqueue_event.call_count == 2
+
+
+def test_shorter_heartbeat_interval_applies_without_waiting(settings):
+    settings.firewall_heartbeat_interval = 3600
+    odoo = Mock(post=AsyncMock())
+    clock = [0.0]
+
+    async def sleep(seconds):
+        clock[0] += seconds
+        if clock[0] == 20:
+            settings.firewall_heartbeat_interval = 30
+        if odoo.post.await_count == 2:
+            raise asyncio.CancelledError
+
+    with patch.object(ipset_manager, "list_entries_all_families", return_value=[]), \
+            patch.object(service.time, "monotonic", side_effect=lambda: clock[0]), \
+            patch.object(service.asyncio, "sleep", side_effect=sleep):
+        loop = service.heartbeat_loop(
+            settings, odoo, Mock(is_connected=True), Mock(last_sync_at=None), 0)
+        # Driven by hand: the event loop itself uses the patched clock.
+        with pytest.raises(asyncio.CancelledError):
+            loop.send(None)
+    assert clock[0] == 35
+
+
+def test_log_level_alias_does_not_stop_the_service(settings):
+    settings.log_level = "WARN"
+    real_config = service.uvicorn.Config
+    created = []
+
+    def config(*args, **kwargs):
+        created.append(real_config(*args, **kwargs))
+        raise RuntimeError("stop here")
+
+    with patch.object(iptables_manager, "teardown"), \
+            patch.object(service.uvicorn, "Config", side_effect=config):
+        with pytest.raises(RuntimeError, match="stop here"):
+            asyncio.run(service.run(settings))
+    assert created
