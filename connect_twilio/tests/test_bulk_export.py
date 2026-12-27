@@ -254,6 +254,21 @@ class TestBulkExport(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self.report.action_status()
 
+    def test_refresh_keeps_an_available_selected_day(self):
+        days = {day: {'size': 20, 'created': day} for day in (DAY, '2026-02-02')}
+        with patch.object(bulk_files, 'inventory', side_effect=lambda *args: days):
+            self.report.file_day = DAY
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), DAY)
+            self.report._save({'comparison': 'Earlier file'})
+            days = dict(days, **{DAY: {'size': 21, 'created': '2026-02-03'}})
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), DAY)
+            self.assertFalse(self.report.comparison)
+            days = {'2026-02-02': days['2026-02-02']}
+            self.report.action_files()
+            self.assertEqual(str(self.report.file_day), '2026-02-02')
+
     def test_compare_unique_legs_and_messages_without_touching_status(self):
         self.settings.twilio_read_bulk_files = True
         sid = self.api.row['sid']

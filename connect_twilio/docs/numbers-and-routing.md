@@ -132,7 +132,7 @@ flows and TwiML apps) that creates or edits the extension.
     destination, pointing it at someone else, or deleting it.
 
     **Duplicate** gives you the next free number with no destination set, for
-    the same reason.
+    the same reason. Only plain numbers can be duplicated, not dial patterns.
 
 ## Outgoing caller IDs
 

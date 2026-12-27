@@ -5,6 +5,7 @@ from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
 from odoo.exceptions import UserError, ValidationError
+from twilio.base.exceptions import TwilioRestException
 
 from .catalog import check_rows
 from .twilio_api import callback_url, read_pages, request, revision, valid_sid, verified_callbacks
@@ -110,8 +111,24 @@ class TriggerPlan:
             if not request('removing usage threshold', self.resource(self.sid).delete):
                 raise UserError('Twilio did not confirm threshold removal.')
             return {'sid': self.sid}
-        action = self.resource.create if self.op == 'create' else self.resource(self.sid).update
-        row = request('publishing usage threshold', action, **self.body)
+        rejected = []
+
+        def publish(**body):
+            if self.op != 'create':
+                return self.resource(self.sid).update(**body)
+            try:
+                return self.resource.create(**body)
+            except TwilioRestException as exc:
+                # A definite rejection created nothing, so there is no UT SID
+                # to recover. A timeout or server error stays unconfirmed.
+                if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                    rejected.append(str(exc.code or exc.status))
+                    return None
+                raise
+
+        row = request('publishing usage threshold', publish, **self.body)
+        if rejected:
+            return {'sid': False, 'rejected': rejected[0]}
         if (not valid_sid(row.sid, 'UT') or self.sid and self.sid != row.sid
                 or row.account_sid != self.record.account_sid):
             raise UserError(MISMATCH)

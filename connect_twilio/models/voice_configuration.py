@@ -248,7 +248,7 @@ class VoiceProfile(models.Model):
         if op in ('create', 'update', 'patch'):
             body = publication(self)
             if op == 'patch':
-                if (body.get('description') != current.get('description')
+                if ((body.get('description') or '') != (current.get('description') or '')
                         or body['displayName'] != current.get('displayName')):
                     raise ValidationError('Use Publish changes to update the redaction name or description.')
                 body = {k: body[k] for k in ('fields', 'categories')}
@@ -349,7 +349,7 @@ class Settings(models.Model):
         if settings.get_param('twilio_recording_trim'):
             options['trim'] = settings.get_param('twilio_recording_trim')
         if settings.get_param('api_url'):
-            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus'),
+            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus') + '&rp=ct,rt,5xx&rc=2',
                            recording_status_callback_method='POST')
         else:
             options.pop('recording_status_callback_event')
