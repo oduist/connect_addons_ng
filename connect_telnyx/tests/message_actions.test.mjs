@@ -125,3 +125,39 @@ test("WhatsApp replies identify Telnyx in both the chatter menu and composer", (
     assert.match(reply.name, /Telnyx/)
     assert.match(reply.title, /Telnyx/)
 })
+
+test("the notification patch only uses what Odoo 16 accepts for existing fields", () => {
+    const source = readFileSync(
+        new URL("../static/src/services/mail/notification_model_patch.js", import.meta.url), "utf8")
+        .replace(/^import .*$/gm, "")
+    let patch
+    runInNewContext(source, {
+        registerPatch: value => { patch = value },
+        // @mail/model/model_field marks a declaration like this.
+        attr: value => ({...value, fieldType: "attribute"}),
+    })
+    assert.equal(patch.name, "Notification")
+    for (const [name, field] of Object.entries(patch.fields)) {
+        assert.deepEqual(Object.keys(field), ["compute"], name)
+    }
+    const {iconClass, iconTitle} = patch.fields
+    assert.equal(iconClass.compute.call({notification_type: "RCS"}), "fa fa-commenting-o")
+    assert.equal(iconTitle.compute.call({notification_type: "WhatsApp", env: {_t: text => text}}), "WhatsApp")
+    assert.equal(iconClass.compute.call({notification_type: "email", _super: () => "core"}), "core")
+})
+
+test("a refresh keeps the record reached with the pager", async () => {
+    const source = readFileSync(new URL("../static/src/js/soft_reload.js", import.meta.url), "utf8")
+        .replace(/^import .*$/gm, "")
+    let refresh
+    runInNewContext(source, {registry: {category: () => ({add: (name, action) => { refresh = action }})}})
+    const restored = []
+    const controller = {jsId: "controller_3", exportedState: {resId: 1}, getLocalState: () => ({resId: 2})}
+    const action = {currentController: controller,
+        restore: async jsId => { restored.push([jsId, controller.exportedState.resId]) }}
+    await refresh({services: {action}})
+    assert.deepEqual(restored, [["controller_3", 2]])
+    action.currentController = null
+    await refresh({services: {action}})
+    assert.equal(restored.length, 1)
+})

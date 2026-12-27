@@ -84,6 +84,7 @@
             'connect_telnyx/static/src/components/inventory/*',
             'connect_telnyx/static/src/components/dashboard/*',
             'connect_telnyx/static/src/js/main.js',
+            'connect_telnyx/static/src/js/soft_reload.js',
             'connect_telnyx/static/src/js/utils.js',
             'connect_telnyx/static/src/widgets/phone_field/*',
             'connect_telnyx/static/src/services/actions/*',
