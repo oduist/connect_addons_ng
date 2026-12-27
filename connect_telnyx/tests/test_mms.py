@@ -76,10 +76,12 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                self.assertEqual([body.get('widget') for body in bodies[:3]], ['sms_widget'] * 3)
-                self.assertIn('telnyx_uploads', bodies[2].get('invisible', ''))
+                # Odoo has two native editors before 18.
+                self.assertEqual([body.get('widget') for body in bodies], ['sms_widget', 'sms_widget', 'text'])
+                for body in bodies[:2]:
+                    self.assertIn('telnyx_uploads', body.get('invisible', ''))
                 if twilio:
-                    for body in bodies[:3]:
+                    for body in bodies[:2]:
                         self.assertIn('twilio_use_rcs', body.get('invisible', ''))
                 self.assertEqual(sum(body.get('invisible') == 'not telnyx_uploads' for body in bodies), 1)
 

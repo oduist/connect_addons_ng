@@ -118,7 +118,9 @@ class CallerReputation(models.Model):
     reputation_request = fields.Char(
         'Remediation request ID', groups=ADMIN, company_dependent=True, copy=False,
         help='Optional. Paste an existing Telnyx request ID and read the status. No request is submitted.')
-    reputation_snapshot = fields.Text(readonly=True, copy=False, groups=ADMIN, company_dependent=True)
+    # Without an inverse, a readonly company-dependent field is never stored before
+    # Odoo 18. create() and write() restrict this one to the carrier status service.
+    reputation_snapshot = fields.Text(copy=False, groups=ADMIN, company_dependent=True)
     reputation_risk = fields.Selection(RISKS, string='Spam risk', groups=ADMIN, compute='_compute_reputation')
     reputation_category = fields.Char('Spam label', groups=ADMIN, compute='_compute_reputation')
     reputation_scores = fields.Char('Scores', groups=ADMIN, compute='_compute_reputation')

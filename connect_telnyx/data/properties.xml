@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Before Odoo 18 a field default does not reach settings that already exist or other companies. -->
+    <record id="property_telnyx_lookup_limit" model="ir.property">
+        <field name="name">telnyx_lookup_limit</field>
+        <field name="fields_id" search="[('model', '=', 'connect.settings'), ('name', '=', 'telnyx_lookup_limit')]"/>
+        <field name="type">integer</field>
+        <field name="value" eval="20"/>
+    </record>
+</odoo>

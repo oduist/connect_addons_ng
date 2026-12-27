@@ -18,7 +18,7 @@ class TestTelnyxStock(OrderCase):
                                                 'stock_move_sms_validation') if name in company._fields})
         cls.warehouse = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
         cls.assistant.sales_warehouse_id = cls.warehouse
-        cls.product.is_storable = True
+        cls.product.detailed_type = 'product'
         cls.quant = cls.env['stock.quant']
 
     def _stock(self, quantity, warehouse=None):
@@ -81,7 +81,7 @@ class TestTelnyxStock(OrderCase):
     def test_no_warehouse_or_untracked_item_keeps_price_without_stock(self):
         self.assistant.sales_warehouse_id = False
         self.assertNotIn('availability', self.lookup())
-        self.product.is_storable = False
+        self.product.detailed_type = 'consu'
         self.assistant.sales_warehouse_id = self.warehouse
         result = self.lookup()
         self.assertEqual(result['price'], 88.75)

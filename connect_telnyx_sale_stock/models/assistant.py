@@ -81,7 +81,7 @@ class Assistant(models.Model):
 
     def _catalog_stock(self, product):
         result = super()._catalog_stock(product)
-        if not self._warehouse_eligible() or not product.is_storable:
+        if not self._warehouse_eligible() or product.type != 'product':
             return result
         # The Sales bridge already dropped all caller context, including location,
         # dates, owners and lots. Keep the approved company and this warehouse only.
