@@ -433,3 +433,50 @@ def test_refused_list_entry_fails_the_sync_after_applying_the_rest(settings):
     assert ("connect_fw_whitelist", "192.0.2.2") in added
     assert ("connect_fw_whitelist6", "2001:db8::1") in added
     assert ("connect_fw_blacklist", "192.0.2.1") in added
+
+
+def test_sync_rewrites_only_changed_comments():
+    listing = (
+        "Name: x\nMembers:\n"
+        '192.0.2.1 packets 0 bytes 0 comment "office"\n'
+        '192.0.2.2 packets 0 bytes 0 comment "old"\n'
+    )
+    with patch.object(ipset_manager, "_run", return_value=Mock(
+            returncode=0, stdout=listing, stderr="")) as run:
+        assert ipset_manager.replace_contents(
+            "x", [("192.0.2.1", "office"), ("192.0.2.2", "new")]) == (0, 0)
+    assert [c.args[0] for c in run.call_args_list] == [
+        ["ipset", "list", "x"],
+        ["ipset", "add", "-exist", "x", "192.0.2.2", "comment", "new"],
+    ]
+
+
+def test_unreadable_set_fails_the_sync():
+    with patch.object(ipset_manager, "_run", return_value=Mock(
+            returncode=1, stdout="", stderr="Kernel error")) as run:
+        with pytest.raises(RuntimeError, match="Kernel error"):
+            ipset_manager.replace_contents("x", ["192.0.2.1"])
+    run.assert_called_once()
+
+
+@pytest.mark.parametrize("reply", [None, [], {"error": "x"}])
+def test_malformed_config_fails_the_sync(settings, reply):
+    odoo = Mock()
+    odoo.get = AsyncMock(return_value=reply)
+    sync = Reconciler(settings, odoo)
+    with patch.object(sync, "apply_baseline") as apply:
+        with pytest.raises(ValueError):
+            asyncio.run(sync._sync_once("all"))
+    apply.assert_not_called()
+
+
+def test_repeated_ban_errors_are_reported_once_a_minute(settings):
+    settings.firewall_enabled = True
+    odoo = Mock()
+    handler = ESLHandler(odoo, EventBus(), settings)
+    event = {"Event-Subclass": "sofia::register_failure", "network-ip": "192.0.2.6"}
+    with patch.object(ipset_manager, "_run", return_value=Mock(returncode=1, stderr="full")), \
+            patch("connect_firewall_service.esl_handler.time.monotonic") as now:
+        for now.return_value in (5, 6, 64, 65):
+            handler.handle(event)
+    assert odoo.enqueue_event.call_count == 2

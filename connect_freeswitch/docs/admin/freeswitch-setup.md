@@ -53,6 +53,7 @@ services:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ODOO_URL` | `http://localhost:8069` | Base URL for XML cURL callbacks to Odoo. |
+| `ODOO_WAIT_SECS` | `60` | How long the container waits for Odoo before FreeSWITCH starts (images newer than 2.2.6). FreeSWITCH loads its SIP settings from Odoo only at startup. If Odoo starts later than this, restart the container. `0` disables the wait. To change it, add it to the `fs` service environment. |
 | `FS_WEBHOOK_TOKEN` | *(unset)* | Shared secret authenticating every FreeSWITCH → Odoo HTTP call (XML cURL, CDR, recordings, parking). **Required**: Odoo rejects the requests with 401 while it is unset or wrong. |
 | `FS_DOMAIN` | *(unset)* | Public FreeSWITCH host name used for SIP/WSS domain and Traefik ACME certificate extraction. |
 | `FS_ESL_PASSWORD` | `ConnectNGESLPassword` | Password for FreeSWITCH ESL. Set the same value on `fs` and `firewall`. |

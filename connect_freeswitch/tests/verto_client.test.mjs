@@ -141,6 +141,63 @@ test("a second connection loss during recovery keeps the call", async () => {
     }
 });
 
+test("slow timers of a hidden tab do not drop a healthy connection", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+    for (const answered of [true, false]) {
+        const client = phone();
+        // Browsers fire the timers of a hidden tab once a minute.
+        client.heartbeatInterval = 60000;
+        let closed = 0;
+        client.ws = { close() { closed++; client._stopHeartbeat(); } };
+        client._startHeartbeat();
+        client.heartbeatInterval = 25000;
+        for (let tick = 0; tick < 3; tick++) {
+            t.mock.timers.tick(60000);
+            if (answered) client._handleMessage({ id: -1, result: {} });
+        }
+        client._stopHeartbeat();
+        assert.equal(closed, answered ? 0 : 1);
+    }
+});
+
+test("muting while a recovered call reopens the microphone is kept", async () => {
+    const client = phone();
+    const stream = () => {
+        const track = { enabled: true, stop() {} };
+        return { getTracks: () => [track], getAudioTracks: () => [track] };
+    };
+    client.localStream = stream();
+    client.currentCall = { callId: "live" };
+    client._setCallState("active");
+    client._createPeerConnection = () => ({
+        iceGatheringState: "complete",
+        localDescription: { sdp: "local" },
+        addTrack() {},
+        async createAnswer() {},
+        async setLocalDescription() {},
+        async setRemoteDescription() {},
+    });
+    let open;
+    client._getMediaStream = () => new Promise(resolve => { open = resolve; });
+    const attaching = client._handleAttach({ callID: "live", sdp: "offer" });
+    assert.equal(client.toggleMute(), true);
+    const reopened = stream();
+    open(reopened);
+    await attaching;
+    assert.equal(client.localStream, reopened);
+    assert.equal(client.isMuted(), true);
+});
+
+test("answering is reported before the media is ready", async () => {
+    const client = phone();
+    const seen = [];
+    client.onCallStateChange = state => seen.push([state, Boolean(client.currentCall?.answering)]);
+    client._answerOffer = async () => {};
+    await client._handleInvite({ callID: "in" });
+    await client.answer();
+    assert.deepEqual(seen, [["incoming", false], ["incoming", true]]);
+});
+
 test("a call that ended while offline is cleared, a newer call is kept", async () => {
     for (const replaced of [false, true]) {
         const client = phone();
