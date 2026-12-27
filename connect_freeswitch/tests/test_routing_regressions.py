@@ -447,3 +447,20 @@ class TestRoutingRegressions(FsTestCommon):
                 'uuid': sid, 'caller': '+15550002', 'called': '9835', 'duration': duration,
                 'hangup_cause': 'RECOVERY_ON_TIMER_EXPIRE', 'caller_pbx_user_id': 2147483000})
             self.assertEqual(calls.browse(call_id).status, status)
+
+    def test_template_changes_are_rendered_at_once(self):
+        templates = self.env['connect.freeswitch.template']
+        template = templates.create({
+            'name': 'Cache', 'key': 'test_cache', 'section': 'dialplan',
+            'content': 'old {{ value }}', 'default_content': 'default {{ value }}'})
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'old 1')
+        template.content = 'new {{ value }}'
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'new 1')
+        template.reset_to_default()
+        self.assertEqual(templates.render('test_cache', {'value': 1}), 'default 1')
+        # A module update supplies both fields.
+        template.write({'content': 'shipped', 'default_content': 'shipped'})
+        self.assertEqual(templates.render('test_cache', {}), 'shipped')
+        template.unlink()
+        with self.assertRaises(ValueError):
+            templates.render('test_cache', {})
