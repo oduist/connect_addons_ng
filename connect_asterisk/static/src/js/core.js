@@ -9,7 +9,15 @@ const uid = connectSession.uid
 
 export const phoneService = {
     dependencies: ["orm", "user"],
-    async start(env, {orm, user}) {
+    async start(env, services) {
+        try {
+            return await this.startPhone(services)
+        } catch (e) {
+            // A rejected service stops the whole web client from loading.
+            console.error('[Phone] Failed to start:', e)
+        }
+    },
+    async startPhone({orm, user}) {
         if (!await user.hasGroup('connect.group_user') &&
             !await user.hasGroup('connect.group_admin')) return
 

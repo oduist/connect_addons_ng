@@ -336,7 +336,7 @@ class Settings(models.Model):
             raise ValidationError("Asterisk is disabled.")
         managed = self.sudo().get_param("asterisk_managed")
         # A leading plus and zeros are significant parts of a managed dial string.
-        number = re.sub(r"[\s()\-]", "", str(number or "")) if managed else strip_number(number)
+        number = re.sub(r"[\s()./\-]", "", str(number or "")) if managed else strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")
         user = user or self.env.user
@@ -355,7 +355,8 @@ class Settings(models.Model):
         if res_model and res_id and res_model != "connect.call":
             obj = self.env[res_model].browse(int(res_id))
             if obj.exists() and hasattr(obj, "name") and obj.name:
-                callerid_name = "To: {}".format(obj.name)
+                # A line break is not valid in an AMI header.
+                callerid_name = "To: {}".format(" ".join(str(obj.name).split()))
         timeout = int(self.sudo().get_param("asterisk_originate_timeout") or 60)
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
