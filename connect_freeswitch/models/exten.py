@@ -289,15 +289,19 @@ class Exten(models.Model):
         return self.number
 
     @api.model
+    def _already_recording(self, params):
+        """Whether an earlier menu or queue left a recording running."""
+        return (params or {}).get('variable_odoo_recording_state') == 'on'
+
+    @api.model
     def _record_now(self, params):
         """Whether automatic recording must start without waiting for answer.
 
         execute_on_answer never fires for a caller an IVR, a queue or a
         schedule prompt has already answered.
         """
-        params = params or {}
-        return (params.get('Answer-State') == 'answered'
-                and params.get('variable_odoo_recording_state') != 'on')
+        return ((params or {}).get('Answer-State') == 'answered'
+                and not self._already_recording(params))
 
     @api.private
     def generate_dialplan(self, params):

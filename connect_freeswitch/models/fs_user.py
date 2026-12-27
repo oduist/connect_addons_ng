@@ -179,6 +179,7 @@ class User(models.Model):
             'record_calls': self.record_calls,
             'recording_url': recording_url,
             'record_now': self.env['connect.freeswitch.exten']._record_now(params),
+            'already_recording': self.env['connect.freeswitch.exten']._already_recording(params),
             'fs_domain': fs_domain,
             'voicemail_enabled': bool(voicemail_recording_url),
             'voicemail_prompt': voicemail_prompt,
@@ -192,4 +193,7 @@ class User(models.Model):
         environment = SandboxedEnvironment(autoescape=False)
         template = environment.from_string(self.voicemail_prompt or '')
         prompt = template.render({'user': self})
+        # FreeSWITCH expands ${...} in action data, including API calls, and
+        # users can edit their own name.
+        prompt = re.sub(r'\$+(?=\{)', '', prompt)
         return Markup(xml_escape(prompt, {'"': '&quot;', "'": '&apos;'}))

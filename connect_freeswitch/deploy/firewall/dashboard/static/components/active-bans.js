@@ -69,7 +69,13 @@ class ActiveBans extends LitElement {
     }
 
     async _unban(ip) {
-        await fetch(`/firewall/api/bans/${encodeURIComponent(ip)}`, { method: "DELETE" });
+        try {
+            const r = await fetch(`/firewall/api/bans/${encodeURIComponent(ip)}`, { method: "DELETE" });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            if (!(await r.json()).removed) throw new Error("the IP was not removed");
+        } catch (e) {
+            alert(`Could not unban ${ip}: ${e.message}`);
+        }
         this._refresh();
     }
 

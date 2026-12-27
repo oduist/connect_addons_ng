@@ -96,6 +96,10 @@ export const phoneService = {
                 callerName: config.callerName,
                 callerNumber: config.callerNumber,
                 iceServers: config.iceServers,
+                refreshCredentials: async () => {
+                    const fresh = await orm.call("connect.settings", "get_webrtc_config", []);
+                    return fresh.enabled ? { login: fresh.login, password: fresh.password } : null;
+                },
                 onStateChange: (state) => {
                     bus.trigger("phoneStateChanged", { vertoState: state });
                 },

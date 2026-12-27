@@ -204,13 +204,20 @@ class Reconciler:
         if baseline_error is not None:
             raise baseline_error
 
+    async def _get_list(self, path: str) -> list:
+        rows = await self.odoo.get(path)
+        if not isinstance(rows, list):
+            # Treating a malformed reply as empty would wipe the live set.
+            raise ValueError("Odoo returned no list for {}".format(path))
+        return rows
+
     async def _sync_lists(self, scope: str) -> None:
         if scope in ("all", "whitelist"):
-            wl = await self.odoo.get("/whitelist") or []
+            wl = await self._get_list("/whitelist")
             added, removed = _sync_list(IPSET_WHITELIST, wl)
             logger.info("whitelist sync: +%s -%s", added, removed)
         if scope in ("all", "blacklist"):
-            bl = await self.odoo.get("/blacklist") or []
+            bl = await self._get_list("/blacklist")
             added, removed = _sync_list(IPSET_BLACKLIST, bl)
             logger.info("blacklist sync: +%s -%s", added, removed)
 
@@ -236,6 +243,9 @@ class Reconciler:
                         scope = "all"
                     self._event.clear()
             except asyncio.TimeoutError:
+                scope = "all"
+            if self.last_sync_at is None or self.last_sync_error:
+                # A narrow sync must not hide or delay an earlier failure.
                 scope = "all"
             try:
                 await self._sync_once(scope)
