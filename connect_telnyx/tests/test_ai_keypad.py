@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..models.ai_keypad import SPOKEN_CODES, TOOL, invitation_reply
 from ..models.queue_agent import SIGNED_DOMAIN
@@ -222,6 +222,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
     def test_only_one_private_unrecorded_invitation_and_no_forged_decision(self):
         self.assertTrue(self.offer())
         self.assertTrue(self.invite()['ok'])
+        self.assertFalse(self.invite(choice='2')['ok'])
         self.assertTrue(self.invite()['ok'])
         self.assertEqual(len(self.commands), 1)
         path, payload = self.commands[0]
@@ -395,6 +396,40 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(len(self.commands), 2)
         self.assertEqual(self.commands[1][1], {'Status': 'completed'})
         self.assertFalse(self.callback('decision', Digits='1'))
+
+    def test_partial_roster_never_disconnects_a_potentially_bridged_employee(self):
+        self.accepted()
+        self.conference()
+        employee = {'call_sid': 'v3:employee', 'status': 'connected', 'conference_sid': 'room-1'}
+        self.api.side_effect = None
+        self.api.return_value = {'participants': [employee], 'next_page_uri': '/more'}
+        self.api.reset_mock()
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=3))
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertEqual([req.args[0] for req in self.api.call_args_list], ['GET'])
+
+    def test_form_saves_acceptance_options_enabled_together(self):
+        admin = new_test_user(self.env, login='keypad_admin', groups='base.group_user,connect.group_admin')
+        assistant = self.Assistant.create({
+            'name': 'Keypad draft', 'manager': self.employee.id, 'transfer_enabled': True})
+        with Form(assistant.with_user(admin)) as form:
+            form.require_transfer_acceptance = True
+            form.keypad_acceptance = True
+            form.keypad_voice_reply = True
+        self.assertTrue(assistant.require_transfer_acceptance)
+        self.assertTrue(assistant.keypad_acceptance)
+        self.assertTrue(assistant.keypad_voice_reply)
+
+    def test_malformed_participant_keeps_bridge_unconfirmed(self):
+        self.accepted()
+        self.conference()
+        self.parties = [{'call_sid': [], 'status': 'connected', 'conference_sid': 'room-1'}]
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=3))
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertFalse(self.call.with_user(self.employee.user).has_access('read'))
+        self.assertEqual(len(self.commands), 2)
 
     def test_lost_join_never_ends_an_ambiguous_pair(self):
         self.accepted()

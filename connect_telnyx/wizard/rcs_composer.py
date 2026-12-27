@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 
 class TelnyxRcsComposer(models.TransientModel):
@@ -16,7 +16,7 @@ class TelnyxRcsComposer(models.TransientModel):
         domain="[('enabled', '=', True)]"
     )
     phone = fields.Char(string='To', required=True)
-    body = fields.Text(string='Message', required=True)
+    body = fields.Text(string='Message')
     sms_fallback = fields.Boolean(
         string='SMS Fallback', default=True,
         help='Deliver the message as SMS when the recipient is not RCS-capable.')
@@ -29,6 +29,11 @@ class TelnyxRcsComposer(models.TransientModel):
         ('sms', 'No RCS for this agent'), ('unknown', 'Could not verify'),
     ], string='Device support', readonly=True, copy=False)
     checked_at = fields.Datetime('Checked at', readonly=True, copy=False)
+
+    @api.onchange('phone', 'rcs_agent_id')
+    def _onchange_device(self):
+        self.capability = False
+        self.checked_at = False
 
     def write(self, vals):
         if {'checked_at', 'capability'}.intersection(vals):
@@ -60,23 +65,33 @@ class TelnyxRcsComposer(models.TransientModel):
         res_model = ctx.get('active_model') or ctx.get('default_res_model')
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
-        agent = self.env['connect.telnyx.rcs_agent'].get_default_agent()
-        if agent:
-            vals['rcs_agent_id'] = agent.id
+        agent_id = self.env['mail.message']._telnyx_reply_sender_id('RCS')
+        if agent_id is not None:
+            vals['rcs_agent_id'] = agent_id
+        else:
+            agent = self.env['connect.telnyx.rcs_agent'].get_default_agent()
+            if agent:
+                vals['rcs_agent_id'] = agent.id
         default_callerid = self.env['connect.telnyx.outgoing_callerid'].search(
             [('is_default', '=', True)], limit=1)
         if default_callerid:
             vals['sms_fallback_from'] = default_callerid.number
         phone = ctx.get('default_phone')
         try:
-            if not phone and res_model and res_id and res_model in self.env:
+            # The phone widget passes the clicked field, which may be a national mobile number.
+            rec = self.env['res.partner']
+            if res_model and res_id and res_model in self.env:
                 rec = self.env[res_model].browse(res_id)
-                phone = rec.phone_sanitized
+                if not phone:
+                    phone = rec.phone_sanitized
             if phone:
-                phone = self.env['res.partner']._phone_format(number=phone)
-        except Exception:
-            pass
-        if phone:
+                country = self.env['connect.user']._telnyx_document_country(rec, phone)
+                phone = rec._phone_format(number=phone, country=country)
+        except (AccessError, ValidationError):
+            raise
+        except (AttributeError, ValueError):
+            phone = False
+        if ctx.get('default_phone') or phone:
             vals['phone'] = phone
         return vals
 
@@ -85,10 +100,12 @@ class TelnyxRcsComposer(models.TransientModel):
         self.check_access('write')
         if not self.phone:
             raise ValidationError('Recipient number is required')
-        if self.sms_fallback and not self.sms_fallback_from:
+        if not (self.body or '').strip():
+            raise ValidationError('Message body is required.')
+        if self.sms_fallback and not (self.sms_fallback_from or '').strip():
             raise ValidationError(
                 'Set the fallback sender number or disable the SMS fallback.')
-        self.rcs_agent_id.send_rcs(
+        self.rcs_agent_id.with_context(telnyx_single=self).send_rcs(
             recipient=self.phone,
             body=self.body,
             res_model=self.res_model,

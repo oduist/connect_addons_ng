@@ -1,10 +1,11 @@
 """A dedicated voice gateway for enrolled employees. Never trust a model-supplied identity."""
 from copy import deepcopy
 from datetime import timedelta
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from odoo import SUPERUSER_ID, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .document_verification import checked_delivery, checked_profile
@@ -31,6 +32,14 @@ class Employee(models.Model):
         'Employee verification phone', groups=ADMIN, copy=False, index=True,
         help='Unique international number including +. Clear to disable voice sign-in.')
 
+    def write(self, vals):
+        changed = self.filtered(lambda row: row.user.id != vals['user']) if 'user' in vals else self.browse()
+        result = super().write(vals)
+        if changed:
+            # A new owner must enroll separately, even if a form resubmits the old phone.
+            changed.sudo().write({'telnyx_employee_phone': False})
+        return result
+
     @api.constrains('telnyx_employee_phone')
     def _check_employee_phone(self):
         for row in self.sudo():
@@ -51,6 +60,11 @@ class EmployeeCall(models.Model):
         if vals.get('status') in CALL_END_STATUSES or vals.get('telnyx_ai_ended_at') or vals.get('answered_user'):
             for call in self.sudo().filtered('telnyx_employee_session'):
                 call._close_employee_session(call.telnyx_employee_session)
+        elif 'telnyx_call_sid' in vals:
+            for call in self.sudo().filtered('telnyx_employee_session'):
+                data = call.telnyx_employee_session
+                if not data.get('closed') and data.get('root') != call.telnyx_call_sid:
+                    call._close_employee_session(data)
         return result
 
     def _close_employee_session(self, data):
@@ -71,8 +85,10 @@ class EmployeeCall(models.Model):
         recent = self.search([('caller', '=', phone), ('create_date', '>=', stamp(-7200)),
                               ('telnyx_employee_session', '!=', False)], limit=20)
         times = [t for row in recent for t in row.telnyx_employee_session.get('sms', []) if t > stamp(-3600)]
-        # Allow the first action challenge immediately after login on this call.
-        first_action = purpose != 'login' and len(times) == 1 and times == data.get('sms')
+        # Allow the first action challenge immediately after login on this call,
+        # even when an earlier call already used part of the hourly allowance.
+        own = data.get('sms') or []
+        first_action = purpose != 'login' and len(own) == 1 and bool(times) and max(times) == own[0]
         if len(recent) >= 20 or len(times) >= 3 or (times and max(times) > stamp(-60) and not first_action):
             return {'ok': False, 'error': 'sms_limit'}
         settings = self.env['connect.settings']
@@ -105,7 +121,7 @@ class EmployeeCall(models.Model):
             try:
                 response = self.env['connect.settings']._telnyx_api_request(
                     'POST', 'verifications/%s/actions/verify' % check['sid'], payload={'code': code}, timeout=3)
-                result = response.get('data') if isinstance(response, dict) else None
+                result = response.get('data') if not has_errors(response) else None
                 accepted = (isinstance(result, dict) and result.get('response_code') == 'accepted'
                             and result.get('phone_number') == employee.telnyx_employee_phone
                             and check['until'] > stamp())
@@ -124,23 +140,26 @@ class EmployeeCall(models.Model):
             [('is_default', '=', True)], limit=1)
         if (not employee.telnyx_external_transfer or not account or not caller or not E164.fullmatch(phone or '')
                 or phone in (caller.number, self.caller, self.called)
-                or self.env['connect.telnyx.number'].search_count([('phone_number', '=', phone)])):
+                or self.env['connect.telnyx.number']._is_local_destination(phone)):
             return DENIED
         response = VoiceResponse()
         dial = Dial(callerId=caller.number, timeout=30, timeLimit=settings.get_param('call_duration_limit'),
-                    **settings._telnyx_dial_recording(employee.record_calls))
+                    **settings._telnyx_dial_recording(
+                        employee.record_calls, parent=self.channels.filtered(lambda leg: leg.sid == data['root'])[:1]))
         dial.number(phone, statusCallbackEvent='initiated answered completed',
-                    statusCallback=urljoin(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
+                    statusCallback=callback_url(settings.get_param('api_url'), 'telnyx/webhook/callstatus'))
         response.append(dial)
         # Close tool access even on an ambiguous provider timeout.
         data['closed'] = True
         self._store_voice_state(telnyx_ai_ended_at=fields.Datetime.now())
         try:
-            settings._telnyx_api_request(
+            result = settings._telnyx_api_request(
                 'POST', self._keypad_path() + '/Calls/' + quote(data['root'], safe=''),
                 payload={'Texml': str(response)}, timeout=3,
                 idempotency_key=tools.hmac(self.env, 'connect.telnyx.employee.dial', (self.id, data['binding'])))
         except UserError:
+            return {'ok': False, 'error': 'transfer_unconfirmed'}
+        if has_errors(result):
             return {'ok': False, 'error': 'transfer_unconfirmed'}
         return {'ok': True, 'status': 'dial_requested'}
 
@@ -158,7 +177,8 @@ class EmployeeAssistant(models.Model):
     @api.onchange('receptionist_mode')
     def _onchange_employee_mode(self):
         if self.receptionist_mode == 'employee':
-            self.transfer_enabled = self.memory_enabled = self.keypad_acceptance = False
+            self.transfer_enabled = self.memory_enabled = False
+            self.keypad_acceptance = self.keypad_voice_reply = False
 
     @api.constrains('receptionist_mode', 'employee_login', 'employee_profile', 'employee_company_id', 'recording_redaction',
                     'memory_enabled', 'keypad_acceptance', 'structured_intake', 'specialist_ids',
@@ -181,6 +201,15 @@ class EmployeeAssistant(models.Model):
     @api.model
     def _telnyx_remote_fields(self):
         return super()._telnyx_remote_fields() | {'employee_login'}
+
+    def _local_voice_writes(self):
+        names = super()._local_voice_writes()
+        if self.receptionist_mode == 'employee':
+            # Every employee tool rewrites the session on the call. Take that
+            # conflict before the controller's savepoint, where Odoo can still
+            # retry the request instead of reporting a failed tool.
+            names = names | {tool['webhook']['name'] for tool in self._employee_tools()}
+        return names
 
     def _employee_variables(self):
         # The signed variables webhook needs only the greeting for this private setting.
@@ -246,7 +275,8 @@ class EmployeeAssistant(models.Model):
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'):
             return DENIED
         leg = call.channels.filtered(lambda row: row.sid == sid)
-        if (len(leg) != 1 or leg.status != 'in-progress' or not leg.telnyx_capture_verified
+        if ((call.telnyx_call_sid and call.telnyx_call_sid != sid)
+                or len(leg) != 1 or leg.status != 'in-progress' or not leg.telnyx_capture_verified
                 or leg.technical_direction != 'inbound' or leg.parent_sid or leg.parent_channel
                 or leg.telnyx_forward_status or leg.caller != call.caller):
             return DENIED

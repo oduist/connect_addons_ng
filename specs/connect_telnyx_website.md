@@ -9,12 +9,16 @@ creates a dedicated credential connection.
 - `connect.settings.telnyx_website_connection` stores the guest connection ID.
   `action_setup_website_calls` creates or verifies that connection. Each
   session checks the Telnyx binding, guest isolation, parking and webhooks.
+  Keep the ID of a newly created connection if its first check fails.
   Switching accounts clears the local connection ID in `_telnyx_reset_bindings`.
+  It first drops local guest credential references, since a revoked key can
+  no longer clean them up and they would block deleting the old numbers.
 - `connect.telnyx.number.website_ids` publishes a number for selected websites.
   Only Connect Admin can edit this mapping. `website._telnyx_route` checks
   company ownership, ambiguity, number status and pending release.
   Pausing preserves the website assignment. Confirmed release clears it
-  before the number becomes immutable.
+  before the number becomes immutable. Odoo caches rendered public pages
+  for an hour, so changing a published number clears the `templates` cache.
 - Website designers control `telnyx_call_label`, `telnyx_call_team`,
   `telnyx_call_color` and `telnyx_call_position`. The layout and the
   `s_telnyx_call` snippet mount the same Owl component. Edit mode previews
@@ -38,6 +42,8 @@ address and browser session. `session` returns the login token for a new
 ten-minute credential and an opaque ticket. `invite` consumes the ticket
 within 90 seconds to originate one call to the guest with an invitation
 nonce. `state` returns public progress for this browser and ticket only.
+Bind the ticket to the stable part of the Odoo session ID, as the CSRF token
+does, because Odoo rotates the rest for signed-in visitors.
 The SDK accepts one matching inbound invitation. Page exit, cancellation
 and failures stop local audio and close the connection. When an invitation
 ends before the HTTP response, only a matching nonce ends the attempt.
@@ -77,3 +83,30 @@ employee, user and credential revision. Bind the signed root SID and call
 before rendering the assistant. Recheck all bindings on tool dispatch for up
 to 30 minutes. Use the normal employee transfer path. The visitor label is
 preserved, and the staff route bypasses the public inbound plan.
+
+## Callback paths and cleanup
+
+Rotate limited cleanup batches by last check, including skipped sessions. Only clear verified deleted or missing credentials. Preserve the deployment prefix in voice and status URLs.
+
+Match pending invitations by nonce after the HTTP response. Validate the
+credential expiry as a UTC instant. Keep the credential ID on ambiguous
+deletion or expiry so the next cleanup can reconcile it.
+
+Reject conflicting connection and invitation responses. Recheck the terminal state after a provisional queue outcome.
+
+Credential cleanup checks the issuing installation and original connection. Never carry cleanup permission across installation changes.
+
+Guest call SIDs are unique. A website with pending guest credentials cannot be deleted. Verified key rotation updates their installation binding within the same account. Cleanup still verifies connection, name, expiry and SIP user.
+
+## Removing a number
+
+Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.
+
+## Keeping Sales Desk access
+
+Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.
+
+For guest credential cleanup, a missing hangup can be
+reconciled after the duration limit and a one-minute grace period.
+Require a terminal TeXML call status with matching account and call SID.
+An uncertain response keeps the existing block.

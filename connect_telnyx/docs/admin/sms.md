@@ -146,7 +146,8 @@ out of proxy analytics and logs.
 Use **Retrieve and expire Telnyx MMS files** to process incoming files and
 remove temporary copies from masked outgoing messages. It runs once a
 minute and uses the configured account to fetch validated Telnyx media
-without redirects. Incomplete or unsupported batches show **Files
+without redirects. It retries connection errors and temporary Telnyx
+failures for one hour. Incomplete or unsupported batches show **Files
 unavailable**. No incoming files are fetched for masked messages.
 
 Odoo commits the receipt before the outbound request. A lost provider
@@ -161,7 +162,8 @@ Open **SMS Profile → Check US 10DLC**. The report reads the account's
 [brands](https://developers.telnyx.com/api-reference/brands/list-brands),
 [campaigns](https://developers.telnyx.com/api-reference/campaign/list-campaigns)
 and [number assignments](https://developers.telnyx.com/api-reference/phone-number-campaigns/list-phone-number-campaigns).
-It makes no registration, number or billing changes.
+The report includes US local numbers returned as either `long-code`
+or `longcode`. It makes no registration, number or billing changes.
 
 Check brand identity, campaign lifecycle and carrier provisioning separately.
 An active campaign may still be awaiting provisioning. For US local senders
@@ -170,3 +172,50 @@ Resolve a suspension, rejected submission or shared campaign with its owner
 in Telnyx. Re-run the check after changes. A failed refresh retains the last
 complete report and timestamp. Delivery still depends on the destination
 and carrier.
+
+Keep profiles used by assistants separate from the ordinary SMS profile,
+even when both have the name **Odoo Connect**. Review sync again if the
+assignment changes. The preview and applied callbacks both retain any
+deployment prefix in the public API URL.
+
+## Interrupted bulk sends
+
+Before each paid request, Connect reads the latest committed opt-out and
+reserves the Odoo SMS identifier separately from the queue transaction.
+A second check uses the recipient and original composer or campaign, so
+a new queue identifier cannot repeat the same uncertain request.
+For campaigns, a signed delivery failure permits a new campaign attempt.
+An interrupted request can leave a failed row even when Telnyx received
+the SMS. Check Telnyx before composing a replacement. Retry cannot reuse
+a reserved identifier or send an excluded row through another provider.
+
+The **Reconcile early Telnyx delivery receipts** scheduled action checks
+signed sent, final and read results that arrived before Odoo saved the message ID.
+It retries matching for up to one hour. It does not send messages.
+
+Odoo checks active phone exclusions and mailing list subscriptions again
+before dispatch. A confirmed delivery failure remains eligible for Retry
+in SMS Marketing after queue cleanup. Its failure marker cannot send a
+message directly. Queue receipts cannot be duplicated.
+
+## Scheduled campaigns and withdrawals
+
+Assign SMS Marketing campaigns to an active employee with Connect access. The
+queue checks the employee's company, sender and current permissions when sending.
+A delayed or recovered STOP cancels earlier assistant SMS permissions, including
+drafts. START allows new consent but does not reactivate old work. Check the
+scheduled event for confirmation of cancellation at the carrier.
+
+## Multiple providers
+
+Select Telnyx for the campaign owner. The scheduled SMS composer uses that
+employee's provider and permissions before choosing the adapter. After a number
+moves between providers, a plain SMS receipt without evidence of its source
+cannot route a reply to its old document. The receiving line's rules apply.
+
+Disconnecting an assistant leaves consent tied to the dedicated
+profile on both sender numbers. STOP also covers messages scheduled
+before either number joined that profile. If any page or entry in
+opt-out recovery reports an error, resolve it and recover again.
+Queued campaigns require the sender to retain access to the campaign
+until dispatch.

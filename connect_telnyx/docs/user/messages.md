@@ -1,17 +1,76 @@
 # Messaging
 
+For a batch, select contacts and choose **Send SMS**. Odoo applies its
+duplicate and exclusion checks. Send immediately or use the standard SMS
+queue. Telnyx checks consent again when the message leaves the queue.
+**Retry** skips recipients excluded from the original mailing. If an
+interruption leaves a failed SMS, check the Telnyx message log first.
+Compose a new message only after confirming the original was never sent.
+Use individual messages for private profiles because Odoo stores queued
+numbers and message text.
+
+For a failed campaign message, **Retry** opens the original SMS Marketing
+campaign. Use its recipient checks before retrying. If Telnyx acceptance
+is uncertain, recreating the queue row does not send the message again.
+
+Before sending a WhatsApp template, review each value in the preview.
+Fill in any cleared values. Sending no longer restores hidden examples.
+
+If you use the Twilio keypad with Telnyx as your messaging provider,
+check **To** in the SMS window. You can edit the number before sending.
+Enter one valid phone number. Clearing it or entering several numbers
+disables **Send**.
+
+**Queued** means the carrier is still processing the message. Check the
+message log in Telnyx before retrying an uncertain submission. To retry a
+failed SMS, use its original provider and messaging profile. Telnyx
+includes the profile it checked for consent when one is known. A batch
+containing a failed SMS identified as belonging to another provider
+stops before the first send. Check that the sending
+number is active and has no release in progress. If part of a batch failed,
+check which recipients already received a message before selecting rows.
+When a batch retry stops after one or more successful submissions, the
+warning shows how many were submitted and which original message to check.
+Later messages in that batch were skipped. Check the uncertain message
+in Telnyx before retrying it.
+**Delivery unconfirmed** can still change when Telnyx reports the result.
+If the original document or app was removed, incoming replies follow the
+usual routing rules. A later delivery failure remains in the message log.
+
 ## Your assigned WhatsApp and RCS chats
 
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
 
+Choose the WhatsApp icon labelled **Telnyx** next to a phone number.
+It saves the form before opening **Send WhatsApp Message via Telnyx**.
+Check the title if you use several providers.
+If the form has errors, correct them and click the button
+again. Your edits stay on the form. When you select a local mobile
+number, Odoo uses the contact's country to determine the calling code.
+
+Use the message menu to choose **SMS Reply**, **WhatsApp Reply via Telnyx** or
+**RCS Reply**. From the Inbox, the reply keeps the original document.
+When you reply in the same channel from a document, Odoo selects the
+WhatsApp number or RCS agent that received the message. If that line is
+unavailable, choose a sender explicitly. Older messages without a Telnyx
+receipt use your usual defaults.
+
 For a manual WhatsApp reply, select the number that received the customer's
 message in the last 24 hours. Otherwise choose an approved template for the
 same business account. When you send from a document, you need permission
 to post there. For RCS, you need permission to edit the document.
+Enter WhatsApp template variables as a JSON object such as
+`{"1": "Alex", "2": "Friday"}`. The numbers match the placeholders
+even when the second placeholder appears first in the text.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
-   Use **Refresh** to see new messages.
+   Use **Refresh** to see up to 30 recent messages. Chats managed by an
+   archived assistant are hidden. If Odoo cannot verify one profile, you
+   can still work with verified chats on other profiles. If no chats can
+   be verified, ask your administrator to check the profiles.
+   If another chat is reassigned during a refresh, your current draft stays
+   open. Losing access to the current chat clears its draft.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.
@@ -20,6 +79,7 @@ to post there. For RCS, you need permission to edit the document.
    refresh. An unconfirmed reply may already have reached the customer.
    If only history is unconfirmed, keep AI paused and ask an administrator
    to check the conversation. Sending again can duplicate the message.
+   The same receipt applies when another operator takes over this turn.
 4. Clear any unsent draft and select **Return to AI** when finished.
    Closing your browser leaves the assistant paused.
 
@@ -123,6 +183,10 @@ problem.
 
 ## Check RCS delivery
 
+You can check before writing the message or choosing a fallback sender.
+Changing the agent or number clears the previous result. To send, enter
+the message and choose a fallback sender if SMS fallback is enabled.
+
 Choose the agent and destination and use **Check Device**. The result
 distinguishes rich cards, text-only RCS, unavailable RCS and a check that
 could not be completed. Changing the agent or number clears the result.
@@ -150,3 +214,65 @@ use your usual telephone route.
 Use the **WhatsApp inbound** filter for calls through a dedicated external
 WhatsApp route. These calls use the published flow selected by your administrator.
 An incoming call alone never enables a return call through WhatsApp.
+
+## Messaging routes and reports
+
+**SMS with note** fills in the template for each contact and leaves one
+note per recipient. Final Telnyx delivery and failure reports also update
+SMS Marketing, even after Odoo clears the queue.
+
+Contact shortcuts require a Connect account. Without one, the Call link
+uses your normal phone app. Internal notes have no Telnyx reply menu.
+
+## Approved templates and replies
+
+To change an approved WhatsApp message, submit a new template or sync
+the updated provider version. Sample variables remain editable. SMS
+replies to RCS use your SMS sender. Disabled RCS agents are skipped.
+
+WhatsApp counts the 24-hour reply window from the carrier's receipt time
+when available. A delayed notification does not extend that period.
+
+Duplicating a WhatsApp template makes an unsubmitted draft. If a sync
+changes the text while you are composing a message, review the updated
+preview before sending.
+
+A missing WhatsApp sender retained for configuration is unavailable until it reappears during sync. Check the approved message text after syncing a template. The payment’s saved country applies to its phone number.
+
+If a send or assistant call was interrupted, check Telnyx before starting
+over. Each saved SMS, WhatsApp, RCS or assistant call dialog can submit
+only once. Opening a new dialog starts a separate request.
+
+## Checking delivery and retrying
+
+For an individual SMS, the document history tracks delivery against the recipient. If Retry reports an uncertain result, check the Telnyx log before composing another SMS. Retry keeps the exclusion list setting from a contact batch even after Odoo removes the queue entry. An already assigned message ID cannot confirm a second submission.
+
+If a WhatsApp template disappears during a sync, reopen the composer and select a current template or type a new message. A profile sync error leaves the previous settings in place.
+
+## Checking a delivery
+
+WhatsApp and RCS notes track the recipient and final result on the original
+document. Start a new message to send again. Receipts cannot be duplicated.
+If Telnyx returns an ID already in use, check the carrier log before retrying.
+
+## Correcting the destination
+
+Create a new message to change the recipient of a queued Telnyx SMS. You cannot
+duplicate queue entries, including excluded recipients. Retry a failed chat from
+its WhatsApp or RCS composer. Switching providers cannot turn it into an SMS.
+
+A STOP on a dedicated assistant profile covers both its messaging numbers.
+A receipt that reports success alongside an error cannot confirm delivery.
+Check the provider log before retrying an unconfirmed pool message.
+
+## Checking the destination and sender
+
+For a local lead number, SMS uses the lead's country, then the contact's
+country, then the lead company's country. Check the full number before
+sending. You can type a different international number for this message.
+
+If the original SMS line is unavailable, choose a replacement in **From**
+or select an available pool. To switch from RCS to WhatsApp, close the
+reply and open WhatsApp from the original document so delivery stays in
+its history. After an uncertain retry, check the carrier history before
+sending another message, even on the following day.

@@ -158,3 +158,20 @@ class TestServiceAccess(TransactionCase):
             self.assertEqual(json.loads(service_acl.CACHE.read_text())['rules'], trial['rules'])
             self.assertEqual(worker.report()['active'], trial['id'])
             self.assertFalse(worker.report()['trial'])
+
+    def test_damaged_worker_cache_is_replaced_by_the_confirmed_policy(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(
+                service_acl, 'CACHE', Path(home) / 'access.json'), patch.object(
+                service_acl, 'install') as install:
+            for damaged, error in (('', ValueError), ('[]', TypeError), ('{"id": "x"}', KeyError)):
+                service_acl.CACHE.write_text(damaged)
+                install.reset_mock()
+                worker = service_acl.Access()
+                with self.assertRaises(error):
+                    worker.restore()
+                self.assertTrue(worker.report()['error'])
+                confirmed = {'id': 'a' * 32, 'rules': {'ws': '192.0.2.5/32'}}
+                worker.reconcile(confirmed)
+                install.assert_called_once_with(confirmed['rules'])
+                self.assertFalse(worker.report()['error'])
+                self.assertEqual(json.loads(service_acl.CACHE.read_text()), confirmed)

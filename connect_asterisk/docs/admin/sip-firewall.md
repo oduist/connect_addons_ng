@@ -154,6 +154,7 @@ trusted addresses into Odoo before enabling management.
 | Environment variable | Default | Meaning |
 |---|---|---|
 | SIP_TRUSTED_NETWORKS | empty | Comma-separated IPv4 addresses or CIDRs, for example `192.0.2.5/32,198.51.100.0/28`. Private addresses are not implicitly trusted. |
+| SIP_BLOCKED_NETWORKS | empty | Comma-separated IPv4 addresses or CIDRs to block permanently in local-only mode. They must not overlap trusted networks. |
 | SIP_MAX_FAILURES | 5 | Failures per source before blocking, 1–100 |
 | SIP_WINDOW_SECONDS | 60 | Rolling window, 1–3600 seconds |
 | SIP_BAN_SECONDS | 3600 | Kernel expiry, 1–2147483 seconds |

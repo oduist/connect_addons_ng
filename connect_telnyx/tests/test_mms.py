@@ -3,7 +3,7 @@ import time
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, MpoImagePlugin  # noqa: F401
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -67,6 +67,22 @@ class TestTelnyxMms(TelnyxTestCommon):
             return {'data': {'id': 'test-mms-submitted'}}
         raise AssertionError((method, path))
 
+    def test_composer_preserves_native_editors_in_both_provider_orders(self):
+        form = self.env.ref('sms.sms_composer_view_form')
+        telnyx = self.env.ref('connect_telnyx.view_sms_composer_form_connect')
+        twilio = self.env.ref('connect_twilio.view_sms_composer_form_connect', raise_if_not_found=False)
+        priorities = (twilio.priority - 1, twilio.priority + 1) if twilio else (telnyx.priority,)
+        for priority in priorities:
+            with self.subTest(priority=priority):
+                telnyx.priority = priority
+                bodies = form._get_combined_arch().xpath("//field[@name='body']")
+                self.assertEqual([body.get('widget') for body in bodies[:3]], ['sms_widget'] * 3)
+                self.assertIn('telnyx_uploads', bodies[2].get('invisible', ''))
+                if twilio:
+                    for body in bodies[:3]:
+                        self.assertIn('twilio_use_rcs', body.get('invisible', ''))
+                self.assertEqual(sum(body.get('invisible') == 'not telnyx_uploads' for body in bodies), 1)
+
     def test_media_base_allows_https_root_and_keeps_path(self):
         for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):
             self.assertEqual(media_base(root), root + '/')
@@ -88,6 +104,23 @@ class TestTelnyxMms(TelnyxTestCommon):
         buf = BytesIO()
         Image.new('RGB', (4, 4), 'red').save(buf, format='JPEG', exif=b'Exif\x00\x00secret-gps')
         self.assertNotIn(b'secret-gps', normalize(buf.getvalue(), 'image/jpeg'))
+
+    def test_phone_jpeg_with_an_embedded_preview_keeps_only_the_main_picture(self):
+        photo, preview = Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue')
+        data = BytesIO()
+        photo.save(data, format='MPO', save_all=True, append_images=[preview])
+        with Image.open(BytesIO(normalize(data.getvalue(), 'image/jpeg'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
+            self.assertGreater(clean.getpixel((4, 4))[0], 200)
+
+    def test_still_webp_is_accepted_and_animation_is_rejected(self):
+        photo, still, animated = Image.new('RGB', (8, 8), 'red'), BytesIO(), BytesIO()
+        photo.save(still, format='WEBP')
+        photo.save(animated, format='WEBP', save_all=True, append_images=[Image.new('RGB', (8, 8), 'blue')])
+        with Image.open(BytesIO(normalize(still.getvalue(), 'image/webp'))) as clean:
+            self.assertEqual((clean.format, clean.size), ('WEBP', (8, 8)))
+        with self.assertRaises(ValidationError):
+            normalize(animated.getvalue(), 'image/webp')
 
     def test_ordinary_composer_batch_one_submission_and_private_vault(self):
         wizard = self.env['sms.composer'].with_user(self.user).create({
@@ -122,6 +155,42 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.assertEqual(self.writes[0]['from'], self.number.phone_number)
         self.assertTrue(all(u.startswith('https://odoo.example.test/telnyx/media/mms/')
                             for u in self.writes[0]['media_urls']))
+
+    def test_repeated_mms_sid_leaves_second_submission_unconfirmed(self):
+        phone = '+12025550137'
+        first, second = [self.Messages._queue_mms(phone, self.number.phone_number, False, text,
+                                                  [('image/png', picture())], False, False)
+                         for text in ('One', 'Two')]
+        base = self.settings.get_param('api_url')
+        first._submit_mms(phone, first.body, base)
+        with self.assertRaisesRegex(UserError, 'already used'):
+            second._submit_mms(phone, second.body, base)
+        self.assertEqual(second.status, 'unconfirmed')
+        self.assertFalse(second.message_sid)
+        self.assertEqual(first.message_sid, 'test-mms-submitted')
+
+    def test_service_receipt_cannot_lose_call_on_copy(self):
+        call = self.env['connect.call'].create({'caller': '+12025550137', 'called': self.number.phone_number})
+        call._photo_ledger('service-mms', 1, incoming=True)
+        receipt = self.Messages.sudo().search([('message_sid', '=', 'service-mms')]).ensure_one()
+        with self.assertRaises(UserError):
+            receipt.copy()
+        self.assertEqual(receipt.telnyx_service_call_id, call)
+
+    def test_queued_files_recheck_destination_and_consent_before_submission(self):
+        from .common import receive_subscription
+
+        phone = '+12025550137'
+        row = self.Messages._queue_mms(phone, self.number.phone_number, False, 'Photos',
+                                       [('image/png', picture())], False, False)
+        base = self.settings.get_param('api_url')
+        with self.assertRaises(UserError):
+            row._submit_mms('+12025550138', row.body, base)
+        receive_subscription(self.env, profile='ordinary-mms', sender=self.number.phone_number)
+        with self.assertRaisesRegex(ValidationError, 'opted out'):
+            row._submit_mms(phone, row.body, base)
+        self.assertFalse(self.writes)
+        self.assertFalse(row.message_sid)
 
     def test_delivery_matches_both_numbers_and_channel_without_changing_inbound_files(self):
         base = {'id': 'mms-confirmation', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',
@@ -166,6 +235,24 @@ class TestTelnyxMms(TelnyxTestCommon):
             wizard._send_telnyx_attachments('+12025550137')
         self.assertTrue(private.exists())
         self.assertFalse(self.writes)
+
+    def test_incoming_files_retry_a_temporary_carrier_error(self):
+        row = self.Messages.sudo().create({
+            'message_type': 'mms', 'message_sid': 'temporary-error', 'status': 'received', 'num_media': 2,
+            'from_number': '+12025550137', 'to_number': self.number.phone_number,
+            'telnyx_mms_state': 'pending', 'telnyx_mms_job': media(), 'telnyx_sms_profile_sid': 'ordinary-mms'})
+        with patch('odoo.addons.connect_telnyx.models.mms.requests.get') as request:
+            response = request.return_value.__enter__.return_value
+            response.status_code = 503
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'pending')
+            self.assertTrue(row.telnyx_mms_job)
+            self.env.cr.execute(
+                "UPDATE connect_message SET create_date = create_date - INTERVAL '2 hours' WHERE id = %s", [row.id])
+            row.invalidate_recordset(['create_date'])
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'failed')
+            self.assertFalse(row.telnyx_mms_job)
 
     def test_incoming_two_protected_files_and_no_external_redirect(self):
         payload = {'media': media(), 'id': 'incoming-batch', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',

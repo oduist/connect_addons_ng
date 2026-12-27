@@ -11,6 +11,8 @@ import { chatRequest, forgetConversation, mayReply, sameRoute, selectConversatio
 
 const CHANGED = "connect_telnyx.chat_assignment"
 
+class AssignmentChanged extends Error {}
+
 export class AssistantChats extends Component {
     static template = "connect_telnyx.AssistantChats"
     static components = { Layout }
@@ -54,7 +56,11 @@ export class AssistantChats extends Component {
                 if (!document.hidden) this.checkAccess()
             })
         }
-        onMounted(() => this.refresh())
+        onMounted(() => {
+            // Odoo restores a reloaded client action from its URL state only.
+            if (this.profile) this.props.updateActionState?.({profile: this.profile})
+            this.refresh()
+        })
     }
 
     get ready() {
@@ -64,7 +70,7 @@ export class AssistantChats extends Component {
     async rpc(method, ...args) {
         const generation = this.generation
         const result = await this.orm.call(...chatRequest(this.profile, method, args))
-        if (generation !== this.generation) throw new Error("Chat assignment changed")
+        if (generation !== this.generation) throw new AssignmentChanged()
         return result
     }
 
@@ -114,6 +120,12 @@ export class AssistantChats extends Component {
             await work()
             s.stale = false
         } catch (error) {
+            // Revocation already cleared the affected thread. Recheck the list
+            // without discarding a draft in a different, still assigned chat.
+            if (error instanceof AssignmentChanged) {
+                this.refreshPending = true
+                return
+            }
             s.stale = true
             if (!this.profile) {
                 selectConversation(s, null)
@@ -133,6 +145,12 @@ export class AssistantChats extends Component {
     async refresh() {
         const s = this.state
         return this.run(async () => {
+            if (this.profile && !this.operatorDomain) {
+                // The URL keeps the profile ID, but not its name or operators.
+                const {params} = await this.rpc("action_open_chats")
+                this.name = params.name
+                this.operatorDomain = params.operatorDomain
+            }
             s.rows = await this.rpc("list_assistant_chats")
             s.loaded = true
             if (s.chat) {

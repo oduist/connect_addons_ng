@@ -113,6 +113,11 @@ class QuotationAssistant(models.Model):
                 extra.discard('confirmation')
         elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and order.has_access('write'):
             target = tools.email_normalize(order.partner_id.email or '')
+            # Empty optional arguments are placeholders, not a request to send.
+            if payload.get('request_code') in (None, False, ''):
+                extra.discard('request_code')
+            if payload.get('code') in (None, ''):
+                extra.discard('code')
             if not target or extra not in (set(), {'request_code'}, {'code'}):
                 return DENIED
         else:
@@ -124,7 +129,8 @@ class QuotationAssistant(models.Model):
             [(line.id, str(line.write_date)) for line in order.order_line]))
         pending = data.get('pending', {})
         if not extra:
-            if pending.get('fingerprint') != fingerprint or pending['until'] <= stamp():
+            if (pending.get('fingerprint') != fingerprint or pending['until'] <= stamp()
+                    or (data.get('challenge') and data['challenge']['until'] <= stamp())):
                 data.pop('challenge', None)
                 pending = data['pending'] = dict(fingerprint=fingerprint, token=secrets.token_hex(8), until=stamp(240))
             if name == CALL:
@@ -144,7 +150,11 @@ class QuotationAssistant(models.Model):
         if 'request_code' in extra:
             if payload['request_code'] is not True or data.get('challenge'):
                 return DENIED
-            return call._employee_sms(employee, self, data, fingerprint)
+            result = call._employee_sms(employee, self, data, fingerprint)
+            if result.get('ok'):
+                # The employee just approved this exact recipient and order.
+                pending['until'] = data['challenge']['until']
+            return result
         if not call._employee_verify(employee, data, payload['code'], fingerprint):
             return DENIED
         data.pop('pending')
@@ -161,7 +171,8 @@ class QuotationAssistant(models.Model):
 
     def _quote_values(self, order, position):
         return {'position': position, 'reference': order.name, 'customer': order.partner_id.display_name,
-                'date': fields.Date.to_string(order.date_order), 'valid_until': fields.Date.to_string(order.validity_date),
+                'date': fields.Date.to_string(fields.Datetime.context_timestamp(order, order.date_order)),
+                'valid_until': fields.Date.to_string(order.validity_date),
                 'total': order.amount_total, 'currency': order.currency_id.name, 'salesperson': order.user_id.name}
 
 

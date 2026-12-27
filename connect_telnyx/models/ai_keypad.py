@@ -5,10 +5,11 @@ import logging
 import re
 import secrets
 import uuid
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlsplit
 
 from odoo import Command, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .ai_assistant import ASSISTANT_CONFIG
@@ -255,7 +256,7 @@ class Call(models.Model):
         return 'texml/Accounts/' + quote(account, safe='')
 
     def _keypad_url(self, stage):
-        return urljoin(self.env['connect.settings'].get_param('api_url'),
+        return callback_url(self.env['connect.settings'].get_param('api_url'),
                        f'telnyx/webhook/keypad/{self.id}/{stage}')
 
     def _keypad_command(self, name):
@@ -282,7 +283,9 @@ class Call(models.Model):
         self.ensure_one()
         data = self.telnyx_keypad_data or {}
         if self.telnyx_keypad_state:
-            return {'ok': True, 'status': 'asking'} if self.telnyx_keypad_state in PENDING else UNAVAILABLE
+            if self.telnyx_keypad_state in PENDING and data.get('choice') == choice:
+                return {'ok': True, 'status': 'asking'}
+            return UNAVAILABLE
         key = data.get('choices', {}).get(choice)
         if not key:
             return UNAVAILABLE
@@ -326,7 +329,7 @@ class Call(models.Model):
             self._store_voice_state(telnyx_keypad_charge_ref=charge_ref)
             self._finish_keypad('unavailable')
             return UNAVAILABLE
-        data = dict(data, peer=peer, recipient=key, conversation=self.telnyx_ai_conversation_id)
+        data = dict(data, peer=peer, recipient=key, choice=choice, conversation=self.telnyx_ai_conversation_id)
         data.pop('choices')
         self._store_voice_state(
             telnyx_keypad_data=data, telnyx_keypad_state='inviting',
@@ -485,8 +488,9 @@ class Call(models.Model):
         return False
 
     @api.model
-    def _on_telnyx_call_status(self, params, *, byon_company=None):
-        call_id = super()._on_telnyx_call_status(params, byon_company=byon_company)
+    def _on_telnyx_call_status(self, params, *, byon_company=None, capture_parent=None):
+        call_id = super()._on_telnyx_call_status(
+            params, byon_company=byon_company, capture_parent=capture_parent)
         status = params.get('CallStatus')
         if (call_id and status in (*CALL_END_STATUSES, 'conversation_ended') and self._telnyx_signed_event()):
             call = self.sudo().browse(call_id)
@@ -505,10 +509,12 @@ class Call(models.Model):
             result = self.env['connect.settings']._telnyx_api_request(
                 'GET', self._keypad_path() + '/Conferences/' + quote(data['room'], safe='') + '/Participants',
                 timeout=4)
-            parties = result.get('participants') if isinstance(result, dict) else None
+            parties = (result.get('participants') if isinstance(result, dict) and not result.get('errors')
+                       and not result.get('next_page_uri') and not result.get('previous_page_uri') else None)
         except UserError:
             parties = None
-        if not isinstance(parties, list) or not all(isinstance(p, dict) for p in parties):
+        if not isinstance(parties, list) or not all(
+                isinstance(p, dict) and isinstance(p.get('call_sid'), str) for p in parties):
             parties = []
         live = {item.get('call_sid') for item in parties if item.get('status') == 'connected'
                 and item.get('conference_sid') == data['room']}

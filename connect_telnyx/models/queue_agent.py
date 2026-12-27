@@ -14,7 +14,7 @@ from .texml_response import VoiceResponse
 from .utils import REGISTRATION_BUDGET
 
 SIGNED_DOMAIN = object()
-AGENT_CODE = re.compile(r'\*(71|72|73|74)\*([0-9]{1,15})')
+AGENT_CODE = re.compile(r'\*(71|72|73|74)\*([0-9]{1,18})')
 ACTIONS = {'71': 'ready', '72': 'out', '73': 'paused', '74': 'ready'}
 
 
@@ -64,8 +64,8 @@ class QueueAgent(models.Model):
         self.modified(columns)
 
     def _queue_busy(self, now, call=None):
-        reserved = self.filtered(lambda u: u.telnyx_reserved_call and u.telnyx_reserved_until
-                                 and u.telnyx_reserved_until > now)
+        reserved = self.filtered(lambda u: u.telnyx_reserved_call and u.telnyx_reserved_call != call
+                                 and u.telnyx_reserved_until and u.telnyx_reserved_until > now)
         if not self:
             return self
         domain = [
@@ -98,15 +98,11 @@ class QueueAgent(models.Model):
                     status = self._telnyx_registration_status(username, timeout=remaining)
                 except ValidationError:
                     status = None
-                if isinstance(status, dict):
-                    if status.get('registered') is True or status.get('sip_registration_status') == 'registered':
-                        states.add('online')
-                        break
-                    if status.get('registered') is False or status.get('sip_registration_status') in (
-                            'not_registered', 'unregistered'):
-                        states.add('offline')
-                        continue
-                states.add('unknown')
+                state = self._registration_state(status)
+                if state == 'registered':
+                    states.add('online')
+                    break
+                states.add(state)
             devices[kind] = next(key for key in ('online', 'unknown', 'offline') if key in states)
         return devices
 
@@ -150,7 +146,7 @@ class AgentDesk(models.Model):
                 'since': presence['since'], 'revision': presence['revision'],
                 'admin_paused': agent in queue.paused,
                 'waiting': len(waiting), 'capacity': queue.capacity,
-                'codes': bool(queue.agent_codes and re.fullmatch(r'[0-9]{1,15}', queue.exten.number or '')
+                'codes': bool(queue.agent_codes and re.fullmatch(r'[0-9]{1,18}', queue.exten.number or '')
                               and queue.env['connect.settings'].get_param('telnyx_verify_requests')),
             })
         return result

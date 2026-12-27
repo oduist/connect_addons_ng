@@ -58,7 +58,7 @@
                 </div>
                 <t t-foreach="this.state.partners" t-as="partner" t-key="partner.id">
                     <t t-set="number" t-value="partner.phone_sanitized"/>
-                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ number }}"
+                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ this.shownNumber(number) }}"
                          t-on-click="() => this._onClickContact(number)">
                         <img class="o_csp_av" alt="Avatar" title="Open the contact"
                              t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}"
@@ -67,7 +67,7 @@
                             <div class="o_csp_n">
                                 <t t-out="partner.name"/>
                             </div>
-                            <div t-if="number" class="o_csp_m" t-out="number"/>
+                            <div t-if="number" class="o_csp_m" t-out="this.shownNumber(number)"/>
                             <div t-else="" class="o_csp_m">No phone number</div>
                         </div>
                         <button t-if="number" class="o_csp_callbtn"

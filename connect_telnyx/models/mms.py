@@ -2,21 +2,25 @@
 import base64
 import logging
 import time
+from datetime import timedelta
 from io import BytesIO
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-from PIL import Image, ImageOps
+# Odoo registers only basic image formats. This import enables WebP.
+from PIL import Image, ImageOps, WebPImagePlugin  # noqa: F401
 import requests
 
 from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .utils import has_errors
+from .utils import callback_url
 from .ai_results import IDENTIFIER
 from .ai_service_photos import MAX_BYTES, MAX_FILES, IMAGE_FORMATS, image_url
 from .flow_graph import E164
-from .message import POOL_PENDING, masked, matches_text_receipt
+from .message import POOL_PENDING, masked, matches_text_receipt, text_target
 
 
 _log = logging.getLogger(__name__)
@@ -45,7 +49,10 @@ def normalize(data, mime):
         return data
     try:
         with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[mime]]) as image:
-            if image.width * image.height > 12000000 or getattr(image, 'n_frames', 1) != 1:
+            # Phone cameras embed a preview or depth map as an extra JPEG frame.
+            # Only the main picture is saved below. PNG and WebP frames are animations.
+            if (image.width * image.height > 12500000
+                    or (mime != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
                 raise ValidationError('Choose a still image up to 12 megapixels.')
             clean = ImageOps.exif_transpose(image).convert(
                 'RGBA' if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info)
@@ -103,6 +110,8 @@ def fetch(item, key):
         raise ValueError('Invalid media reference.')
     with requests.get(item['url'], headers={'Authorization': 'Bearer ' + key}, stream=True,
                       allow_redirects=False, timeout=(2, 4)) as response:
+        if response.status_code == 429 or response.status_code >= 500:
+            raise requests.HTTPError('Media temporarily unavailable.')
         if (response.status_code != 200 or
                 response.headers.get('Content-Type', '').split(';')[0].lower() != item['content_type']):
             raise ValueError('Unexpected media type.')
@@ -169,7 +178,7 @@ class Message(models.Model):
         return tools.hmac(self.env, 'connect.telnyx.mms', (self.id, index, self.telnyx_mms_until))
 
     def _mms_urls(self, base):
-        return [urljoin(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
+        return [callback_url(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
                 for i in range(1, self.num_media + 1)]
 
     @api.model
@@ -194,7 +203,7 @@ class Message(models.Model):
         settings = self.env['connect.settings'].sudo()
         if settings._telnyx_binding_state() != 'ready':
             return
-        rows = messages.search([('telnyx_mms_state', '=', 'pending')], order='id', limit=limit)
+        rows = messages.search([('telnyx_mms_state', '=', 'pending')], order='write_date, id', limit=limit)
         key = settings.get_param('telnyx_api_key')
         profile = self.env['connect.telnyx.sms.profile']._current()
         for row in rows:
@@ -204,7 +213,13 @@ class Message(models.Model):
                     and row.telnyx_sms_profile_sid == settings.get_param('telnyx_messaging_profile_id')):
                 try:
                     data = pack(fetch(item, key) for item in items)
-                except (requests.RequestException, OSError, UserError, ValueError):
+                except requests.RequestException:
+                    _log.warning('Unable to retrieve Telnyx MMS files on message %d', row.id)
+                    if row.create_date > fields.Datetime.now() - timedelta(hours=1):
+                        # Retry a temporary error after other pending messages.
+                        row.write({'telnyx_mms_state': 'pending'})
+                        continue
+                except (OSError, UserError, ValueError):
                     _log.warning('Skipped an incomplete Telnyx MMS batch on message %d', row.id)
                 else:
                     values.update(telnyx_mms_data=data, telnyx_mms_state='saved')
@@ -276,6 +291,9 @@ class Message(models.Model):
         if (row.sender_user.id != self.env.uid or row.status != 'unconfirmed' or row.message_sid
                 or row.telnyx_mms_until <= int(time.time()) or row.telnyx_mms_state not in ('temporary', 'saved')):
             return
+        if (row.to_number != (masked(recipient) if row.telnyx_masked else recipient)
+                or (not row.telnyx_masked and (row.body or '') != (text or ''))):
+            raise UserError(CHECK)
         profile, current = self._mms_route(recipient, row.from_number, row.telnyx_pooled)
         if (current != base or profile.profile_sid != row.telnyx_sms_profile_sid
                 or profile._private() != row.telnyx_masked):
@@ -288,10 +306,11 @@ class Message(models.Model):
             'POST', 'messages/number_pool' if row.telnyx_pooled else 'messages', payload=data,
             idempotency_key=tools.hmac(row.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
         item = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
+        if (not isinstance(item, dict) or has_errors(result) or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])):
             raise UserError(CHECK)
-        values = {'message_sid': item['id'], 'status': 'queued'}
+        row._check_new_receipt(item['id'])
+        values = {'message_sid': item['id'], 'status': text_target(item).get('status', 'queued')}
         sender = row.from_number
         if row.telnyx_pooled and 'from' in item:
             origin = item['from']

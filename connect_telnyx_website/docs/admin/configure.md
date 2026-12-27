@@ -9,7 +9,9 @@ application. Check the existing number's incoming route and working hours.
 
 1. Open **Connect → Telnyx → Configuration → Settings → Website Calls**.
    Choose **Create guest connection**. To reuse a dedicated connection,
-   enter its ID and choose **Verify connection**.
+   enter its ID and choose **Verify connection**. If Odoo reports that a
+   new connection was created but not verified, choose **Verify connection**
+   once Telnyx is reachable.
 2. Open the incoming Telnyx number. Set **Inbound company** and select
    the sites in **Call from website**. Save to publish the button and
    the public phone link. Each site can have one number.
@@ -24,6 +26,8 @@ the assignment so you can publish a replacement number on the same site.
 After switching Telnyx accounts, create or verify a guest connection in the
 new account and assign the site to a new number. Odoo clears the old
 connection ID locally and leaves the previous account's resources intact.
+Temporary guest phones left on the old account expire on their own and do
+not block the switch.
 
 Keep the guest connection dedicated to visitors. Odoo checks that SIP URI
 calling is unrestricted, outbound
@@ -94,3 +98,34 @@ sent quotations and request customer calls. Revoke a suspected leak
 immediately. Five failed attempts per address or twelve per site in fifteen
 minutes block further attempts. Fifty failures across the database in a
 rolling day also pause access. Regular visitor calls retain their own route.
+
+## Callback paths and cleanup
+
+Include any public path prefix in the API URL. Both website callbacks preserve it. Unresolved guest credentials stay linked for later verification while cleanup continues with other guests.
+
+Guest tokens require confirmation of the requested ten-minute expiry.
+Check unresolved credentials with the provider if cleanup cannot confirm
+the identifier returned by a deletion.
+
+Connection or invitation responses containing errors cannot confirm a
+guest call. The widget checks the final outcome after releasing the
+microphone so a queue timeout can be superseded by an answered call.
+
+Expired guest credentials are checked against their original connection even after a connection change. Earlier sessions without an installation identifier still require the original connection to be selected.
+
+## Removing a website
+
+Wait until the guest phone cleanup has completed before deleting the site. Changing the key for the same verified account preserves pending cleanup. A repeated call identifier cannot replace another visitor's invitation.
+
+## Removing a number
+
+Wait for guest credentials to be cleaned up before deleting a website or its incoming number. The scheduled cleanup needs the session to locate the temporary phone.
+
+## Keeping Sales Desk access
+
+Updating the same employee by import preserves the PIN and current session. Reassigning or archiving the Connect user revokes the PIN.
+
+When the end event is missing, cleanup checks the overdue call with
+Telnyx. A live or uncertain line keeps its guest phone. Once the call
+is confirmed over, cleanup clears the link for a missing phone or
+checks ownership and expiry before deletion.

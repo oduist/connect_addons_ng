@@ -45,6 +45,25 @@ class TestTelnyxIVR(TelnyxTestCommon):
         self.flow.invalid_exten = self.ext
         self.assertEqual(self.gather(Digits='5').findtext('Say'), 'Destination')
 
+    def test_blank_spoken_choice_never_matches(self):
+        self.flow.choices.speech = ' '
+        self.assertEqual(self.gather(SpeechResult='billing, please.').findtext('Say'),
+                         self.flow.invalid_input_message)
+
+    def test_speech_matches_words_instead_of_inside_another_department(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Credit test', 'code_type': 'texml', 'texml': '<Response><Say>Credit team</Say></Response>'})
+        credit = self.env['connect.telnyx.exten'].create({
+            'number': '8302', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        options = [('IT', self.ext), ('Credit', credit)]
+        for order in (options, options[::-1]):
+            self.flow.choices = [(5, 0, 0)] + [
+                (0, 0, {'choice_digits': str(i), 'speech': speech, 'exten': ext.id})
+                for i, (speech, ext) in enumerate(order, 1)]
+            for phrase in ('Credit', 'Credit please'):
+                self.assertEqual(self.gather(SpeechResult=phrase).findtext('Say'), 'Credit team')
+            self.assertEqual(self.gather(SpeechResult='IT').findtext('Say'), 'Destination')
+
     def test_distinct_silence_and_final_destinations(self):
         self.flow.write({'silence_action': 'extension', 'silence_exten': self.ext.id,
                          'exhausted_action': 'extension', 'exhausted_exten': self.ext.id})
@@ -59,6 +78,33 @@ class TestTelnyxIVR(TelnyxTestCommon):
         for vals in [{'gather_attempts': 11}, {'gather_attempts': 0}, {'silence_action': 'extension'}]:
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.flow.write(vals)
+
+    def test_stale_menu_and_dial_actions_after_hangup(self):
+        self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
+        call = self.env['connect.call'].create({'status': 'completed'})
+        parent = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'ivr-ended', 'status': 'completed'})
+        request = {'CallSid': parent.sid, 'CallStatus': 'in-progress'}
+        self.assertEqual([x.tag for x in self.gather(Digits='1', **request)], ['Hangup'])
+        xml = self.flow.on_call_action(self.flow.id, dict(request, DialCallStatus='no-answer'))
+        self.assertEqual([x.tag for x in ElementTree.fromstring(str(xml))], ['Hangup'])
+
+    def test_voicemail_ends_after_one_message(self):
+        self.flow.write({'gather_input': False, 'voicemail_enabled': True,
+                         'voicemail_prompt': 'Leave a message'})
+        for xml in (self.flow.render(), self.flow.on_call_action(
+                self.flow.id, {'CallStatus': 'in-progress', 'DialCallStatus': 'no-answer'})):
+            record = ElementTree.fromstring(str(xml)).find('Record')
+            self.assertTrue(record.get('action').endswith('/telnyx/webhook/callaction'))
+            self.assertEqual(record.get('method'), 'POST')
+
+    def test_missing_caller_uses_default_number(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        employee = self._create_web_phone_user('ivr_missing_caller')
+        self.flow.write({'gather_input': False, 'ring_users': [(4, employee.id)]})
+        dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
+        self.assertEqual(dial.get('callerId'), '+12025550158')
 
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})

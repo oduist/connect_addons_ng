@@ -4,9 +4,10 @@ import logging
 from uuid import uuid4
 
 from odoo import api, fields, models, tools
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 
 from .order_requirement import _identifier, _previous, _request
+from .utils import has_errors
 from .port import PORT, INTERNAL, TERMINAL, INVALID, _instant
 
 
@@ -204,10 +205,17 @@ class Port(models.Model):
         return True
 
     def _send_once(self, reference, task, payload):
-        settings = self._change_settings()
+        self._lock()
         if self.pending != task or reference != self.request_ref:
             return
-        self._preflight(settings, task, payload)
+        try:
+            settings = self._change_settings()
+            self._preflight(settings, task, payload)
+        except UserError:
+            # No mutation was attempted. A GET cannot recover an unsent request.
+            self._update(pending=False, pending_at=False, request_ref=False, request_digest=False)
+            self._log('Not sent · ' + dict(TASKS)[task])
+            return
         path, method = 'porting_orders/' + (self.carrier_id or ''), 'PATCH'
         if task == 'draft':
             path, method = 'porting_orders', 'POST'
@@ -220,6 +228,8 @@ class Port(models.Model):
             path, method = path + '/actions/confirm', 'POST'
         result = settings._telnyx_api_request(method, path, payload=payload or None, timeout=20,
                                               idempotency_key=reference)
+        if has_errors(result):
+            raise UserError(PENDING)
         data = result.get('data') if isinstance(result, dict) else None
         if task in ('loa', 'invoice'):
             self._upload_result(data)
@@ -238,6 +248,14 @@ class Port(models.Model):
             if data.get('customer_reference') != reference:
                 raise UserError(PENDING)
         values = self._validated(data)
+        if task == 'subscriber':
+            customer = data.get('end_user')
+            if not isinstance(customer, dict):
+                raise UserError(PENDING)
+            for group, requested in payload['end_user'].items():
+                actual = customer.get(group)
+                if not isinstance(actual, dict) or any(actual.get(k) != v for k, v in requested.items()):
+                    raise UserError(PENDING)
         if task == 'date' and values['requested_at'] != _instant(payload['activation_settings']['foc_datetime_requested']):
             raise UserError(PENDING)
         self._apply(values)

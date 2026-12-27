@@ -8,6 +8,7 @@ from uuid import uuid4
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .utils import has_errors
 from .number_order import INTERNAL, LINE, ORDER, REF
 
 
@@ -32,7 +33,7 @@ def expiry(value):
 def receipt(data, reference, sid, phones):
     # The guide uses failed/partial_success where the API schema says
     # failure. Never infer a hold from the batch status alone.
-    if not isinstance(data, dict) or data.get('customer_reference') != reference:
+    if has_errors(data) or data.get('customer_reference') != reference:
         raise UserError(INVALID)
     remote = data.get('id')
     state = data.get('status')
@@ -49,7 +50,7 @@ def receipt(data, reference, sid, phones):
         status = item.get('status')
         deadline = False
         if status == 'success':
-            if item.get('errors'):
+            if has_errors(item):
                 raise UserError(INVALID)
             status = 'active'
             deadline = fields.Datetime.to_string(expiry(item.get('expired_at')))
@@ -209,10 +210,10 @@ class Reservation(models.Model):
             raise UserError('Reserve numbers before checking a reservation.')
         if self.reservation_sid:
             response = settings._telnyx_api_request('GET', 'number_reservations/' + self.reservation_sid, timeout=9)
-            return self._reservation_receipt(response.get('data') if isinstance(response, dict) else None)
+            return self._reservation_receipt(response.get('data') if not has_errors(response) else None)
         response = settings._telnyx_api_request('GET', 'number_reservations', params={
             'filter[customer_reference]': self.reservation_ref, 'page[size]': 2}, timeout=9)
-        rows = response.get('data') if isinstance(response, dict) else None
+        rows = response.get('data') if not has_errors(response) else None
         meta = response.get('meta') if isinstance(response, dict) else None
         if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(meta, dict)
                 or meta.get('total_results') != 1 or meta.get('total_pages') != 1):
@@ -314,13 +315,24 @@ class Reservation(models.Model):
                 body = {'customer_reference': self.reservation_ref,
                         'phone_numbers': [{'phone_number': n.phone} for n in self.line_ids]}
             else:
-                if (outcome(self.reservation_snapshot, fields.Datetime.now() + MARGIN)[0] != 'active'
-                        or self._read_reservation(settings) != self.reservation_snapshot):
+                if (self._read_reservation(settings) != self.reservation_snapshot
+                        or outcome(self.reservation_snapshot, fields.Datetime.now() + MARGIN)[0] != 'active'):
                     raise UserError(REVIEW)
                 path = 'number_reservations/%s/actions/extend' % self.reservation_sid
                 body = None
+        except UserError:
+            # A failed preflight cannot have created or extended a hold.
+            if self.reservation_action == 'reserve':
+                self._change(reservation_ref=False, reservation_action=False, reservation_installation=False,
+                             reservation_requested=False)
+                self._invalidate_quote()
+            else:
+                self._change(reservation_action=False)
+                self._log('note', user=self.env.uid, note='Reservation extension not sent.')
+            return
+        try:
             response = settings._telnyx_api_request('POST', path, payload=body, timeout=12)
             self._record_reservation(self._reservation_receipt(
-                response.get('data') if isinstance(response, dict) else None))
+                response.get('data') if not has_errors(response) else None))
         except UserError:
             self._log('unclear_hold', user=self.env.uid)

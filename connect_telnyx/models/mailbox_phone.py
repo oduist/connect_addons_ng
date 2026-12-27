@@ -2,13 +2,13 @@
 import re
 import time
 import uuid
-from urllib.parse import urljoin
 
 from passlib.hash import pbkdf2_sha512
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from .utils import callback_url
 from .mailbox import ADMIN
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import Gather, VoiceResponse
@@ -96,7 +96,7 @@ class MailboxPhone(models.Model):
 
     @api.model
     def _mailbox_dial_code(self, code, subdomain, request):
-        match = re.fullmatch(r'\*98\*([0-9]{1,15})', code)
+        match = re.fullmatch(r'\*98\*([0-9]{1,18})', code)
         denied = _end('Mailbox unavailable.')
         if (not match or not self._signed_phone() or request.get('Direction') != 'inbound'
                 or request.get('ParentCallSid')):
@@ -124,7 +124,7 @@ class MailboxPhone(models.Model):
         state['step'] += 1
         call.telnyx_vm_session = state
         base = self.env['connect.settings'].sudo().get_param('api_url')
-        gather = Gather(action=urljoin(base, f"telnyx/webhook/mailbox/listen/{state['step']}"),
+        gather = Gather(action=callback_url(base, f"telnyx/webhook/mailbox/listen/{state['step']}"),
                         method='POST', input='dtmf', numDigits=1 if state.get('messages') else 6,
                         timeout=8)
         gather.say(prompt)

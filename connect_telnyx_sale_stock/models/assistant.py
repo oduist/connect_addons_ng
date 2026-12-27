@@ -1,7 +1,7 @@
 """Optional warehouse and delivery facts inside the existing Sales tools."""
 import math
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect_telnyx_sale.models.assistant import ADMIN, LOOKUP
@@ -100,7 +100,25 @@ class Assistant(models.Model):
         result = super()._order_status(order)
         if self._order_delivery_enabled():
             status = DELIVERY.get(order.delivery_status)
-            if release.version_info[0] < 19 and not order.delivery_status:
+            if order.delivery_status == 'full':
+                # Closing a backorder can finish every transfer with only part shipped.
+                # Compare stored quantities in each line's own sales unit as the buyer.
+                shipped = short = False
+                for line in order.order_line:
+                    if line.qty_delivered_method != 'stock_move':
+                        continue
+                    # Portal buyers may read the order lines without access to the unit catalog.
+                    unit = line.product_uom_id.sudo()
+                    if unit.compare(line.product_uom_qty, 0) <= 0:
+                        continue
+                    shipped |= unit.compare(line.qty_delivered, 0) > 0
+                    short |= unit.compare(line.qty_delivered, line.product_uom_qty) < 0
+                if short:
+                    # A completed internal pick followed by a cancelled shipment
+                    # and a full return can both leave zero net units delivered.
+                    status = 'partially_delivered' if shipped else None
+            if not order.delivery_status:
+                # Earlier 19.0 builds also return False for all cancelled transfers.
                 # The portal grant covers this order's delivery state only.
                 # Match the standard compute_sudo field and keep "no transfer"
                 # separate from an order with all transfers cancelled.

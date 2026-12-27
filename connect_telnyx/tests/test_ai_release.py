@@ -82,6 +82,16 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 self.assistant.action_refresh_versions()
 
+    def test_partial_catalog_never_archives_the_candidate(self):
+        for result in ({'data': [self.main], 'meta': {'total_pages': 2, 'total_results': 2}},
+                       {'data': [self.main], 'meta': {'total_pages': 1, 'total_results': 2}},
+                       {'data': [dict(self.main, errors=['pending'])]}):
+            with patch.object(Settings, '_telnyx_api_request', return_value=result) as api:
+                with self.assertRaises(ValidationError):
+                    self.assistant.action_refresh_versions()
+                api.assert_called_once()
+            self.assertTrue(self.version.active)
+
     def test_reject_stale_target_and_cross_run(self):
         with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}) as provider:
             with self.assertRaises(UserError):
@@ -103,6 +113,29 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
         with self.assertRaises(UserError):
             self.assistant.unlink()
 
+    def test_stop_rollout_recovers_after_lost_response_on_same_account(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_account_sid', 'release-account')
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                self.catalog, self.main, None, self.rollout, self.rollout, UserError('Lost response')]):
+            self.test.action_start_rollout()
+            with self.assertRaises(UserError):
+                self.test.action_stop_rollout()
+        original = self.test.request_key
+        for account in ('other', 'release-account'):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                    None, {'data': {'organization_id': account}}]) as request:
+                if account == 'other':
+                    with self.assertRaises(UserError):
+                        self.test.action_stop_rollout()
+                    self.assertTrue(self.test.deployment)
+                else:
+                    self.test.action_stop_rollout()
+                    self.assertFalse(self.test.deployment)
+                    self.assertNotEqual(original, self.test.request_key)
+                self.assertTrue(request.call_args_list[0].kwargs['allow_missing'])
+                self.assertEqual([c.args[0] for c in request.call_args_list], ['GET', 'GET'])
+
     def test_passed_rollout_keeps_foreign_deployments_intact(self):
         self._pass()
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main, self.rollout]) as req:
@@ -120,6 +153,13 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaises(UserError):
                 self.test.action_stop_rollout()
             req.assert_called_once()
+        original = self.test.deployment, self.test.request_key
+        for error in ({'errors': ['refused']}, {'error': 'refused'}, {'data': {'error': 'refused'}}):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, error]) as req:
+                with self.assertRaises(ValidationError):
+                    self.test.action_stop_rollout()
+                self.assertEqual(req.call_args.args[0], 'DELETE')
+            self.assertEqual((self.test.deployment, self.test.request_key), original)
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.rollout, {}]) as req:
             self.test.action_stop_rollout()
             self.assertEqual(req.call_args.args[0], 'DELETE')
@@ -210,18 +250,29 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
 
     def test_unrelated_or_conflicting_criterion_cannot_unlock_traffic(self):
         self._start()
-        for change in ({'destination_version_id': 'wrong'},
+        response = {'data': dict(self.run, status='passed'), 'errors': ['unavailable']}
+        with patch.object(Settings, '_telnyx_api_request', return_value=response):
+            with self.assertRaises(ValidationError):
+                self.test.action_refresh_run()
+        for change in ({'destination_version_id': 'wrong'}, {'detail_status': {}}, {'errors': ['failed']},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'error': 'failed'}]},
+                       {'detail_status': [{'name': 'Expected outcome', 'status': 'passed', 'errors': ['failed']}]},
                        {'detail_status': [{'name': 'Expected outcome', 'status': 'failed'}]},
                        {'detail_status': [{'name': 'unrelated', 'status': 'passed'}]}):
             with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.run, status='passed', **change)):
                 with self.assertRaises(ValidationError):
                     self.test.action_refresh_run()
         self.assertFalse(self.test.rollout_eligible)
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaises(UserError):
+                self.test.action_start_rollout()
+            request.assert_not_called()
 
     def test_rollout_blocks_messaging_redaction_and_mandatory_transfer_acceptance(self):
         self._pass()
         for extra in ({'enabled_features': ['telephony', 'messaging']},
                       {'telephony_settings': {'recording_settings': {'redaction': ['pii']}}},
+                      {'tools': [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]},
                       {'tools': [{'type': 'transfer', 'transfer': {
                           'warm_transfer_acceptance': {'require_acceptance': True}}}]}):
             with patch.object(Settings, '_telnyx_api_request', side_effect=[
@@ -242,6 +293,14 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             with self.assertRaisesRegex(UserError, 'single-version'):
                 self.test.action_start_rollout()
             self.assertTrue(all(x.args[0] == 'GET' for x in check.call_args_list))
+
+    def test_previous_keypad_version_cannot_take_live_traffic(self):
+        self.catalog['data'][0]['tools'] = [{'type': 'webhook', 'webhook': {'name': 'request_employee'}}]
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main]) as check:
+            with self.assertRaisesRegex(UserError, 'single-version'):
+                self.test.action_start_rollout()
+            self.assertEqual([x.args[0] for x in check.call_args_list], ['GET', 'GET'])
 
     def test_quality_comparison_scopes_one_assistant_and_both_cached_versions(self):
         calls = self.env['connect.call'].sudo()
@@ -293,6 +352,11 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
             http.return_value.status_code = 403
             with self.assertRaises(ValidationError):
                 call('GET', 'ai/assistants/test/canary-deploys', allow_missing=True)
+            http.return_value.status_code = 200
+            http.return_value.json.return_value = None
+            with self.assertRaises(ValidationError):
+                call('GET', 'ai/assistants/test/canary-deploys', allow_missing=True)
+            http.return_value.json.return_value = {}
             http.return_value.status_code = 201
             call('POST', 'ai/assistants/tests', idempotency_key='sample')
             self.assertEqual(http.call_args.kwargs['headers']['Idempotency-Key'], 'sample')

@@ -77,6 +77,11 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         super().setUp()
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=inventory))
 
+    def test_callback_urls_keep_the_deployment_prefix(self):
+        with patch.object(type(self.settings), 'get_param', return_value='https://odoo.example.test/office'):
+            self.assertEqual(self.sender.byon_voice_url, 'https://odoo.example.test/office/telnyx/webhook/whatsapp/voice')
+            self.assertEqual(self.sender.byon_status_url, 'https://odoo.example.test/office/telnyx/webhook/whatsapp/status')
+
     def test_only_admin_can_check_dedicated_application(self):
         with self.assertRaises(AccessError):
             self.sender.with_user(self.employee).action_check_byon()
@@ -93,6 +98,17 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         self.assertFalse(self.sender.voice_pilot)
         self.assertFalse(self.sender._byon_has_did())
         self.sender.write({'phone_number_id': 'different'})
+        self.assertEqual(self.sender.byon_status, 'paused')
+
+    def test_sync_without_a_business_account_keeps_the_route_active(self):
+        self.sender.write({'waba_id': False})
+        self.assertIs(self.sender.action_check_byon(), True)
+        values = self.sender._prepare_vals_from_api({
+            'phone_number': SOURCE, 'phone_number_id': '13371337', 'calling_enabled': True})
+        self.assertIsNone(values['waba_id'])
+        self.sender.with_context(skip_telnyx_sync=True).write(values)
+        self.assertEqual(self.sender.byon_status, 'active')
+        self.sender.with_context(skip_telnyx_sync=True).write(dict(values, waba_id='501'))
         self.assertEqual(self.sender.byon_status, 'paused')
 
     def test_recheck_pauses_drift_instead_of_trusting_last_success(self):

@@ -2,7 +2,7 @@
 "use strict"
 import { NotificationPlugin } from "@web/core/notifications/notification_plugin";
 import {browser} from "@connect_telnyx/js/utils"
-import { Component, markup, onMounted, onWillStart, proxy, t, usePlugin, useProps } from "@odoo/owl";
+import { Component, markup, onMounted, onWillStart, proxy, t, useListener, usePlugin, useProps } from "@odoo/owl";
 
 export class PhoneSysTray extends Component {
     static template = 'connect_telnyx.menu'
@@ -31,14 +31,14 @@ export class PhoneSysTray extends Component {
         // this.permissionsChecked = localStorage.getItem('connect_permissions_checked')
         this.permissionsChecked = 'true'
 
+        useListener(this.bus, 'busTraySetState', ({detail: {isDisplay, inCall}}) => {
+            this.state.isDisplay = isDisplay
+            this.state.inCall = inCall
+        })
+        useListener(this.bus, 'busTraySetException', ({detail: {exception}}) => {
+            this.state.exception = exception
+        })
         onMounted(() => {
-            this.bus.addEventListener('busTraySetState', ({detail: {isDisplay, inCall}}) => {
-                this.state.isDisplay = isDisplay
-                this.state.inCall = inCall
-            })
-            this.bus.addEventListener('busTraySetException', ({detail: {exception}}) => {
-                this.state.exception = exception
-            })
             if (this.permissionsChecked) return
             // Check sound permission
             this.testPlayer.play().then(() => {
@@ -104,7 +104,5 @@ export class PhoneSysTray extends Component {
 
     _onClickHangUp() {
         this.bus.trigger('busPhoneHangUp')
-        this.state.isDisplay = false
-        this.state.inCall = false
     }
 }

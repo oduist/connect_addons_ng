@@ -1,8 +1,10 @@
+from copy import deepcopy
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
+from ..models.ai_employee import stamp
 from .common import TelnyxTestCommon
 
 
@@ -50,6 +52,23 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             assistant.read(['employee_login'])
 
+    def test_messaging_draft_cannot_disable_employee_login(self):
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({
+            'number': '+12025550146', 'phone_number_id': 'wa46', 'waba_id': 'business46'})
+        profiles = self.env['connect.telnyx.ai.messaging'].sudo()
+        values = {'name': 'Customer service', 'profile_sid': 'customer-profile', 'whatsapp_id': sender.id}
+        with self.assertRaises(UserError):
+            profiles.create(dict(values, assistant_id=self.assistant.id))
+        customer = self.env['connect.telnyx.ai_assistant'].sudo().with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Customer service', 'instructions': 'Help customers.', 'sid': 'customer-assistant'})
+        draft = profiles.create(dict(values, assistant_id=customer.id))
+        with self.assertRaises(UserError):
+            draft.assistant_id = self.assistant
+        self.assertEqual(draft.assistant_id, customer)
+        self.assertFalse(self.assistant._messaging_profile())
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='019358')['ok'])
+
     def test_only_employee_tools_and_single_sign_in(self):
         remote = self.assistant._remote_payload()
         self.assertEqual({t['webhook']['name'] for t in remote['tools'] if t['type'] == 'webhook'},
@@ -63,6 +82,30 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.assertNotIn('019358', self.call.telnyx_employee_audit)
         self.assistant.employee_ids = False
         self.assertFalse(self.tool('get_employee_session')['ok'])
+
+    def test_employee_tools_serialize_before_dispatch(self):
+        names = {'get_employee_session', 'request_employee_verification', 'verify_employee_code'}
+        self.assertLessEqual(names, self.assistant._local_voice_writes())
+        self.assertTrue(self.assistant._prepare_voice_tool(self.call, 'get_employee_session', {}))
+        customer = self.env['connect.telnyx.ai_assistant'].sudo().with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Customer service', 'instructions': 'Help customers.', 'sid': 'customer-assistant'})
+        self.assertFalse(names & customer._local_voice_writes())
+
+    def test_action_code_follows_login_after_an_earlier_call(self):
+        earlier = self.env['connect.call'].create({
+            'caller': self.phone, 'called': self.call.called, 'direction': 'incoming', 'status': 'completed'})
+        earlier.sudo()._store_voice_state(telnyx_employee_session={
+            'closed': True, 'sms': [stamp(-1200)]})
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='019358')['ok'])
+        call = self.call.sudo()
+        data = deepcopy(call.telnyx_employee_session)
+        # This call's login is the newest SMS, so its first action code needs no pause.
+        self.assertEqual(call._employee_sms(self.agent, self.assistant, data, 'action')['status'], 'code_sent')
+        call._store_voice_state(telnyx_employee_session=data)
+        # A second action code is spaced, and the hourly allowance of three is spent.
+        self.assertEqual(call._employee_sms(self.agent, self.assistant, data, 'action')['error'], 'sms_limit')
+        self.assertEqual(len(data['sms']), 2)
 
     def test_lockout_and_unverified_channel(self):
         self.leg.telnyx_capture_verified = False
@@ -86,3 +129,11 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.call.status = 'completed'
         self.assertFalse(self.tool('get_employee_session')['ok'])
         self.assertNotIn('challenge', self.call.sudo().telnyx_employee_session)
+
+    def test_employee_mode_clears_both_keypad_options(self):
+        draft = self.env['connect.telnyx.ai_assistant'].new({
+            'name': 'Draft', 'receptionist_mode': 'employee', 'transfer_enabled': True,
+            'require_transfer_acceptance': True, 'keypad_acceptance': True, 'keypad_voice_reply': True})
+        draft._onchange_employee_mode()
+        self.assertFalse(draft.keypad_acceptance)
+        self.assertFalse(draft.keypad_voice_reply)

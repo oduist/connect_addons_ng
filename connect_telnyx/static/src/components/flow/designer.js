@@ -65,7 +65,11 @@ export class FlowDesigner extends Component {
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
-        onMounted(() => this.fit(false))
+        onMounted(() => {
+            // Odoo restores a reloaded client action from its URL state only.
+            this.props.updateActionState?.({flow_id: this.flowId})
+            this.fit(false)
+        })
         useLayoutEffect(() => {
             if (this.state.path.length) this.trace()?.scrollIntoView({block: "start"})
         }, () => [this.state.path])
@@ -222,7 +226,13 @@ export class FlowDesigner extends Component {
             this.state.serial++
             return
         }
-        this.apply(await this.rpc("designer_state", id), Boolean(id))
+        try {
+            this.apply(await this.rpc("designer_state", id), Boolean(id))
+        } catch (error) {
+            // Restore the native select to the version still displayed on the canvas.
+            this.state.serial++
+            throw error
+        }
         if (this.canvas()) this.fit(false)
     }
     async save() {
@@ -325,7 +335,7 @@ export class FlowDesigner extends Component {
         this.focus(id)
     }
     remove() {
-        if (!this.editing || this.current.type === "start") return
+        if (!this.editing || this.state.pending || this.current.type === "start") return
         const id = this.current.id
         this.change()
         this.state.graph = removeNode(this.state.graph, id)
@@ -379,15 +389,23 @@ export class FlowDesigner extends Component {
             }
         }
     }
-    choice(index, field, value) {
-        this.change()
+    choice(index, field, input) {
         const node = this.current, choice = node.choices[index]
-        if (field === "key") {
-            const old = "key:" + choice.key, next = "key:" + value
-            if (old !== next && node.exits[old]) {
-                if (!node.exits[next]) node.exits[next] = node.exits[old]
-                delete node.exits[old]
-            }
+        const value = input.value
+        if (value === choice[field]) return
+        // Drafts can contain duplicate keys. The exit belongs to the key,
+        // so moving one duplicate must leave the other choice connected.
+        const move = field === "key" && !node.choices.some((c, i) => i !== index && c.key === choice.key)
+        const old = "key:" + choice.key, next = "key:" + value
+        if (move && node.exits[old] && node.exits[next] && node.exits[old] !== node.exits[next]) {
+            input.value = choice.key
+            this.notify.add(_t("This key already routes to a different destination."), {type: "warning"})
+            return
+        }
+        this.change()
+        if (move && node.exits[old]) {
+            node.exits[next] = node.exits[old]
+            delete node.exits[old]
         }
         choice[field] = value
     }
@@ -405,7 +423,7 @@ export class FlowDesigner extends Component {
     removeChoice(i) {
         this.change()
         const [choice] = this.current.choices.splice(i, 1)
-        delete this.current.exits["key:" + choice.key]
+        if (!this.current.choices.some(c => c.key === choice.key)) delete this.current.exits["key:" + choice.key]
     }
     resource(create = false) {
         const node = this.current
@@ -413,10 +431,12 @@ export class FlowDesigner extends Component {
         if (!this.editing || !resModel) return
         const select = async id => {
             const [rec] = await this.orm.read(resModel, [id], ["display_name"])
-            if (!rec || !this.node(node.id)) return
+            // Undo can replace the graph objects while the name is loading.
+            const target = this.node(node.id)
+            if (!rec || !target || !this.editing || this.state.pending) return
             this.change()
-            node.ref = id
-            this.state.labels[node.id] = rec.display_name
+            target.ref = id
+            this.state.labels[target.id] = rec.display_name
         }
         const add = () => this.dialog.add(FormViewDialog, {
             resModel, title: _t("Create %s", this.title(node)), onRecordSaved: rec => select(rec.resId),

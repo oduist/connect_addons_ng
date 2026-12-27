@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <!-- Odoo 20 removed web.FormPhoneField; the call/WhatsApp buttons are now
-         added through the PhoneField actionButtons getter in phone_field.js. -->
+         added through the actionButtons getter of TelnyxPhoneField in phone_field.js. -->
 </templates>

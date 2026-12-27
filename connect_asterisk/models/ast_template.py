@@ -1,12 +1,22 @@
 # -*- coding: utf-8 -*-
-import jinja2
 import logging
+import re
+
+import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 
 from odoo import api, fields, models, release, tools
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 logger = logging.getLogger(__name__)
+
+
+def _config_value(value):
+    """Keep a value on its own line and out of Asterisk comments."""
+    if not isinstance(value, str):
+        return value
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', value).replace(';', r'\;')
 
 
 class AsteriskTemplate(models.Model):
@@ -84,9 +94,10 @@ class AsteriskTemplate(models.Model):
         content = self._get_template_content(key)
         if content is None:
             raise ValueError("Asterisk template '{}' not found".format(key))
-        env = jinja2.Environment(
+        # Connect administrators edit templates without server privileges.
+        env = SandboxedEnvironment(
             autoescape=False,
             undefined=jinja2.StrictUndefined,
         )
         tmpl = env.from_string(content)
-        return tmpl.render(**context)
+        return tmpl.render(**{key: _config_value(value) for key, value in context.items()})
