@@ -205,6 +205,37 @@ test("recording state of an ended call is not applied to the next one", async ()
     assert.equal(phone.state.recordingState, "on")
 })
 
+test("a recording click outranks a state read before it", async () => {
+    const {phone} = setup()
+    phone.session = {parameters: {CallSid: "live"}}
+    phone.state.phone_status = "accepted"
+    phone.state.recordingState = "on"
+    let answer
+    phone.orm = {call: (model, method) => method === "get_softphone_recording_state"
+        ? new Promise((resolve) => { answer = resolve })
+        : Promise.resolve({state: "off", recording_ref: "manual-off"})}
+    const sync = phone.syncRecordingState()
+    await phone._onClickRecordingToggle()
+    answer({state: "on", recording_ref: "RE1"})
+    await sync
+    assert.equal(phone.state.recordingState, "off")
+})
+
+test("a failed stop is retried as a stop", async () => {
+    const {phone} = setup()
+    phone.session = {parameters: {CallSid: "live"}}
+    phone.state.recordingState = "on"
+    const actions = []
+    phone.orm = {call: async (model, method) => {
+        actions.push(method)
+        throw Object.assign(new Error("Odoo Server Error"), {data: {message: "Check Twilio."}})
+    }}
+    await phone._onClickRecordingToggle()
+    assert.equal(phone.state.recordingError, "Check Twilio.")
+    await phone._onClickRecordingToggle()
+    assert.deepEqual(actions, ["stop_softphone_recording", "stop_softphone_recording"])
+})
+
 test("Enter on a name search does not dial the letters", () => {
     const {phone, notices} = setup()
     phone.prepareCall = () => assert.fail("must not dial")
