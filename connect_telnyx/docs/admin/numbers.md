@@ -216,7 +216,9 @@ Release is permanent. First pause the number and remove dependencies,
 including inbound routes, schedule, caller ID assignments, emergency
 settings, messaging and any carrier lock. Check the carrier portal for
 external uses. A scheduled call or message that references the caller ID
-blocks release even after completion. This check covers all companies.
+blocks release even after completion. An AI assistant that sends appointment
+reminders from the number also blocks release, even when archived. These checks
+cover all companies.
 Enable paid operations only for an authorized installation.
 **Review release** creates a separate request. Check the exact number and
 charges, enter the displayed confirmation and confirm **Release number**.

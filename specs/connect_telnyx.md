@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.37
+- **Version:** 19.0.1.6.38
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -360,6 +360,9 @@ hangup tool after two unanswered prompts. Without it the model restates
 context on every turn and answers each Telnyx `[long silence]` event with the
 same goodbye indefinitely.
 
+Telnyx replaces the inline tool list on every update. The payload therefore
+always includes hangup, also for assistants imported by earlier versions.
+
 Completed AI conversations are linked to `connect.call` by conversation and
 Call Control IDs. Transcript, Telnyx Insight summary, and the downloaded MP3
 are stored on one idempotent `connect.recording` row with
@@ -385,6 +388,8 @@ ID but cannot reopen a conversation. A child, unknown leg or conflicting
 conversation cannot close the assistant on another line. `analyzed` follows
 several minutes after the conversation ends, possibly while the caller is
 still talking to an employee. It takes the same path and never changes a leg.
+Real `conversation_ended` events always carry the dialogue in `Messages`. The
+status route accepts them and ignores only other events with message fields.
 
 A conversation that failed is reported as `CallStatus=conversation_ended` with
 a `Reason`, while the call leg itself still ends as `completed`.
@@ -524,7 +529,7 @@ Connect admin. The cron retries bounded batches with backoff. The primary
 call includes same-company consultation attempts. Expose a numeric price
 only alongside a true `telnyx_is_price_fetched` and `telnyx_price_unit`
 when a single currency is complete. Legacy amounts remain labelled until
-refreshed. Mixed currencies have separate subtotals. See ADR-073.
+a carrier detail replaces them. Mixed currencies have separate subtotals. See ADR-073.
 
 For hosted rooms the consultation host is the anchor. Match the transport
 and control of up to four guests by exact invited SID, with the control
@@ -1250,6 +1255,15 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   closes again, and the browser `online` event triggers another rebuild.
   If the token request loses its connection to Odoo, `updateToken()` retries
   every 30 seconds. An error returned by Odoo is not retried.
+  A server `telnyx_rtc.punt` closes the SDK session without an error or a
+  reconnect. `telnyx.socket.close` with `hasAutoReconnect()` false marks the
+  phone as reconnecting and rebuilds the client. Every new client calls
+  `clearReconnectToken()` first: leaving the page ends its calls, and the SDK
+  would otherwise resume that session within 90 seconds, report the old call
+  as lost (48501) or answer it without call controls.
+  When the microphone of an answered call disappears, the SDK keeps the call
+  and tries only the device named `default`. `replaceMicrophone()` then uses
+  the browser's current microphone, and an error appears only if none works.
   `notifyError()` never stacks a sticky error that is already on screen.
   Odoo's error-handler registry consumes only the SDK's expected
   `StaleRequestError` cancellation when a background tab resumes and the
