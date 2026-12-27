@@ -97,24 +97,28 @@ class TestHistory(HttpCase):
         self.assertEqual(rec.recording.start_time, original)
 
     def test_recovering_a_live_conversation_keeps_its_call_open(self):
-        call = self.calls.create({
-            'caller': '+15553330000', 'called': '+15552220000', 'direction': 'incoming',
-            'status': 'in-progress', 'elevenlabs_agent': self.agent.id})
-        self.env['connect.channel'].create({'sid': 'live-leg', 'call': call.id})
-        tool = {'call_id': call.id, 'channel_sid': 'live-leg'}
-        phone = dict(self.detail['metadata']['phone_call'], direction='inbound', call_sid='live-leg')
-        live = dict(self.detail, conversation_id='conv_live', metadata=dict(self.detail['metadata'], phone_call=phone))
-        for status in ('initiated', 'in-progress'):
-            rec = self.sessions._ingest(self.agent, dict(live, status=status), 'history')
-            self.assertFalse(rec.call)
-            self.assertEqual(call.status, 'in-progress')
-            self.assertFalse(call.elevenlabs_conversation_id)
-            # The agent keeps using its tools until the conversation ends.
-            self.assertEqual(self.calls._elevenlabs_tool_call(tool), call)
-        rec = self.sessions._ingest(self.agent, dict(live, status='done'), 'history')
-        self.assertEqual(rec.call, call)
-        self.assertEqual((call.status, call.elevenlabs_conversation_id), ('completed', 'conv_live'))
-        self.assertFalse(self.calls._elevenlabs_tool_call(tool))
+        base = {'caller': '+15553330000', 'called': '+15552220000', 'direction': 'incoming',
+                'status': 'in-progress', 'elevenlabs_agent': self.agent.id}
+        carrier = self.calls.create(base)
+        self.env['connect.channel'].create({'sid': 'carrier-leg', 'call': carrier.id})
+        native = self.calls.create(dict(base, elevenlabs_native=True, elevenlabs_call_sid='native-leg'))
+        # The carrier reports the status of its own leg. ElevenLabs closes a native call.
+        for call, sid, closed in ((carrier, 'carrier-leg', 'in-progress'), (native, 'native-leg', 'completed')):
+            tool = {'call_id': call.id, 'channel_sid': sid}
+            phone = dict(self.detail['metadata']['phone_call'], direction='inbound', call_sid=sid)
+            live = dict(self.detail, conversation_id='conv_' + sid,
+                        metadata=dict(self.detail['metadata'], phone_call=phone))
+            for status in ('initiated', 'in-progress'):
+                rec = self.sessions._ingest(self.agent, dict(live, status=status), 'history')
+                self.assertFalse(rec.call)
+                self.assertEqual(call.status, 'in-progress')
+                self.assertFalse(call.elevenlabs_conversation_id)
+                # The agent keeps using its tools until the conversation ends.
+                self.assertEqual(self.calls._elevenlabs_tool_call(tool), call)
+            rec = self.sessions._ingest(self.agent, dict(live, status='done'), 'history')
+            self.assertEqual(rec.call, call)
+            self.assertEqual((call.status, call.elevenlabs_conversation_id), (closed, 'conv_' + sid))
+            self.assertFalse(self.calls._elevenlabs_tool_call(tool))
 
     def test_lite_event_retries_without_acknowledging_processing(self):
         event = self.events.browse(self.events._accept({'data': {
