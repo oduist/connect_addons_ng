@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 20.0.2.2.8
+- **Version:** 20.0.2.2.9
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -176,6 +176,10 @@ Beyond firewall, the module contains:
 
 ### XML templates and routing
 
+The directory never returns an empty password, because `mod_sofia` accepts any
+login for such a user. Outgoing routes refuse destinations with dialstring
+metacharacters, and voicemail prompts cannot carry `${...}` (ADR-140).
+
 The Jinja environment escapes XML values. The controller passes already
 rendered gateway XML and explicitly escaped voicemail prompts as trusted
 fragments. Module updates refresh `default_content` while keeping edited
@@ -184,12 +188,16 @@ from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
 
 Both regular and closed DID routes resolve each destination through its
 extension or the internal `fs_callflow_<id>` or `fs_fifo_<id>` handle.
-An invalid IVR choice returns to the same target. Queue and IVR recording
+An invalid IVR choice returns to the same target. Every valid choice lands on
+`cf_call_<id>_<digits>`, which clears the menu key bindings before it bridges or
+transfers, because FreeSWITCH keeps bindings across a transfer. Queue and IVR recording
 starts with `record_session` after answer. A transfer carrying an active
 `odoo_recording_state` skips the duplicate start. User and ring group
 recording also starts at once when the caller is already answered, because
 `execute_on_answer` no longer fires. An unanswered call clears that hook, or
-stops the running recording, before voicemail so the message is not stored twice. Queue voicemail uses the
+stops the running recording, before voicemail so the message is not stored twice.
+Every voicemail step also stops a recording inherited from an earlier menu or
+queue. Queue voicemail uses the
 recipient's prompt, stamps `odoo_called_user_id`, and uploads through
 the shared voicemail callback using the dialplan `record` application.
 
@@ -364,7 +372,9 @@ reconnect FreeSWITCH offers surviving calls with `verto.attach` and the client
 returns its SDP answer with the same method. The reattached list in
 `verto.clientReady` clears a call that ended while offline. The client ends
 reattached calls it does not own. A login rejected with a stale password is
-repeated when the rotated credentials arrive. Hidden tabs delay auto-answer so
+repeated when the rotated credentials arrive. Otherwise the phone fetches new
+credentials and retries every 30 seconds, because FreeSWITCH keeps the socket
+open. A lost connection stops an incoming call that is still ringing. Hidden tabs delay auto-answer so
 the visible tab takes a click-to-call leg. Reconnecting continues at 30-second
 intervals for as long as the server is unreachable.
 
@@ -602,8 +612,13 @@ Operational guide for admins lives in **`docs/admin/firewall.md`**.
 
 The CDR handler takes a chain lock followed by a channel lock, and the
 upload handler takes the same channel lock. Both refresh the snapshot after
-acquisition and commit or roll back before releasing the locks. Rejoining
-an orphan channel also moves its recordings to the surviving call.
+acquisition and commit or roll back before releasing the locks. The chain key
+is `odoo_chain_id`, else the parent leg's UUID, else the leg's own. Rejoining
+an orphan channel also moves its recordings and called users to the surviving
+call. Registration in the chatter waits until the legs have joined and happens
+once, on the parent CDR. Queue
+member legs name their caller in `fifo_bridge_uuid`. A leg with talk time is
+`completed` whatever its hangup cause.
 
 Call **direction** is resolved from the dialplan-stamped business direction,
 not FreeSWITCH's transport-level direction. The dialplan sets

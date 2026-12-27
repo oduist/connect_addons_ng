@@ -49,9 +49,13 @@ FAMILIES = (
 
 def _run(args: list[str], *, check: bool = False) -> subprocess.CompletedProcess:
     # Wait for the xtables lock: Docker and other firewall tools share it.
-    return subprocess.run(
-        [args[0], "-w", "5", *args[1:]], check=check, text=True, capture_output=True,
+    res = subprocess.run(
+        [args[0], "-w", "5", *args[1:]], check=False, text=True, capture_output=True,
     )
+    if check and res.returncode != 0:
+        # CalledProcessError would hide the reason printed on stderr.
+        raise RuntimeError("{} failed: {}".format(" ".join(args), res.stderr.strip()))
+    return res
 
 
 def _family_available(binary: str) -> bool:
@@ -160,6 +164,9 @@ def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
     errors = []
     for binary, set_suffix in FAMILIES:
         if not _family_available(binary):
+            if not set_suffix:
+                # Only IPv6 is optional.
+                errors.append("iptables is unusable")
             continue
         _detach_input(binary)
         _ensure_chain(binary)
@@ -176,7 +183,13 @@ def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
 
 def teardown() -> None:
     """Remove service-owned INPUT hooks when the operator disables filtering."""
-    for binary, _set_suffix in FAMILIES:
+    ipv4_available = True
+    for binary, set_suffix in FAMILIES:
         if not _family_available(binary):
+            if not set_suffix:
+                ipv4_available = False
             continue
         _detach_input(binary)
+    if not ipv4_available:
+        # Hooks may still be active; report it so the caller retries.
+        raise RuntimeError("Cannot remove firewall rules: iptables is unusable")

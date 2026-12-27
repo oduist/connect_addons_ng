@@ -124,7 +124,7 @@ docker push oduist/freeswitch:latest
 |----------|---------|-------------|
 | `ODOO_URL` | `http://localhost:8069` | URL of Odoo server for webhooks |
 | `FS_WEBHOOK_TOKEN` | — | Odoo-generated shared secret for XML-curl, CDR, recording, and parking callbacks. Read `freeswitch_webhook_token` from Odoo and pass it unchanged; do not invent a second value. |
-| `SOUND_RATES` | `8000:16000:32000:48000` (image), `8000:16000` (Compose) | Supported sound frequencies |
+| `SOUND_RATES` | `8000:16000:32000:48000` (image), `8000:16000` (Compose) | Sample rates to download. Keep `16000`: its hold music also serves calls at other rates. |
 | `SOUND_TYPES` | `music:en-us-callie` | Sound types and languages |
 | `FS_LOG_LEVEL` | `info` | FreeSWITCH core log level |
 | `FS_SOFIA_LOG_LEVEL` | `0` | Sofia SIP log level |

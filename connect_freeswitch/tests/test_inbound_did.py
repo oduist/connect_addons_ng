@@ -7,7 +7,7 @@ without a leading ``+``, and the record lookup must tolerate the same mismatch.
 """
 import re
 
-from odoo.tests import tagged, new_test_user
+from odoo.tests import Form, tagged, new_test_user
 from odoo.tests.common import TransactionCase
 
 
@@ -53,6 +53,15 @@ class TestInboundDidRouting(TransactionCase):
         self.assertIn("odoo_call_direction=inbound", xml)
         self.assertIn("odoo_number_id=%s" % num.id, xml)
         self.assertIn('name="did_15550001111"', xml)
+
+    def test_form_requires_the_selected_destination(self):
+        # Without a target the caller is hung up.
+        for destination in ("user", "callflow", "fs_fifo"):
+            form = Form(self.Number)
+            form.phone_number = "+15550001112"
+            form.destination = destination
+            with self.assertRaises(AssertionError):
+                form.save()
 
     # ------------------------------------------------------------------
     # _find_by_did tolerates the +/no-+ mismatch in both directions
