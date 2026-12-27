@@ -10,8 +10,15 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from odoo.addons.connect.compat import check_access
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
+from twilio.base import exceptions as twilio_errors
 from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
+
+
+# The SDK raises a separate class for RFC 9457 problem responses. Both carry
+# the HTTP status and the Twilio code of a definite answer.
+REST_ERRORS = tuple(filter(None, (
+    TwilioRestException, getattr(twilio_errors, 'TwilioServiceException', None))))
 
 
 def require_admin(records, operation='write'):
@@ -61,7 +68,7 @@ def request(label, operation, *, allow_missing=False, **kwargs):
     """Never interpolate SDK exceptions, URLs or Twilio response text into logs or RPCs."""
     try:
         return operation(**kwargs)
-    except TwilioRestException as exc:
+    except REST_ERRORS as exc:
         if allow_missing and exc.status == 404 and str(exc.code) == '20404':
             return None
         code = str(exc.code or exc.status)

@@ -6,7 +6,7 @@ import re
 from odoo.exceptions import UserError, ValidationError
 
 from .bulk_files import iso_day
-from .twilio_api import read_pages, request, revision, valid_sid
+from .twilio_api import REST_ERRORS, read_pages, request, revision, valid_sid
 
 MISMATCH = 'Twilio returned another job, account scope or date range. No changes were applied.'
 INVALID = 'Twilio returned an unrecognized job status. Read the job in Twilio before continuing.'
@@ -146,9 +146,22 @@ def plan(record, api):
 
 def apply(record, api):
     if record.operation == 'submit':
-        row = request('custom export', api.exports(record.resource).export_custom_jobs.create,
-                      start_day=str(record.start), end_day=str(record.end), friendly_name=record.reference)
-        return job_values(record, row)
+        rejected = []
+
+        def create(**body):
+            try:
+                return api.exports(record.resource).export_custom_jobs.create(**body)
+            except REST_ERRORS as exc:
+                # A definite rejection created no job. A timeout or server
+                # error stays unconfirmed and keeps the range reserved.
+                if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                    rejected.append(str(exc.code or exc.status))
+                    return None
+                raise
+
+        row = request('custom export', create, start_day=str(record.start), end_day=str(record.end),
+                      friendly_name=record.reference)
+        return {'rejected': rejected[0]} if rejected else job_values(record, row)
     if record.operation == 'cancel':
         if request('cancel export', api.exports.jobs(record.job_sid).delete) is not True:
             raise UserError(INVALID)

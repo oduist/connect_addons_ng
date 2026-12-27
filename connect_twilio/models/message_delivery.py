@@ -7,7 +7,6 @@ from datetime import timedelta
 from odoo.addons.connect.compat import check_access, has_access
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .messaging_consent import CONSENT
@@ -15,7 +14,7 @@ from .sms_options import ENCODINGS, usage
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
 from .whatsapp_location import MARKER, outbound_location
-from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
+from .twilio_api import REST_ERRORS, account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
 
@@ -264,7 +263,7 @@ class MessageDelivery(models.Model):
                    'error_message': 'Send unconfirmed. Check Twilio before sending again.'}
         try:
             sent = client.messages.create(**payload)
-        except TwilioRestException as exc:
+        except REST_ERRORS as exc:
             code = str(exc.code or exc.status)
             if 400 <= (exc.status or 0) < 500 and exc.status != 408:
                 if code == '21610':

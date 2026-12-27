@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from odoo.exceptions import UserError, ValidationError
 
 from .catalog import check_rows
-from .pricing import amount, display, market
+from .pricing import amount, display, entered, market
 from .twilio_api import read_pages, request, valid_sid
 from .whatsapp import is_phone
 
@@ -28,6 +28,22 @@ def checked(value, prefix):
     if not valid_sid(value, prefix):
         raise ValidationError('Enter a valid %s SID.' % prefix)
     return value
+
+
+def moment(value):
+    """The SDK keeps a timestamp it cannot parse, such as one with fractional seconds, as text."""
+    if not value:
+        return None
+    if isinstance(value, str):
+        try:
+            # Python before 3.11 reads only 3 or 6 fractional digits.
+            value = re.sub(r'\.(\d+)', lambda match: '.' + match[1][:6].ljust(6, '0'), value, count=1)
+            value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError:
+            raise UserError(INVALID) from None
+    if not isinstance(value, datetime):
+        raise UserError(INVALID)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def verify(row, account, sid, prefix):
@@ -124,7 +140,7 @@ class Inventory:
                 filters['contains'] = pattern
             for name in ('in_region', 'in_postal_code', 'in_locality'):
                 if self.order[name]:
-                    filters[name] = display(self.order[name], 64)
+                    filters[name] = entered(self.order[name], 64)
             if self.order.no_address:
                 filters['exclude_all_address_required'] = True
         page = request('available numbers', getattr(resource, self.kind).page, page_size=20, **filters)
@@ -179,15 +195,15 @@ class Inventory:
         api = self.client.numbers.v2.regulatory_compliance
         row = request('registration bundle', api.bundles(checked(sid, 'BU')).fetch)
         verify(row, self.account, sid, 'BU')
-        if (row.status != 'twilio-approved'
-                or row.valid_until and row.valid_until.astimezone(timezone.utc) <= datetime.now(timezone.utc)):
+        until = moment(row.valid_until)
+        if row.status != 'twilio-approved' or until and until <= datetime.now(timezone.utc):
             raise ValidationError('Use an unexpired, Twilio-approved regulatory bundle.')
         rule = request('phone number regulation', api.regulations(checked(row.regulation_sid, 'RN')).fetch)
         if (rule.sid != row.regulation_sid or rule.iso_country != self.iso
                 or canonical(rule.number_type) != canonical(self.kind)
                 or self.order.end_user_type and rule.end_user_type != self.order.end_user_type):
             raise ValidationError('The registration bundle does not match this market, number type or end user.')
-        return (sid, rule.sid, row.valid_until, rule.end_user_type)
+        return (sid, rule.sid, until, rule.end_user_type)
 
 
 def describe(phone, item):

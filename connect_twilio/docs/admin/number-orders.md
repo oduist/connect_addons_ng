@@ -145,6 +145,8 @@ an existing transfer.
    SID in **Recovered request SID** and check again. Never resubmit the
    transfer to obtain a receipt. A completed transfer requires a separate
    local link, routing review and applicable regulatory checks.
+   Twilio can leave the number type empty until it has evaluated the number.
+   A status Connect does not recognize keeps the order open and blocks its cancellation.
 5. For cancellation, **Find requests** lists KW identifiers. **Check
    transfer** without a phone number shows the PU identifiers and last
    four digits. Supply the complete number to check the individual status.
