@@ -662,6 +662,19 @@ class TestWebsiteCallHTTP(HttpCase):
         call.telnyx_ai_assistant = assistant
         self.assertFalse(assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)['ok'])
 
+    def test_connect_admin_without_system_rights_manages_pins(self):
+        employee, assistant, pin = self._desk()
+        company = self.site.company_id
+        admin = new_test_user(self.env, login='desk-admin', groups='base.group_user,connect.group_admin',
+                              company_id=company.id, company_ids=[(6, 0, company.ids)])
+        self.assertFalse(admin.has_group('base.group_system'))
+        managed = employee.with_user(admin)
+        replacement = managed.action_issue_desk_pin()['params']['message']
+        self.assertEqual(self.guest._desk_sign_in(pin), 'invalid_pin')
+        self.assertIsNone(self.guest._desk_sign_in(replacement))
+        managed.action_revoke_desk_pin()
+        self.assertFalse(managed.desk_enabled)
+
     def test_archiving_employee_revokes_desk_pin(self):
         employee, assistant, pin = self._desk()
         self.assertIsNone(self.guest._desk_sign_in(pin))
