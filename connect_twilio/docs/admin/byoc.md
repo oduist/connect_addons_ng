@@ -68,8 +68,12 @@ mapping can change its destination domain.
 
 ## Recovery and retirement
 
+If Twilio rejects a change, the error shows its code. The record and the
+outbound selection stay as they were. Correct the values and review again.
+
 If the result is unconfirmed, check Twilio and reload the exact resource
-before making another change. For an active trunk you can still review
+before making another change. If Twilio has no such new resource, delete
+the local record and start a new draft. For an active trunk you can still review
 **Return to default routing** with a change reference during a provider
 outage. This stops local BYOC use and preserves any unconfirmed result.
 It does not change Twilio or the inbound route. Never guess the SID from a name. The local

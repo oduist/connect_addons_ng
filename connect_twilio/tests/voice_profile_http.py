@@ -20,6 +20,8 @@ class VoiceHTTP:
         self.after_post = False
         self.after_delete = False
         self.batch_error = None
+        self.reject = None
+        self.default_busy = False
         self.jobs = {}
         self.speech = []
         self.next_page = False
@@ -61,8 +63,12 @@ class VoiceHTTP:
             kind, key = 'Redaction', path.split('/v1/RedactionConfigurations')[1].strip('/')
         else:
             raise AssertionError(path)
+        if method != 'GET' and self.reject:
+            return response({'code': self.reject[1], 'message': 'private'}, self.reject[0])
         if kind == 'Client' and key == 'Default':
             if method == 'GET':
+                if self.default and self.default_busy:
+                    return response({'code': 20429, 'message': 'private'}, 429)
                 return (response(self.items[kind, self.default]) if self.default else response(MISSING, 404))
             self.default = data.get('configuration_id')
             return response(status=204)

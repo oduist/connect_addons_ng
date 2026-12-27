@@ -170,3 +170,7 @@ posted even with `log-b-leg=false` and name the caller only in
 A leg whose parent CDR is still missing does not register its temporary call
 in the chatter. The parent registers the joined call once, and a child that
 arrives later does not register it again.
+
+`mod_xml_cdr` repeats a CDR when the reply is late or lost. `freeswitch_leg`
+is committed together with the results, so a repeated CDR of a marked channel
+returns its call without registering it again.
