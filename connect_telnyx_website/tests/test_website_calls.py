@@ -145,10 +145,11 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.assertTrue(operator_call.telnyx_website_visitor)
         parent = self.env['connect.channel'].create({
             'sid': call.telnyx_call_sid, 'call': call.id, 'caller': call.caller,
-            'called': call.called, 'status': 'in-progress', 'technical_direction': 'inbound'})
+            # Telnyx reports the direction of the API-created parent on both legs.
+            'called': call.called, 'status': 'in-progress', 'technical_direction': 'outbound-api'})
         child = self.env['connect.channel'].create({
             'sid': 'v3:website-operator', 'call': call.id, 'parent_channel': parent.id,
-            'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'inbound'})
+            'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'outbound-api'})
         with patch.object(type(target), '_telnyx_registration_status', return_value={'registered': True}), \
                 patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': parent.sid}) as send:
             child._replace_leg(parent, child._telnyx_transfer_dial(target))

@@ -27,7 +27,7 @@
         <field name="name">connect.telnyx.ai.messaging.form</field>
         <field name="model">connect.telnyx.ai.messaging</field>
         <field name="arch" type="xml">
-            <form>
+            <form duplicate="0">
                 <header>
                     <button name="action_review" type="object" string="Review profile" class="btn-primary"/>
                     <button name="action_prepare" type="object" string="Prepare assistant"

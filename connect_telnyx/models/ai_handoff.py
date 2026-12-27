@@ -36,7 +36,7 @@ class Call(models.Model):
         meta = conversation.get('metadata') or {}
         pair = meta.get('assistant_id')
         receptionist = self.telnyx_ai_assistant
-        if (not self.telnyx_logged or self.status != 'completed' or not self._telnyx_route_company()
+        if (not self.telnyx_logged or not self._telnyx_ai_line_completed() or not self._telnyx_route_company()
                 or not receptionist or receptionist.receptionist_mode != 'company'
                 or self.telnyx_ai_conversation_id != conversation.get('id')
                 or not self.telnyx_ai_conversation_id

@@ -80,10 +80,18 @@ def fetch_photo(item):
                 raise ValueError('Oversized image.')
         if len(data) != item['size']:
             raise ValueError('Incomplete media response.')
-    with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[item['content_type']]]) as image:
+    try:
+        return clean_photo(data, item['content_type'])
+    except Exception as error:
+        # Decoders raise many types on damaged metadata. One photo must not stop the queue.
+        raise ValueError('Unreadable image (%s).' % type(error).__name__) from None
+
+
+def clean_photo(data, content_type):
+    with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[content_type]]) as image:
         # A phone JPEG may embed a preview or depth map as an extra frame.
         if (image.width * image.height > MAX_PIXELS
-                or (item['content_type'] != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
+                or (content_type != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
             raise ValueError('Expected a single service photo.')
         # Discard metadata, including original GPS coordinates and camera serial number.
         clean = ImageOps.exif_transpose(image).convert('RGB')
