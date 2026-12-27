@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Mapping
 from typing import Optional
 
@@ -51,6 +52,10 @@ _IP_HEADER_CANDIDATES = (
     "Network-Ip", "Network-IP", "network-ip",
     "Remote-IP", "Remote-Ip", "remote-ip",
 )
+
+# A refused ban repeats for every login attempt. The remote side sets that
+# pace, so limit how often Odoo stores the error.
+BAN_ERROR_REPORT_INTERVAL = 60.0
 
 _IPV4_RE = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 # ``received=`` carries either family; RFC 3261 spells IPv6 bare but
@@ -162,6 +167,7 @@ class ESLHandler:
         self.odoo = odoo
         self.event_bus = event_bus
         self.settings = settings
+        self._ban_error_reported_at: float | None = None
 
     def _auto_ban(self, ip: str, account: str, ua: str, comment: str,
                   details: str) -> None:
@@ -185,6 +191,11 @@ class ESLHandler:
         if not added:
             # Keep the default-deny entry and do not claim a ban that the
             # kernel refused (full set, missing NET_ADMIN).
+            now = time.monotonic()
+            last = self._ban_error_reported_at
+            if last is not None and now - last < BAN_ERROR_REPORT_INTERVAL:
+                return
+            self._ban_error_reported_at = now
             self.odoo.enqueue_event(
                 {"event_type": "service_error", "ip": ip,
                  "user_agent": ua, "account_id": account,

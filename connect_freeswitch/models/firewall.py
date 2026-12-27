@@ -76,6 +76,27 @@ def _safe_normalize(value):
         return None
 
 
+def _check_active_entries(records, list_name):
+    """Reject invalid or duplicate active entries of a firewall list.
+
+    Compares normalized values so textual variants of the same entry
+    (incl. legacy pre-normalization rows) collide. Reads the list once per
+    call, not once per record, to keep large imports fast.
+    """
+    active = records.filtered("active")
+    if not active:
+        return
+    ids_by_entry = {}
+    for other in records.search([("active", "=", True)]):
+        ids_by_entry.setdefault(_safe_normalize(other.ip_or_cidr), set()).add(other.id)
+    for rec in active:
+        normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
+        if ids_by_entry.get(normalized, set()) - {rec.id}:
+            raise ValidationError(
+                "{} is already in the {}.".format(rec.ip_or_cidr, list_name)
+            )
+
+
 class FirewallWhitelist(models.Model):
     _name = "connect.firewall.whitelist"
     _description = "Firewall Whitelist Entry"
@@ -93,21 +114,7 @@ class FirewallWhitelist(models.Model):
 
     @api.constrains("ip_or_cidr", "active")
     def _check_ip_or_cidr(self):
-        for rec in self:
-            if not rec.active:
-                continue
-            normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
-            # Compare on normalized values so textual variants of the
-            # same entry (incl. legacy pre-normalization rows) collide.
-            duplicates = [
-                other for other in self.search(
-                    [("id", "!=", rec.id), ("active", "=", True)])
-                if _safe_normalize(other.ip_or_cidr) == normalized
-            ]
-            if duplicates:
-                raise ValidationError(
-                    "{} is already in the whitelist.".format(rec.ip_or_cidr)
-                )
+        _check_active_entries(self, "whitelist")
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -148,21 +155,7 @@ class FirewallBlacklist(models.Model):
 
     @api.constrains("ip_or_cidr", "active")
     def _check_ip_or_cidr(self):
-        for rec in self:
-            if not rec.active:
-                continue
-            normalized = _normalize_ip_or_cidr(rec.ip_or_cidr)
-            # Compare on normalized values so textual variants of the
-            # same entry (incl. legacy pre-normalization rows) collide.
-            duplicates = [
-                other for other in self.search(
-                    [("id", "!=", rec.id), ("active", "=", True)])
-                if _safe_normalize(other.ip_or_cidr) == normalized
-            ]
-            if duplicates:
-                raise ValidationError(
-                    "{} is already in the blacklist.".format(rec.ip_or_cidr)
-                )
+        _check_active_entries(self, "blacklist")
 
     @api.model_create_multi
     def create(self, vals_list):
