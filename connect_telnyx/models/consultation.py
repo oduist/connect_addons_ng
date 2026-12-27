@@ -40,9 +40,11 @@ class ConsultUser(models.Model):
         if (not employee.telnyx_external_transfer or len(query) < 2
                 or not self.env['res.partner'].has_access('read')):
             return []
+        # Stored numbers have no spaces or punctuation.
+        digits = re.sub(r'[\s().-]', '', query) or query
         contacts = self.env['res.partner'].search([
             ('phone_sanitized', '!=', False), '|',
-            ('name', 'ilike', query), ('phone_sanitized', 'ilike', query)], limit=6)
+            ('name', 'ilike', query), ('phone_sanitized', 'ilike', digits)], limit=6)
         return contacts.read(['name', 'phone_sanitized'])
 
     telnyx_external_transfer = fields.Boolean(
