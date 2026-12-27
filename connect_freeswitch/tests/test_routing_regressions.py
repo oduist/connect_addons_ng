@@ -585,3 +585,83 @@ class TestRoutingRegressions(FsTestCommon):
                 'uuid': sid, 'caller': '+15550002', 'called': '9835', 'duration': duration,
                 'hangup_cause': 'RECOVERY_ON_TIMER_EXPIRE', 'caller_pbx_user_id': 2147483000})
             self.assertEqual(calls.browse(call_id).status, status)
+
+    def test_call_starts_when_the_leg_was_created(self):
+        data = self._cdr(uuid='fs-start', start_epoch='1700000000', billsec='60')
+        calls = self.env['connect.call'].sudo()
+        call = calls.browse(calls._process_cdr_locked(data))
+        self.assertEqual(str(call.started_at), '2023-11-14 22:13:20')
+
+    def test_internal_handle_is_not_logged_as_the_dialed_number(self):
+        profile = '<callflow><caller_profile><destination_number>%s</destination_number></caller_profile></callflow>'
+        data = FreeSwitchCDRController()._parse_cdr_xml(
+            '<cdr><variables><uuid>a</uuid></variables>%s%s</cdr>' % (profile % 'fs_fifo_3', profile % '9825'))
+        self.assertEqual(data['called'], '9825')
+
+    def test_archived_owner_closes_the_handset(self):
+        owner = self._create_connect_user('fs_archived')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Old desk', 'connect_user_id': owner.id, 'auth_user': 'fs_archived_desk'})
+        for active in (True, False):
+            owner.active = active
+            for login, params in (('fs_archived_desk', {'action': 'sip_auth'}),
+                                  ('fs_ep+%d+' % endpoint.id, {})):
+                with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                           SimpleNamespace(env=self.env)), \
+                        patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+                    body = FreeSwitchXMLController()._get_user_xml(login, 'pbx.example', params)
+                self.assertEqual(endpoint.auth_password in body, active)
+
+    def test_acl_entries_always_have_a_prefix_length(self):
+        gateways = self.env['connect.freeswitch.gateway']
+        gateways.create({'name': 'fs_acl', 'proxy': 'sip.example',
+                         'inbound_ips': '192.0.2.7\n198.51.100.9/24\n2001:db8::1'})
+        self.assertEqual(
+            [entry['ip'] for entry in gateways._get_all_acl_ips() if entry['gateway'] == 'fs_acl'],
+            ['192.0.2.7/32', '198.51.100.0/24', '2001:db8::1/128'])
+
+    def test_parking_an_outgoing_call_shows_the_called_number(self):
+        slot = self.env['connect.freeswitch.parking.slot'].create({'name': 'Out', 'exten': '9822'})
+        values = {'bridge_uuid': 'trunk-leg', 'caller_id_number': '+15551110000',
+                  'sip_gateway_name': 'provider', 'destination_number': '+15552220000'}
+        self.api.side_effect = lambda command, args='': (
+            values.get(args.split()[1], '_undef_') if command == 'uuid_getvar' else '+OK')
+        slot.action_park_channel_uuid('own-leg')
+        self.assertEqual((slot.parked_uuid, slot.parked_caller_number), ('trunk-leg', '+15552220000'))
+
+    def test_ring_group_and_menu_dial_every_device(self):
+        users = [self._create_connect_user('fs_multi_%d' % index, webrtc_enabled=True)
+                 for index in range(2)]
+        for user, number in zip(users, ('9821', '9820')):
+            self.extens.create({'number': number, 'model': user._name, 'res_id': user.id})
+        desk = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': users[0].id, 'auth_user': 'fs_multi_desk'})
+        expected = [
+            '[presence_id=9821@pbx.example]user/fs_ep+%d+@pbx.example' % desk.id,
+            '[presence_id=9821@pbx.example]user/%s@pbx.example' % users[0]._get_verto_login(),
+            '[presence_id=9820@pbx.example]user/%s@pbx.example' % users[1]._get_verto_login(),
+        ]
+        ring_users = [Command.set([user.id for user in users])]
+        group = self.flows.create({'name': 'Group', 'ring_users': ring_users})
+        menu = self.flows.create({
+            'name': 'Ring menu', 'gather_input': True, 'prompt_message': 'Press 1',
+            'ring_users': ring_users,
+            'choices': [Command.create({
+                'choice_digits': '1', 'exten': self.extens.create({'number': '9819'}).id})],
+        })
+        for flow in (group, menu):
+            bridge = ET.fromstring(flow.generate_dialplan({})).find(".//action[@application='bridge']")
+            self.assertCountEqual(bridge.get('data').split(','), expected)
+
+    def test_external_click_to_call_keeps_codecs_and_hides_the_name(self):
+        gateway = self.env['connect.freeswitch.gateway'].create({'name': 'fs_c2c', 'proxy': 'sip.example'})
+        self.env['connect.freeswitch.outgoing_route'].create({
+            'name': 'C2C', 'pattern': r'^\+999\d+$', 'gateway': gateway.id, 'priority': -1})
+        caller = self._create_connect_user('fs_c2c_user', webrtc_enabled=True)
+        self.env['connect.freeswitch.outgoing_callerid'].create({
+            'friendly_name': 'C2C', 'number': '+15550009', 'callerid_users': [Command.link(caller.id)]})
+        self.env['connect.call'].with_user(caller.user).originate_call('+9991234')
+        # No quotes: the originate API removes them before bridge parses the leg.
+        self.assertTrue(self.api.call_args[0][1].endswith(
+            ' &bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number=+15550009:'
+            'absolute_codec_string=PCMU,PCMA]sofia/gateway/fs_c2c/+9991234)'))

@@ -34,7 +34,8 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
+                            <field name="voicemail_prompt" invisible="not voicemail_enabled"
+                                   required="voicemail_enabled"/>
                         </group>
                     </group>
                     <group string="Gather Settings" invisible="not gather_input">
@@ -46,7 +47,8 @@
                     </group>
                     <group invisible="not gather_input">
                         <group string="Prompt Message">
-                            <field name="prompt_message" nolabel="1" colspan="2"/>
+                            <field name="prompt_message" nolabel="1" colspan="2"
+                                   required="gather_input"/>
                         </group>
                         <group string="Invalid Input Message">
                             <field name="invalid_input_message" nolabel="1" colspan="2"/>
