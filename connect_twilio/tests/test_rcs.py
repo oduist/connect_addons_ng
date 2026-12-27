@@ -302,6 +302,15 @@ class TestRcs(ServiceCommon):
             second.action_retry()
         self.assertEqual(len(self.api.sends), 3)
 
+    def test_retry_uses_the_receipt_company_when_another_company_is_current(self):
+        company = self.env.company
+        second = self.env['res.company'].create({'name': 'Another current office'})
+        self.operator.write({'company_ids': [(4, second.id)]})
+        msg = self.send()
+        self.receipt(msg.message_sid, status='failed')
+        msg.with_context(allowed_company_ids=[second.id, company.id]).action_retry()
+        self.assertEqual(self.api.sends[0], self.api.sends[1])
+
     def test_incoming_button_is_data_and_retains_the_original_document(self):
         outgoing = self.send()
         self.receipt(outgoing.message_sid, To='rcs:' + CUSTOMER)
