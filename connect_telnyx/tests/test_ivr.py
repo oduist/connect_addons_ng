@@ -106,6 +106,15 @@ class TestTelnyxIVR(TelnyxTestCommon):
         dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
         self.assertEqual(dial.get('callerId'), '+12025550158')
 
+    def test_menu_plays_without_a_default_caller_id(self):
+        self.env['connect.telnyx.outgoing_callerid'].search([]).write({'is_default': False})
+        employee = self._create_web_phone_user('ivr_no_default')
+        self.flow.write({'silence_action': 'continue', 'ring_users': [(4, employee.id)]})
+        xml = ElementTree.fromstring(str(self.flow.render(request={'Caller': 'sip:office@sip.telnyx.com'})))
+        self.assertIsNotNone(xml.find('Gather'))
+        self.assertIn('default number', xml.findtext('Say'))
+        self.assertIsNone(xml.find('Dial'))
+
     def test_pound_key_is_a_menu_choice(self):
         gather = ElementTree.fromstring(str(self.flow.render())).find('Gather')
         self.assertIsNone(gather.get('finishOnKey'))

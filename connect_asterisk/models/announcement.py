@@ -107,13 +107,13 @@ class Contact(models.Model):
         if self.state != 'draft' or not (self.evidence or '').strip():
             raise ValidationError('Record the source and date of consent on a draft first.')
         super().write(dict(state='approved', approved_by=self.env.uid, approved_at=fields.Datetime.now()))
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_block(self):
         self.ensure_one()
         require_admin(self.env)
         self._block(self.env.uid)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def _block(self, user_id=None):
         self.ensure_one()
@@ -212,7 +212,7 @@ class Announcement(models.Model):
         self._transition(state='ready', revision_id=s.asterisk_pbx_applied, caller=rule['caller'],
                          reviewed_by=self.env.uid, reviewed_at=fields.Datetime.now())
         _without_defaults(self.env[ATTEMPT].sudo()).create(rows)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_start(self):
         self._check(('ready', 'paused'))
@@ -225,24 +225,24 @@ class Announcement(models.Model):
         self._transition(state='running', slot='active', started_by=self.env.uid, started_at=now,
                          session=s.asterisk_announcement_session, until=now + timedelta(minutes=15), note=False)
         s._asterisk_agent_sync()
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_pause(self):
         self._check(('running',))
         self._transition(state='paused', slot=False, note='Paused by an administrator.')
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_refresh(self):
         require_admin(self.env)
         self._expire()
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def action_cancel(self):
         self._check(('draft', 'ready', 'paused', 'running'))
         self._transition(state='cancelled', slot=False, note=False)
         self.attempt_ids.sudo().filtered(lambda a: a.state == 'queued').write(
             dict(state='skipped', finished_at=fields.Datetime.now()))
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     @api.model
     def _expire(self):
