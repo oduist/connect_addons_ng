@@ -488,7 +488,7 @@ class Settings(models.Model):
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_', 'twilio_sms_ie_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)
-                    and (display not in vals or vals[display] == '****')):
+                    and not (vals.get(display) or '').strip('*')):
                 vals[display] = False
         for display in TWILIO_PROTECTED_FIELDS:
             if display in vals:
