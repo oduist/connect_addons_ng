@@ -114,6 +114,13 @@ class TestWhatsappOriginate(TwilioTestCommon):
             self.settings.with_user(user.user).originate_call('+12025550111')
         fake.calls.create.assert_not_called()
 
+    def test_user_with_disabled_phones_is_refused(self):
+        self.pbx_user.client_enabled = False
+        fake = MagicMock()
+        with patch.object(type(self.settings), 'get_client', return_value=fake), self.assertRaises(ValidationError):
+            self.settings.with_user(self.caller).originate_call('+12025550111')
+        fake.calls.create.assert_not_called()
+
     def test_foreign_voice_id_cannot_start_a_phone_call(self):
         self.voice_id.twilio_account_sid = 'ACother'
         fake = MagicMock()

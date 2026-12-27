@@ -413,7 +413,9 @@ class TwiML(models.Model):
         request = dict(request or {})
         params = dict(params or {})
         try:
-            exec(self.twipy, {}, {
+            # One namespace, as in a module. With separate locals a function
+            # defined in the script cannot see its imports or the request.
+            exec(self.twipy, {
                 'logger': logger,
                 'request': request,
                 'params': params,
