@@ -393,7 +393,15 @@ export class Phone extends Component {
                     } else if (action === 'clear') {
                         self.sipSessions = []
                     } else if (action === 'pop') {
-                        if (self.answeredElsewhere?.id === params.id) self.answeredElsewhere = null
+                        if (self.answeredElsewhere?.id === params.id) {
+                            self.answeredElsewhere = null
+                            // The other answer fell through while this leg still rings.
+                            if (self.session?.isInProgress()) {
+                                self.state.phone_status = self.status.ended
+                                self.state.inIncoming = true
+                                self.startCall()
+                            }
+                        }
                         const index = self.sipSessions.indexOf(params.id);
                         if (index > -1) {
                             self.sipSessions.splice(index, 1);
@@ -433,7 +441,7 @@ export class Phone extends Component {
 
     get showDialActions() {
         return this.screen === 'keypad' ||
-            (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
+            (this.screen === 'contacts' && /^[+0-9*#()./\s-]+$/.test(this.state.phoneNumber.trim()))
     }
 
     get showContacts() {
@@ -537,7 +545,10 @@ export class Phone extends Component {
     /** Drop the formatting of a written number; leave SIP user names alone. */
     dialNumber(phone) {
         const text = String(phone || '').trim()
-        return /^[+\d\s().*#-]+$/.test(text) ? text.replace(/[\s().-]/g, '') : text
+        if (!/^[+\d\s()./*#-]+$/.test(text)) return text
+        // "+44 (0)20" shows a trunk zero that is not dialled after a country
+        // code, except in Italy and San Marino, where it belongs to the number.
+        return text.replace(/^(\+(?!39|378)[\d\s.-]+)\(0\)/, '$1').replace(/[\s()./-]/g, '')
     }
 
     /** Browsers reject play() without a user gesture or when paused early. */
@@ -910,7 +921,7 @@ export class Phone extends Component {
             self.state.phone_status = self.status.ended
             self.endCall()
             self.bc.postMessage({event: "bcEndCall"})
-            self.warn(_t("Cannot call %s", phoneNumber))
+            self.warn(_t("Cannot call %s", self.state.callerId.displayNumber))
         }
     }
 
@@ -963,6 +974,8 @@ export class Phone extends Component {
         this.state.xTransferTo = ''
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
+        // The forward picker must not keep forwarding once the call is over.
+        this.bus.trigger('busContactSetState', {isContact: true})
     }
 
     async getPartner(phoneNumber) {
@@ -1306,6 +1319,8 @@ export class Phone extends Component {
     _onInputPhoneNumber(ev) {
         if (!this.state.inCall) {
             this.state.phoneNumber = this.phoneInput().value
+            this.state.isContactList = this.state.phoneNumber !== ''
+            this.searchContacts(this.state.phoneNumber)
             return
         }
         // On keyup, "#" reads as "3" once Shift is released. Send what was typed.
@@ -1319,14 +1334,9 @@ export class Phone extends Component {
     }
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) return
+        if (this.state.inCall || ev.key !== "Enter") return
         this.state.phoneNumber = this.phoneInput().value
-        if (ev.key === "Enter" && this.showDialActions) {
-            this._onClickMakeCall()
-        } else {
-            this.state.isContactList = this.state.phoneNumber !== ''
-            this.searchContacts(this.state.phoneNumber)
-        }
+        if (this.showDialActions) this._onClickMakeCall()
     }
 
     _createPartner() {
