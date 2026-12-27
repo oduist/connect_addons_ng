@@ -34,6 +34,23 @@ class TestInitiationPayload(TransactionCase):
         self.assertEqual(dyn["existing_partner"], "Yes")
         self.assertEqual(dyn["partner_name"], "Jane Caller")
 
+    def test_contact_stored_in_a_national_format_is_recognised(self):
+        swiss = self.env.ref("base.ch")
+        contacts = self.env["res.partner"]
+        local = contacts.create({"name": "Swiss Caller", "phone": "079 500 09 92", "country_id": swiss.id})
+        company = self.env.company
+        lookup = self.env["connect.call"]._elevenlabs_partner
+        self.assertEqual(lookup("+41795000992", company), local)
+        dyn = self._payload(caller="+41795000992", called="+15559999999")["dynamic_variables"]
+        self.assertEqual((dyn["existing_partner"], dyn["partner_name"]), ("Yes", "Swiss Caller"))
+        # A carrier may deliver the national form of a number stored in E.164.
+        company.country_id = swiss
+        stored = contacts.create({"name": "Second Caller", "phone": "+41445000993"})
+        self.assertEqual(lookup("044 500 09 93", company), stored)
+        # One number on two contacts must not disclose either of them.
+        contacts.create({"name": "Same number", "phone": "+41795000992"})
+        self.assertFalse(lookup("+41795000992", company))
+
     def test_zero_retention_and_completed_native_call_have_no_personal_context(self):
         agent = self.env['connect.elevenlabs_agent'].sudo().create({
             'name': 'Private agent', 'agent_uid': 'agent_private_initiation', 'zero_retention': True})
