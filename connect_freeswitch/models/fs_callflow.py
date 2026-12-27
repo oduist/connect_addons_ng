@@ -12,7 +12,8 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),

@@ -7,7 +7,12 @@ const { onMounted } = owl.hooks;
 const { onWillUnmount } = owl.hooks;
 import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
+import { KeepLast } from "@web/core/utils/concurrency";
 
+
+// Shared by all instances: switching tabs or hiding the phone recreates the
+// panel while a retrieval is still ringing.
+let slotActionPending = false;
 
 export class ParkingPanel extends Component {
     static template = "connect_freeswitch.ParkingPanel";
@@ -25,7 +30,7 @@ export class ParkingPanel extends Component {
             loading: false,
         });
 
-        this.busy = false;
+        this.keepLast = new KeepLast();
         this._onParkingChanged = () => this._refreshSlots();
 
         onWillStart(async () => {
@@ -44,7 +49,7 @@ export class ParkingPanel extends Component {
     async _refreshSlots() {
         this.state.loading = true;
         try {
-            const slots = await this.orm.searchRead(
+            const slots = await this.keepLast.add(this.orm.searchRead(
                 "connect.freeswitch.parking.slot",
                 [["active", "=", true]],
                 [
@@ -53,7 +58,7 @@ export class ParkingPanel extends Component {
                     "parked_caller_name", "parked_at",
                 ],
                 { order: "sequence, exten" },
-            );
+            ));
             this.state.slots = slots;
         } catch (error) {
             console.error("[Parking] Failed to load slots:", error);
@@ -70,12 +75,12 @@ export class ParkingPanel extends Component {
         if (slot.is_occupied || this.hasActiveCall) {
             // Retrieval answers only after the user picks up. A second click
             // would ring again and park the user in the emptied slot.
-            if (this.busy) return;
-            this.busy = true;
+            if (slotActionPending) return;
+            slotActionPending = true;
             try {
                 await (slot.is_occupied ? this._unpark(slot) : this._park(slot));
             } finally {
-                this.busy = false;
+                slotActionPending = false;
             }
         } else {
             this.notification.add(

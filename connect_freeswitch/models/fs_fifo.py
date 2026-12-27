@@ -11,7 +11,8 @@ class FsFifo(models.Model):
     _order = 'name'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     max_wait_time = fields.Integer(
         default=60,

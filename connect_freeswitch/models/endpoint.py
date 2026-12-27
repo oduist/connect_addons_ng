@@ -27,7 +27,8 @@ class ConnectEndpoint(models.Model):
 
     name = fields.Char(string='Name', required=True)
     connect_user_id = fields.Many2one('connect.user', string='Connect User', ondelete='cascade')
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one(
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     active = fields.Boolean(default=True)
     auth_user = fields.Char(string='Auth User', copy=False)

@@ -302,6 +302,11 @@ class Call(models.Model):
         """
         self = self.sudo()
         uuid = cdr_data['uuid']
+        if (cdr_data.get('hangup_cause') == 'LOSE_RACE'
+                and not cdr_data.get('other_leg_uuid')):
+            # Another device or browser tab of the user answered the callback.
+            # An API originate has no parent leg, so every loser posts a CDR.
+            return False
         # Trunk, IVR and queue legs carry no chain variable, but their parent is
         # the leg whose own CDR locks the same key.
         chain_id = cdr_data.get('chain_id') or cdr_data.get('other_leg_uuid') or uuid

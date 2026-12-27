@@ -8,8 +8,8 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 logger = logging.getLogger(__name__)
 
-# Upper bound for a single recording upload. A multi-hour stereo WAV at
-# 16 kHz / 16 bit stays well below this; anything larger is abuse.
+# Upper bound for a single recording upload: over two hours of stereo WAV at
+# 8 kHz / 16 bit. Odoo 15 itself does not limit request bodies.
 MAX_RECORDING_BYTES = 256 * 1024 * 1024
 
 

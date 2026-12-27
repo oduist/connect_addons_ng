@@ -127,6 +127,20 @@ test("a reconnect answers the server's attach offer and keeps the call", async (
     assert.equal(client.callState, "active");
 });
 
+test("a second connection loss during recovery keeps the call", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const open of [false, true]) {
+        const client = phone();
+        client.ws = { readyState: open ? WebSocket.OPEN : 3 };
+        client.currentCall = { callId: "live" };
+        client._setCallState("active");
+        client._answerOffer = async () => { throw new Error("Connection closed"); };
+        await client._handleAttach({ callID: "live", sdp: "offer" });
+        assert.equal(client.getCallId(), open ? "" : "live");
+        assert.equal(client.callState, open ? "idle" : "active");
+    }
+});
+
 test("a call that ended while offline is cleared, a newer call is kept", async () => {
     for (const replaced of [false, true]) {
         const client = phone();
@@ -256,6 +270,19 @@ test("a rejected login is retried with refreshed credentials", async () => {
         assert.equal(client.state, "registered");
         assert.equal(client.loginRetryTimer, null);
     }
+});
+
+test("a login without an answer closes the socket to reconnect", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    const client = new VertoClient({ login: "agent7", password: "secret" });
+    let closed = 0;
+    client.ws = { readyState: WebSocket.OPEN, close() { closed++; } };
+    client._sendRpc = async () => {
+        throw Object.assign(new Error("Request timeout"), { timeout: true });
+    };
+    await assert.rejects(client._startSession());
+    assert.equal(closed, 1);
+    assert.equal(client.loginRetryTimer, null);
 });
 
 test("a lost connection stops an incoming call but keeps an active one", async () => {

@@ -56,6 +56,15 @@ class TestFirewallModels(TransactionCase):
         with self.assertRaises(ValidationError):
             old.active = True
 
+    def test_archived_entry_never_blocks_a_new_one(self):
+        self.Whitelist.create(
+            {"name": "old", "ip_or_cidr": "5.5.5.7", "active": False}
+        )
+        rec = self.Whitelist.with_context(active_test=False).create(
+            {"name": "new", "ip_or_cidr": "5.5.5.7"}
+        )
+        self.assertTrue(rec.id)
+
     def test_entries_ipset_cannot_store_rejected(self):
         for value in ("0.0.0.0/0", "::/0", "fe80::1%eth0"):
             with self.subTest(value=value), self.assertRaises(ValidationError):

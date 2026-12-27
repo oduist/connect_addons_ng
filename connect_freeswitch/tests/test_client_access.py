@@ -41,6 +41,7 @@ class TestClientAccess(HttpCase):
             groups='base.group_user,connect.group_admin')
         for view, button in (
                 ('view_freeswitch_callflow_form', 'create_extension'),
+                ('view_connect_fs_fifo_form', 'create_extension'),
                 ('view_connect_user_form_freeswitch', 'create_freeswitch_extension')):
             view = self.env.ref('connect_freeswitch.%s' % view)
             form = view.inherit_id or view
