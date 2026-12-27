@@ -147,6 +147,6 @@ class TestScheduleEndpoints(HttpCase):
 
     def test_website_builder_registers_both_inner_snippets(self):
         arch = self.env.ref('website.snippets')._get_combined_arch()
-        snippets = arch.xpath("//snippets[@id='snippet_content']/t/@t-snippet")
+        snippets = arch.xpath("//div[@id='snippet_content']//t/@t-snippet")
         for name in ('s_phone_status', 's_phone_opening_hours'):
             self.assertIn('connect_freeswitch_website.' + name, snippets)
