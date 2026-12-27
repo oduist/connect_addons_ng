@@ -791,11 +791,11 @@ class TestTelnyxBooking(TransactionCase):
         self._enable_sms_workers()
         cron = type(self.env['ir.cron'])
         with patch.object(fields.Datetime, 'now', return_value=row.sms_due), \
-                patch.object(cron, '_commit_progress', create=True) as progress, \
+                patch.object(cron, '_notify_progress') as progress, \
                 patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
                 patch.object(type(self.Booking), 'search_count', return_value=88):
             self.Booking.sudo().with_context(ir_cron_progress_id=1)._cron_booking_sms(limit=1)
-        progress.assert_called_once_with(1, remaining=88)
+        progress.assert_called_once_with(done=1, remaining=88)
         api.assert_called_once()
 
     def test_send_once_local_time_no_service_reference_or_shared_ledger(self):
