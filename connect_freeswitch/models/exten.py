@@ -271,6 +271,20 @@ class Exten(models.Model):
             }
         }
 
+    @api.model
+    def _find_by_dialed_number(self, destination):
+        """Extension for a dialed number: exact number first, then patterns."""
+        exten = self.search([('number', '=', destination)], limit=1)
+        if exten:
+            return exten
+        for candidate in self.search([]):
+            try:
+                if re.fullmatch(candidate.number, destination):
+                    return candidate
+            except re.error:
+                continue
+        return self.browse()
+
     def _dialed_number(self, params):
         """Number the rendered condition has to match.
 

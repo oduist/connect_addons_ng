@@ -4,6 +4,9 @@
     <!-- Authenticate against Odoo with the shared webhook token (ADR-025). -->
     <param name="auth-scheme" value="basic"/>
     <param name="cred" value="freeswitch:$${webhook_token}"/>
+    <!-- Without a limit, a stalled Odoo request holds the ended call's
+         session forever and uses up max-sessions. -->
+    <param name="timeout" value="30"/>
     <param name="retries" value="2"/>
     <param name="delay" value="5"/>
     <param name="log-b-leg" value="false"/>

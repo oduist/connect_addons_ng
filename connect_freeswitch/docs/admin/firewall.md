@@ -183,6 +183,10 @@ caps larger ones at that limit.
 If a host tool such as `iptables -F` removes the rules, service version 1.2.3
 and newer restores them at the next sync, within five minutes.
 
+With service version 1.2.7 and newer, a changed Heartbeat Interval applies
+within seconds of the next sync. Older versions first wait for the previous
+interval to end.
+
 Turning **Firewall Enabled** off detaches the service's rules and stops
 processing registration events. The dashboard and heartbeat stay online.
 Turning it back on refreshes both lists, including changes made while
@@ -227,8 +231,9 @@ Hover over it to see the reason.
 # 1a. Process-level liveness (no auth, always 200 while the service is up).
 #     Wire this to Kubernetes / Traefik / Docker liveness probes — it must
 #     not flap when Odoo is down, otherwise the orchestrator restarts the
-#     container in a loop while the upstream recovers.
-curl -sk https://<host>/healthz
+#     container in a loop while the upstream recovers. Run it on the
+#     FreeSWITCH host: Traefik does not route this path.
+curl -s http://127.0.0.1:8081/healthz
 
 # 1b. Dependency-aware readiness check (no auth, the URL to point external
 #     monitoring at — Uptime Kuma, Prometheus blackbox exporter, etc.).
