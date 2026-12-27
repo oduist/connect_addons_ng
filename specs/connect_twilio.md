@@ -1380,13 +1380,13 @@ errors still raise the dialog.
 
 #### Dark theme
 
-`phone.dark.scss` is registered in **`web.dark_mode_assets_backend`**, the bundle Odoo
-serves instead of `web.assets_web` when the user's colour scheme is dark. That
+`phone.dark.scss` is registered in **`web.dark_mode_assets_backend`**, the bundle whose
+styles Odoo 16 serves instead of `web.assets_backend` when the `color_scheme`
+cookie is `dark`. Odoo 17 and later use another bundle name. That
 bundle `include`s the light one first, so the file is a pure override and the
 panel follows the backend theme — there is no toggle of the module's own and no
-setting to keep in sync. Dark mode itself is an Odoo **Enterprise** feature
-(Community's `ir.http.color_scheme()` always returns `light`), so on Community
-the panel is simply always light.
+setting to keep in sync. The switch that sets the cookie is an Odoo
+**Enterprise** feature, so on Community the panel is normally light.
 
 The `web.assets_backend` globs end with
 `('remove', 'connect_twilio/static/src/**/*.dark.scss')`: without it the
