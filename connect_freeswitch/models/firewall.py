@@ -102,7 +102,8 @@ class FirewallWhitelist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:
@@ -156,7 +157,8 @@ class FirewallBlacklist(models.Model):
             # Compare on normalized values so textual variants of the
             # same entry (incl. legacy pre-normalization rows) collide.
             duplicates = [
-                other for other in self.search([("id", "!=", rec.id)])
+                other for other in self.search(
+                    [("id", "!=", rec.id), ("active", "=", True)])
                 if _safe_normalize(other.ip_or_cidr) == normalized
             ]
             if duplicates:

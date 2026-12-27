@@ -9,7 +9,7 @@ import pytest
 
 from connect_firewall_service import ipset_manager, iptables_manager
 from connect_firewall_service.config import ServiceSettings, apply_cache_to_settings, load_runtime_cache
-from connect_firewall_service.constants import IPSET_BANNED, IPTABLES_CHAIN
+from connect_firewall_service.constants import IPSET_BANNED, IPSET_EXPIRE_LONG, IPTABLES_CHAIN
 from connect_firewall_service.esl import ESLClient
 from connect_firewall_service.esl_handler import ESLHandler
 from connect_firewall_service.event_bus import ATTEMPT_WINDOW_SEC, TOP_IP_WINDOW_SEC, EventBus
@@ -227,7 +227,10 @@ def test_unban_only_reports_confirmed_removals(settings, removed):
     with patch.object(ipset_manager, "_run", return_value=Mock(
             returncode=0 if removed else 1, stderr="absent")) as run:
         response = asyncio.run(request())
-    run.assert_called_once_with(["ipset", "del", IPSET_BANNED, "192.0.2.1"])
+    commands = [call(["ipset", "del", IPSET_BANNED, "192.0.2.1"])]
+    if removed:
+        commands.append(call(["ipset", "del", "-exist", IPSET_EXPIRE_LONG, "192.0.2.1"]))
+    assert run.call_args_list == commands
     assert response.json() == {"removed": removed}
     assert odoo.enqueue_event.call_count == int(removed)
     assert len(events.recent()) == int(removed)
@@ -393,3 +396,40 @@ def test_escaped_nul_in_user_agent_is_removed():
         return await client._read_message()
 
     assert asyncio.run(read())["user-agent"] == "scanner"
+
+
+def test_unanswered_challenges_do_not_extend_the_pass(settings):
+    settings.firewall_enabled = True
+    handler = ESLHandler(Mock(), EventBus(), settings)
+    members = set()
+    with patch.object(ipset_manager, "is_member",
+                      side_effect=lambda name, ip: (name, ip) in members), \
+            patch.object(ipset_manager, "add_entry",
+                         side_effect=lambda name, ip, **kw: members.add((name, ip))) as add:
+        for _attempt in range(3):
+            handler.handle({"Event-Subclass": "sofia::pre_register", "network-ip": "192.0.2.6"})
+    names = [c.args[0] for c in add.call_args_list]
+    assert names.count("connect_fw_expire_short") == 1
+    assert names.count("connect_fw_expire_long") == 3
+
+
+def test_refused_list_entry_fails_the_sync_after_applying_the_rest(settings):
+    settings.firewall_enabled = True
+    odoo = Mock()
+    odoo.get = AsyncMock(return_value=[
+        {"name": "a", "ip_or_cidr": "192.0.2.1"},
+        {"name": "b", "ip_or_cidr": "192.0.2.2"},
+        {"name": "c", "ip_or_cidr": "2001:db8::1"},
+    ])
+
+    def run(args):
+        refused = args[1] == "add" and args[3:5] == ["connect_fw_whitelist", "192.0.2.1"]
+        return Mock(returncode=int(refused), stdout="", stderr="set is full")
+
+    with patch.object(ipset_manager, "_run", side_effect=run) as calls:
+        with pytest.raises(RuntimeError, match="refused 1 entries: 192.0.2.1"):
+            asyncio.run(Reconciler(settings, odoo)._sync_lists("all"))
+    added = [tuple(c.args[0][3:5]) for c in calls.call_args_list if c.args[0][1] == "add"]
+    assert ("connect_fw_whitelist", "192.0.2.2") in added
+    assert ("connect_fw_whitelist6", "2001:db8::1") in added
+    assert ("connect_fw_blacklist", "192.0.2.1") in added

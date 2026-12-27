@@ -124,6 +124,15 @@ class WebhookTokenHttpCase(HttpCase):
         # Authorized but empty body -> validation 400, not 401.
         self.assertEqual(resp.status_code, 400)
 
+    def test_only_the_module_limits_upload_size(self):
+        limit = 'odoo.addons.connect_freeswitch.controllers.freeswitch_recording.MAX_RECORDING_BYTES'
+        for kind in ('recording', 'voicemail'):
+            url = '%s/freeswitch/webhook/%s/%s/long-call.wav' % (
+                self.base_url(), kind, self._token())
+            with patch(limit, 4):
+                self.assertEqual(self.opener.put(url, data=b'RIFFxxxx').status_code, 413)
+            self.assertEqual(self.opener.put(url, data=b'RIFFxxxx').status_code, 200)
+
     # ------------------------------------------------------------------
     # /freeswitch/webhook/voicemail/<token>/<filename>
     # ------------------------------------------------------------------
