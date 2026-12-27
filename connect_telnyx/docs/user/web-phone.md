@@ -8,6 +8,34 @@ the directory. Star a number in **History** to keep it in **Favorites**.
 Some calls display a name without a return number. The phone hides
 **Number details** for these calls. You can still create a contact and
 enter a number the caller gives you.
+
+When you open a saved contact inside a company form, **Call** uses that
+person's number and links the call to that contact. On mobile, keep the
+contact open while choosing the calling device. Closing the form or
+changing the number cancels the pending selection.
+
+In **Contacts**, Enter dials the number or extension you typed. For example,
+typing 501 and pressing Enter calls 501 even if a single contact has 501
+inside a longer number. Click the contact's call button to use that number.
+When searching by name, Enter calls a single match. If several names match,
+select the person first.
+For long numbers without a plus sign, the web phone checks for a matching
+extension visible to you before dialing an external number. Include **+**
+and the country code to specify an external destination. If the check
+fails, try again after reconnecting.
+When the phone is hidden, **Hang up** beside the phone icon ends the
+active line. If another tab controls the call, the button opens the phone
+panel so you can check which tab has control.
+
+If you sign in as another employee, reload the phone tab before reconnecting.
+When you open several number cards in quick succession, the last selection
+determines which card opens.
+SMS from a number card starts with the displayed number even if someone
+has since edited the contact. Check **To** before sending.
+
+If you change **Dialing country** while Odoo checks the number, the phone
+discards the previous result. Check the country and press **Call** again.
+
 Select **Oduist** in the idle phone header to open the product card.
 If **Documentation** is available, select it to hide the phone and
 open the Connect guides.
@@ -94,6 +122,12 @@ when shared. Direct calls to the assistant still use its configured manager.
 
 During a conversation, choose **Second call** (+). Enter an employee name,
 extension or international number. Select an employee or press **Hold and dial**.
+If the directory is unavailable, you can still enter the number manually.
+If you edit the destination while the first line goes on hold, check the
+line state and dial again. The phone cancels the previous dial request.
+While a conference is connecting, other tabs cannot switch calls.
+If the callers change just as you press a control, the phone ignores
+the action. Check the names on the updated panel before trying again.
 Wait for the other party to answer. **Switch calls** puts the current party
 on hold before returning to the other one. Each line keeps its own timer
 and microphone mute setting.
@@ -111,6 +145,13 @@ by name or Telnyx extension, and choose the extension. Resume a held call
 first. The caller goes directly to your colleague and your web phone
 disconnects. If the colleague does not answer, your web phone rings once
 more while the caller remains connected.
+
+In **Forward**, press Enter to use the exact extension or number you typed.
+To use a longer number that contains those digits, select it from the list.
+After the call ends, **Contacts** returns to calling mode.
+An external transfer keeps the original caller in the call history.
+An unknown caller stays unidentified even if the transfer destination
+is a saved contact.
 
 If the phone reports that it could not confirm the transfer, check whether
 the call is still connected before retrying. For external transfers, your administrator must enable access.
@@ -280,3 +321,36 @@ This update does not ring your phone again.
 A finished call can show **Failed** if the carrier could not obtain the
 routing instructions. The fallback reason still describes the local
 decision. An administrator can check delivery in the call's Telnyx tab.
+
+Muting the incoming ringer takes effect without reconnecting. The recording
+indicator continues checking for a late start or failure during a live call.
+Refreshing the agenda shows the current deadline if another person moved it.
+Review the new date before rescheduling.
+
+Mute Sound and Desktop alerts follow changes in other tabs and the phone popup. Desktop alerts still require browser permission.
+
+Use direct dialing for ring groups. If Odoo cannot confirm a call, check
+the call log before dialing again. The assistant wizard has one Call
+button using your selected assistant and outgoing number.
+
+When dialing a long number, Connect checks exact extensions first, then
+extension patterns, before converting an international prefix such as
+**00**. If several patterns match, ask your administrator to check the dial
+plan. A leading **+** explicitly requests the international format.
+
+After a phone provider change, reopen the phone selector. With no provider
+selected you can still reschedule Agenda tasks. When a supervisor changes
+the requested mode, review the new request before approving it.
+
+When another tab controls the conversation, Hang up in the audio tab’s tray opens the controls. Opening the keypad or forwarding closes Favorites. Set your own extension before calling another extension and dial mailbox-only flows directly.
+
+## Checking the destination
+
+Wait for Call to finish processing. A second click while it is pending is ignored. Editing the phone again during validation cancels the pending dial. In Contacts, Enter keeps the entered extension even for long internal numbers. Changing the customer or number in Agenda starts a fresh note. Rescheduling alone keeps your draft.
+
+A waiting call keeps its desktop alert when the first line ends. Reopening the phone during a call returns to the call controls. My Queues shows Unknown when the device check reports an error. Dial a mailbox flow directly if no employee can take a click-to-call connection.
+
+When moving audio to a new window, wait until the phone is ready there
+before dialing. The old tab pauses dialing during the handover. When
+calling an employee, the personal phone uses the home country even
+after an edit. The work phone uses the company country.

@@ -16,6 +16,17 @@ class TestPracticePhone(TelnyxTestCommon):
             originate_provider='telnyx')
         cls.operator = cls.employee.with_user(cls.employee.user)
 
+    def test_web_phone_fields_keep_automatic_labels(self):
+        arch = self.env.ref('connect.view_connect_user_form')._get_combined_arch()
+        for name in ('telnyx_practice', 'telnyx_client_enabled', 'telnyx_client_priority',
+                     'telnyx_voice_mode', 'telnyx_voice_number'):
+            with self.subTest(field=name):
+                field, = arch.xpath("//page[@name='telnyx_phone']//field[@name=$name]", name=name)
+                # Odoo only generates labels in groups without direct child groups.
+                self.assertEqual(field.getparent().tag, 'group')
+                self.assertFalse(field.getparent().xpath('./group'))
+                self.assertNotEqual(field.get('nolabel'), '1')
+
     def test_practice_never_issues_a_token_or_calls_the_network(self):
         settings = self.env['connect.settings'].with_user(self.employee.user)
         with patch.object(type(settings), 'get_telnyx_client') as client, \
@@ -59,6 +70,16 @@ class TestPracticePhone(TelnyxTestCommon):
         self.assertFalse(data['token'])
         self.assertTrue(data['error'])
         self.assertNotIn('private-provisioning-details', data['error'])
+
+    def test_token_is_bound_to_the_current_browser_identity(self):
+        live = self._create_web_phone_user('scope_user', telnyx_client_credential_sid='web-scope')
+        operator = live.with_user(live.user)
+        with patch.object(type(self.env['connect.settings']), 'get_telnyx_client') as client:
+            client.return_value.telephony_credentials.create_token.return_value = 'browser-test'
+            result = operator.get_telnyx_client_token()
+        self.assertEqual(result['token'], 'browser-test')
+        self.assertEqual(result['scope'], operator.telnyx_phone_context()['scope'])
+        self.assertNotEqual(result['scope'], self.operator.telnyx_phone_context()['scope'])
 
     def test_tab_discovery_is_employee_scoped_without_a_token(self):
         second = self._create_web_phone_user('other_browser')

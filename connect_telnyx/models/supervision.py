@@ -8,6 +8,8 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
+from .utils import has_errors
+
 ADMIN = 'connect.group_admin'
 SUPERVISOR = 'connect.group_reporting'
 PRIVATE = 'base.group_no_one'
@@ -138,7 +140,7 @@ class Supervision(models.Model):
         if reader._telnyx_browser_leg({'channel_sid': leg.sid}) != leg:
             return False
         queue = call.telnyx_queue_id
-        if queue:
+        if queue and call.telnyx_queue_state not in ('timeout', 'overflow'):
             step = call.telnyx_queue_step or {}
             if (call.telnyx_queue_state != 'answered' or call.telnyx_queue_agent != agent
                     or step.get('parent') != leg.parent_channel.id or agent.id not in step.get('agents', [])
@@ -150,6 +152,10 @@ class Supervision(models.Model):
         if len(steps) != 1:
             return False
         key, step = steps[0]
+        # Only a new group offer issued after the queue exit can take over.
+        if queue and (step.get('after_queue') != leg.parent_channel.id
+                      or (call.telnyx_queue_step or {}).get('parent') != leg.parent_channel.id):
+            return False
         if not key.isdecimal():
             return False
         group = leg.env['connect.telnyx.ring_group'].browse(int(key)).exists()
@@ -314,7 +320,7 @@ class Supervision(models.Model):
                 data = settings._telnyx_api_request('GET', path, timeout=4)
         except UserError:
             return False
-        if (not isinstance(data, dict) or data.get('account_sid') != settings.get_param('telnyx_account_sid')
+        if (has_errors(data) or data.get('account_sid') != settings.get_param('telnyx_account_sid')
                 or data.get('sid') != self.remote_sid):
             return False
         return data.get('status')
@@ -444,7 +450,9 @@ class Supervision(models.Model):
                 'POST', path, payload=params, idempotency_key=reference, timeout=6)
         except UserError:
             result = {}
-        if isinstance(result, dict) and isinstance(result.get('data'), dict):
+        if has_errors(result):
+            result = {}
+        elif isinstance(result.get('data'), dict):
             result = result['data']
         sid = result.get('sid') if isinstance(result, dict) else False
         with self.env.registry.cursor() as cr:

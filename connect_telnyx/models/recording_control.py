@@ -2,11 +2,12 @@
 import logging
 import re
 from datetime import timedelta
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
+from .utils import callback_url, has_errors
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 ADMIN = 'connect.group_admin'
@@ -24,18 +25,26 @@ class RecordingChannel(models.Model):
     telnyx_media_closed_at = fields.Datetime(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_revision = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_capture_scopes = fields.Json(groups=ADMIN, readonly=True, copy=False)
 
-    def _telnyx_capture_leg(self, params):
+    def _telnyx_capture_leg(self, params, *, capture_parent=None):
         if not self:
             return
         vals = {}
-        if not self.telnyx_redaction_scope:
-            scope = self.parent_channel.telnyx_redaction_scope or self.env['connect.settings']._redaction()
-            if scope:
+        # A recorded policy with no scope means redaction was off. Neither
+        # subsequent status events nor a later child can upgrade that request.
+        # A status carrying the private consultation code may precede
+        # the routing request that identifies the original caller.
+        pending_consultation = (not capture_parent and not self.parent_sid and not self.called
+                                and '*97*' in (params.get('To') or params.get('Called') or ''))
+        if not self.telnyx_capture_policy and not pending_consultation:
+            parent = capture_parent or self.parent_channel
+            scope = (parent.telnyx_redaction_scope if parent.telnyx_capture_policy
+                     else self.env['connect.settings']._redaction())
+            if scope and not self.telnyx_redaction_scope:
                 vals['telnyx_redaction_scope'] = scope
-        if not self.telnyx_capture_policy:
             vals['telnyx_capture_policy'] = (
-                self.parent_channel.telnyx_capture_policy
+                parent.telnyx_capture_policy
                 or self.env['connect.settings'].get_param('telnyx_recording_policy') or 'legacy')
         signed = self.env['connect.call']._telnyx_signed_event()
         if signed and params.get('CallStatus') == 'in-progress' and self.status == 'in-progress':
@@ -47,9 +56,17 @@ class RecordingChannel(models.Model):
             if (not self.telnyx_rtc_uuid and actor and actor.telnyx_client_enabled
                     and actor.telnyx_client_username == caller
                     and self.technical_direction == 'inbound' and not self.parent_sid
-                    and re.fullmatch(r'\+?\d{1,15}', target[0])
                     and actor.telnyx_domain.domain_name == target[2] and UUID.fullmatch(rtc_id)):
-                vals['telnyx_rtc_uuid'] = rtc_id.lower()
+                # Only a resolved internal extension can exceed the E.164 limit.
+                valid = re.fullmatch(r'\+?[0-9]{1,15}', target[0])
+                if re.fullmatch(r'[0-9]{16,18}', target[0]):
+                    try:
+                        valid = actor._dial_extension(target[0])
+                    except ValidationError:
+                        # An ambiguous dial plan must not discard the status event.
+                        valid = False
+                if valid:
+                    vals['telnyx_rtc_uuid'] = rtc_id.lower()
         if (self.status in CALL_END_STATUSES and self.telnyx_capture_verified
                 and not self.telnyx_media_closed_at and signed and params.get('CallStatus') in CALL_END_STATUSES):
             vals['telnyx_media_closed_at'] = fields.Datetime.now()
@@ -175,7 +192,7 @@ class RecordingChannel(models.Model):
                      or settings._redaction())
             if start and scope and not channel.telnyx_redaction_scope:
                 channel.telnyx_redaction_scope = scope
-            callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
+            callback = callback_url(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
 
         # Another tab or a retried RPC now sees the committed transition.
         path = 'texml/Accounts/{}/Calls/{}/Recordings'.format(quote(account, safe=''), quote(sid, safe=''))
@@ -192,7 +209,7 @@ class RecordingChannel(models.Model):
             result = self.env['connect.settings'].sudo()._telnyx_api_request(
                 'POST', path + '.json', payload=data, form=True, timeout=7)
             rid = result.get('sid') or ''
-            confirmed = bool(result.get('call_sid') == sid and UUID.fullmatch(rid)
+            confirmed = bool(not has_errors(result) and result.get('call_sid') == sid and UUID.fullmatch(rid)
                              and (start or rid == previous)
                              and result.get('status') == ('in-progress' if start else 'stopped'))
         except (UserError, ValueError, TypeError, AttributeError):
@@ -207,7 +224,12 @@ class RecordingChannel(models.Model):
                 if confirmed:
                     finished = not start or channel.env['connect.recording'].search_count([
                         ('telnyx_recording_id', '=', rid), ('channel', '=', channel.id)], limit=1)
-                    channel.write({'recording_state': 'off' if finished else 'on', 'telnyx_capture_sid': rid})
+                    values = {'recording_state': 'off' if finished else 'on', 'telnyx_capture_sid': rid}
+                    if start:
+                        # The stop confirmation can precede the file callback.
+                        # Preserve an explicit False even after another start enables redaction.
+                        values['telnyx_capture_scopes'] = {**(channel.telnyx_capture_scopes or {}), rid: scope}
+                    channel.write(values)
                 else:
                     channel.recording_state = 'error'
             return channel._telnyx_capture_snapshot()
@@ -222,6 +244,13 @@ class RecordingChannel(models.Model):
                 self.recording_state = 'off'
             return
         if status == 'in-progress' and self.status == 'in-progress':
+            if self.recording_state == 'error' and self.telnyx_capture_sid == rid:
+                # An absent recording has no ledger row to filter late progress.
+                return
             self.write({'telnyx_capture_sid': rid, 'recording_state': 'on'})
-        elif (not self.telnyx_capture_sid or self.telnyx_capture_sid == rid) and status in ('completed', 'absent'):
-            self.recording_state = 'off' if status == 'completed' else 'error'
+        elif (not self.telnyx_capture_sid or self.telnyx_capture_sid == rid
+              or (status == 'absent' and self.recording_state == 'off')) and status in ('completed', 'absent'):
+            if status == 'absent':
+                self.write({'telnyx_capture_sid': rid, 'recording_state': 'error'})
+            else:
+                self.recording_state = 'off'

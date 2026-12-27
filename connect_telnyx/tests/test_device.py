@@ -181,6 +181,68 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 ['sip:separate@sip.telnyx.com'])
             self.assertEqual(selected, [flow.id])
 
+    def test_direct_dial_only_offers_reachable_sip_phones(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_busy_action': 'hangup'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'direct-phone', 'caller': call.caller})
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            request = {'CallSid': 'direct-phone', 'From': call.caller}
+            xml = str(self.first.telnyx_render(request))
+            self.assertEqual(str(self.first.telnyx_render(request)), xml)
+        self.assertEqual(xml.count('<Sip '), 1)
+        self.assertIn('sip:separate@sip.telnyx.com', xml)
+
+    def test_replay_after_revoking_the_only_reachable_phone_goes_to_voicemail(self):
+        self._activate(self.phone)
+        self.first.write({'telnyx_client_enabled': False, 'telnyx_unreachable_action': 'voicemail'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'revoke-phone', 'caller': call.caller})
+        request = {'CallSid': 'revoke-phone', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}):
+            self.assertIn('sip:separate@', str(self.first.telnyx_render(request)))
+            self.phone.action_revoke()
+            replay = ElementTree.fromstring(str(self.first.telnyx_render(request)))
+        self.assertIsNone(replay.find('Dial'))
+        self.assertIsNotNone(replay.find('Record'))
+
+    def test_inconclusive_registration_keeps_the_only_phone_available(self):
+        user = self.second
+        username = user.telnyx_client_username
+        user.telnyx_unreachable_action = 'hangup'
+        for result in ({}, {'registered': False, 'errors': ['unavailable']},
+                       {'sip_registration_status': 'unregistered', 'error': 'unavailable'}):
+            with self.subTest(result=result), patch.object(
+                    type(user), '_telnyx_registration_status', return_value=result):
+                self.assertFalse(user._telnyx_device_offline(username, monotonic() + 1))
+                target = user._telnyx_transfer_target()
+                self.assertEqual(target['registration'], 'unknown')
+                self.assertEqual(target['to'], user._telnyx_credential_uri(username))
+        with patch.object(type(user), '_telnyx_registration_status', return_value={'registered': False}):
+            self.assertTrue(user._telnyx_device_offline(username, monotonic() + 1))
+            self.assertFalse(user._telnyx_transfer_target())
+
+    def test_queue_replays_only_the_online_phone_of_one_sip_flow(self):
+        self._activate(self.phone)
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'One reachable phone', 'direct_agents': [(4, self.first.id)]})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'paired-queue', 'status': 'in-progress', 'caller': call.caller})
+        request = {'CallSid': 'paired-queue', 'From': call.caller}
+        with patch.object(type(self.first), '_telnyx_registration_status',
+                          side_effect=lambda name, **kw: {'registered': name == 'separate'}) as check:
+            xml = str(queue.render(request))
+            self.assertIn('sip:separate@', xml)
+            self.assertNotIn('sip:primary@', xml)
+            check.reset_mock()
+            self.assertEqual(str(queue.render(request)), xml)
+            check.assert_not_called()
+
     def _second_office(self):
         office = self.env['res.company'].create({'name': 'Second office for paired phones'})
         self.second.user.write({'company_ids': [(4, office.id)]})
@@ -309,12 +371,21 @@ class TestTelnyxDevice(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.phone.action_revoke()
         self.phone._change(claimed_at=fields.Datetime.now() - timedelta(minutes=2))
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [], 'errors': ['busy']}):
+            with self.assertRaises(UserError):
+                self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'review')
         row = {'name': self.phone.reference, 'id': 'recovered', 'resource_id': 'connection:unknown'}
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [row]}):
             with self.assertRaises(UserError):
                 self.phone.action_revoke()
             self.assertFalse(self.carrier.delete.called)
             row['resource_id'] = 'connection:' + self.domain.sid
+            for error in ({'error': 'partial'}, {'errors': ['partial']}):
+                with patch.dict(row, error), self.assertRaises(UserError):
+                    self.phone.action_revoke()
+                self.assertEqual(self.phone.state, 'review')
+                self.carrier.delete.assert_not_called()
             self.phone.action_revoke()
         self.carrier.delete.assert_called_once_with('recovered')
 

@@ -10,6 +10,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .utils import has_errors
 from .conference import GUESTS, LEG
 from .number_catalog import CURRENCY, money
 
@@ -37,12 +38,12 @@ def _records(settings, product, field, key):
     result = settings._telnyx_api_request('GET', 'detail_records', params={
         'filter[record_type]': product, 'filter[%s]' % field: _identifier(key), 'page[size]': 50,
     }, timeout=7)
-    if not isinstance(result, dict):
+    if has_errors(result):
         raise IncompleteDetail()
     rows, meta = result.get('data'), result.get('meta')
     if (not isinstance(rows, list) or not rows or not isinstance(meta, dict) or meta.get('total_pages') != 1
             or meta.get('total_results') != len(rows)
-            or any(not isinstance(row, dict) or row.get('record_type') != product
+            or any(has_errors(row) or row.get('record_type') != product
                    or row.get(field) != key for row in rows)):
         raise IncompleteDetail()
     return rows
@@ -113,10 +114,18 @@ def _matches_participant(party, control):
 
 def _conference_parties(settings, control):
     anchor = _single(_records(settings, PARTICIPANT, 'call_leg_id', control.get('telnyx_leg_id')))
+    if not _matches_participant(anchor, control):
+        raise IncompleteDetail()
     parties = _records(settings, PARTICIPANT, 'conference_id', anchor.get('conference_id'))
     if (len({_party_id(p) for p in parties}) != len(parties)
             or len({_identifier(p.get('call_leg_id')) for p in parties}) != len(parties)
             or _party_id(anchor) not in {_party_id(p) for p in parties if _matches_participant(p, control)}):
+        raise IncompleteDetail()
+    host = _single([p for p in parties if _party_id(p) == _party_id(anchor)])
+    first, second = _participant_fee(anchor, 0), _participant_fee(host, 0)
+    if (first.get('currency') != second.get('currency') or first.get('exempt') != second.get('exempt')
+            or first['seconds'] != second['seconds'] or first['billed'] != second['billed']
+            or Decimal(first.get('amount', 0)) != Decimal(second.get('amount', 0))):
         raise IncompleteDetail()
     return parties
 

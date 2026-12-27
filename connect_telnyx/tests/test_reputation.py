@@ -1,9 +1,11 @@
 from copy import deepcopy
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
+from ..models.number_order import INTERNAL
 from ..models.reputation import risk_report, review_report, us_line
 from .common import TelnyxTestCommon
 
@@ -113,6 +115,16 @@ class TestTelnyxReputation(TelnyxTestCommon):
             self.caller.action_read_reputation()
         self.api.assert_not_called()
 
+    def test_failed_empty_risk_page_preserves_last_report(self):
+        self.caller.action_read_reputation()
+        saved = self.caller.reputation_snapshot
+        self.reply = {'data': [], 'errors': ['failed'],
+                      'meta': {'page_number': 1, 'total_results': 0, 'total_pages': 0}}
+        with self.assertRaises(UserError):
+            self.caller.action_read_reputation()
+        self.assertEqual(self.caller.reputation_snapshot, saved)
+        self.assertEqual(self.caller.reputation_risk, 'high')
+
     def test_malformed_or_ambiguous_evidence_is_rejected(self):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.caller.reputation_request = 'not-a-uuid'
@@ -132,6 +144,23 @@ class TestTelnyxReputation(TelnyxTestCommon):
         self.caller.number = '+12025550188'
         self.assertEqual(self.caller.reputation_risk, 'unchecked')
         self.assertFalse(self.caller.reputation_snapshot)
+
+    def test_repurchase_uses_current_assignment_only(self):
+        numbers = self.env['connect.telnyx.number']
+        numbers.with_context(telnyx_order_internal=INTERNAL).create({
+            'phone_number': self.phone, 'sid': 'released-id', 'active': False,
+            'released_at': fields.Datetime.now(), 'inbound_paused': True})
+        with self.assertRaises(UserError):
+            self.caller.action_read_reputation()
+        numbers.create({'phone_number': self.phone, 'sid': 'new-id',
+                        'routing_company_id': self.env.company.id})
+        other = self.env['res.company'].create({'name': 'Different number owner'})
+        with self.assertRaises(UserError):
+            self.caller.sudo().with_company(other).action_read_reputation()
+        self.api.assert_not_called()
+        self.caller.action_read_reputation()
+        self.assertEqual(self.caller.reputation_risk, 'high')
+        self.assertEqual(self.requests, ['whoami', 'reputation/numbers'])
 
     def test_company_specific_access(self):
         self.caller.action_read_reputation()

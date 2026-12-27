@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 import qrcode
 
 from odoo import api, fields, models, tools
+from .utils import complete_page, has_errors
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 
@@ -45,6 +46,19 @@ class Settings(models.Model):
     telnyx_device_limit = fields.Integer(
         'Additional phones per employee', default=3, groups=ADMIN,
         help='Count active phones, outstanding invitations and unresolved setups. Zero disables new invitations.')
+
+    @api.model
+    def _telnyx_shortcuts(self):
+        user = self.env.user
+        if not (user.has_group('connect.group_user') or user.has_group(ADMIN)) or not user.sudo().connect_user:
+            return {}
+        # Click-to-call uses the shared provider dispatcher. The WhatsApp action is Telnyx-specific.
+        flags = {'call': True}
+        try:
+            flags['whatsapp'] = self._get_message_provider() == 'telnyx'
+        except UserError:
+            flags['whatsapp'] = False
+        return flags
 
     @api.constrains('telnyx_device_limit')
     def _check_telnyx_device_limit(self):
@@ -291,13 +305,13 @@ class Device(models.Model):
     def _find_credential(self):
         result = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'telephony_credentials', params={'filter[name]': self.reference}, timeout=10)
-        rows = result.get('data')
-        if not isinstance(rows, list) or len(rows) > 1 or (result.get('meta') or {}).get('total_pages', 1) > 1:
+        rows = result.get('data') if not has_errors(result) else None
+        if not isinstance(rows, list) or len(rows) > 1 or not complete_page(result, rows):
             raise UserError('Check the credential in Telnyx before revoking this phone.')
         if not rows:
             return False
         row = rows[0]
-        if (row.get('name') != self.reference or not row.get('id')
+        if (has_errors(row) or row.get('name') != self.reference or not row.get('id')
                 or row.get('resource_id') != 'connection:' + self.connection_sid):
             raise UserError('The returned credential does not belong to this phone.')
         return row['id']

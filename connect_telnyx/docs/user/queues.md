@@ -9,6 +9,10 @@ your devices when the group is called.
 
 ## My queues
 
+If Telnyx confirms an answer, a late missed ring on a different phone
+does not turn the call into a missed call. A notification already sent
+before confirmation may still be visible.
+
 Open **Telnyx → Queues** to see queues that use your ring groups.
 You can read their extension, schedule, strategy and time limits. Answer
 offers like other calls. Do Not Disturb skips new offers. An administrator
@@ -61,6 +65,9 @@ Schedule a **Call** activity on a contact or supported business document.
 Open **Telnyx → Call Agenda**, or use the calendar button on the web
 phone. Search by activity, document, contact or number. Choose **Overdue**,
 **Today** or **Upcoming** to focus on a deadline.
+If a refresh changes the selected activity just as you click, check the
+updated selection and try again. Your click cannot start a call or save
+a change on the newly selected activity.
 
 1. Select the activity. Click the document name to check the details.
 2. Check the number and select a phone. Click **Call** and answer the
@@ -68,6 +75,8 @@ phone. Search by activity, document, contact or number. Choose **Overdue**,
    the number. Click its status to open the call.
 3. If you have already spoken elsewhere, use **Log manually** instead.
    Select direction and result, enter the duration and write a summary.
+   The summary fills an empty **Call result**. Any notes you have already
+   typed stay in place.
    **Log a call** also works independently from the agenda header or a
    number card. Manual entries have no carrier recording or charge.
 4. After a completed call, you can select **New task** next to its status

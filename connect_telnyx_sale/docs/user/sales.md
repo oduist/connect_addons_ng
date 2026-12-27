@@ -8,6 +8,13 @@ The assistant checks Odoo during the call. It can read the product name,
 unit, list price and currency. A variant surcharge is included. Ask a
 salesperson for a quotation, discounts, taxes and delivery charges.
 
+If a salesperson does not answer and the assistant takes over, you can
+still ask about prices or approve an order status on the same call.
+
+If someone reassigns your phone number to another contact during the call,
+you may hear product information in the assistant's default language.
+Order status checks stop while the number and caller details disagree.
+
 If a reference is missing, private or no longer on sale, ask for a
 salesperson. The assistant cannot look through the catalog for a similar
 description. Checking a price never creates an order or reserves a product.
@@ -18,6 +25,8 @@ description. Checking a price never creates an order or reserves a product.
    You do not need to tell it your order number.
 2. Sign in to your usual Odoo customer portal independently. Go to
    **My Orders**, open the order and find **Order status by phone**.
+   For a cancelled order, open the original order link after signing in.
+   If the order is unavailable, ask a salesperson for help.
    A shared order link alone cannot authorize a spoken answer.
 3. Enter the six digits, check what the assistant may share and click
    **Approve once**. Tell the assistant that you have approved the request.
@@ -28,7 +37,12 @@ description. Checking a price never creates an order or reserves a product.
 The digits link the call to the order you select. Never tell an assistant
 your password or a login code. Only approve calls that you initiated.
 The request expires three minutes after the assistant first reads the digits.
-Three failed attempts close the request. Ending the call ends permission.
+Three failed attempts close the request. Permission expires when the
+assistant conversation ends, even if you keep talking to an employee.
+A connected transfer ends approval immediately, even while the original
+line stays open.
+If the phone system replaces the original call connection, approval
+does not carry over to the new connection.
 
 If the option is missing, check that you signed in as the buyer and that
 the call is still active. A shared phone number, a call from a different
@@ -50,3 +64,26 @@ Check delivery in Odoo before repeating the request.
 With Sales Desk enabled, you can also enter your PIN on the company website
 and ask the same quotation questions. Confirm the customer to call them in
 the browser. Email requires a separate phone call with SMS verification.
+
+## Quotation expiry
+
+The phone assistant uses the same expiry date as Sales, including when employees travel across time zones.
+
+Withdrawing access to an order takes effect even when another call is active.
+
+If another call overlaps your approved call, you can still select
+**Withdraw permission** on the order page. The assistant cannot disclose
+the order while the two calls overlap.
+
+Refresh the order page for each new call. A code for another call cannot approve a different set of details. If a quotation transfer is unconfirmed, check the call history before calling again.
+
+## Reviewing permission and dates
+
+The buyer can still withdraw an approval from the order while the contact phone is temporarily missing. Speaking order details requires a current phone match. The employee assistant uses the salesperson's time zone for quotation dates and reads the validity date as saved.
+
+## Renewing a quotation code
+
+If your three-minute code expires, confirm the recipient again and request a fresh code for the same quotation. Only the new code works. The hourly limit still applies.
+
+Your code has three minutes from issue even if you took time to confirm the
+recipient. Changing the original call line ends employee access to quotations.

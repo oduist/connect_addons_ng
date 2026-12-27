@@ -1,8 +1,9 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
+import {_t} from "@web/core/l10n/translation"
 import {setFocus} from "@connect_telnyx/js/utils"
-import { Component, onWillStart, proxy, signal, t, usePlugin, useProps } from "@odoo/owl";
+import { Component, proxy, signal, t, useListener, usePlugin, useProps } from "@odoo/owl";
 import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const searching = {
@@ -37,6 +38,7 @@ export class Contacts extends Component {
         super.setup()
         this.orm = useService('orm')
         this.action = usePlugin(ActionPlugin)
+        this.notification = useService('notification')
         this.contactInput = signal.ref()
         this.state = proxy({
             isContactMode: false,
@@ -44,13 +46,12 @@ export class Contacts extends Component {
             users: this.users,
         })
 
-        onWillStart(async () => {
-            this.bus.addEventListener('busContactSetState', ({detail}) => this._busContactSetState(detail))
-            this.bus.addEventListener('busContactSearchQuery', ({detail}) => this._busContactSearchQuery(detail))
-        })
+        useListener(this.bus, 'busContactSetState', ({detail}) => this._busContactSetState(detail))
+        useListener(this.bus, 'busContactSearchQuery', ({detail}) => this._busContactSearchQuery(detail))
     }
 
-    _busContactSetState({isTransfer = false, isForward = false, isContact = false, isContactMode = false}) {
+    _busContactSetState({isTransfer = false, isForward = false, isContact = false, isContactMode = false, restore = false}) {
+        if (restore && this.isContact && this.state.isContactMode) return
         this.state.isContactMode = isContactMode
         this.isTransfer = isTransfer
         this.isContact = isContact
@@ -70,10 +71,9 @@ export class Contacts extends Component {
     }
 
     _onSearchContact(ev) {
-        if (ev.key === "Enter") {
+        if (ev.type === "input") return this._contactSearchQuery({searchQuery: ev.target.value})
+        if (ev.key === "Enter" && !ev.isComposing && ev.target.value === this.searchQuery) {
             this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
         }
     }
 
@@ -89,25 +89,40 @@ export class Contacts extends Component {
         this.state.users = []
         this.state.partners = []
         if (!searchQuery) return
-        if (this.isForward) {
-            const [users, partners] = await Promise.all([
-                this.orm.call('connect.user', 'telnyx_transfer_directory', [searchQuery]),
-                this.orm.call('connect.user', 'telnyx_transfer_contacts', [searchQuery]),
-            ])
-            if (revision !== this.revision || !this.isForward) return
-            this.state.users = users.filter(r => r.exten_number).map(r => ({...r, user: [r.user_id]}))
-            this.state.partners = partners
-            return
+        try {
+            if (this.isForward) {
+                const [users, partners] = await Promise.all([
+                    this.orm.call('connect.user', 'telnyx_transfer_directory', [searchQuery]),
+                    this.orm.call('connect.user', 'telnyx_transfer_contacts', [searchQuery]),
+                ])
+                if (revision !== this.revision || !this.isForward) return
+                this.state.users = users.filter(r => r.exten_number).map(r => ({...r, user: [r.user_id]}))
+                this.state.partners = partners
+                return
+            }
+            const data = await this.orm.call('connect.user', 'telnyx_directory', [searchQuery, country])
+            if (revision !== this.revision) return
+            if (this.contactSearch !== searching.partners) this.state.users = data.users
+            if (this.contactSearch !== searching.extensions) this.state.partners = data.partners
+            this.bus.trigger('busTelnyxNormalized', {query: searchQuery, country, number: data.normalized})
+        } catch {
+            if (revision === this.revision) {
+                this.notification.add(_t("Directory unavailable. Enter a number or try again."), {type: 'warning'})
+            }
         }
-        const data = await this.orm.call('connect.user', 'telnyx_directory', [searchQuery, country])
-        if (revision !== this.revision) return
-        if (this.contactSearch !== searching.partners) this.state.users = data.users
-        if (this.contactSearch !== searching.extensions) this.state.partners = data.partners
-        this.bus.trigger('busTelnyxNormalized', {query: searchQuery, country, number: data.normalized})
     }
 
     _contactCall() {
         let phoneNumber
+        // Both directories match substrings, including chargeable external contacts.
+        const input = this.searchQuery.replace(/[().\s-]/g, "")
+        const numeric = /^(?:\+\d{1,15}|\d{1,18})$/.test(input)
+        if (!numeric && /^\+?\d+$/.test(input)) {
+            this.notification.add(_t("Check the phone number."), {type: 'warning'})
+            return
+        }
+        if (this.isForward && numeric) return this._onClickMakeForward(input)
+        if (this.isContact && numeric) return this._onClickMakeCall(input)
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
@@ -116,7 +131,11 @@ export class Contacts extends Component {
                 phoneNumber = this.state.users[0].exten_number
             }
         } else {
-            phoneNumber = this.searchQuery
+            phoneNumber = input
+            if (!numeric) {
+                this.notification.add(_t("Enter a number or choose a contact."), {type: 'info'})
+                return
+            }
         }
 
         if (this.isTransfer) {
