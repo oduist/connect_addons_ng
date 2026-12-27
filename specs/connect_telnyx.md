@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 17.0.1.6.34
+- **Version:** 17.0.1.6.35
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -143,6 +143,8 @@ An archived assistant's variables callback returns HTTP 404 before contact
 lookup if there is no corresponding local call. Existing calls still go
 through the conversation and assistant checks. They keep their link to an
 archived assistant, and its Employee mode and redaction still apply on import.
+Deleting an assistant already removed from Telnyx (HTTP 404) deletes the local
+record. Other provider errors keep it.
 Changing only `active` for an assistant with a messaging profile preserves
 chat assignments and skips remote publication, including on restore.
 
@@ -582,6 +584,8 @@ unique constraint on `message_sid` is required (ADR-032).
 
 Normalize native WhatsApp `to`, `body.from` and nested text before checking
 assistant ownership. Ignore edits, revocations and conflicting senders.
+Read WhatsApp button and list replies, captions and file URLs from `body`,
+and RCS suggestions and files from `suggestion_response` and `user_file`.
 If the payload omits the native WhatsApp message ID, use `body.id`.
 Neither the delivery event ID nor Meta's foreign ID identifies an inbox row.
 SMS sends and retries reject a known sender with no active, unreleased
@@ -781,7 +785,8 @@ An early recording completion or child Dial can link a saved outbound
 click-to-call channel to its call before the first parent status. Use
 the recorded origin and capture policy without assigning a synthetic
 status or duration. Subsequent events reuse that call. Duplicate SIP
-initiation and initiation after parent hangup do not ring the desktop.
+initiation, initiation after parent hangup and initiation delayed until a
+colleague has answered do not ring the desktop.
 Every Dial to an employee phone requests `initiated`, so alerts, live calls
 and queue occupancy do not wait for the answer or the end of ringing.
 Late failed queue legs notify only newly affected recipients.
@@ -1555,7 +1560,8 @@ dialog on hangup and discard responses after a line switch.
 An active, owned incoming WebRTC channel reserves a single-use dial code
 for 45 seconds. The SIP handler requires a signed parent request from the
 exact operator credential on its own domain. The second call stores the
-actual extension or E.164 destination. It bypasses personal voicemail.
+actual extension or E.164 destination, also when a status event arrives
+before the routing request. It bypasses personal voicemail.
 `telnyx_consultation_status` returns ready only for the corresponding
 answered child. `telnyx_complete_consultation` moves the recipient into
 a unique room capped at two participants. Signed participant join events
@@ -2882,7 +2888,8 @@ Assistant photo routing retains priority.
 
 Load Pillow's WebP plugin explicitly, since Odoo registers only basic image
 formats. Multi-picture JPEGs keep the main picture. Animated PNG and WebP
-files are rejected.
+files are rejected. Grayscale and indexed PNG files keep their color mode.
+A picture that Pillow cannot decode fails only its own message.
 
 Ordinary MMS receipts use `message_type=mms` and share SMS reply threading.
 Use Odoo's SMS notification type in chatter. The single-recipient composer

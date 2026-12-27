@@ -446,8 +446,13 @@ export class Phone extends Component {
 
     async prepareCall(props) {
         if (this.peers?.moving) return
-        if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
-        if (!props.phone) return
+        if (this.state.switchPending || this.state.handoff || this.choosingDevice || !props.phone) return
+        if (this.session || this.state.remote) {
+            // Contacts, History and Favorites keep their call buttons during a call.
+            this.notification.add(_t("Finish the current call first. To call a second person, use Add in the call controls."),
+                {type: "info"})
+            return
+        }
         if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
             this.choosingDevice = true
             const displayed = this.state.isDisplay

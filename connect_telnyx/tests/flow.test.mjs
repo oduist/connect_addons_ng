@@ -161,6 +161,30 @@ test("a failed version switch resets the selector to the displayed graph", async
     assert.equal(editor.state.pending, false)
 })
 
+test("a menu with several digits suggests a unique key for all twenty choices", () => {
+    const editor = designer()
+    Object.assign(editor.current, {digits: 2, choices: []})
+    for (let i = 0; i < 20; i++) editor.addChoice()
+    const keys = editor.current.choices.map(choice => choice.key)
+    assert.equal(new Set(keys).size, 20)
+    assert.ok(keys.every(key => /^[0-9]{2}$/.test(key)))
+})
+
+test("an answer name is applied only after editing, so its routing survives", () => {
+    const xml = readFileSync(new URL("../static/src/components/flow/designer.xml", import.meta.url), "utf8")
+    assert.match(xml, /t-on-change="e => this\.gatherAnswer\(a_index, 'name'/)
+    const editor = designer({clearTimeout() {}, setTimeout() {}})
+    const node = newNode("ai_gather", "intake")
+    Object.assign(node, {match: node.answers[0].name, equals: "repair"})
+    node.exits.matched = "queue"
+    editor.state.graph.push(node)
+    editor.state.selectedId = "intake"
+    editor.gatherAnswer(0, "name", "purpose")
+    assert.equal(editor.current.match, "purpose")
+    assert.equal(editor.current.equals, "repair")
+    assert.equal(editor.current.exits.matched, "queue")
+})
+
 for (const correction of ["remove", "rename"]) {
     test("correcting a duplicate IVR key preserves the original route: " + correction, () => {
         const editor = designer()

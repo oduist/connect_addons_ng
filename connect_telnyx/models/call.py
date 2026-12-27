@@ -424,7 +424,12 @@ class Call(models.Model):
                 and channel.called_user and '@' in (params.get('To') or '')
                 and not channel.call.channels.filtered(
                     lambda ch: ch.id < channel.id and ch.called_user == channel.called_user
-                    and ch.status not in CALL_END_STATUSES)):
+                    and ch.status not in CALL_END_STATUSES)
+                # A colleague can answer before a delayed offer event arrives.
+                # The leg being transferred can stay connected for a moment.
+                and not channel.call.channels.filtered(
+                    lambda ch: ch.parent_channel == channel.parent_channel
+                    and ch.status == 'in-progress' and not ch.telnyx_forward_status)):
             channel.telnyx_connect_notify()
 
         # Cost fetching on call end
