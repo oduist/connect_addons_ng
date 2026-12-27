@@ -2,7 +2,7 @@
 
 import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
-import {setFocus} from "@connect_asterisk/js/utils"
+import {setFocus, shownNumber} from "@connect_asterisk/js/utils"
 import {Component, onWillStart, proxy, signal, t, useProps} from "@odoo/owl"
 
 const searching = {
@@ -19,6 +19,7 @@ export class Contacts extends Component {
         isContact: t.boolean().optional(),
         isForward: t.boolean().optional(),
         contactSearch: t.string().optional(),
+        isMasked: t.boolean().optional(),
     })
 
     constructor() {
@@ -104,6 +105,10 @@ export class Contacts extends Component {
         }
 
         this._onClickContact(phoneNumber)
+    }
+
+    shownNumber(number) {
+        return shownNumber(number, this.props.isMasked)
     }
 
     get actionLabel() {

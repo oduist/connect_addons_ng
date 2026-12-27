@@ -1,0 +1,278 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {readFileSync} from "node:fs"
+import {EventEmitter} from "node:events"
+import {runInNewContext} from "node:vm"
+
+const read = (path) => readFileSync(new URL("../static/src/" + path, import.meta.url), "utf8")
+    .replace(/^import .*$/gm, "").replace(/^export /gm, "")
+
+// Owl 3 prop types are declarations only here.
+const optional = {optional: () => optional}
+const t = {object: () => optional, boolean: () => optional, string: () => optional}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+/** Mount the real component against fake Odoo services and a fake JsSIP. */
+async function mount({id = 1, partner = async () => ({id: false}), config = {}} = {}) {
+    const agent = new EventEmitter()
+    const env = {
+        agent, sent: [], notices: [], dialled: [], lookups: [], timers: [], played: [],
+        windowEvents: {}, registrations: 0,
+    }
+    Object.assign(agent, {
+        start() {},
+        register() { env.registrations++ },
+        call(target) {
+            env.dialled.push(target)
+            if (env.badTarget) throw new TypeError("Invalid target")
+            return new Session("outgoing")
+        },
+    })
+    const services = {
+        orm: {
+            async call(model, method, args) {
+                if (method === "get_sip_user_config") {
+                    return {
+                        user_config: {sip_user: "101", sip_password: "synthetic"},
+                        phone_config: {phone_ring_volume: 100, call_popup_is_enabled: false, ...config},
+                    }
+                }
+                if (method === "asterisk_get_phone_settings") {
+                    return {user_agent: {
+                        phone_sip_protocol: "wss", phone_sip_proxy: "pbx.example.com",
+                        phone_websocket: "wss://pbx.example.com/ws", phone_realm: "asterisk",
+                    }}
+                }
+                env.lookups.push([method, args[0]])
+                return method === "api_get_partner" ? partner() : false
+            },
+        },
+        notification: {add: (message) => env.notices.push(message)},
+        action: {doAction() {}},
+    }
+    const element = () => ({
+        value: "", focus() {}, addEventListener() {}, setAttribute() {}, pause() {},
+        play() { env.played.push(this); return Promise.resolve() },
+    })
+    const hooks = {start: null, mounted: null}
+    const props = {bus: {trigger() {}, addEventListener() {}}}
+    const Phone = runInNewContext(read("js/utils.js") + read("components/phone/phone.js") + "\nPhone", {
+        Component: class { setup() {} }, t, useProps: () => props,
+        ConnectBrand: {}, Recents: {}, Favorites: {}, Contacts: {},
+        user: {userId: 7}, _t: (text, ...args) => text.replace("%s", () => args.shift()),
+        loadJS: async () => {}, markup: (text) => text,
+        useService: (name) => services[name], proxy: (value) => value,
+        signal: {ref: () => { const el = element(); return () => el }}, useDebounced: (callback) => callback,
+        onWillStart: (callback) => { hooks.start = callback },
+        onMounted: (callback) => { hooks.mounted = callback },
+        Audio: function () { return element() },
+        BroadcastChannel: class { constructor(name) { env.channel = name } postMessage(message) { env.sent.push(message) } },
+        JsSIP: {
+            WebSocketInterface: class {}, debug: {enable() {}, disable() {}},
+            UA: function () { return agent },
+        },
+        document: {createElement: element, addEventListener() {}},
+        window: {addEventListener: (name, callback) => { env.windowEvents[name] = callback }},
+        navigator: {userAgent: "Chrome", permissions: {query: async () => ({state: "granted"})}},
+        localStorage: {getItem: () => null, setItem() {}},
+        console: {log() {}, error() {}},
+        setTimeout: (callback, delay) => env.timers.push({callback, delay}),
+        setInterval: () => 0, clearInterval() {},
+    })
+    const phone = new Phone()
+    phone.setup()
+    phone.id = id
+    phone.windows = [id]
+    await hooks.start()
+    hooks.mounted()
+    phone.state.registered = true
+    env.sent.length = 0
+    env.receive = (event, params) => phone.bc.onmessage({data: {event, params}})
+    env.incoming = async (headers = {}, number = "+12025550101") => {
+        const session = new Session("incoming", number, headers)
+        agent.emit("newRTCSession", {session})
+        await flush()
+        return session
+    }
+    return {phone, env}
+}
+
+class Session extends EventEmitter {
+    constructor(direction, number, headers = {}) {
+        super()
+        this.direction = direction
+        this.answers = 0
+        this.ended = false
+        this._request = {from: {_uri: {_user: number}}, headers}
+    }
+    answer() { this.answers++ }
+    terminate() {
+        this.ended = true
+        this.emit("failed", {cause: "Canceled"})
+    }
+}
+
+test("closing an idle tab hands registration to the previous tab", async () => {
+    const closing = await mount({id: 2})
+    closing.env.windowEvents.pagehide({})
+    assert.deepEqual(closing.env.sent.map((m) => [m.event, m.params.id]), [["bcCloseTab", 2]])
+
+    const {env, phone} = await mount()
+    env.receive("bcNewTab", {id: 2})
+    env.receive("bcCloseTab", {id: 2})
+    assert.equal(env.registrations, 1)
+    await env.incoming()
+    assert.ok(env.played.includes(phone.incomingPlayer), "the remaining tab rings")
+})
+
+test("a caller who hangs up during the lookup leaves no ringing screen", async () => {
+    let answer
+    const {env, phone} = await mount({partner: () => new Promise((resolve) => { answer = resolve })})
+    const session = await env.incoming()
+    session.emit("failed", {cause: "Canceled"})
+    await flush()
+    answer({id: 3, name: "Example"})
+    await flush()
+    assert.equal(phone.state.inIncoming, false)
+    assert.equal(phone.state.inCall, false)
+    assert.ok(!env.played.includes(phone.incomingPlayer))
+})
+
+test("a failed contact lookup does not silence the call", async () => {
+    const {env, phone} = await mount({partner: async () => { throw new Error("offline") }})
+    await env.incoming()
+    assert.equal(phone.state.inIncoming, true)
+    assert.equal(phone.state.callerId.displayNumber, "+12025550101")
+})
+
+test("a call held by another tab is not replaced by a second one", async () => {
+    const {env, phone} = await mount()
+    env.receive("bcSync", {id: 9, callerId: {displayNumber: "102"}, phoneStatus: "accepted"})
+    const session = await env.incoming()
+    assert.equal(session.ended, true)
+    assert.equal(phone.session, null)
+    assert.equal(phone.state.callerId.displayNumber, "102")
+})
+
+test("a tab opened while the phone rings can answer for the owner", async () => {
+    const owner = await mount({id: 1})
+    const session = await owner.env.incoming()
+    owner.env.sent.length = 0
+    owner.env.receive("bcNewTab", {id: 2})
+    const sync = owner.env.sent.find((m) => m.event === "bcSync")
+
+    const other = await mount({id: 2})
+    other.env.receive("bcSync", sync.params)
+    assert.equal(other.phone.screen, "incoming")
+    other.phone._onClickAcceptIncoming()
+    const accepted = other.env.sent.find((m) => m.event === "bcAnswerCall")
+    owner.env.receive("bcAnswerCall", accepted.params)
+    assert.equal(session.answers, 1)
+})
+
+test("declining a call does not mute the end of the next one", async () => {
+    const {env, phone} = await mount()
+    await env.incoming()
+    await phone._onClickRejectIncoming()
+    await flush()
+    const next = await env.incoming()
+    phone._onClickAcceptIncoming()
+    env.sent.length = 0
+    next.emit("ended", {cause: "Terminated"})
+    await flush()
+    assert.ok(env.sent.some((m) => m.event === "bcEndCall"))
+})
+
+test("a double click dials once and removes number formatting", async () => {
+    const {env, phone} = await mount()
+    await Promise.all([
+        phone.prepareCall({phone: "+1 (202) 555-0144"}), phone.prepareCall({phone: "+1 (202) 555-0144"}),
+    ])
+    assert.deepEqual(env.dialled, ["sip:+12025550144"])
+    assert.equal(phone.dialNumber("john.doe"), "john.doe")
+    assert.equal(phone.dialNumber("*43"), "*43")
+})
+
+test("a target JsSIP rejects closes the call screen", async () => {
+    const {env, phone} = await mount()
+    env.badTarget = true
+    await phone.prepareCall({phone: "101"})
+    assert.equal(phone.state.inCall, false)
+    assert.equal(env.notices.length, 1)
+})
+
+test("a refused call is explained even with call popups off", async () => {
+    const {env, phone} = await mount()
+    phone.state.registered = false
+    await phone.prepareCall({phone: "101"})
+    assert.equal(env.notices.length, 1)
+    assert.deepEqual(env.dialled, [])
+})
+
+test("the lowercase answer-after header answers only a call that still rings", async () => {
+    const headers = {"Call-Info": [{raw: "<sip:>;answer-after=2"}]}
+    const {env} = await mount()
+    const session = await env.incoming(headers)
+    const timer = env.timers.find((t) => t.delay === 2000)
+    timer.callback()
+    assert.equal(session.answers, 1)
+    timer.callback()
+    assert.equal(session.answers, 1)
+})
+
+test("masking covers callers without a contact, and no number skips the lookup", async () => {
+    const {env, phone} = await mount({config: {mask_call_number: true}})
+    await phone.searchPartner("+12025550101")
+    assert.match(phone.state.callerId.displayNumber, /\*\*/)
+    env.lookups.length = 0
+    await phone.searchPartner(null)
+    assert.deepEqual(env.lookups, [])
+})
+
+test("an out-of-range ring volume does not stop the phone", async () => {
+    const {phone} = await mount({config: {phone_ring_volume: 250}})
+    assert.equal(phone.incomingPlayer.volume, 1)
+})
+
+test("the phone does not share registry keys or a tab channel with other providers", async () => {
+    const keys = []
+    const calls = {
+        asterisk_get_phone_settings: {phone_enabled: true, originate: true},
+        get_sip_user_config: {user_config: {}},
+    }
+    const service = runInNewContext(read("js/core.js") + "\nphoneService", {
+        PhoneSysTray: {}, Phone: {}, EventBus: class {},
+        document: {location: {pathname: "/odoo"}}, console,
+        user: {userId: 7, hasGroup: async () => true},
+        registry: {category: () => ({add: (key) => keys.push(key)})},
+    })
+    await service.start({}, {orm: {call: async (model, method) => calls[method]}})
+    assert.deepEqual(keys, ["connect_asterisk_phone", "connect_asterisk.tray", "connect_asterisk.phone"])
+    const {env} = await mount()
+    assert.equal(env.channel, "connect_asterisk.phone")
+})
+
+test("the recent list masks customer numbers and keeps redial and extensions intact", () => {
+    const day = {toISODate: () => "2026-01-01", toLocaleString: () => "10:00", hasSame: () => true}
+    let props
+    const Recents = runInNewContext(read("js/utils.js") + read("components/recents/recents.js") + "\nRecents", {
+        Component: class {}, t, useProps: () => props,
+        user: {userId: 7}, deserializeDateTime: () => day, today: () => day,
+    })
+    const row = {id: 1, called: "101", caller: "+12025550101", caller_user: false, partner: false,
+                 called_users: [7, "Me"], status: "completed", started_at: "x"}
+    const present = (isMasked, values = {}) => {
+        props = {bus: {}, isMasked}
+        const list = new Recents()
+        list.user = 7
+        list.favorites = []
+        return list._present({...row, ...values})
+    }
+    const masked = present(true)
+    assert.match(masked.name, /\*\*/)
+    assert.match(masked.shown, /\*\*/)
+    assert.equal(masked.number, "+12025550101")
+    assert.equal(present(false).name, "+12025550101")
+    assert.equal(present(true, {caller: "102", caller_user: [8, "Colleague"]}).shown, "102")
+})
