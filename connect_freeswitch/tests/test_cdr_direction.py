@@ -62,6 +62,21 @@ class TestCdrParseDirection(TransactionCase):
                 '<answer_epoch>%s</answer_epoch><billsec>0</billsec></variables>' % (disposition, epoch))
             self.assertEqual(self.ctrl._parse_cdr_xml(xml)['hangup_cause'], expected)
 
+    def test_unanswered_leg_is_never_completed(self):
+        for direction, cause, disposition, epoch, expected in [
+                ("outbound", "NORMAL_CLEARING", "", "0", "NO_ANSWER"),
+                ("outbound", "NORMAL_UNSPECIFIED", "", "0", "NO_ANSWER"),
+                ("outbound", "USER_BUSY", "", "0", "USER_BUSY"),
+                ("outbound", "NORMAL_CLEARING", "", "123", "NORMAL_CLEARING"),
+                ("inbound", "NORMAL_CLEARING", "NORMAL_UNSPECIFIED", "0", "NO_ANSWER")]:
+            xml = _cdr_xml(direction).replace(
+                '</variables>',
+                '<hangup_cause>%s</hangup_cause>'
+                '<originate_disposition>%s</originate_disposition>'
+                '<answer_epoch>%s</answer_epoch><billsec>0</billsec></variables>'
+                % (cause, disposition, epoch))
+            self.assertEqual(self.ctrl._parse_cdr_xml(xml)['hangup_cause'], expected)
+
     def test_parses_outgoing_variable(self):
         data = self.ctrl._parse_cdr_xml(
             _cdr_xml("inbound", odoo_call_direction="outgoing"))

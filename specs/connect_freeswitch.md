@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 20.0.2.2.13
+- **Version:** 20.0.2.2.14
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -61,7 +61,7 @@ firewall-related fields:
 | `firewall_service_token` / `display_firewall_service_token` | Char | shared Bearer secret used in **both** directions (Odoo → `/firewall/sync` on the service and service → `/freeswitch/firewall/api/*` on Odoo). Masked; admin-only; validator requires ≥24 chars urlsafe. Generated missing-only by `ensure_deployment_tokens()` on install and upgrade, then passed to the firewall service as `AGENT_TOKEN` (ADR-045). |
 | `firewall_heartbeat_interval` | Integer | seconds, default 60 |
 | `firewall_event_retention_days` | Integer | how long the audit log is kept; default 30 |
-| `firewall_tcp_ports`, `firewall_udp_ports` | Char | comma-separated ports protected by the iptables chain |
+| `firewall_tcp_ports`, `firewall_udp_ports` | Char | comma-separated ports or `from:to` ranges protected by the iptables chain; lists the service would refuse are rejected on save |
 | `firewall_banned_timeout` | Integer | auto-ban TTL (24 h default) |
 | `firewall_authenticated_timeout` | Integer | trust TTL after a successful registration (7 days, sliding) |
 | `firewall_expire_short_timeout` | Integer | challenge-response window (30 s) |
@@ -177,7 +177,9 @@ Beyond firewall, the module contains:
 ### XML templates and routing
 
 The directory never returns an empty password, because `mod_sofia` accepts any
-login for such a user. Handsets of an archived Connect user are not served.
+login for such a user. Handsets of an archived Connect user are not served, nor
+is the web phone of an archived Odoo user. A handset whose own extension equals
+its SIP login rings alone when that number is dialed.
 Outgoing routes refuse destinations with dialstring
 metacharacters, and voicemail prompts cannot carry `${...}` (ADR-140).
 
@@ -219,7 +221,11 @@ covers renumbering and reassignment (ADR-049).
 Ring groups and the ring fallback of a menu dial every device of each user as
 its own leg. FreeSWITCH dials only the first device behind `user/<extension>`
 when several such targets ring in parallel. Queues are not affected, because
-`mod_fifo` originates each member separately.
+`mod_fifo` originates each member separately. An extension pattern with a comma
+or a pipe cannot appear in a bridge string, so its user is dialed by the
+`fs_user+<id>+` directory alias.
+
+Separators in a saved DID are removed, since the trunk sends bare digits.
 
 For click-to-call and queue endpoint members, the directory resolves each
 `fs_ep+<id>+` alias to the selected SIP endpoint alone. Internal destinations use the extension's XML
@@ -229,8 +235,8 @@ the pattern, and transfers prefer `Hunt-Destination-Number`. The phone field
 executes any returned Odoo action for the user's selected provider.
 
 A slot is freed when the call is retrieved, from Odoo or by dialing the
-slot (ADR-012). Only calls with a `freeswitch_leg` channel offer **Park**; the
-CDR handler sets that marker. Parking release callbacks include the original channel UUID. A stale
+slot (ADR-012). The parking webhook handlers are not callable over RPC. Only
+calls with a `freeswitch_leg` channel offer **Park**; the CDR handler sets that marker. Parking release callbacks include the original channel UUID. A stale
 release cannot clear another UUID. Legacy releases without a UUID remain
 accepted. Firewall settings changes request synchronization even on
 disable. Odoo only confirms removal when the agent returns `removed=true`
@@ -258,7 +264,8 @@ name does not work: FreeSWITCH drops it and uses the name the phone sent.
 The override lives only on the outbound leg, so internal
 extension-to-extension calls keep showing the extension. When neither a
 per-user nor a default CallerID is configured, the extension number is
-used. This mirrors the Twilio integration (`connect_twilio/models/domain.py`).
+used. A web phone without an extension sends `anonymous`, because the
+directory gives it the user's name as its number. This mirrors the Twilio integration (`connect_twilio/models/domain.py`).
 
 ---
 
@@ -328,7 +335,9 @@ Gateways, outgoing routes and FreeSWITCH templates are also hidden from
 
 The directory and phone use `<local><id>` for ordinary Verto logins.
 When the local part ends in a digit, they use `<local>_<id>_` to keep
-the user ID unambiguous (ADR-016).
+the user ID unambiguous (ADR-016). Characters other than letters, digits,
+`_`, `.`, `+` and `-` are dropped from the local part, because the login is
+used in bridge strings.
 
 Each WebRTC-enabled `connect.user` holds a `webrtc_password` used to
 authenticate the Verto softphone against `mod_verto`. It is **rotated on
@@ -665,7 +674,8 @@ an orphan channel also moves its recordings and called users to the surviving
 call. Registration in the chatter waits until the legs have joined and happens
 once, on the parent CDR. Queue
 member legs name their caller in `fifo_bridge_uuid`. A leg with talk time is
-`completed` whatever its hangup cause. The call starts at the leg's
+`completed` whatever its hangup cause. An unanswered leg that ended with a
+normal clearing cause is `no-answer`. The call starts at the leg's
 `start_epoch`. Internal handles such as `fs_fifo_<id>` are replaced by the
 number that was dialed. A `LOSE_RACE` leg without a parent is a
 click-to-call or parking callback that another device answered, and is not

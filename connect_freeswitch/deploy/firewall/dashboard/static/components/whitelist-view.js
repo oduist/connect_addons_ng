@@ -40,7 +40,7 @@ class WhitelistView extends LitElement {
     render() {
         if (!this.items.length) {
             return html`<div class="empty">Whitelist is empty.</div>
-                       <div class="hint">Manage in Odoo → PBX → Firewall → Whitelist.</div>`;
+                       <div class="hint">Manage in Odoo → Connect → FreeSWITCH → Firewall → Whitelist.</div>`;
         }
         return html`
             <table>
@@ -51,7 +51,7 @@ class WhitelistView extends LitElement {
                     `)}
                 </tbody>
             </table>
-            <div class="hint">Manage in Odoo → PBX → Firewall → Whitelist.</div>
+            <div class="hint">Manage in Odoo → Connect → FreeSWITCH → Firewall → Whitelist.</div>
         `;
     }
 }
