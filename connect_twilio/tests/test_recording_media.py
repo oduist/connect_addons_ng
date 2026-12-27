@@ -76,7 +76,7 @@ class TestRecordingMedia(TwilioTestCommon):
             self.env['ir.ui.view'].create({
                 'name': 'other.provider', 'model': view.model, 'inherit_id': view.id, 'priority': 1,
                 'arch': '<button name="%s" position="attributes"><attribute name="invisible">'
-                        'other_provider</attribute></button>' % button})
+                        '\'other_provider\' == \'\'</attribute></button>' % button})
             node = etree.fromstring(view.get_combined_arch()).xpath("//button[@name='%s']" % button)[0]
             self.assertIn('other_provider', node.get('invisible'))
             self.assertIn('twilio_', node.get('invisible'))
