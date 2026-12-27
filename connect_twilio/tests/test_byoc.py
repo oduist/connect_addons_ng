@@ -77,6 +77,15 @@ class TestByoc(TwilioTestCommon):
             self.settings.twilio_byoc_route_id = rec
         self.assertFalse(self.api.calls)
 
+    def test_duplicate_is_a_local_draft(self):
+        rec = self._policy()
+        self.api.calls.clear()
+        copied = rec.copy()
+        # Odoo 20 marks the name of a duplicated record.
+        self.assertEqual((copied.state, copied.region, copied.name), ('draft', 'us1', rec.name + ' (copy)'))
+        self.assertFalse(copied.sid or copied.target_ids or copied.created_here)
+        self.assertFalse(self.api.calls)
+
     def test_trunk_application_cannot_be_detached(self):
         app = self.env['connect.twilio.twiml'].with_context(twilio_local_draft=True).create({'name': 'Carrier'})
         self._draft('trunk', application_id=app.id)

@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useProps, proxy, xml } from "@odoo/owl"
+import { Component, useLayoutEffect, useProps, proxy, xml } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { standardFieldProps } from "@web/views/fields/standard_field_props"
@@ -19,6 +19,8 @@ class Consult extends Component {
     setup() {
         this.orm = useService("orm")
         this.state = proxy({ extension: "", busy: false })
+        // The pager reuses this component for the next conference.
+        useLayoutEffect(() => { this.state.extension = "" }, () => [this.props.record.resId])
     }
 
     get canDial() {
