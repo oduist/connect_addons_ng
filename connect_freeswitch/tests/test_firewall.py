@@ -11,8 +11,8 @@ from datetime import timedelta
 from unittest import mock
 
 from odoo import fields
-from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user, tagged
 from odoo.tests.common import TransactionCase
 
 
@@ -47,6 +47,19 @@ class TestFirewallModels(TransactionCase):
         self.Whitelist.create({"name": "first", "ip_or_cidr": "5.5.5.5"})
         with self.assertRaises(ValidationError):
             self.Whitelist.create({"name": "dup", "ip_or_cidr": "5.5.5.5"})
+
+    def test_unarchive_duplicate_rejected(self):
+        old = self.Whitelist.create(
+            {"name": "old", "ip_or_cidr": "5.5.5.6", "active": False}
+        )
+        self.Whitelist.create({"name": "new", "ip_or_cidr": "5.5.5.6"})
+        with self.assertRaises(ValidationError):
+            old.active = True
+
+    def test_entries_ipset_cannot_store_rejected(self):
+        for value in ("0.0.0.0/0", "::/0", "fe80::1%eth0"):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                self.Whitelist.create({"name": "bad", "ip_or_cidr": value})
 
     def test_blacklist_validation_same_as_whitelist(self):
         with self.assertRaises(ValidationError):
@@ -230,6 +243,23 @@ class TestFirewallAgentAPI(TransactionCase):
         self.assertFalse(eid)
         self.assertEqual(self.Event.search_count([]), before)
 
+    def test_report_event_rejects_unknown_type(self):
+        self.assertFalse(self.Agent.report_event({"event_type": "nope"}))
+
+    def test_service_methods_denied_to_ordinary_users(self):
+        """RPC callers must not bypass the admin-only ACLs."""
+        user = new_test_user(self.env, "fw_plain_user", groups="base.group_user")
+        agent = self.Agent.with_user(user)
+        for call in (
+            agent.fetch_whitelist,
+            agent.fetch_blacklist,
+            lambda: agent.report_event({"event_type": "auto_ban"}),
+            lambda: agent.report_heartbeat({}),
+            lambda: agent.report_applied("192.0.2.1", "unban"),
+        ):
+            with self.assertRaises(AccessError):
+                call()
+
     def test_report_event_rejects_missing_type(self):
         eid = self.Agent.report_event({"ip": "192.0.2.3"})
         self.assertFalse(eid)
@@ -242,6 +272,7 @@ class TestFirewallAgentAPI(TransactionCase):
                 "bans_count": 5,
                 "authenticated_count": 2,
                 "uptime_seconds": 42,
+                "last_sync_at": "2026-01-02 03:04:05",
             }
         )
         rec = self.Agent._get_singleton()
@@ -251,6 +282,9 @@ class TestFirewallAgentAPI(TransactionCase):
         self.assertEqual(rec.authenticated_count, 2)
         self.assertEqual(rec.uptime_seconds, 42)
         self.assertTrue(rec.last_seen)
+        self.assertEqual(
+            fields.Datetime.to_string(rec.last_sync_at), "2026-01-02 03:04:05"
+        )
 
     def test_report_applied_logs_event_and_returns_true(self):
         before = self.Event.search_count([])
@@ -282,6 +316,9 @@ class TestFirewallPostcommitSync(TransactionCase):
         """Return a list that grows with each postcommit callback the
         code under test schedules."""
         calls = []
+        # Pending notifications are deduplicated per transaction; drop the
+        # ones scheduled by the test setup.
+        self.env.cr.postcommit.clear()
         callbacks_cls = type(self.env.cr.postcommit)
         original_add = callbacks_cls.add
 
@@ -296,6 +333,19 @@ class TestFirewallPostcommitSync(TransactionCase):
         with mock.patch.object(callbacks_cls, "add", replacement):
             self.Whitelist.create({"name": "office", "ip_or_cidr": "30.0.0.0/24"})
         self.assertTrue(calls, "create() did not schedule a postcommit callback")
+
+    def test_changes_in_one_transaction_send_one_request(self):
+        calls, callbacks_cls, replacement = self._capture_postcommit()
+        with mock.patch.object(callbacks_cls, "add", replacement):
+            self.Whitelist.create({"name": "a", "ip_or_cidr": "33.0.0.0/24"})
+            self.Whitelist.create({"name": "b", "ip_or_cidr": "34.0.0.0/24"})
+            self.env["connect.firewall.agent"]._trigger_sync("settings")
+        self.assertEqual(len(calls), 1)
+        with mock.patch(
+            "odoo.addons.connect_freeswitch.models.firewall.requests.post"
+        ) as post:
+            calls[0]()
+        self.assertEqual(post.call_args.kwargs["json"], {"scope": "all"})
 
     def test_whitelist_write_triggers_sync(self):
         rec = self.Whitelist.create({"name": "office", "ip_or_cidr": "31.0.0.0/24"})
@@ -334,6 +384,15 @@ class TestFirewallEventRetention(TransactionCase):
         self.assertFalse(old.exists())
         self.assertTrue(keep.exists())
 
+    def test_cron_cleanup_keeps_events_without_retention(self):
+        self.Settings.set_param("firewall_event_retention_days", 0)
+        event = self.Event.create({
+            "event_type": "service_started",
+            "ts": fields.Datetime.now() - timedelta(days=30),
+        })
+        self.Event._cron_cleanup()
+        self.assertTrue(event.exists())
+
 
 @tagged("post_install", "-at_install", "connect_freeswitch", "firewall")
 class TestFirewallEventUnbanAction(TransactionCase):
@@ -357,8 +416,9 @@ class TestFirewallEventUnbanAction(TransactionCase):
             type(self.env["connect.firewall.agent"]),
             "_fetch_live_banned_ips",
             return_value={"1.2.3.4"},
-        ):
+        ) as fetch:
             rec._compute_is_banned()
+        fetch.assert_not_called()
         self.assertFalse(rec.is_banned)
 
     def test_is_banned_true_when_ip_in_live_set(self):

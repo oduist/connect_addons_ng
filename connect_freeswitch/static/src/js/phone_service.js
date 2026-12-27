@@ -100,8 +100,11 @@ export const phoneService = {
                 },
                 onCallStateChange: (state, data) => {
                     if (state === "incoming") {
-                        bus.trigger("phoneToggle", { show: true });
-                        startRingtone();
+                        // Caller ID updates repeat this state while ringing.
+                        if (!ringing) {
+                            bus.trigger("phoneToggle", { show: true });
+                            startRingtone();
+                        }
                     } else {
                         stopRingtone();
                     }

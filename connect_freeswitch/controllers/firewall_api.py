@@ -34,7 +34,7 @@ class FirewallAPIController(http.Controller):
         auth = request.httprequest.headers.get('Authorization', '')
         if not auth.lower().startswith('bearer '):
             return False
-        return secrets.compare_digest(auth[7:].strip(), expected)
+        return secrets.compare_digest(auth[7:].strip().encode(), expected.encode())
 
     @staticmethod
     def _json(payload, status=200):
@@ -58,7 +58,10 @@ class FirewallAPIController(http.Controller):
         raw = request.httprequest.get_data(as_text=True) or ''
         if not raw:
             return {}
-        return json.loads(raw)
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError('expected a JSON object')
+        return payload
 
     @http.route('/freeswitch/firewall/api/config',
                 type='http', auth='none', methods=['GET'], csrf=False)
