@@ -212,8 +212,10 @@ class TestByoc(TwilioTestCommon):
         _, _, sid = self.api.seed_trunk()
         rec = activate(self.env, sid)
         self.api.reject = (400, 20001)
+        # Odoo 20 rolls this block back. The review is an earlier, committed request.
+        reviewed = self._review(rec, name='South')
         with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)') as error:
-            self._review(rec, name='South').action_apply()
+            reviewed.action_apply()
         self.assertNotIn('secret', str(error.exception))
         self.assertEqual((rec.state, rec.name), ('linked', 'South'))
         self.assertEqual(self.settings._twilio_byoc('+12025550144'), {'byoc': sid})
