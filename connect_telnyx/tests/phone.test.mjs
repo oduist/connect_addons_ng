@@ -610,6 +610,22 @@ test('the form keeps one Call button and names the Telnyx WhatsApp button', () =
     }
 })
 
+test('the form link leaves an Asterisk web phone call to its provider', async () => {
+    const calls = []
+    const phoneField = {}
+    class PhoneField {
+        _onClickCallButton() { calls.push('asterisk') }
+    }
+    component('../widgets/phone_field/phone_field', 'phoneField', {PhoneField, phoneField, session, status: () => 'mounted'})
+    const widget = new phoneField.component()
+    widget._callTelnyxField = async () => calls.push('server')
+    for (const services of [{connect_asterisk_phone: {}}, {connect_asterisk_phone: null}, {}]) {
+        widget.env = {services}
+        await widget._onClickCallButton({preventDefault() {}})
+    }
+    assert.deepEqual(calls, ['asterisk', 'server', 'server'])
+})
+
 test('the assistant call wizard has only the assistant-specific call action', () => {
     const arch = readFileSync(new URL('../wizard/ai_call_wizard_views.xml', import.meta.url), 'utf8')
     const target = arch.match(/<field\b[^>]*name="to_number"[^>]*>/)?.[0]
@@ -1434,4 +1450,18 @@ test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
     assert.equal(widget.telnyxShortcuts.call, true)
     widget.props.record.save = () => assert.fail('transient origin')
     await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+})
+
+test('typed DTMF follows the entered character instead of the released key', () => {
+    const p = phone()
+    const sent = []
+    p.state.inCall = true
+    p.sendDTMF = key => sent.push(key)
+    const target = {value: '20255#'}
+    p._onPhoneInput({data: '#', target})
+    p._onEnterPhoneNumber({key: '3', target})
+    assert.deepEqual(sent, ['#'])
+    assert.equal(target.value, '')
+    p._onPhoneInput({data: null, target: {value: '4111'}})
+    assert.deepEqual(sent, ['#'])
 })

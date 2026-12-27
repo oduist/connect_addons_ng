@@ -231,7 +231,8 @@ class ConnectMessage(models.Model):
     def _compute_status_display(self):
         super()._compute_status_display()
         for row in self:
-            if row.status == 'delivery_unconfirmed' and row.message_type in ('sms', 'mms', 'WhatsApp', 'RCS'):
+            # MMS and assistant sends stay unconfirmed when Telnyx has not acknowledged them.
+            if row.status in ('delivery_unconfirmed', 'unconfirmed') and row.message_type in ('sms', 'mms', 'WhatsApp', 'RCS'):
                 row.status_display = (
                     '<span class="fa fa-question-circle text-warning" role="img" '
                     'aria-label="Delivery unconfirmed" title="Delivery unconfirmed"></span>')

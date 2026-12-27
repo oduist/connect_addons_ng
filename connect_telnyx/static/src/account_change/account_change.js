@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useState } from "@odoo/owl";
+import { Component, proxy, t, useProps } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { registry } from "@web/core/registry";
 import { _t } from "@web/core/l10n/translation";
@@ -9,12 +9,12 @@ import { useService } from "@web/core/utils/hooks";
 export class TelnyxAccountChange extends Component {
     static template = "connect_telnyx.AccountChange";
     static components = { Dialog };
-    static props = { close: Function };
+    props = useProps({ close: t.function() });
 
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        this.state = useState({
+        this.state = proxy({
             key: "", publicKey: "", preview: null, confirmed: false, busy: false,
             error: "", result: null,
         });

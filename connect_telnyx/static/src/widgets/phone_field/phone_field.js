@@ -43,6 +43,9 @@ export class TelnyxPhoneField extends PhoneField {
     }
 
     async _onClickCallButton(e) {
+        // Asterisk exposes this service only to its click-to-call users with a web phone.
+        // This class would hide its handler and send the call to the server instead.
+        if (this.env?.services?.connect_asterisk_phone) return super._onClickCallButton(e)
         if (!this.telnyxShortcuts.call) return
         e.preventDefault()
         if (this.telnyxCalling) return
