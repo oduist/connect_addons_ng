@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.6.38
+- **Version:** 19.0.1.6.39
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -280,6 +280,8 @@ If the employee leaves after the redirect but before the customer joins,
 the assistant is already gone. Speak a short apology on the customer leg
 and hang up. Use the conference events, the employee leg status or, when
 callbacks were lost, the participant list and the employee call resource.
+If Telnyx refuses the redirect with a 4xx other than 408 or 409, the
+assistant still has the caller. Release the employee and let it take a message.
 Replayed acceptance before the employee joins returns the same room and
 deadline. Suspend tool and variable access on redirect or an uncertain
 join. Set the assistant end timestamp when the customer joins even if
@@ -1264,6 +1266,8 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   When the microphone of an answered call disappears, the SDK keeps the call
   and tries only the device named `default`. `replaceMicrophone()` then uses
   the browser's current microphone, and an error appears only if none works.
+  It calls `_setAudioInDevice()` with the SDK's recovery flag because the public
+  method hangs up the call when the device cannot be opened.
   `notifyError()` never stacks a sticky error that is already on screen.
   Odoo's error-handler registry consumes only the SDK's expected
   `StaleRequestError` cancellation when a background tab resumes and the
