@@ -45,7 +45,9 @@ class Channel(models.Model):
                 params = dict(params, AccountSid=None)
         return self.sudo()._twilio_status(params)
 
-    def _strip_exten_plus(self, number):
+    # connect_voicetel extends the same model with its own version of the
+    # helpers below. Keep Twilio names, or the last loaded module wins.
+    def _twilio_strip_exten_plus(self, number):
         """Undo the E.164 prefix Twilio puts on an extension used as caller ID.
 
         Internal calls hand Twilio a bare extension (``100``) as the caller
@@ -86,8 +88,8 @@ class Channel(models.Model):
 
         return {
             'sid': params['CallSid'],
-            'caller': self._strip_exten_plus(strip_whatsapp(caller_raw)),
-            'called': self._strip_exten_plus(strip_whatsapp(called_raw)),
+            'caller': self._twilio_strip_exten_plus(strip_whatsapp(caller_raw)),
+            'called': self._twilio_strip_exten_plus(strip_whatsapp(called_raw)),
             'to': strip_whatsapp(to_raw),
             'technical_direction': params['Direction'],
             'status': params['CallStatus'],
@@ -249,9 +251,10 @@ class Channel(models.Model):
             # refuses this command and the phone would offer only Stop.
             finished = False
             if not running and valid_sid(recording_ref, 'RE'):
-                row = channel._check_twilio_recording(
-                    api_request('recording lookup', ref.fetch), call_sid, expected)
-                finished = row.status not in TWILIO_LIVE_RECORDING_STATUSES
+                row = api_request('recording lookup', ref.fetch, allow_missing=True)
+                # A recording deleted in Twilio is no longer running either.
+                finished = (row is None or channel._check_twilio_recording(row, call_sid, expected).status
+                            not in TWILIO_LIVE_RECORDING_STATUSES)
             if not finished:
                 row = api_request('stopping the recording', ref.update, status='stopped', allow_missing=not running)
                 if row is not None:
@@ -300,7 +303,7 @@ class Channel(models.Model):
             raise UserError('No number to forward the call to.')
 
         client = self.env['connect.settings'].get_client()
-        other_sid = channel._forward_target_sid(client)
+        other_sid = channel._twilio_forward_target_sid(client)
 
         pbx_user = (
             channel.caller_pbx_user
@@ -322,7 +325,7 @@ class Channel(models.Model):
         response.say('Transferring your call now.')
         response.pause(length=1)
         response.redirect(
-            self._url_with_query(application.voice_url, {'forward_to': number}),
+            self._twilio_url_with_query(application.voice_url, {'forward_to': number}),
             method='POST',
         )
 
@@ -343,7 +346,7 @@ class Channel(models.Model):
         debug(self, 'Forwarded channel for call %s' % channel.call.id)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
-    def _forward_target_sid(self, client):
+    def _twilio_forward_target_sid(self, client):
         """The SID of the leg to move: the other party on this call.
 
         The ledger answers this without a round-trip, and answers it the same
@@ -410,7 +413,7 @@ class Channel(models.Model):
         return None
 
     @api.model
-    def _url_with_query(self, url, params):
+    def _twilio_url_with_query(self, url, params):
         """Add query parameters to a URL that may already carry a fragment.
 
         TwiML voice URLs end in `#e=<edge>`, so appending `?x=y` naively would

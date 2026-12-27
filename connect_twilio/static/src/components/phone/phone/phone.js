@@ -715,7 +715,8 @@ export class Phone extends Component {
         // an empty To, rings nobody, and leaves a blank row in the ledger; the
         // user is owed an explanation instead.
         const phone = (props && props.phone ? String(props.phone) : '').trim()
-        if (!phone) {
+        // Separators alone, such as "-", also leave nothing to dial.
+        if (!phone || !dialNumber(phone)) {
             cwarn('Refusing to place a call with no number.')
             this.notification.add('That contact has no number to call.',
                 {title: 'Connect', type: 'warning'})
