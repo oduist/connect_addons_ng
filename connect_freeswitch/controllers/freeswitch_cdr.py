@@ -10,6 +10,9 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 logger = logging.getLogger(__name__)
 
+# Destinations that only exist inside the generated dialplan.
+INTERNAL_HANDLE = re.compile(r'(?:fs_fifo|fs_callflow)_[0-9]+')
+
 
 class FreeSwitchCDRController(http.Controller):
     """Controller for FreeSWITCH CDR (Call Detail Record) webhooks.
@@ -86,6 +89,14 @@ class FreeSwitchCDRController(http.Controller):
         if caller_profile is not None:
             caller = self._xml_text(caller_profile, 'caller_id_number')
             called = self._xml_text(caller_profile, 'destination_number')
+            if INTERNAL_HANDLE.match(called):
+                # Each transfer adds a profile in front of the older ones. Show
+                # the number that was dialed, not the handle of a menu or queue.
+                called = next((
+                    number for number in (
+                        self._xml_text(profile, 'destination_number')
+                        for profile in root.iter('caller_profile'))
+                    if number and not INTERNAL_HANDLE.match(number)), called)
 
         # FreeSWITCH stores the channel's direction in <channel_data>
         # at the top of the CDR — `inbound` for the originator (UA → FS)
@@ -133,8 +144,10 @@ class FreeSwitchCDRController(http.Controller):
         chain_id = None
         odoo_number_id = None
         odoo_call_direction = None
+        start_epoch = ''
 
         if variables is not None:
+            start_epoch = self._xml_text(variables, 'start_epoch')
             # A queue rings its members without an originating session. The
             # member leg only names its caller in `fifo_bridge_uuid`, and an
             # answered one carries the member's own caller-id.
@@ -238,6 +251,7 @@ class FreeSwitchCDRController(http.Controller):
             'direction': direction,
             'hangup_cause': hangup_cause,
             'duration': duration,
+            'start_epoch': int(start_epoch) if start_epoch.isdecimal() else None,
             'caller_pbx_user_id': caller_pbx_user_id,
             'called_pbx_user_id': called_pbx_user_id,
             'other_leg_uuid': other_leg_uuid,

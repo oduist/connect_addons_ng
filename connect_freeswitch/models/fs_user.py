@@ -195,6 +195,27 @@ class User(models.Model):
             'voicemail_recording_url': voicemail_recording_url,
         })
 
+    def _parallel_device_legs(self, fs_domain):
+        """Bridge legs for the devices of this user in a call to several users.
+
+        When `user/<extension>` is one of several parallel targets, FreeSWITCH
+        dials only the first device behind it and fails if that one is offline.
+        """
+        self.ensure_one()
+        number = self.freeswitch_exten_number
+        if not number:
+            return []
+        targets = ['fs_ep+{}+'.format(endpoint.id) for endpoint in self.freeswitch_endpoint_ids
+                   if endpoint.active and endpoint.auth_user]
+        if self.webrtc_enabled and self.user:
+            targets.append(self._get_verto_login())
+        # Busy lamps watch the extension, not the device. A pattern has none.
+        presence = ''
+        if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
+            presence = '[presence_id={}@{}]'.format(number, fs_domain)
+        return ['{}user/{}@{}'.format(presence, target, fs_domain)
+                for target in targets or [number]]
+
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""
         self.ensure_one()

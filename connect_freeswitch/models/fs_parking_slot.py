@@ -125,6 +125,12 @@ class FreeSwitchParkingSlot(models.Model):
             remote_uuid, 'caller_id_number', settings)
         caller_name = self._get_channel_var(
             remote_uuid, 'caller_id_name', settings)
+        if self._get_channel_var(remote_uuid, 'sip_gateway_name', settings):
+            # Only a leg dialed out through a trunk has this variable. Its caller
+            # ID is our own number, so show the number that was called.
+            caller_number = self._get_channel_var(
+                remote_uuid, 'destination_number', settings) or caller_number
+            caller_name = ''
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', remote_uuid)], limit=1)
 

@@ -170,8 +170,7 @@ class CallFlow(models.Model):
 
         ring_parts = []
         for user in self.ring_users:
-            if user.freeswitch_exten_number:
-                ring_parts.append('user/{}@{}'.format(user.freeswitch_exten_number, fs_domain))
+            ring_parts.extend(user._parallel_device_legs(fs_domain))
         ring_bridge = ','.join(ring_parts)
 
         choices = self._ivr_choice_data()
@@ -285,10 +284,7 @@ class CallFlow(models.Model):
 
         bridge_parts = []
         for user in self.ring_users:
-            user_number = user.freeswitch_exten_number
-            if not user_number:
-                continue
-            bridge_parts.append('user/{}@{}'.format(user_number, fs_domain))
+            bridge_parts.extend(user._parallel_device_legs(fs_domain))
 
         # Always route via the queue's dialplan target (its extension if
         # assigned, else the internal fs_fifo_<id> handle) so the fallback

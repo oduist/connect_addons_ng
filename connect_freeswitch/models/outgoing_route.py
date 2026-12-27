@@ -93,7 +93,9 @@ class FreeSwitchOutgoingRoute(models.Model):
         if callerid:
             cid_num = callerid.number or ''
 
-        bridge_data = self._build_bridge_data(
+        # An empty effective name falls back to the one the phone sent, so name
+        # the FreeSWITCH value that sends no display name at all.
+        bridge_data = '[origination_caller_id_name=_undef_]' + self._build_bridge_data(
             route.gateway.name, destination,
             strip=route.strip, prefix=route.prefix or '')
 
