@@ -79,7 +79,8 @@ recording status before changing storage settings.
 | Webhooks do nothing / log *"Twilio request is not valid!"* | Check the [signing method](webhooks-security.md#signature-validation), account and exact public HTTPS URL configured as **API URL**. |
 | Webhooks log *"Twilio requires HTTPS to be setup!"* | Odoo is being reached over plain HTTP. Terminate TLS in front of Odoo and use an `https://` API URL. |
 | Web phone will not register | Verify the API key pair. Check the username, domain and **Web Phone** switch under [Users](users-and-sip.md#per-user-telephony-setup). |
-| Outbound call raises *"User does not have a SIP username defined!"* | The user has no PBX (`connect_user`) profile / username. Fill in the Twilio user fields. |
+| Web phone says *"Outgoing calls are not set up"* | Publish the TwiML application selected on the user's SIP domain, by default **SIP Domain Calls**. Reload the page. See [Web phone](users-and-sip.md#web-phone-twilio-client). |
+| Click-to-call says *"User does not have a SIP username defined!"* or *"Set a Twilio username and SIP domain and enable a phone for this user first."* | Create the PBX user under **Connect → Users**, fill in the username and domain and enable a phone. |
 | Call prices never appear | Check **Fetch Call Prices**, account and leg status. Use **Recheck missing charges** after correcting a credential problem. |
 | Balance shows *"Balance API not available"* | The Twilio account type/region does not expose the balance endpoint; this is informational, not an error. |
 

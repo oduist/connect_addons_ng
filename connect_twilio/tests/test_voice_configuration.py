@@ -1,6 +1,8 @@
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
+from ..models.twilio_api import refused
 from .common import response
 from .voice_profile_http import ProfileCommon
 
@@ -178,6 +180,48 @@ class TestVoiceConfiguration(ProfileCommon):
         item.action_refresh()
         self.assertEqual(item.state, 'removed')
         self.assertEqual(sum(m == 'DELETE' for m, *_ in self.service.requests), 1)
+
+    def test_rejected_publication_keeps_the_draft(self):
+        self.service.reject = (400, 20001)
+        for kind, values in (('Recording', {}), ('Redaction', {'redaction_fields': 'NAME'})):
+            item = self._profile(kind, **values)
+            with self.assertRaisesRegex(UserError, 'rejected the change') as error:
+                self._save(item)
+            self.assertNotIn('private', str(error.exception))
+            self.assertEqual(item.state, 'draft')
+        self.service.reject = (503, 20503)
+        self._save(item)
+        self.assertEqual(item.state, 'uncertain')
+
+    def test_version_conflict_is_a_rejection(self):
+        item = self._save(self._profile('Redaction', redaction_fields='NAME'))
+        item.redaction_categories = 'PAYMENT_CARD_DATA'
+        self.service.reject = (412, 20412)
+        with self.assertRaisesRegex(UserError, r'rejected the change \(412\)'):
+            self._save(item, 'patch')
+        self.assertEqual(item.state, 'edited')
+
+    def test_refused_readback_does_not_hide_an_accepted_default(self):
+        item = self._save(self._profile('Client', notification_url='https://pbx.example.org/notify'))
+        self.service.default_busy = True
+        self._save(item, 'assign')
+        self.assertEqual(self.service.default, item.remote_id)
+        self.assertEqual(item.state, 'uncertain')
+
+    def test_only_a_numeric_client_error_is_a_refusal(self):
+        for status, expected in ((400, True), (429, True), (404, False), (408, False), (409, False),
+                                 (500, False), (None, False), ('400', False)):
+            with self.subTest(status=status):
+                self.assertEqual(refused(status), expected)
+
+    def test_origin_change_is_published_from_a_profile_that_was_not_reloaded(self):
+        item = self._save(self._profile('Recording'))
+        set_system_param(self.env, 'connect.api_url', 'https://moved.example.org/')
+        self.settings.invalidate_model(['api_url'])
+        self._save(item)
+        self.assertEqual(item.state, 'ready')
+        remote = self.service.items[item.kind, item.remote_id]
+        self.assertIn('moved.example.org', str(remote['configuration']))
 
     def test_timeout_blocks_duplicate_creation(self):
         item = self._profile('Recording')

@@ -124,6 +124,13 @@ identity (ADR-058).
 | **Web Phone Priority** (`client_priority`) | Ring order across channels: `1` = first, `2` = second. |
 | **Web Phone Ring Timeout** (`client_ring_timeout`) | Seconds to ring before falling through to the next channel. |
 
+A browser can place calls once the TwiML application of its domain is
+published. Open **Connect → Twilio → TwiML Apps → SIP Domain Calls**, choose
+**Publish to Twilio** once and reload the user's page. This needs the public
+HTTPS URL and [verified webhooks](webhooks-security.md#signature-validation).
+Until then the phone registers and rings, but refuses to dial. A SIP phone
+does not need this step.
+
 ### SIP phone
 
 | Field | Description |
@@ -136,7 +143,7 @@ identity (ADR-058).
 
 | Field | Description |
 |-------|-------------|
-| **Username** | Alphanumeric PBX username, **unique**. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
+| **Username** | Alphanumeric PBX username, **unique**. It cannot be changed once saved. Required only when the SIP phone or web phone is enabled — a user with no Twilio phone may leave it empty (relevant when several providers are co-installed). |
 | **Domain** | SIP domain for this user (`connect.twilio.domain`). Same conditional requirement as Username. |
 | **Password** | Use 12 or more characters, uppercase and lowercase letters and a digit. |
 | **SIP URI** (`connect_uri`) | Computed `username@subdomain.sip.twilio.com`, or the edge-specific host (`username@subdomain.sip.<edge>.twilio.com`) when the user's **Edge** is not Global Low-latency Roaming. |
@@ -219,7 +226,8 @@ Press the keys, or just type. The two behave differently on purpose:
 
 !!! note "What colleagues can see of each other"
     Any Connect user can look a colleague up by name or extension and dial
-    them. The lookup returns **only a name and an extension** — SIP usernames,
+    them. A colleague marked **No extension** cannot be called until an
+    administrator assigns one. The lookup returns **only a name and an extension** — SIP usernames,
     passwords and SIDs stay visible to Connect administrators alone, and a
     user still cannot open another user's PBX record.
 

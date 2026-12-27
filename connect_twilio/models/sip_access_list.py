@@ -10,7 +10,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_review, review_values
 from .sip_domain_access import sip_address_rows, sip_check, sip_rows
 from .twilio_api import (
-    account_sid, paid_request, read_pages, region, reload_form, request, require_admin,
+    account_sid, paid_request, read_pages, region, rejection, reload_form, request, require_admin,
     revision, valid_sid, verified_callbacks,
 )
 
@@ -340,6 +340,7 @@ class AccessList(models.Model):
         if self.review_revision != digest:
             raise UserError('Review this list and its affected domains again.')
         sid, created = self.sid, not self.sid
+        result = None
         try:
             result = paid_request(self.env, 'SipIpList', digest, body, lambda: self._submit(client, selected, body))
             sid = result['sid']
@@ -356,7 +357,10 @@ class AccessList(models.Model):
             after = self._snapshot(client, sid, allow_missing=self.operation == 'retire')
             if after != expected:
                 raise UserError('Twilio has not confirmed the expected list.')
-        except UserError:
+        except UserError as exc:
+            if result is None and rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             self._save(dict(review_values(self, 'review', False, False), sid=sid, state='uncertain',
                             created_here=self.created_here or bool(sid and created),
                             result='Unconfirmed · %s UTC\n%s' % (fields.Datetime.now(), preview)))

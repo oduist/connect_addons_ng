@@ -24,6 +24,7 @@ class CarrierHTTP:
             'IpRecords': ('IL', {}), 'SourceIpMappings': ('IB', {}), 'Domains': ('SD', {})}
         self.calls = []
         self.timeout = self.reject_page = False
+        self.reject = None
 
     def rows(self, collection):
         return self.tables[collection][1]
@@ -67,6 +68,8 @@ class CarrierHTTP:
         rows = self.rows(kind)
         if sid and sid not in rows:
             return response({'code': 20404, 'message': 'missing'}, 404)
+        if method != 'GET' and self.reject:
+            return response({'code': self.reject[1], 'message': 'secret'}, self.reject[0])
         if method == 'GET':
             if sid:
                 return response(rows[sid])
