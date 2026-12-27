@@ -64,6 +64,8 @@ mapping changes** in **Settings → Routing**, with webhook verification
 configured, to use **Apply SIP change**. The same administrator must confirm
 within 15 minutes. Check the result after confirmation. An unconfirmed
 outcome requires inspection in Twilio before attempting another change.
+If Twilio rejects the change, Connect shows the error code and keeps your
+entries for a correction.
 
 Leave **Use direct domain mappings** off unless an existing deployment
 uses the older domain-level endpoints. Check their availability in that
