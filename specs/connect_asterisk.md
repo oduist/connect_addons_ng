@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 18.0.2.2.3
+- **Version:** 18.0.2.2.4
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -258,8 +258,9 @@ endpoint. External agents keep their existing contract.
    The managed agent also sends Pickup. TargetLinkedid connects the picking
    employee to the original call, suppressing the standalone *8 attempt.
    The first answered child leg determines talk time after an IVR or queue.
-   Entering another queue clears the previous result. Queue wait and an
-   answered result only count children answered after the first queue entry.
+   Entering another queue clears the previous result. An overflow into it
+   continues the wait. A transfer after an answer starts a new wait. Queue
+   wait and an answered result only count children answered after that start.
    If a transferor leaves two active child legs, asterisk_transferred_at
    captures that time and the root remains the duration anchor until the
    last child hangs up.
@@ -379,7 +380,7 @@ each builds a generic dict and calls core `process_channel_event` +
 | `_on_ami_new_callerid` | `NewCallerid` | updates caller on the active managed Local dialplan leg and its call after the route selects the outbound number |
 | `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
 | `_on_ami_new_connected_line` | `NewConnectedLine` | fills a missing/`s` number with the other party: caller on a dialed leg, called on an originating leg. The root value also reaches the call |
-| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
+| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 0/18/19→no-answer, 26/127→canceled, else failed). Cause 0 is a ring timeout and 127 is how PJSIP reports a SIP CANCEL; replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
 | `_on_ami_var_set` | `VarSet` (`PBX_DEST`) | A managed employee's root phone call is internal when its first extension destination matches the exact dialed digits. Service-only calls may have no employee leg. Later routing steps, provider calls and external PBX events do not change direction through this marker. |
