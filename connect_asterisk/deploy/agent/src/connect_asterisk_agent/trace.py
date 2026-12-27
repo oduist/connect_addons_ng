@@ -42,7 +42,7 @@ def technical_event(event):
         if event.get('Application') not in APPS:
             return None
         context = event.get('Context', '')
-        if not re.fullmatch(r'(?:from-internal|in-\d+|pbx|outbound|parkedcalls|queue-\d+)', context):
+        if not re.fullmatch(r'(?:from-internal|in-\d+|pbx|outbound|parkedcalls|rounds-\d+)', context):
             return None
         data.update(Application=event['Application'], Context=context,
                     Priority=event.get('Priority', ''))
@@ -119,8 +119,9 @@ class CallLogs:
                     break
             # readlines() is ahead of the last processed line after a full batch.
             self.offset = position
-            if size >= 1024 * 1024:
-                # The logger appends. Keep the private scratch copy bounded.
+            if size >= 1024 * 1024 and (position >= size or size >= 4 * 1024 * 1024):
+                # The logger appends. Keep the private scratch copy bounded,
+                # but finish a burst first unless it outpaces the reader.
                 stream.truncate(0)
                 self.offset = 0
         return rows

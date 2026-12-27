@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 OUTBOX_MAX = 10000
 SEND_FAIL_DELAY = 5.0
 REQUEST_TIMEOUT = 15.0
+FLUSH_TIMEOUT = 3.0
 
 
 class OdooClient:
@@ -32,6 +33,7 @@ class OdooClient:
         self.batch_window = batch_window
         self._http: httpx.AsyncClient | None = None
         self._outbox: asyncio.Queue[dict] = asyncio.Queue(maxsize=OUTBOX_MAX)
+        self._batch: list[dict] = []  # taken from the outbox, not acknowledged
         self.last_call_ok: bool = False
 
     # ------------------------------------------------------------------
@@ -47,7 +49,26 @@ class OdooClient:
             )
         return self._http
 
+    async def _flush(self) -> None:
+        """Deliver what the cancelled worker left behind. The registry already
+        forgot these channels, so a restart cannot recover their hangups."""
+        events, self._batch = self._batch, []
+        while not self._outbox.empty():
+            events.append(self._outbox.get_nowait())
+        if not events:
+            return
+        try:
+            if not self.last_call_ok:
+                raise ConnectionError("Odoo is unavailable")
+            async with asyncio.timeout(FLUSH_TIMEOUT):
+                for start in range(0, len(events), self.batch_size):
+                    await self.post("/asterisk/webhook/events",
+                                    events[start:start + self.batch_size])
+        except Exception as exc:
+            logger.warning("Events may be lost on shutdown (%s)", type(exc).__name__)
+
     async def close(self) -> None:
+        await self._flush()
         if self._http is not None:
             try:
                 await self._http.aclose()
@@ -114,7 +135,8 @@ class OdooClient:
         return self._outbox.qsize()
 
     async def _collect_batch(self) -> list[dict]:
-        batch = [await self._outbox.get()]
+        self._batch = batch = []
+        batch.append(await self._outbox.get())
         deadline = asyncio.get_running_loop().time() + self.batch_window
         while len(batch) < self.batch_size:
             remaining = deadline - asyncio.get_running_loop().time()
@@ -134,6 +156,7 @@ class OdooClient:
             while True:
                 try:
                     await self.post("/asterisk/webhook/events", batch)
+                    self._batch = []
                     logger.debug("Forwarded %d event(s) to Odoo", len(batch))
                     break
                 except Exception as exc:
