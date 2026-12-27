@@ -637,3 +637,9 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(self.requests[-1][1]['text'], receipt.body)
         with self.assertRaises(ValidationError):
             receipt.action_retry()
+
+    def test_unsaved_lead_changes_keep_the_offer_list(self):
+        receipt = self.send()[1]
+        draft = self.lead.new(origin=self.lead)
+        draft.phone = '+12025550049'
+        self.assertEqual(draft.telnyx_offers._origin, receipt)

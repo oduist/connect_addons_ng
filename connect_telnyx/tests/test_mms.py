@@ -219,6 +219,24 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.assertTrue(private.exists())
         self.assertFalse(self.writes)
 
+    def test_incoming_files_retry_a_temporary_carrier_error(self):
+        row = self.Messages.sudo().create({
+            'message_type': 'mms', 'message_sid': 'temporary-error', 'status': 'received', 'num_media': 2,
+            'from_number': '+12025550137', 'to_number': self.number.phone_number,
+            'telnyx_mms_state': 'pending', 'telnyx_mms_job': media(), 'telnyx_sms_profile_sid': 'ordinary-mms'})
+        with patch('odoo.addons.connect_telnyx.models.mms.requests.get') as request:
+            response = request.return_value.__enter__.return_value
+            response.status_code = 503
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'pending')
+            self.assertTrue(row.telnyx_mms_job)
+            self.env.cr.execute(
+                "UPDATE connect_message SET create_date = create_date - INTERVAL '2 hours' WHERE id = %s", [row.id])
+            row.invalidate_recordset(['create_date'])
+            row._cron_mms_files()
+            self.assertEqual(row.telnyx_mms_state, 'failed')
+            self.assertFalse(row.telnyx_mms_job)
+
     def test_incoming_two_protected_files_and_no_external_redirect(self):
         payload = {'media': media(), 'id': 'incoming-batch', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',
                    'text': 'Attached', 'from': {'phone_number': '+12025550137'},

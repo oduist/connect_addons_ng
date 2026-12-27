@@ -785,10 +785,7 @@ export class Phone extends Component {
         this.state.health.online = true
         if (this.practice || !this.peers?.owner) return
         this._health(this.sipRegistered ? "ready" : "reconnecting")
-        clearTimeout(this.recoveryTimer)
-        this.recoveryTimer = setTimeout(() => {
-            if (!this.session && !this.sipRegistered) this.updateToken(true)
-        }, 6500)
+        this._scheduleRecovery()
         // Once the client has given up, the SDK no longer retries: rebuild
         // it when the network returns.
         if (this.connectionRecovering || this.closeConnectionError) {
@@ -797,6 +794,14 @@ export class Phone extends Component {
                 console.error('Telnyx token refresh failed:', refreshError)
             })
         }
+    }
+
+    _scheduleRecovery() {
+        // Give the SDK time to reconnect before replacing its client.
+        clearTimeout(this.recoveryTimer)
+        this.recoveryTimer = setTimeout(() => {
+            if (!this.session && !this.sipRegistered) this.updateToken(true)
+        }, 6500)
     }
 
     _onTelnyxNotification(notification) {
@@ -1004,7 +1009,7 @@ export class Phone extends Component {
     _dialSecond(number) {
         const query = this.state.secondNumber
         const current = () => this.state.showSecondDial && query === this.state.secondNumber
-        const phone = String(number || query).replace(/[() -]/g, '')
+        const phone = String(number || query).replace(/[().\s-]/g, '')
         if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,18})$/.test(phone) || this.lines.other) {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
@@ -1070,7 +1075,13 @@ export class Phone extends Component {
             const deadline = Date.now() + 23000
             while (Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, 900))
-                const stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+                let stage
+                try {
+                    stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+                } catch {
+                    // The transfer continues on the server. Retry only the status read.
+                    continue
+                }
                 if (['connected', 'ended'].includes(stage)) {
                     this.notification.add(_t("Transfer completed."), {type: 'success'})
                     return
@@ -1098,16 +1109,16 @@ export class Phone extends Component {
         }
         const sipCode = call.sipCode ? String(call.sipCode) : ''
         const causeMessages = {
-            USER_BUSY: 'The number you dialed is busy.',
-            CALL_REJECTED: 'The call was rejected.',
-            UNALLOCATED_NUMBER: 'Number not found or not routable.',
-            INVALID_NUMBER_FORMAT: 'Invalid number format.',
-            NO_ANSWER: 'No answer.',
-            NO_USER_RESPONSE: 'No answer.',
+            USER_BUSY: _t('The number you dialed is busy.'),
+            CALL_REJECTED: _t('The call was rejected.'),
+            UNALLOCATED_NUMBER: _t('Number not found or not routable.'),
+            INVALID_NUMBER_FORMAT: _t('Invalid number format.'),
+            NO_ANSWER: _t('No answer.'),
+            NO_USER_RESPONSE: _t('No answer.'),
         }
         const message = causeMessages[cause] ||
-            `Call failed: ${cause}${sipCode ? ` (SIP ${sipCode})` : ''}`
-        this.notification.add(message, {title: 'Call failed', type: 'warning'})
+            [cause || _t('The call could not be connected.'), sipCode && `(SIP ${sipCode})`].filter(Boolean).join(' ')
+        this.notification.add(message, {title: _t('Call failed'), type: 'warning'})
         if (sipCode === '404' || cause === 'UNALLOCATED_NUMBER') {
             // The ambiguous "not found" case: confirm against the account
             // balance server-side before blaming the dialed number.
@@ -1116,7 +1127,7 @@ export class Phone extends Component {
                 {cause, sip_code: sipCode})
             if (res && res.balance_blocked) {
                 this.notification.add(res.message, {
-                    title: 'Calls blocked', type: 'danger', sticky: true,
+                    title: _t('Calls blocked'), type: 'danger', sticky: true,
                 })
             }
         }
@@ -1275,6 +1286,9 @@ export class Phone extends Component {
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
         if (this.connectionRecovering && navigator.onLine) this.updateToken(true)
+        // A short network loss during the call clears the registration, but the
+        // SDK reports ready again only if its socket was replaced.
+        else if (!this.practice && this.userAgent && !this.sipRegistered && navigator.onLine) this._scheduleRecovery()
     }
 
     _openPartner(id) {

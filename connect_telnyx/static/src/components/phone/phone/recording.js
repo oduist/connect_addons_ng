@@ -65,7 +65,7 @@ export async function setRecording(phone, start) {
         present(phone, line, {...capture, state: "error"})
     } finally {
         line.captureBusy = false
-        if (!line.ended && (["on", "error"].includes(line.capture.state) || line.capture.voice === "pending")) {
+        if (!line.ended && (["on", "error", "starting", "stopping"].includes(line.capture.state) || line.capture.voice === "pending")) {
             line.captureTimer = setTimeout(() => watchRecording(phone, line), 1500)
         }
     }

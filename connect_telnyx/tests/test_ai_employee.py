@@ -129,3 +129,11 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.call.status = 'completed'
         self.assertFalse(self.tool('get_employee_session')['ok'])
         self.assertNotIn('challenge', self.call.sudo().telnyx_employee_session)
+
+    def test_employee_mode_clears_both_keypad_options(self):
+        draft = self.env['connect.telnyx.ai_assistant'].new({
+            'name': 'Draft', 'receptionist_mode': 'employee', 'transfer_enabled': True,
+            'require_transfer_acceptance': True, 'keypad_acceptance': True, 'keypad_voice_reply': True})
+        draft._onchange_employee_mode()
+        self.assertFalse(draft.keypad_acceptance)
+        self.assertFalse(draft.keypad_voice_reply)
