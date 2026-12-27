@@ -257,7 +257,7 @@ class Message(models.Model):
                     or not any(line['number'] == sender and line['mms'] and line['company'] == self.env.company.id
                                for line in profile.snapshot['attached'])):
                 raise UserError('Choose an active MMS sender for this company on the reviewed SMS profile.')
-            if profile._read_profile(settings, profile.profile_sid) != profile.snapshot:
+            if not profile._matches_snapshot(profile._read_profile(settings, profile.profile_sid)):
                 raise UserError('Refresh the SMS profile before sending MMS.')
         return profile, media_base(settings.get_param('api_url'))
 
