@@ -308,6 +308,16 @@ def test_timeouts_stay_within_ipset_limits(settings):
     assert settings.firewall_tcp_ports == "5060,5061"
 
 
+def test_cached_timeouts_stay_within_ipset_limits(settings):
+    apply_cache_to_settings(settings, {
+        "firewall_banned_timeout": 0, "firewall_authenticated_timeout": 2592000,
+        "firewall_expire_short_timeout": 45,
+    })
+    assert settings.firewall_banned_timeout == 86400
+    assert settings.firewall_authenticated_timeout == ipset_manager.MAX_TIMEOUT
+    assert settings.firewall_expire_short_timeout == 45
+
+
 def test_lists_sync_when_ports_are_invalid(settings):
     cfg = {"firewall_enabled": True, "firewall_tcp_ports": "sip"}
     odoo = Mock()
