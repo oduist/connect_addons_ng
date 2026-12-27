@@ -294,6 +294,26 @@ test("an unplugged headset keeps the call on another microphone", async (t) => {
     assert.equal(phases.at(-1), "failed");
 });
 
+test("a microphone prompt answered after the call keeps the outcome check", async (t) => {
+    const { phone, listeners, call } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    guest.state = "active";
+    phone.onCall(guest);
+    const prompt = Promise.withResolvers();
+    navigator.mediaDevices.getUserMedia = () => prompt.promise;
+    listeners["telnyx.error"]({ callId: "guest", error: { code: 42002, fatal: true } });
+    guest.state = "hangup";
+    phone.onCall(guest);
+    assert.equal(phone.finished, true);
+    const stop = t.mock.method(phone, "stop");
+    prompt.reject(new Error("dismissed"));
+    await new Promise(setImmediate);
+    assert.equal(stop.mock.callCount(), 0);
+});
+
 test("a call recovered by the SDK after a network change keeps its controls", async (t) => {
     const { phone, phases, listeners, track } = fixture(t);
     await phone.start(async () => {});
