@@ -168,6 +168,13 @@ class MessageAccess(models.Model):
         messages = self.sudo()
         if quoted:
             previous = messages.search(domain + [('message_sid', '=', quoted)], limit=2)
+            if not previous:
+                # Customers can also quote a message they sent themselves.
+                own = {'from_number': 'to_number', 'to_number': 'from_number'}
+                previous = messages.search([
+                    (own.get(field, field), operator, 'incoming' if field == 'direction' else value)
+                    for field, operator, value in domain
+                ] + [('message_sid', '=', quoted), ('twilio_unmatched', '=', False)], limit=2)
             if len(previous) != 1:
                 return False
             values['parent_message'] = previous.id

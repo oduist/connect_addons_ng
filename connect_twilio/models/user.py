@@ -400,8 +400,9 @@ class User(models.Model):
         if call and call.partner:
             partner_id = call.partner.id
             if not caller_name:
+                # An address contact can have no name of its own.
                 client.parameter(
-                    name="CallerName", value=call.partner.name
+                    name="CallerName", value=call.partner.name or call.partner.display_name
                 )
         elif channel and channel.caller_user:
             partner_id = channel.caller_user.partner_id.id
@@ -547,7 +548,12 @@ class User(models.Model):
             'twilio/webhook/vm_recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         self.get_voicemail_prompt(response)
+        # Without an action Twilio posts the finishing key to the current
+        # document. After an IVR choice that is the gather URL, which would
+        # reject the key and play the menu again.
         response.record(
+            action=params.get('dial_action_url') or self._get_dial_action_url(),
+            method='POST',
             maxLength=120,
             finishOnKey='#',
             playBeep=True,

@@ -39,7 +39,7 @@ class PortPlan:
         self.inv, self.order = inv, inv.order
         self.api = port_api(inv)
         self.op, self.sid = inv.order.operation, inv.order.port_request_sid
-        if not inv.order.reference:
+        if not (inv.order.reference or '').strip():
             raise ValidationError('Enter an approval reference for this porting request.')
         self.lines = [PORTS[self.op] + ' · ' + inv.account, display(inv.order.reference, 255)]
         self.blockers, self.body, self.pin = [], {}, False
@@ -132,9 +132,11 @@ def port_result(inv, receipt):
         if not inv.owned():
             raise UserError('The provider reports a completed transfer but ownership is still unconfirmed.')
         status.lines.append('Cancellation did not stop the transfer. The number is now in this account.')
+    elif status.status == 'expired':
+        status.lines.append('The request expired. The number was not transferred.')
     elif status.status not in ('canceling', 'canceled') and status.parent not in ('canceling', 'canceled'):
         raise UserError('Twilio has not confirmed cancellation yet. Check the original request again.')
-    final = status.status in ('completed', 'canceled')
+    final = status.status in ('completed', 'canceled', 'expired')
     if order.operation == 'port_cancel' and status.status == 'canceled':
         final = status.parent == 'canceled'
     if create and status.status == 'completed':

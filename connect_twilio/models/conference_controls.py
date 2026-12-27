@@ -24,7 +24,7 @@ class ConferenceControl(models.Model):
     is_closing = fields.Boolean(compute='_compute_controls')
 
     @api.depends_context('uid', 'company')
-    @api.depends('active_user_ids', 'operator_id', 'supervisor_id', 'consult_id', 'closing', 'ended_at',
+    @api.depends('active_user_ids', 'operator_id', 'supervisor_id', 'consult_id', 'closing', 'ended_at', 'connected_at',
                  'leg_ids.twilio_mute', 'leg_ids.twilio_joined_at', 'leg_ids.twilio_left_at')
     def _compute_controls(self):
         uid = self.env.uid
@@ -379,7 +379,13 @@ class ConferenceControl(models.Model):
     def action_end(self):
         admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)
         room = self._control_room(operator=not admin, admin=admin, closing=True)
-        room._end()
+        try:
+            room._end()
+        except UserError:
+            if room.connected_at:
+                raise
+            # Twilio rejects the end of a room before the first bridge.
+            room._close_unbridged()
         return room._open_call()
 
     def action_refresh(self):
