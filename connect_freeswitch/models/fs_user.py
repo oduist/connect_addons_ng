@@ -7,6 +7,8 @@ from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
+from .exten import plain_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -228,7 +230,7 @@ class User(models.Model):
             targets.append(self._get_verto_login())
         # Busy lamps watch the extension, not the device. A pattern has none.
         presence = ''
-        if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
+        if plain_number(number):
             presence = '[presence_id={}@{}]'.format(number, fs_domain)
         return ['{}user/{}@{}'.format(presence, target, fs_domain)
                 for target in targets or [self._bridge_address()]]

@@ -4,6 +4,7 @@ from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 from .call import clean_dialstring_name
+from .exten import plain_number
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,11 @@ class FreeSwitchOutgoingRoute(models.Model):
                 [('is_default', '=', True)], limit=1)
         if callerid:
             cid_num = callerid.number or ''
-        elif (user and user.webrtc_enabled and not user.freeswitch_exten_number
+        elif (user and user.webrtc_enabled
+                and not plain_number(user.freeswitch_exten_number)
                 and not params.get('variable_odoo_endpoint_id')):
-            # The directory gives a web phone without an extension the user's
-            # name as its number, and that must not reach the trunk (ADR-139).
+            # The directory gives a web phone without a plain extension number
+            # the user's name instead, which must not reach the trunk (ADR-139).
             cid_num = 'anonymous'
 
         # An empty effective name falls back to the one the phone sent, so name
