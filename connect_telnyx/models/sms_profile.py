@@ -20,6 +20,8 @@ PROFILE_UNIQUE = 'This messaging profile has already been reviewed.'
 EDITABLE = {'want_sticky', 'want_redaction', 'offer_pool', 'mask_local'}
 POOL_DEFAULTS = {'long_code_weight': 1, 'toll_free_weight': 1, 'skip_unhealthy': True,
                  'geomatch': False, 'sticky_sender': False}
+# Unrelated numbers on the account and a new profile name do not affect the sender route.
+INFORMATIONAL = {'total', 'eligible', 'name'}
 REFRESH = 'The messaging profile or its numbers changed. Refresh and review the settings again.'
 
 
@@ -149,6 +151,11 @@ class SmsProfile(models.Model):
                 'available': available, 'enabled': item['enabled'], 'attached': attached,
                 'eligible': eligible, 'total': len(numbers), 'name': str(item.get('name') or sid)[:128]}
 
+    def _matches_snapshot(self, info):
+        self.ensure_one()
+        saved = self.snapshot or {}
+        return all(info.get(key) == saved.get(key) for key in (info.keys() | saved.keys()) - INFORMATIONAL)
+
     @api.model
     def _values(self, info):
         pool = info['pool']
@@ -232,7 +239,7 @@ class SmsProfile(models.Model):
         settings = self._lock_profile()
         if (self.uncertain or not self.pending or not self.checked_at
                 or fields.Datetime.now() - self.checked_at > timedelta(minutes=15)
-                or self._read_profile(settings, self.profile_sid) != self.snapshot):
+                or not self._matches_snapshot(self._read_profile(settings, self.profile_sid))):
             raise UserError(REFRESH)
         changes = {}
         if self.want_sticky != self.sticky:
@@ -279,7 +286,7 @@ class SmsProfile(models.Model):
             raise UserError('Ask a Connect administrator to review the messaging pool for your company.')
         settings = self.env['connect.settings'].sudo()
         settings._telnyx_check_binding()
-        if self._read_profile(settings, self.profile_sid) != self.snapshot:
+        if not self._matches_snapshot(self._read_profile(settings, self.profile_sid)):
             raise UserError(REFRESH)
         if mms and not all(item['mms'] for item in self.snapshot['attached']):
             raise UserError('Every sender in this pool must support MMS.')

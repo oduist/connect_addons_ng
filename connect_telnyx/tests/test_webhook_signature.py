@@ -363,6 +363,24 @@ class TestTelnyxWebhookSignature(HttpCase):
         for field in ('Base64Result', 'Base64MessageHistory'):
             self.assertNotIn(data[field], format_telnyx_debug_payload({'form': data}))
 
+    def test_gather_after_an_unanswered_employee_accepts_the_answers(self):
+        action, data, call = self._signed_gather('signed-gather-fallback')
+        call.write({'telnyx_flow_version': False, 'telnyx_flow_cursor': False})
+        exten = self.env['connect.telnyx.exten'].create({
+            'number': '8461', 'dst': f'connect.telnyx.callflow,{self.callflow.id}'})
+        self.connect_user.write({'telnyx_no_answer_action': 'extension', 'telnyx_no_answer_exten': exten.id})
+        identity = {key: data[key] for key in ('CallSid', 'From', 'To', 'AccountSid', 'ConnectionId')}
+        # Telnyx reports the unanswered phone as To, only in the Dial action.
+        response = self._post_body(f'/telnyx/webhook/connect.user/call_action/{self.connect_user.id}', urlencode(dict(
+            identity, To='sip:gencred-phone@sip.telnyx.com', Direction='inbound', CallStatus='in-progress',
+            DialCallStatus='no-answer', DialCallSid='v3:unanswered')))
+        action = urlsplit(ElementTree.fromstring(response.content).find('AIGather').get('action')).path
+        wrong = self._post_body(action, urlencode(dict(data, From='+12025550199')))
+        self.assertIn('<Hangup', wrong.text)
+        self.assertIn('Workshop', self._post_body(action, urlencode(data)).text)
+        call.invalidate_recordset()
+        self.assertEqual(call.telnyx_gather_data, {'intake': {'order': '0047'}})
+
     def _incomplete_gather(self, extra):
         action, data, call = self._signed_gather('signed-gather-incomplete')
         self.assertIn('Reception', self._post_body(action, urlencode(data) + extra).text)

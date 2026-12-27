@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 18.0.1.6.35
+- **Version:** 18.0.1.6.37
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -382,7 +382,9 @@ links a consistent conversation ID and sets the protected receipt time
 `connect.call.telnyx_ai_ended_at` on first end. It independently closes tool
 access and permits summary processing. Delayed creation can fill a missing
 ID but cannot reopen a conversation. A child, unknown leg or conflicting
-conversation cannot close the assistant on another line.
+conversation cannot close the assistant on another line. `analyzed` follows
+several minutes after the conversation ends, possibly while the caller is
+still talking to an employee. It takes the same path and never changes a leg.
 
 A conversation that failed is reported as `CallStatus=conversation_ended` with
 a `Reason`, while the call leg itself still ends as `completed`.
@@ -968,7 +970,8 @@ Meta-approved templates synced from `GET whatsapp/message_templates`
 `rejection_reason`, raw `components`, extracted `body`).
 `create_in_telnyx()` submits a body-only template for approval;
 `_as_message_template()` / `_ordered_variable_values()` build the
-send-time payload from a JSON object in numeric `{{n}}` order. Sync can
+send-time payload from a JSON object in numeric `{{n}}` order. Submission
+requires a sample value for every variable. Sync can
 adopt a local draft only when exactly one matches the business account,
 name and language. Carrier states without a local equivalent are stored
 as Disabled, and an appeal as Pending, so neither can be sent.
@@ -1230,7 +1233,9 @@ for an ended call, covered by `tests/webrtc.test.mjs`.
   one notification per employee. Unanswered outbound failures raise a
   warning notification with the mapped hangup cause (busy / rejected /
   number not found / generic `cause` + SIP code; user-initiated
-  `ORIGINATOR_CANCEL`/`NORMAL_CLEARING` stay silent); the ambiguous
+  `ORIGINATOR_CANCEL`/`NORMAL_CLEARING` and our own hangup stay silent, and
+  the SDK's default `USER_BUSY` is ignored after a call error or a lost
+  connection); the ambiguous
   404/`UNALLOCATED_NUMBER` case additionally calls
   `connect.settings.telnyx_check_call_failure()` and shows a sticky
   danger notification when the account balance is exhausted ([ADR-040](decisions/040-telnyx-call-failure-notifications.md)).
@@ -2038,6 +2043,9 @@ Verified in-progress status, company and call access, current employee,
 browser credential and live channel must all match. Inbound and browser
 callback calls use their exact channel SID. Outgoing WebRTC calls match the
 signed `SipHeader_X-RTC-CALLID` UUID of that client in the SIP domain.
+Telnyx reports an international `To` without its domain, so read the domain
+from `ToSipUri` when both name the same number. A Dial leg repeats the
+direction of its parent: `outbound-api` for a website visitor or callback.
 An outbound start also requires a signed in-progress child on the same
 call. The phone polls for that answer even after the SDK becomes active.
 Commands require the current per-line revision. A separate committed claim
@@ -2086,8 +2094,10 @@ database, recording, randomly generated object name, project and bucket.
 The worker locks rows with SKIP LOCKED, checks the exact carrier media ID
 and channel before downloading up to 100 MiB, creates with generation
 precondition zero, compares SHA-256 on read-back and pins the generation.
-Failures are sanitized and require an administrator retry. Removal requires
-that generation and explicit administrator intent. The usual unlink is
+Failures are sanitized and require an administrator retry or removal. Removal
+requires that generation and explicit administrator intent. A failed copy has
+no confirmed generation, so the worker first looks up its random object name
+and treats a missing object as removed. The usual unlink is
 blocked until removal. Both deletion settings are required for automatic
 cleanup after a successful transcription. Just before automatic removal,
 recheck both settings, the linked call and the transcript. If the transcript
@@ -2294,7 +2304,9 @@ version for field order and the chosen exit. If that version is no longer
 available, omit the exit and retain the saved fields.
 The signed URL-encoded POST must match the per-call fingerprint of From,
 To, AccountSid and ConnectionId supplied at graph entry. Conflicting
-identities and repeated routing fields leave the cursor unused. Repeated
+identities and repeated routing fields leave the cursor unused. A Dial
+action reports the dialed phone as To, so a graph entered from one binds
+only the parties the ledger confirms. Repeated
 Status or Base64Result takes the incomplete exit. Discard history before
 dispatch and mask both encoded values in debug output.
 
@@ -2330,6 +2342,8 @@ only topic, product, quantity, requested_date, outcome and next_step. Keep
 the validated object on connect.recording and compute typed read-only fields.
 
 The batch sync reads ai/conversations/{id}/quality only for opted-in calls.
+A failed transfer can leave its result as the call status. Quality and
+specialist handoffs then rely on the completed root leg.
 Bind to call and assistant identifiers. Keep the actual assistant version,
 provider failures, task result, turn and timeout counts, speech latency and
 loop signal on connect.call, protected against ordinary writes. The quality
@@ -2859,6 +2873,8 @@ submission. Other providers retain the standard numbers handling.
 `connect.telnyx.sms.profile` is admin-only. Opening it for the first time
 reads the bound messaging profile and a paginated number inventory. Review
 only allowlisted fields. Recheck before a confirmed PATCH and verify by GET.
+Account number totals and the profile name are informational. A change to them
+does not require another review before sending.
 Changing Odoo-only masking or availability never writes to the provider.
 When readback is uncertain, pause automation and pooled sending and mask
 the ordinary ledger. Provider-level masked webhooks preclude SMS scheduling.
