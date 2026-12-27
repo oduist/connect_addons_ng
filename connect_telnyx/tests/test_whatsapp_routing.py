@@ -100,6 +100,17 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         self.sender.write({'phone_number_id': 'different'})
         self.assertEqual(self.sender.byon_status, 'paused')
 
+    def test_sync_without_a_business_account_keeps_the_route_active(self):
+        self.sender.write({'waba_id': False})
+        self.assertIs(self.sender.action_check_byon(), True)
+        values = self.sender._prepare_vals_from_api({
+            'phone_number': SOURCE, 'phone_number_id': '13371337', 'calling_enabled': True})
+        self.assertIsNone(values['waba_id'])
+        self.sender.with_context(skip_telnyx_sync=True).write(values)
+        self.assertEqual(self.sender.byon_status, 'active')
+        self.sender.with_context(skip_telnyx_sync=True).write(dict(values, waba_id='501'))
+        self.assertEqual(self.sender.byon_status, 'paused')
+
     def test_recheck_pauses_drift_instead_of_trusting_last_success(self):
         for problem in ('missing', 'changed', 'fallback', 'sip', 'ordinary', 'status', 'aborted',
                         'owner', 'malformed', 'partial', 'disabled'):

@@ -73,11 +73,13 @@ test("SMS inheritance preserves the two native body positions when another provi
     const arch = readFileSync(new URL("../wizard/sms_composer_views.xml", import.meta.url), "utf8")
     // Odoo 15 provides two SMS widgets and uses attrs for their visibility.
     const patches = Array.from(arch.matchAll(/<xpath expr="([^"]+)" position="([^"]+)">([\s\S]*?)<\/xpath>/g))
-    const target = "(//field[@name='body'][@widget='sms_widget'])[2]"
-    const hide = patches.find(([, path, position]) => path === target && position === "attributes")
-    assert.match(hide?.[3] || "", /name="attrs".*'invisible'.*'telnyx_uploads'.*'comment_single_recipient'.*'recipient_single_valid'/)
+    for (const index of [1, 2]) {
+        const target = `(//field[@name='body'][@widget='sms_widget'])[${index}]`
+        const hide = patches.find(([, path, position]) => path === target && position === "attributes")
+        assert.match(hide?.[3] || "", /name="attrs".*'invisible'.*'telnyx_uploads', '!=', \[\].*'comment_single_recipient'.*'recipient_single_valid'/)
+    }
     const editors = patches.filter(([, , , content]) => content.includes('<field name="body"'))
-    assert.deepEqual(editors.map(([, path, position]) => [path, position]), [[target, "after"]])
+    assert.deepEqual(editors.map(([, path, position]) => [path, position]), [["(//field[@name='body'][@widget='sms_widget'])[2]", "after"]])
 })
 
 test("internal comments and unlinked SMS have no Telnyx reply commands", () => {

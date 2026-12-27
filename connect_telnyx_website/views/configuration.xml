@@ -31,8 +31,12 @@
         <field name="inherit_id" ref="connect_telnyx.view_telnyx_number_form"/>
         <field name="arch" type="xml">
             <field name="routing_company_id" position="after">
-                <field name="website_ids" widget="many2many_tags" groups="connect.group_admin" domain="[('company_id', '=', routing_company_id)]" options="{'no_create': True, 'no_open': True}" attrs="{'readonly': ['|', ('released_at', '!=', False), ('routing_company_id', '=', False)]}"/>
-                <field name="desk_assistant_id" groups="connect.group_admin" domain="[('receptionist_mode', '=', 'employee'), ('employee_login', '=', 'website'), ('employee_company_id', '=', routing_company_id)]" options="{'no_create': True}" attrs="{'invisible': [('website_ids', '=', [])]}"/>
+                <field name="website_ids" widget="many2many_tags" groups="connect.group_admin"
+                       domain="[('company_id', '=', routing_company_id)]"
+                       options="{'no_create': True, 'no_open': True}" attrs="{'readonly': ['|', ('released_at', '!=', False), ('routing_company_id', '=', False)]}"/>
+                <field name="desk_assistant_id" groups="connect.group_admin"
+                       domain="[('receptionist_mode', '=', 'employee'), ('employee_login', '=', 'website'), ('employee_company_id', '=', routing_company_id)]"
+                       options="{'no_create': True}" attrs="{'invisible': [('website_ids', '=', [])]}"/>
             </field>
         </field>
     </record>

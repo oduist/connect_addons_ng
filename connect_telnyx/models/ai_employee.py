@@ -178,7 +178,10 @@ class EmployeeAssistant(models.Model):
     @api.onchange('receptionist_mode')
     def _onchange_employee_mode(self):
         if self.receptionist_mode == 'employee':
-            self.transfer_enabled = self.memory_enabled = self.keypad_acceptance = False
+            self.transfer_enabled = self.memory_enabled = False
+            self.keypad_acceptance = self.keypad_voice_reply = False
+            # The form hides these customer options in employee mode.
+            self.structured_intake = self.specialist_ids = False
 
     @api.constrains('receptionist_mode', 'employee_login', 'employee_profile', 'employee_company_id', 'recording_redaction',
                     'memory_enabled', 'keypad_acceptance', 'structured_intake', 'specialist_ids',

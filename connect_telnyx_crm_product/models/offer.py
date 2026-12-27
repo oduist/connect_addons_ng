@@ -50,7 +50,7 @@ class Lead(models.Model):
             ('telnyx_offer_company', '=', self.env.company.id), ('telnyx_offer_mode', '!=', False)])
         for lead in self:
             lead.telnyx_offers = rows.filtered(
-                lambda row: row.res_id == lead.id and row.sudo()._current_offer_lead())
+                lambda row: row.res_id == lead._origin.id and row.sudo()._current_offer_lead())
 
     def _offer_phone(self):
         self.ensure_one()
@@ -92,7 +92,8 @@ class Offer(models.TransientModel):
         extras = self.with_context(active_test=False).additional_product_ids
         if not self.product_id or self.product_id in extras or len(extras) >= MAX_FILES:
             raise ValidationError('Choose a first product and up to nine other distinct variants.')
-        products = (self.product_id | extras).with_context(
+        # Unsaved many2many rows carry a NewId. Odoo cannot name them before 17, and it is not an image URL.
+        products = (self.product_id | extras)._origin.with_context(
             {}, allowed_company_ids=[self.env.company.id], lang=self.env.lang, display_default_code=False)
         compat.check_access(products, 'read')
         items = []

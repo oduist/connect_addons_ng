@@ -14,7 +14,11 @@
                 <field name="telnyx_client_enabled" string="Telnyx Web"/>
                 <field name="telnyx_domain" optional="hide"/>
             </xpath>
-            <xpath expr="//field[@name='voicemail_enabled']" position="replace">
+            <!-- Other providers in the same database still use the shared flag. -->
+            <xpath expr="//field[@name='voicemail_enabled']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='voicemail_enabled']" position="after">
                 <field name="telnyx_unavailable_action"/>
             </xpath>
         </field>
@@ -28,7 +32,9 @@
         <field name="arch" type="xml">
             <!-- Telnyx extension stat button -->
             <xpath expr="//header" position="inside">
-                <button name="create_telnyx_extension" type="object" string="Telnyx Extension" class="btn btn-primary"/>
+                <button name="create_telnyx_extension" type="object"
+                        string="Telnyx Extension" class="btn btn-primary"
+                        groups="connect.group_admin"/>
             </xpath>
 
             <xpath expr="//field[@name='active']" position="after">

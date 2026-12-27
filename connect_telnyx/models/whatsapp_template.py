@@ -30,6 +30,13 @@ WHATSAPP_STATUSES = [
 ]
 
 
+def template_status(value):
+    """Map Meta states without a local equivalent to one that cannot be sent."""
+    if not value or value == 'IN_APPEAL':
+        return 'PENDING'
+    return value if value in dict(WHATSAPP_STATUSES) else 'DISABLED'
+
+
 class TelnyxWhatsappTemplate(models.Model):
     """WhatsApp message templates (Meta approval flow via Telnyx).
 
@@ -90,6 +97,7 @@ class TelnyxWhatsappTemplate(models.Model):
                 raise ValidationError(
                     'Template name must contain only lowercase letters, digits and underscores.')
 
+    @api.depends('status')
     def _compute_display_status(self):
         colors = {
             'APPROVED': 'green',
@@ -148,8 +156,10 @@ class TelnyxWhatsappTemplate(models.Model):
                 'or set the Business Account ID on the template.')
         components = [{'type': 'BODY', 'text': self.body}]
         sample_values = self._ordered_variable_values(self.variables)
+        if any(value is None or not str(value).strip() for value in sample_values):
+            raise ValidationError('Enter a sample value for every template variable before submitting.')
         if sample_values:
-            components[0]['example'] = {'body_text': [sample_values]}
+            components[0]['example'] = {'body_text': [[str(value) for value in sample_values]]}
         try:
             # Called through the settings helper: the SDK WhatsApp
             # resources double the /v2 path segment (see sender sync).
@@ -178,7 +188,7 @@ class TelnyxWhatsappTemplate(models.Model):
         self.write({
             'telnyx_id': data['id'],
             'template_id': data.get('template_id', False),
-            'status': data.get('status') or 'PENDING',
+            'status': template_status(data.get('status')),
             'waba_id': waba_id,
         })
         self.env['connect.settings'].connect_notify(
@@ -208,12 +218,13 @@ class TelnyxWhatsappTemplate(models.Model):
                 'template_id': item.get('template_id'),
                 'name': item.get('name'),
                 'language': item.get('language'),
-                'category': item.get('category'),
-                'status': item.get('status') or 'PENDING',
+                'status': template_status(item.get('status')),
                 'rejection_reason': item.get('rejection_reason'),
                 'components': json.dumps(components, default=str),
                 'waba_id': waba.get('id') if waba else False,
             }
+            if item.get('category') in dict(WHATSAPP_CATEGORIES):
+                vals['category'] = item['category']
             body = self._template_body_from_components(components)
             if body:
                 vals['body'] = body

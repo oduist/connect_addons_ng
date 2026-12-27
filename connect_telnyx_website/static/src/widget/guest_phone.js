@@ -179,6 +179,10 @@ export class GuestPhone {
             call.answer().catch(() => this.stop("failed"));
             return;
         }
+        if (call.recoveredCallId && call.recoveredCallId === this.call?.id) {
+            // After a network change the SDK continues the same call in a new object.
+            this.call = call;
+        }
         if (call !== this.call) {
             if (call.state === "ringing" && call.direction === "inbound") {
                 call.hangup();

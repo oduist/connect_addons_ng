@@ -7,6 +7,10 @@ from odoo.exceptions import ValidationError
 
 from .settings import ADMIN
 
+# Fields that decide whether a site shows the number, see Website._telnyx_route.
+ROUTE = {'website_ids', 'routing_company_id', 'phone_number', 'sid', 'active',
+         'is_ignored', 'inbound_paused', 'released_at'}
+
 
 class Number(models.Model):
     _inherit = 'connect.telnyx.number'
@@ -19,7 +23,29 @@ class Number(models.Model):
         # The lifecycle makes the DID immutable once the provider confirms release.
         if vals.get('released_at'):
             vals = dict(vals, website_ids=[Command.clear()])
-        return super().write(vals)
+        if not ROUTE.intersection(vals):
+            return super().write(vals)
+        sites = self.sudo().website_ids
+        result = super().write(vals)
+        self._refresh_call_pages(sites | self.sudo().website_ids)
+        return result
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        numbers = super().create(vals_list)
+        self._refresh_call_pages(numbers.sudo().website_ids)
+        return numbers
+
+    def unlink(self):
+        sites = self.sudo().website_ids
+        result = super().unlink()
+        self._refresh_call_pages(sites)
+        return result
+
+    def _refresh_call_pages(self, sites):
+        # Odoo serves rendered public pages, including this number, from cache for an hour.
+        if sites:
+            self.env.registry.clear_caches()
 
     @api.constrains('website_ids', 'routing_company_id')
     def _check_website_route(self):

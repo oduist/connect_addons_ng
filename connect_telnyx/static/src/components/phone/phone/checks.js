@@ -67,7 +67,10 @@ export class PhoneChecks extends Component {
             this.stream = await navigator.mediaDevices.getUserMedia({
                 audio: microphoneConstraints(this.props.micFilter), video: false,
             })
-            if (this.closed || this.health.busy) return this.stop()
+            if (this.closed || this.health.busy) {
+                this.state.message = _t("Microphone check stopped for a call.")
+                return this.stop()
+            }
             const filter = this.stream.getAudioTracks()[0]?.getSettings?.().noiseSuppression
             this.state.noise = typeof filter === "boolean" ? (filter ? _t("On") : _t("Off")) : _t("Not reported")
             const analyser = this.context.createAnalyser()
