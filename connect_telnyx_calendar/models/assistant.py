@@ -201,7 +201,9 @@ class Assistant(models.Model):
         bookings = self.env[BOOKING]
         if action == 'find_booking_slots':
             day = date.fromisoformat(data.get('date', ''))
-            after = datetime.strptime(data.get('after', '00:00'), '%H:%M').time()
+            # Voice models can send an empty placeholder for the optional time.
+            after = data.get('after')
+            after = datetime.strptime('00:00' if after in (None, '') else after, '%H:%M').time()
             slots = (local(slot, tz) for slot in free_times(self.env, schedule, user, minutes, day))
             offered = [slot for slot in slots if slot.time() >= after][:5]
             result = {'ok': True, 'timezone': tz.zone, 'minutes': minutes,

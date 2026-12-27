@@ -7,13 +7,13 @@
                 <header class="cd_header">
                     <div class="me-auto">
                         <h1 class="h2 mb-1">Live Calls</h1>
-                        <span class="text-muted" t-if="state.updated">Updated <t t-out="state.updated"/> · every 5 seconds</span>
+                        <span class="text-muted" t-if="state.updated">Updated <t t-esc="state.updated"/> · every 5 seconds</span>
                     </div>
                     <select class="form-select w-auto" aria-label="Queue" t-if="r"
                             t-on-change="e => this.setFilter('queue', e.target.value)">
                         <option value="">All queues and direct calls</option>
                         <option t-foreach="r.choices" t-as="q" t-key="q" t-att-value="q" t-att-selected="q === state.queue">
-                            Queue <t t-out="q"/>
+                            Queue <t t-esc="q"/>
                         </option>
                     </select>
                     <button class="btn btn-secondary" t-on-click="refresh" title="Refresh calls" aria-label="Refresh calls">
@@ -23,14 +23,14 @@
                         <i class="fa fa-history me-2" aria-hidden="true"/>Supervision history
                     </button>
                 </header>
-                <div t-if="state.error" class="alert alert-danger" role="alert" t-out="state.error"/>
+                <div t-if="state.error" class="alert alert-danger" role="alert" t-esc="state.error"/>
                 <t t-if="r and !state.error">
                     <div t-if="!r.fresh" role="status" class="alert alert-warning mb-0">
                         The PBX report is out of date. Check the agent connection. Supervision is paused.
                     </div>
                     <section class="cd_panel">
                         <div class="cd_heading">
-                            <h2 class="h4 me-auto mb-0">Current calls (<t t-out="r.calls.length"/>)</h2>
+                            <h2 class="h4 me-auto mb-0">Current calls (<t t-esc="r.calls.length"/>)</h2>
                             <span t-if="r.pending" role="status" class="fw-semibold">
                                 <t t-if="r.pending === 'active'">Supervision connected. Hang up your phone to leave.</t>
                                 <t t-else="">Waiting for your supervisor phone</t>
@@ -43,9 +43,9 @@
                                 <tbody>
                                     <t t-foreach="r.calls" t-as="c" t-key="c.id">
                                         <tr>
-                                            <td><button class="btn btn-link p-0" t-on-click="() => this.openCall(c.call)" t-out="c.caller || 'Anonymous'"/></td>
-                                            <td t-out="c.called || '—'"/><td t-out="c.queue || '—'"/><td t-out="c.operator || '—'"/>
-                                            <td t-out="c.state"/><td t-out="duration(c.seconds)"/>
+                                            <td><button class="btn btn-link p-0" t-on-click="() => this.openCall(c.call)" t-esc="c.caller || 'Anonymous'"/></td>
+                                            <td t-esc="c.called || '—'"/><td t-esc="c.queue || '—'"/><td t-esc="c.operator || '—'"/>
+                                            <td t-esc="c.state"/><td t-esc="duration(c.seconds)"/>
                                             <td t-if="r.source" class="text-end">
                                                 <t t-if="c.target">
                                                     <button class="btn btn-secondary btn-sm me-1" t-on-click="() => this.select(c, 'listen')">Listen</button>
@@ -78,8 +78,8 @@
                                 <table class="table align-middle mb-0">
                                     <thead><tr><th>Queue</th><th class="text-end">Waiting</th><th class="text-end">Avg. hold</th><th class="text-end">Avg. talk</th></tr></thead>
                                     <tbody><tr t-foreach="r.queues" t-as="q" t-key="q.number">
-                                        <td t-out="q.number"/><td class="text-end fw-bold" t-out="q.waiting"/>
-                                        <td class="text-end" t-out="duration(q.hold)"/><td class="text-end" t-out="duration(q.talk)"/>
+                                        <td t-esc="q.number"/><td class="text-end fw-bold" t-esc="q.waiting"/>
+                                        <td class="text-end" t-esc="duration(q.hold)"/><td class="text-end" t-esc="duration(q.talk)"/>
                                     </tr></tbody>
                                 </table>
                             </div>
@@ -92,11 +92,11 @@
                                     <thead><tr><th>Employee</th><th>Queue</th><th>Phone</th><th>Status</th>
                                         <th class="text-end" title="Calls since the last queue statistics reset">Taken</th></tr></thead>
                                     <tbody><tr t-foreach="r.roster" t-as="a" t-key="a.id">
-                                        <td t-out="a.name"/><td t-out="a.queue"/><td t-out="a.number"/>
+                                        <td t-esc="a.name"/><td t-esc="a.queue"/><td t-esc="a.number"/>
                                         <td><i class="fa fa-circle me-2" aria-hidden="true" t-att-class="{
                                             'text-success': a.code === 'ready', 'text-primary': ['talking', 'ringing'].includes(a.code),
-                                            'text-muted': !['ready', 'talking', 'ringing'].includes(a.code)}"/><t t-out="a.status"/></td>
-                                        <td class="text-end" t-out="a.taken"/>
+                                            'text-muted': !['ready', 'talking', 'ringing'].includes(a.code)}"/><t t-esc="a.status"/></td>
+                                        <td class="text-end" t-esc="a.taken"/>
                                     </tr></tbody>
                                 </table>
                             </div>
@@ -109,7 +109,7 @@
                             <button t-foreach="[1,7,30]" t-as="d" t-key="d" type="button"
                                     t-attf-class="btn {{state.days === d ? 'btn-primary' : 'btn-secondary'}}"
                                     t-att-aria-pressed="state.days === d ? 'true' : 'false'" t-on-click="() => this.setFilter('days', d)">
-                                <t t-if="d === 1">24 hours</t><t t-else=""><t t-out="d"/> days</t>
+                                <t t-if="d === 1">24 hours</t><t t-else=""><t t-esc="d"/> days</t>
                             </button>
                         </div>
                     </div>
@@ -120,8 +120,8 @@
                                 <table class="table align-middle mb-0">
                                     <thead><tr><th>Employee</th><th class="text-end">Calls</th><th class="text-end">Talk time</th><th class="text-end">Avg. talk</th></tr></thead>
                                     <tbody><tr t-foreach="r.stats" t-as="s" t-key="s.uid">
-                                        <td t-out="s.name"/><td class="text-end" t-out="s.calls"/>
-                                        <td class="text-end" t-out="duration(s.seconds)"/><td class="text-end" t-out="duration(s.seconds / s.calls)"/>
+                                        <td t-esc="s.name"/><td class="text-end" t-esc="s.calls"/>
+                                        <td class="text-end" t-esc="duration(s.seconds)"/><td class="text-end" t-esc="duration(s.seconds / s.calls)"/>
                                     </tr></tbody>
                                 </table>
                             </div>
@@ -133,11 +133,11 @@
                                 <button class="btn btn-link p-0" t-on-click="() => this.action.doAction('connect_asterisk.action_pbx_ratings')">All ratings</button>
                             </div>
                             <t t-if="r.total">
-                                <p class="my-2"><strong><t t-out="r.average"/> / 5</strong> · <t t-out="r.total"/> responses</p>
+                                <p class="my-2"><strong><t t-esc="r.average"/> / 5</strong> · <t t-esc="r.total"/> responses</p>
                                 <div class="o_pbx_score" t-foreach="r.ratings" t-as="rate" t-key="rate.score">
-                                    <span t-out="rate.score"/>
+                                    <span t-esc="rate.score"/>
                                     <progress t-att-value="rate.count" t-att-max="r.total" t-att-aria-label="'Score ' + rate.score"/>
-                                    <span t-out="rate.count"/>
+                                    <span t-esc="rate.count"/>
                                 </div>
                             </t>
                             <p t-else="" class="o_pbx_empty">No survey responses for this period.</p>

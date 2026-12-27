@@ -116,7 +116,7 @@ class TelnyxRcsAgent(models.Model):
         self.env['connect.telnyx.sms.consent']._check_send(recipient, sender, sid)
         settings = self.env['connect.settings'].sudo()
         settings._telnyx_check_binding()
-        if profile._read_profile(settings, sid) != profile.snapshot:
+        if not profile._matches_snapshot(profile._read_profile(settings, sid)):
             raise ValidationError('Refresh the SMS profile and review the fallback sender.')
         return sid
 
@@ -185,14 +185,13 @@ class TelnyxRcsAgent(models.Model):
             if raise_on_error:
                 raise ValidationError('Unable to send RCS message: {}'.format(
                     format_connect_response(e)))
-            logger.error('Unable to send RCS message to %s via %s: %s',
-                         recipient, self.agent_id, e)
+            logger.error('Unable to send an RCS message via agent %s: %s', self.id, type(e).__name__)
             return False
         message_sid = getattr(message, 'id', None) if message else None
         if not message_sid:
             if raise_on_error:
                 raise ValidationError('RCS API did not return a message ID.')
-            logger.error('RCS API did not return a message ID for recipient %s', recipient)
+            logger.error('RCS API did not return a message ID.')
             return False
 
         try:
@@ -227,17 +226,19 @@ class TelnyxRcsAgent(models.Model):
 
     def _chatter_post(self, res_model, res_id, author, body, *, receipt=None):
         try:
-            mt_note = self.env.ref('mail.mt_note').id
-            obj = self.env[res_model].browse(res_id)
-            if hasattr(obj, 'message_post'):
-                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
-                    body=body,
-                    subtype_id=mt_note,
-                    message_type='RCS',
-                    author_id=author,
-                )
-                if receipt:
-                    receipt._track_chat_notification(chatter)
-                self.env['connect.settings'].connect_reload_view(res_model)
+            # Keep an accepted message's receipt after a database error in chatter.
+            with self.env.cr.savepoint():
+                mt_note = self.env.ref('mail.mt_note').id
+                obj = self.env[res_model].browse(res_id)
+                if hasattr(obj, 'message_post'):
+                    chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
+                        body=body,
+                        subtype_id=mt_note,
+                        message_type='RCS',
+                        author_id=author,
+                    )
+                    if receipt:
+                        receipt._track_chat_notification(chatter)
+                    self.env['connect.settings'].connect_reload_view(res_model)
         except Exception as e:
-            logger.warning('Failed to post RCS chatter message on %s,%s: %s', res_model, res_id, e)
+            logger.warning('Failed to post RCS chatter message on %s,%s: %s', res_model, res_id, type(e).__name__)

@@ -42,6 +42,10 @@ def _identifier(value):
     return value
 
 
+class EventUnavailable(ValidationError):
+    """The provider state could not be read, so no command was sent."""
+
+
 class ScheduledCall(models.Model):
     _name = MODEL
     _description = 'Scheduled Telnyx assistant call or SMS'
@@ -427,7 +431,10 @@ class ScheduledCall(models.Model):
             _logger.warning('Telnyx did not confirm scheduled event %d', row.id)
 
     def _read_event(self, event, recover=False):
-        response = self.env['connect.settings']._telnyx_api_request('GET', self._path(event), timeout=6)
+        try:
+            response = self.env['connect.settings']._telnyx_api_request('GET', self._path(event), timeout=6)
+        except UserError as exc:
+            raise EventUnavailable(str(exc)) from exc
         return self._validate_remote(response, event, recover)
 
     def action_refresh(self):
@@ -540,11 +547,17 @@ class ScheduledCall(models.Model):
     @api.model
     def _cancel_revoked_sms(self, limit):
         rows = self.sudo().search([('state', '=', 'pending'), ('channel', '=', 'sms_chat'),
-                                   ('sms_revoked', '=', True)], limit=limit)
+                                   ('sms_revoked', '=', True)], order='checked_at, id', limit=limit)
         for row in rows:
             try:
                 with self.env.cr.savepoint():
                     row._cancel_event(False)
+            except EventUnavailable:
+                if row.next_attempt_at and row.next_attempt_at > fields.Datetime.now():
+                    # Nothing was canceled yet. Keep trying until the send time.
+                    super(ScheduledCall, row).write({'checked_at': fields.Datetime.now()})
+                else:
+                    row._review()
             except UserError:
                 row._review()
 

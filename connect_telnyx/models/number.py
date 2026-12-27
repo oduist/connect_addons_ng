@@ -78,8 +78,9 @@ class Number(models.Model):
     @api.model
     def _is_local_destination(self, phone):
         # Archiving in Odoo does not disconnect the number at the carrier.
+        # A confirmed release does, and another subscriber can receive it.
         return bool(compat.search_count(self.sudo().with_context(active_test=False),
-            [('phone_number', '=', phone)], limit=1))
+            [('phone_number', '=', phone), ('released_at', '=', False)], limit=1))
 
     @api.constrains('phone_number', 'active')
     def _check_active_number(self):
@@ -128,7 +129,8 @@ class Number(models.Model):
         `connect.telnyx.number.route_call` and dispatches by the dialled
         number (ADR-032).
         """
-        app = self.env['connect.telnyx.texml'].search(
+        # Employees cannot read the handler behind an application.
+        app = self.env['connect.telnyx.texml'].sudo().search(
             [
                 ('code_type', '=', 'model_method'),
                 ('model', '=', 'connect.telnyx.number'),
@@ -207,9 +209,10 @@ class Number(models.Model):
             )
 
     def _routes_to_router(self):
-        return (self.destination == 'texml' and self.texml.code_type == 'model_method'
-                and self.texml.model in ('connect.telnyx.number', 'connect.telnyx.domain')
-                and self.texml.method == 'route_call')
+        app = self.texml.sudo()
+        return (self.destination == 'texml' and app.code_type == 'model_method'
+                and app.model in ('connect.telnyx.number', 'connect.telnyx.domain')
+                and app.method == 'route_call')
 
     @api.constrains('destination', 'texml')
     def _check_router_destination(self):

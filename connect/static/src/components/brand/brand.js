@@ -2,10 +2,12 @@
 
 const { Component } = owl;
 const { useRef } = owl.hooks;
+const { Portal } = owl.misc;
 import { useService } from "@web/core/utils/hooks";
 
 export class ConnectBrand extends Component {
     static template = "connect.Brand";
+    static components = { Portal };
     static props = ["variant", "onNavigate?"];
 
     setup() {

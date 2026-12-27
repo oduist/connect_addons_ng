@@ -3,11 +3,13 @@ from odoo.addons.connect import compat
 import base64
 import logging
 import time
+from datetime import timedelta
 from io import BytesIO
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-from PIL import Image, ImageOps
+# Odoo registers only basic image formats. This import enables WebP.
+from PIL import Image, ImageOps, WebPImagePlugin  # noqa: F401
 import requests
 
 from markupsafe import Markup
@@ -48,16 +50,32 @@ def normalize(data, mime):
         return data
     try:
         with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[mime]]) as image:
-            if image.width * image.height > 12000000 or getattr(image, 'n_frames', 1) != 1:
+            # Phone cameras embed a preview or depth map as an extra JPEG frame.
+            # Only the main picture is saved below. PNG and WebP frames are animations.
+            if (image.width * image.height > 12500000
+                    or (mime != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
                 raise ValidationError('Choose a still image up to 12 megapixels.')
-            clean = ImageOps.exif_transpose(image).convert(
-                'RGBA' if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info)
-                else 'RGB')
+            if mime != 'image/jpeg' and ('A' in image.getbands() or 'transparency' in image.info):
+                mode = 'RGBA'
+            elif mime == 'image/png' and image.mode in ('1', 'L', 'P'):
+                # Expanding a scan or screenshot to RGB can inflate it past the size limit.
+                mode = image.mode
+            else:
+                mode = 'RGB'
+            clean = ImageOps.exif_transpose(image).convert(mode)
             clean.info.clear()
-            result = BytesIO()
-            clean.save(result, format=IMAGE_FORMATS[mime], quality=90)
+            # A higher quality than the source inflates a photo past the size limit.
+            for quality in (90, 80, 70, 60, 50):
+                result = BytesIO()
+                clean.save(result, format=IMAGE_FORMATS[mime], quality=quality)
+                if mime == 'image/png' or result.tell() <= len(data):
+                    break
             return result.getvalue()
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+    except UserError:
+        raise
+    except Exception as exc:
+        # Damaged metadata can raise struct.error, KeyError and others. One
+        # unreadable picture must not stop the job for all other messages.
         raise ValidationError('Invalid or unsupported MMS image.') from exc
 
 
@@ -106,6 +124,8 @@ def fetch(item, key):
         raise ValueError('Invalid media reference.')
     with requests.get(item['url'], headers={'Authorization': 'Bearer ' + key}, stream=True,
                       allow_redirects=False, timeout=(2, 4)) as response:
+        if response.status_code == 429 or response.status_code >= 500:
+            raise requests.HTTPError('Media temporarily unavailable.')
         if (response.status_code != 200 or
                 response.headers.get('Content-Type', '').split(';')[0].lower() != item['content_type']):
             raise ValueError('Unexpected media type.')
@@ -197,7 +217,7 @@ class Message(models.Model):
         settings = self.env['connect.settings'].sudo()
         if settings._telnyx_binding_state() != 'ready':
             return
-        rows = messages.search([('telnyx_mms_state', '=', 'pending')], order='id', limit=limit)
+        rows = messages.search([('telnyx_mms_state', '=', 'pending')], order='write_date, id', limit=limit)
         key = settings.get_param('telnyx_api_key')
         profile = self.env['connect.telnyx.sms.profile']._current()
         for row in rows:
@@ -207,7 +227,13 @@ class Message(models.Model):
                     and row.telnyx_sms_profile_sid == settings.get_param('telnyx_messaging_profile_id')):
                 try:
                     data = pack(fetch(item, key) for item in items)
-                except (requests.RequestException, OSError, UserError, ValueError):
+                except requests.RequestException:
+                    _log.warning('Unable to retrieve Telnyx MMS files on message %d', row.id)
+                    if row.create_date > fields.Datetime.now() - timedelta(hours=1):
+                        # Retry a temporary error after other pending messages.
+                        row.write({'telnyx_mms_state': 'pending'})
+                        continue
+                except (OSError, UserError, ValueError):
                     _log.warning('Skipped an incomplete Telnyx MMS batch on message %d', row.id)
                 else:
                     values.update(telnyx_mms_data=data, telnyx_mms_state='saved')
@@ -231,7 +257,7 @@ class Message(models.Model):
                     or not any(line['number'] == sender and line['mms'] and line['company'] == self.env.company.id
                                for line in profile.snapshot['attached'])):
                 raise UserError('Choose an active MMS sender for this company on the reviewed SMS profile.')
-            if profile._read_profile(settings, profile.profile_sid) != profile.snapshot:
+            if not profile._matches_snapshot(profile._read_profile(settings, profile.profile_sid)):
                 raise UserError('Refresh the SMS profile before sending MMS.')
         return profile, media_base(settings.get_param('api_url'))
 

@@ -3,6 +3,8 @@ from odoo.addons.connect import compat
 import logging
 import re
 
+from markupsafe import escape
+
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
 
@@ -422,7 +424,12 @@ class Call(models.Model):
                 and channel.called_user and '@' in (params.get('To') or '')
                 and not channel.call.channels.filtered(
                     lambda ch: ch.id < channel.id and ch.called_user == channel.called_user
-                    and ch.status not in CALL_END_STATUSES)):
+                    and ch.status not in CALL_END_STATUSES)
+                # A colleague can answer before a delayed offer event arrives.
+                # The leg being transferred can stay connected for a moment.
+                and not channel.call.channels.filtered(
+                    lambda ch: ch.parent_channel == channel.parent_channel
+                    and ch.status == 'in-progress' and not ch.telnyx_forward_status)):
             channel._telnyx_connect_notify()
 
         # Cost fetching on call end
@@ -463,7 +470,8 @@ class Call(models.Model):
             self.env['connect.settings'].connect_notify(
                 notify_uid=user.id,
                 title="Call Error",
-                message=error_data.get('error_message') or '',
+                # The notification renders its message as trusted HTML.
+                message=str(escape(error_data.get('error_message') or '')),
                 warning=True,
             )
 
@@ -569,6 +577,13 @@ class Call(models.Model):
         ], limit=1)
 
     @api.model
+    def _telnyx_assistant_by_sid(self, sid):
+        # Archiving stops new calls. It does not change who handled earlier ones.
+        assistants = self.env['connect.telnyx.ai_assistant'].sudo()
+        return assistants.browse(assistants.with_context(active_test=False).search(
+            [('sid', '=', sid)], order='active desc, id', limit=1).ids)
+
+    @api.model
     def _telnyx_link_ai_conversation(self, payload):
         """Link the assistant initialization event to the TeXML call ledger."""
         self = self.sudo()
@@ -580,8 +595,7 @@ class Call(models.Model):
             payload.get('telnyx_conversation_id')
             or payload.get('conversation_id')
         )
-        assistant = self.env['connect.telnyx.ai_assistant'].search(
-            [('sid', '=', assistant_sid)], limit=1)
+        assistant = self._telnyx_assistant_by_sid(assistant_sid)
         call = self._telnyx_call_for_sid(call_control_id)
         if call:
             if (not assistant or call._telnyx_ai_closed()
@@ -699,9 +713,9 @@ class Call(models.Model):
             if agent and agent != assistant.sid:
                 return False
         else:
-            assistant = self.env['connect.telnyx.ai_assistant'].sudo()
-            if agent:
-                assistant = assistant.search([('sid', '=', agent)], limit=1)
+            assistant = call.telnyx_ai_assistant
+            if agent and agent != assistant.sid:
+                assistant = self._telnyx_assistant_by_sid(agent)
         # Internal sales conversations must not be copied into customer chatter.
         if assistant and assistant.sudo().receptionist_mode == 'employee':
             return False

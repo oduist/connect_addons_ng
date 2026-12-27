@@ -65,7 +65,10 @@ def incoming_number(name, header, strip, prepend):
         raw = '${PJSIP_PARSE_URI(${PJSIP_HEADER(read,' + HEADERS[header] + ')},user)}'
     label = name.lower()
     # Legacy alphanumeric account names can still use the catch-all route.
-    no_match = label + '-done' if header == 'request' and not (strip or prepend) else 'bad-number'
+    # A withheld or already rewritten caller ID must not reject the call.
+    optional = header == 'network' or (header == 'request' and not (strip or prepend))
+    no_match = label + '-done' if optional else 'bad-number'
+    bad_result = no_match if header == 'network' else 'bad-number'
     lines = [
         f'same => n,Set(PBX_{name}=)',
         f'same => n,Set(PBX_RAW={raw})',
@@ -74,7 +77,7 @@ def incoming_number(name, header, strip, prepend):
         'same => n,GotoIf($[${LEN(${PBX_DIGITS})}<=' + str(strip) + ']?' + no_match + ')',
         'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_DIGITS})}]?' + no_match + ')',
         'same => n,Set(PBX_RESULT=' + prepend + '${PBX_DIGITS:' + str(strip) + '})',
-        'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_RESULT})}]?bad-number)',
+        'same => n,GotoIf($[!${REGEX("^[+]?[0-9]{1,20}$" ${PBX_RESULT})}]?' + bad_result + ')',
         f'same => n,Set(PBX_{name}=${{PBX_RESULT}})',
     ]
     if not did:
@@ -104,7 +107,10 @@ def inbound_routes(snapshot, start, attempt):
                 lines.append('same => n,GotoIf($["x${PBX_DID}"!="x' + r.match + f'"]?skip{i})')
             lines += [f'same => n,Set(PBX_PROVIDER=provider-{r.trunk})']
             if snapshot.selective:
-                lines += [f'same => n,Set(__PBX_FROM_RECORD={recording[r.trunk]})']
+                # The endpoint carries the primary provider's policy. A transfer to
+                # from-internal reads the channel value again.
+                lines += [f'same => n,Set(__PBX_FROM_RECORD={recording[r.trunk]})',
+                          f'same => n,Set(PBX_DEVICE_RECORD={recording[r.trunk]})']
             if notices:
                 lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
             if surveys:

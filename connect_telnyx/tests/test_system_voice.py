@@ -2,7 +2,8 @@
 import json
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.exceptions import AccessError
+from odoo.tests import new_test_user, tagged
 
 from ..models.settings import Settings
 from ..models.texml_response import VoiceResponse
@@ -118,6 +119,12 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
         settings._onchange_telnyx_system_voice_filters()
 
         self.assertFalse(settings.telnyx_system_voice)
+
+    def test_voice_catalog_refresh_requires_an_administrator(self):
+        user = new_test_user(self.env, login='voice_catalog_reader', groups='base.group_user')
+        with patch.object(Settings, '_sync_telnyx_tts_voices') as refresh, self.assertRaises(AccessError):
+            self.env['connect.settings'].with_user(user).telnyx_sync_tts_voices()
+        refresh.assert_not_called()
 
     def test_voice_catalog_refresh_reopens_settings_in_new_web_load(self):
         with patch.object(

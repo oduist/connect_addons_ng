@@ -97,6 +97,9 @@ def format_telnyx_debug_payload(payload):
 
 
 def find_partner_matches(partners, phone, country, company=None):
+    # Odoo raises a UserError when searching for a shorter number.
+    if len((phone or '').strip()) < 3:
+        return partners.browse()
     # Odoo's phone_mobile_search executes SQL while translating the domain,
     # before the ORM can flush the phone columns used by that SQL.
     partners.flush([name for name in ('phone', 'mobile', 'phone_sanitized')

@@ -86,7 +86,8 @@ class RingGroup(models.Model):
             if call._telnyx_dial_ended(request.get('CallSid')):
                 return hangup()
             if current.get('finished'):
-                if current.get('queue_fallback') == self._fallback_event(request):
+                if (current.get('queue_fallback') == self._fallback_event(request)
+                        and (call.telnyx_queue_id or request.get('attempt') is None)):
                     return self._fallback(request)
                 return hangup()
             return self._ring(request, call, current, replay=True)
@@ -103,7 +104,7 @@ class RingGroup(models.Model):
         step = dict(step)
         caller = self.env['connect.user']._telnyx_caller(request)
         origin = self.env['connect.user']._get_user_by_telnyx_uri(caller)
-        if '@' in caller:
+        if not caller or '@' in caller:
             caller = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1).number
         adapter = self.env['connect.telnyx.callflow']
@@ -139,9 +140,10 @@ class RingGroup(models.Model):
         finished = {'finished': True}
         if self.fallback_exten and 'previous' in step:
             finished['fallback_event'] = self._fallback_event(request)
-        elif self.fallback_exten and step.get('after_queue'):
-            # No Dial was emitted. A retry arrives through the queue exit,
-            # not the group's Dial action. Keep the original destination.
+        elif self.fallback_exten and (step.get('after_queue') or request.get('attempt') is None):
+            # No Dial was emitted. A retry arrives through the queue exit or
+            # the original route, not the group's Dial action. Keep the
+            # destination, but never let a menu lead back here in a loop.
             finished['queue_fallback'] = self._fallback_event(request)
         self._save_step(call, finished)
         return self._fallback(request)

@@ -167,6 +167,15 @@ class TestTelnyxVoiceCheck(TelnyxTestCommon, HttpCase):
         self.assertEqual(self.settings.telnyx_voice_counts, before)
         self.assertEqual(root.status, 'in-progress')
 
+    def test_live_international_destination_keeps_its_domain_in_the_sip_address(self):
+        address = '%s@%s' % (self.dest, self.domain.domain_name)
+        for sip, enabled in ((address.replace('@', '@other-'), False), (address, True)):
+            self.parent = 'v3:voice-check-%s' % enabled
+            self.key['rtc_id'] = str(uuid4())
+            ticket = self.service.telnyx_request_voice_check(self.dest, True)
+            noun = self._dial(ticket, To=self.dest, ToSipUri=sip)
+            self.assertEqual(noun.get('deepfakeDetection') == 'Enable', enabled)
+
     def test_early_result_requires_own_verified_answer(self):
         self._dial(self.service.telnyx_request_voice_check(self.dest, True))
         self._post(self.path, self.result)

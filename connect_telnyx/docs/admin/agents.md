@@ -138,6 +138,8 @@ Odoo sends a fixed instruction to offer a message without disclosing the
 employee's decision. For diagnostics, open the call's **Telnyx** tab and
 check **Keypad confirmation** and **Invited employee**. If the connection
 is unconfirmed, check participant activity in Telnyx before taking action.
+If the employee hangs up while Odoo is connecting the caller, the caller
+hears a short apology and the call ends. The status shows **Unavailable**.
 An explicit busy response shows **Busy**, a failed line shows
 **Unavailable**, and a ring timeout shows **No response**. **Declined**
 means the employee pressed 2. The caller hears the same offer to leave
@@ -243,7 +245,9 @@ Odoo returns the normalized BCP-47 code, language name, and localized initial
 greeting through the signed dynamic-variable webhook. Russian and Polish
 translations of the standard receptionist greeting ship with the module;
 other languages use the configured fallback greeting until their Odoo
-translation is installed.
+translation is installed. A greeting you edit is spoken unchanged to unknown
+callers in **Agent Language**. Matched contacts are addressed by their own
+name, without their company.
 
 For multilingual speech recognition, use `deepgram/nova-3` with
 **Transcription Language** set to `auto`; these are the defaults for new
@@ -266,6 +270,10 @@ voices appear under their own name, so an assistant shows *Callie* rather than
 `Telnyx.Ultra.00a77add-…`. Both filters follow the voice you select, and
 changing a filter clears a voice that no longer matches it. Voices that Telnyx
 reports without a language stay visible under every language filter.
+
+Leave **Model** empty on a new assistant to start with the Telnyx default.
+After publication Telnyx keeps the last model, voice and transcription model,
+so Odoo asks you to choose another value instead of clearing one of them.
 
 The speaker button next to the field plays a sample of the selected voice at
 the configured speed, spoken by Telnyx itself. Use it before saving: the same
@@ -294,7 +302,7 @@ the speed to 1.0.
 **Voice Language Boost** is an optional TTS hint chosen from the languages
 Telnyx supports. Use **Automatic** with a supported multilingual voice, select
 an explicit language when one assistant is intentionally fixed to it, or leave
-it empty to keep the provider default. **Expressive Mode** lets Telnyx Ultra
+it empty to restore the provider default. **Expressive Mode** lets Telnyx Ultra
 voices add contextual expression; the switch appears only while such a voice
 is selected and clears itself when you move to another provider. Both values
 are stored in Odoo and published by automatic sync and **Push to Telnyx**.

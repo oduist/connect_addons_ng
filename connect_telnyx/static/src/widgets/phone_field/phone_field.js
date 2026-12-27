@@ -48,7 +48,8 @@ patch(formPhoneField.component.prototype, {
         // record.data can still contain the previous customer's number.
         const previous = record.data[name]
         const clicked = input?.value
-        await record.model.mutex.getUnlockedDef()
+        // Form records of Odoo 16 have no model mutex, unlike records in lists.
+        await record.askChanges()
         if (!sameField() || !record.data[name]) return
         if (input && input.value !== clicked && input.value !== record.data[name]) return
         if (input && clicked !== previous && record.data[name] === previous) return
@@ -97,7 +98,7 @@ patch(formPhoneField.component.prototype, {
             },
             {
                 onClose: () => {
-                    if (current(resId) && !record.dirty) return record.load()
+                    if (current(resId) && !record.isDirty) return record.load()
                 },
             }
         )

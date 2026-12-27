@@ -86,7 +86,7 @@ class QueueAgent(models.Model):
             raise ValidationError('This assignment has expired.')
         self.sudo().write({'desired': desired, 'observed': 'pending'})
         self.env['connect.settings']._asterisk_agent_sync()
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}
 
     def action_ready(self):
         return self._change('ready')
@@ -192,7 +192,7 @@ class Callback(models.Model):
             rec.pending_key = f"{rec.queue}/{(rec.number or '').lstrip('+')}" if rec.state == 'open' else False
 
     @api.model
-    def _finish(self, channel):
+    def _finish(self, channel, at=None):
         if (channel.parent_channel or channel.status not in CALL_END_STATUSES
                 or not (channel.asterisk_channel or '').startswith('PJSIP/provider-')
                 or not re.fullmatch(r'\+?[0-9]{7,15}', channel.caller or '')):
@@ -209,7 +209,7 @@ class Callback(models.Model):
         owner = plan.get('members', {}).get(plan.get('callback'), {}).get('owner')
         if not owner or not self.env['res.users'].browse(owner).exists():
             return
-        values = dict(call_id=channel.call.id, last_request=fields.Datetime.now())
+        values = dict(call_id=channel.call.id, last_request=at or fields.Datetime.now())
         if task:
             if task.call_id != channel.call:
                 task.write(dict(values, requests=task.requests + 1))
@@ -222,7 +222,7 @@ class Callback(models.Model):
         if self.state != 'open':
             raise ValidationError('This request has already been resolved.')
         self.sudo().write({'state': state, 'resolved_at': fields.Datetime.now()})
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}
 
     def action_done(self):
         return self._resolve('done')
@@ -245,4 +245,4 @@ class Callback(models.Model):
         self.sudo().write({'last_dial': now, 'attempts': self.attempts + 1})
         self.flush(['attempts', 'last_dial'])
         settings.originate_call(self.number)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}

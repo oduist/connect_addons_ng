@@ -35,6 +35,16 @@ class TestAsteriskSettings(AsteriskTestCommon):
         with self.assertRaises(AccessError):
             settings.check_asterisk_status()
 
+    def test_a_refused_status_action_is_not_reported_as_up(self):
+        settings = self.Settings.sudo().search([], limit=1)
+        for response, expected in (
+                ({'Response': 'Error', 'Message': 'Permission denied'}, 'ERROR: Permission denied'),
+                ({'Response': 'Success', 'CoreStartupTime': '10:00:00', 'CoreCurrentCalls': '2'},
+                 'UP — started 10:00:00, 2 active call(s)')):
+            with patch.object(type(settings), '_asterisk_ami_action', return_value={'response': response}):
+                settings.check_asterisk_status()
+            self.assertEqual(settings.asterisk_core_status, expected)
+
     def test_template_upgrade_preserves_edits_and_refreshes_default(self):
         peer = self.env.ref('connect_asterisk.ast_template_sip_peer')
         header = self.env.ref('connect_asterisk.ast_template_sip_peer_header')
@@ -65,6 +75,10 @@ class TestAsteriskSettings(AsteriskTestCommon):
         self.assertEqual(
             self.Settings.get_param('display_asterisk_agent_token'),
             '*' * len(token))
+
+    def test_token_is_stored_without_surrounding_spaces(self):
+        self.Settings.set_param('display_asterisk_agent_token', ' ' + 'b' * 32 + ' ')
+        self.assertEqual(self.Settings.get_param('asterisk_agent_token'), 'b' * 32)
 
     def test_token_hidden_from_non_admin(self):
         # asterisk_agent_token carries groups="connect.group_admin":

@@ -13,6 +13,12 @@ class TestResPartner(ConnectTestCommon):
         self.assertTrue(partner)
         self.assertEqual(partner.id, self.partner.id)
 
+    def test_short_number_matches_nobody_and_does_not_stop_a_call(self):
+        partners = self.env['res.partner']
+        for number in ('7', '10', ' 10 ', '', False):
+            with self.subTest(number=number):
+                self.assertFalse(partners.get_partner_by_number(number))
+
     def test_get_partner_by_number_not_found(self):
         """Test empty recordset for unknown number."""
         partner = self.env['res.partner'].get_partner_by_number('+19999999999')
