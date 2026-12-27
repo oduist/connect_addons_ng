@@ -1,8 +1,9 @@
 import logging
 
-from jinja2 import StrictUndefined
+from jinja2 import StrictUndefined, TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 from odoo import api, fields, models, release, tools
+from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -33,6 +34,27 @@ class FreeSwitchTemplate(models.Model):
         _sql_constraints = [
             ('key_uniq', 'UNIQUE(key)', 'Template key must be unique!'),
         ]
+
+    @api.model
+    def _jinja_environment(self):
+        # Connect administrators edit templates but are not system
+        # administrators, so templates must not reach Python internals.
+        return SandboxedEnvironment(
+            autoescape=True,
+            undefined=StrictUndefined,
+        )
+
+    @api.constrains('content')
+    def _check_content(self):
+        # FreeSWITCH gets no XML at all from a template that does not compile,
+        # which stops every call or registration that uses it.
+        environment = self._jinja_environment()
+        for rec in self:
+            try:
+                environment.from_string(rec.content)
+            except TemplateSyntaxError as exc:
+                raise ValidationError('Template {}, line {}: {}'.format(
+                    rec.key, exc.lineno, exc.message)) from exc
 
     @api.depends('content', 'default_content')
     def _compute_is_customized(self):
@@ -83,11 +105,5 @@ class FreeSwitchTemplate(models.Model):
         content = self._get_template_content(key)
         if content is None:
             raise ValueError("FreeSWITCH template '{}' not found".format(key))
-        # Connect administrators edit templates but are not system
-        # administrators, so templates must not reach Python internals.
-        env = SandboxedEnvironment(
-            autoescape=True,
-            undefined=StrictUndefined,
-        )
-        tmpl = env.from_string(content)
+        tmpl = self._jinja_environment().from_string(content)
         return tmpl.render(**context)
