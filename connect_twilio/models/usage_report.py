@@ -185,7 +185,7 @@ class UsageReport(models.Model):
         if not self.trigger_sid and not self.trigger_uncertain:
             raise UserError('Recover only a threshold submitted from this report.')
         row = trigger.fetch(self, api, sid, missing=bool(self.trigger_sid))
-        if row is not None and not self.trigger_sid and row.friendly_name != self.trigger_name:
+        if row is not None and not self.trigger_sid and row.friendly_name != trigger.label(self.trigger_name):
             raise UserError('The label does not match the submitted request.')
         if row is None:
             # A missing read must also match the account directory.
@@ -209,7 +209,13 @@ class UsageReport(models.Model):
             raise UserError('The alert changed. Review it again.')
         sid = self.trigger_sid
         try:
-            sid = paid_request(self.env, 'UsageTrigger', plan.digest, plan.body, plan.submit)['sid']
+            receipt = paid_request(self.env, 'UsageTrigger', plan.digest, plan.body, plan.submit)
+            if receipt.get('rejected'):
+                self._save(dict(review_values(self, 'threshold', False, False),
+                                trigger_status='Twilio rejected the threshold (%s). Nothing was created.'
+                                               % receipt['rejected']))
+                return reload_form()
+            sid = receipt['sid']
             row = trigger.fetch(self, resource, sid, missing=plan.op == 'delete')
             if plan.op == 'delete' and row or row and row.friendly_name != plan.body.get('friendly_name'):
                 raise UserError('Twilio did not confirm the requested configuration.')

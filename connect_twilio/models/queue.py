@@ -428,8 +428,10 @@ class QueueEntry(models.Model):
         response = VoiceResponse()
         options = {}
         if self.queue_id.record_calls:
+            # The route answers 503 until the audio is confirmed. Twilio does
+            # not retry 5xx unless the callback URL asks for it.
             options.update(record='record-from-answer', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
-                self.env['connect.settings'].get_param('api_url'), 'twilio/webhook/recordingstatus'))
+                self.env['connect.settings'].get_param('api_url'), 'twilio/webhook/recordingstatus#rp=ct,rt,5xx&rc=2'))
         response.dial(**options).queue(self.queue_id.name, url=self.queue_id._url('bridge/%s' % self.id))
         return response.to_xml()
 

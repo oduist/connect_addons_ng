@@ -6,7 +6,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from .common import TwilioTestCommon, response
-from ..models.pricing import PRODUCTS
+from ..models.pricing import PRODUCTS, amount
 from ..models.twilio_api import TwilioTransport
 
 
@@ -118,6 +118,13 @@ class TestPricing(TwilioTestCommon):
                 self.assertEqual(self.api.calls[-1][2].get('OriginationNumber') or False, origin)
                 self.assertFalse(self.settings.twilio_rate_origin)
                 self.assertFalse(self.settings.twilio_rate_number)
+
+    def test_small_numeric_price_has_no_exponent(self):
+        self.assertEqual(amount(0.00005), '0.00005')
+        self.assertEqual(amount(1), '1')
+        for value in (float('nan'), float('inf'), -0.01, True):
+            with self.assertRaises(UserError):
+                amount(value)
 
     def test_invalid_queries_and_regional_fallback(self):
         for product, number, origin in [('voice', '123', False), ('legacy', TO, ORIGIN), ('sms', TO, False)]:

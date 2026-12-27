@@ -87,6 +87,7 @@ class TestQueue(TwilioTestCommon):
         answer = entry._answer({'CallSid': self.sids[1]})
         dial = ElementTree.fromstring(answer).find('Dial')
         self.assertEqual(dial.get('record'), 'record-from-answer')
+        self.assertTrue(dial.get('recordingStatusCallback').endswith('/recordingstatus#rp=ct,rt,5xx&rc=2'))
         self.assertEqual(dial.find('Queue').text, self.queue.name)
         self.assertIn('Hangup', entry._answer({'CallSid': self.sids[0]}))
         self.assertIn('Hangup', entry._bridge({'CallSid': 'CAsecond', 'DequeingCallSid': self.sids[1]}))
