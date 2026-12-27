@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 18.0.2.2.7
+- **Version:** 18.0.2.2.8
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -230,7 +230,9 @@ endpoint. External agents keep their existing contract.
 
 1. Preview validates the graph and shows routes without secrets. Apply creates
    a revision from the drafts. Its display name starts with the revision ID
-   for comparison with the active version. The standard config response includes
+   for comparison with the active version. The PBX rejects a revision older
+   than the active one, for example after an older Odoo database was restored,
+   and reports it in the status. The standard config response includes
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,
