@@ -55,9 +55,12 @@ class TestTwilioUserPrompts(TwilioTestCommon):
         self.assertIn('<Record', xml)
 
     def test_broken_voicemail_prompt_still_records(self):
-        self.user.voicemail_prompt = '{{ user.sudo().name }}'
-        response = VoiceResponse()
-        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
-            self.user.render_voicemail(response, {}, {})
-        self.assertNotIn('<Say', str(response))
-        self.assertIn('<Record', str(response))
+        # An employee without an extension has False in that field.
+        for prompt in ('{{ user.sudo().name }}', "{{ 'Extension ' + user.twilio_exten_number }}", '{{ 1 / 0 }}'):
+            self.user.voicemail_prompt = prompt
+            response = VoiceResponse()
+            with self.subTest(prompt=prompt):
+                with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
+                    self.user.render_voicemail(response, {}, {})
+                self.assertNotIn('<Say', str(response))
+                self.assertIn('<Record', str(response))

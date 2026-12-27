@@ -127,6 +127,16 @@ test("closing an idle tab hands registration to the previous tab", async () => {
     assert.ok(env.played.includes(phone.incomingPlayer), "the remaining tab rings")
 })
 
+test("closing the tab that rings moves the ringtone to the remaining one", async () => {
+    const {env, phone} = await mount()
+    env.receive("bcNewTab", {id: 2})
+    await env.incoming()
+    env.receive("bcRinging")
+    assert.ok(!env.played.includes(phone.incomingPlayer))
+    env.receive("bcCloseTab", {id: 2})
+    assert.ok(env.played.includes(phone.incomingPlayer))
+})
+
 test("a caller who hangs up during the lookup leaves no ringing screen", async () => {
     let answer
     const {env, phone} = await mount({partner: () => new Promise((resolve) => { answer = resolve })})
@@ -497,10 +507,41 @@ test("click-to-call links the record that owns the phone field", async () => {
     const calls = []
     await patched._onClickCallButton.call({
         props: {name: "phone", record: {resModel: "res.partner", resId: 9, data: {phone: "101"},
+                                        askChanges: async () => {},
                                         model: {config: {resModel: "res.partner", resId: 1}}}},
         env: {services: {orm: {call: async (...args) => { calls.push(args[2]) }}}},
     }, {preventDefault() {}})
     assert.equal(JSON.stringify(calls), '[["101","res.partner",9]]')
+})
+
+test("click-to-call waits for an edited number", async () => {
+    let patched, dialled
+    runInNewContext(read("widgets/phone_field/phone_field.js"), {
+        PhoneField: class {}, useService() {}, patch: (target, name, methods) => { patched = methods },
+    })
+    // Form records of Odoo 16 have no model.mutex.
+    const record = {resModel: "res.partner", resId: 9, data: {phone: "101"}, model: {}}
+    record.askChanges = async () => { record.data = {phone: "102"} }
+    await patched._onClickCallButton.call({
+        props: {name: "phone", record},
+        env: {services: {connect_asterisk_phone: {trigger: (name, {phone}) => { dialled = phone }}}},
+    }, {preventDefault() {}})
+    assert.equal(dialled, "102")
+})
+
+test("a slow contact lookup does not keep the phone silent", async () => {
+    let finish
+    const {env, phone} = await mount({partner: () => new Promise((resolve) => { finish = resolve })})
+    await env.incoming()
+    assert.equal(phone.state.inIncoming, false)
+    env.timers.forEach((timer) => timer.callback())
+    await flush()
+    assert.equal(phone.screen, "incoming")
+    assert.equal(phone.state.callerId.displayNumber, "+12025550101")
+    assert.ok(env.played.includes(phone.incomingPlayer))
+    finish({id: 5, name: "Caller"})
+    await flush()
+    assert.equal(phone.state.callerId.partnerName, "Caller")
 })
 
 test("masking covers callers without a contact, and no number skips the lookup", async () => {

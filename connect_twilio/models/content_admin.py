@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, TEMPLATE, check_review, check_rows, review_values
 from .content_types import CONTENT_TYPES
-from .message_content_template import approval_values, utc
+from .message_content_template import approval_values, listed_approval, utc
 from .twilio_api import JsonPayload, account_sid, messaging_client, read_pages, request, require_admin, revision, valid_sid
 
 REVIEW = 'twilio_content'
@@ -59,8 +59,10 @@ class ContentSettings(models.Model):
             if source == 'approvals':
                 if not isinstance(row.approval_requests or {}, dict):
                     raise UserError('Invalid approval details returned by Twilio.')
-                values = approval_values((row.approval_requests or {}).get('whatsapp') or {})
-                info.append(values['status'])
+                try:
+                    info.append(approval_values(listed_approval(row.approval_requests))['status'])
+                except ValidationError:
+                    info.append('unknown approval')
             elif source == 'legacy':
                 info.append(row.legacy_template_name or '')
             lines.append('   '.join(' '.join(str(item).split()) for item in info))
