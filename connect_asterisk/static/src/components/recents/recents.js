@@ -233,7 +233,8 @@ export class Recents extends Component {
             } else {
                 values.name = call.number
             }
-            await this.orm.create('connect.favorite', [values])
+            // The Odoo 15 service creates one record and refuses a list.
+            await this.orm.create('connect.favorite', values)
             this.notification.add('Added to Favourites', {title: 'Phone', type: 'info'})
         }
         await this._getFavorites()

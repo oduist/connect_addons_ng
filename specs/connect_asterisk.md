@@ -545,7 +545,8 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   `connect.call.get_widget_calls`, with redial, call details and favourites;
 - `widgets/phone_field/` — web phone for users selecting Asterisk,
   otherwise server-side `connect.settings.originate_call` and execution of
-  any returned Odoo action;
+  any returned Odoo action. Odoo 15 forms use legacy widgets, so the module
+  changes the shared `ConnectPhone` widget in place;
 - `lib/jssip.min.js`, sounds, icomoon icon font.
 
 ## Security

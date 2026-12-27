@@ -1,35 +1,16 @@
 /** @odoo-module **/
-"use strict"
+import {ConnectPhone} from "@connect/utils/phone"
 
-import {patch} from "@web/core/utils/patch"
-import {PhoneField} from "@web/views/fields/phone/phone_field"
-import {useService} from "@web/core/utils/hooks"
-
-patch(PhoneField.prototype, {
-    setup() {
-        super.setup()
-        this.action = useService("action")
-    },
-
-    async _onClickCallButton(e) {
-        e.preventDefault()
-        // The root model may be the parent company of a contact dialog.
-        const {resModel, resId} = this.props.record
-        const phone = this.props.record.data[this.props.name]
-        const bus = this.env.services.connect_asterisk_phone
-        if (bus) {
-            // The JsSIP web phone is active: place the call from the
-            // browser (SIP over WSS directly to Asterisk).
-            bus.trigger('busPhoneMakeCall', {
-                phone, resModel, resId,
-            })
-        } else {
-            // No web phone: server-side click-to-call via AMI Originate
-            // (rings the user's desk phone first).
-            const result = await this.env.model.orm.call(
-                "connect.settings", "originate_call",
-                [phone, resModel, resId], {})
-            if (result?.type) return this.action.doAction(result)
-        }
+// Odoo 15 forms and lists still use legacy field widgets. Changing the shared
+// widget in place keeps the extensions that other modules make of it.
+ConnectPhone.include({
+    _onClickConnectCall(ev) {
+        // Only users whose click-to-call provider is Asterisk get a bus here.
+        const bus = owl.Component.env.services.connect_asterisk_phone
+        if (!bus || this.mode !== "readonly" || !this.value) return this._super(...arguments)
+        ev.preventDefault()
+        bus.trigger("busPhoneMakeCall", {
+            phone: this.value, resModel: this.model, resId: this.res_id,
+        })
     },
 })
