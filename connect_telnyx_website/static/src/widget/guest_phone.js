@@ -224,11 +224,14 @@ export class GuestPhone {
             if (!this.finished) {
                 await this.call.setAudioInDevice(stream.getAudioTracks()[0].getSettings().deviceId);
             }
-            if (!this.call.localStream?.getAudioTracks().some((track) => track.readyState === "live")) {
+            // The call can end while the browser asks for access. Keep its outcome check.
+            if (!this.finished && !this.call.localStream?.getAudioTracks().some((track) => track.readyState === "live")) {
                 this.stop("failed");
             }
         } catch {
-            this.stop("failed");
+            if (!this.finished) {
+                this.stop("failed");
+            }
         } finally {
             release(stream);
             this.replacing = false;
