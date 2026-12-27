@@ -13,7 +13,7 @@ from odoo.addons.connect.models.call import CALL_END_STATUSES
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
-from .recording_control import UUID
+from .recording_control import UUID, dialed_address
 
 
 ADMIN = 'connect.group_admin'
@@ -219,7 +219,7 @@ class VoiceChannel(models.Model):
                 or not UUID.fullmatch(rtc) or not actor._voice_allowed(number)
                 or not secrets.compare_digest(actor._voice_signature(number, nonce), digest)
                 or params.get('ParentCallSid') or params.get('Direction') != 'inbound'
-                or (params.get('To') or '').removeprefix('sip:') != number + '@' + actor.telnyx_domain.domain_name
+                or dialed_address(params) != number + '@' + actor.telnyx_domain.domain_name
                 or actor._telnyx_caller(params).removeprefix('sip:').partition('@')[0] != actor.telnyx_client_username):
             return {}
         channels = self.sudo()

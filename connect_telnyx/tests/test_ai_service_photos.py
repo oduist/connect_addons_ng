@@ -400,6 +400,16 @@ class TestTelnyxServicePhotos(MessagingCase):
                     with self.assertRaises(ValueError):
                         fetch_photo(item)
 
+    def test_unexpected_decoder_error_rejects_only_the_photo(self):
+        response = self.response()
+        response.iter_content.return_value = [self.image]
+        item = {'url': 'https://media.telnyx.com/photo.png', 'content_type': 'image/png', 'size': len(self.image)}
+        with patch('requests.get', return_value=response), patch(
+                'odoo.addons.connect_telnyx.models.ai_service_photos.ImageOps.exif_transpose',
+                side_effect=TypeError('metadata')):
+            with self.assertRaises(ValueError):
+                fetch_photo(item)
+
     def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
         stream = BytesIO()
         Image.new('RGB', (8, 8), 'red').save(

@@ -85,10 +85,12 @@ calls and historical imports are excluded.
 
 Disable the archive before changing the destination. Existing copies keep
 their own bucket and generation. **Remove cloud copy** removes just that
-generation. Retry a failed removal once access is restored. The Telnyx
-original and Odoo history are retained. An open player can continue from
-the original if it is still available. The provider's retention settings,
-bucket versioning, soft delete and lifecycle rules still apply.
+generation. Use it also for a failed copy that can no longer be retried, so
+that the Odoo recording can be deleted. Retry a failed removal once access is
+restored. The Telnyx original and Odoo history are retained. An open player
+can continue from the original if it is still available. The provider's
+retention settings, bucket versioning, soft delete and lifecycle rules still
+apply.
 
 For archived recordings Connect's **Delete recording after transcription**
 takes effect only with **Also delete archived copies after transcription**.
