@@ -81,6 +81,9 @@ Requests execute with `connect.user_connect_webhook` model access after token
 validation. Settings and provider keys are read with `sudo()` because the
 settings model is admin-only.
 
+On Odoo 15 a `post_load` hook passes JSON bodies for `/pipecat/*` to these HTTP
+routes. Without it Odoo 15 treats them as JSON-RPC and rejects them.
+
 ## Sidecar
 
 The Python 3.12 service is under `connect_pipecat/deploy`. It pins Pipecat
