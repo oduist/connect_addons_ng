@@ -4,6 +4,7 @@ from jinja2.sandbox import SandboxedEnvironment
 import logging
 import random
 import time
+from urllib.parse import urlsplit
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
 from .utils import callback_url
@@ -80,14 +81,20 @@ class TeXMLApp(models.Model):
                 **self._texml_app_params())
         except Exception as e:
             # A TeXML app with this friendly_name may already exist on the
-            # account (e.g. created by a previous database syncing the same
-            # Telnyx account). Adopt it and update it to point at this env
-            # instead of aborting the whole sync.
+            # account (e.g. created by a previous database at this address).
+            # Adopt it instead of aborting the whole sync.
             if 'already in use' not in str(e) and '10015' not in str(e):
                 raise
             existing = self._find_telnyx_app_by_name(client)
             if not existing:
                 raise
+            # Another live database can share the account. Never redirect its calls here.
+            remote = urlsplit(getattr(existing, 'voice_url', None) or '')
+            if remote.netloc and remote.netloc.lower() != urlsplit(self.voice_url).netloc.lower():
+                raise ValidationError(
+                    'The Telnyx application "%s" sends its calls to %s. Rename it in that '
+                    'database, or in Telnyx if the database is no longer used. You can also '
+                    'use another name in this database.' % (self.name, remote.hostname)) from e
             self.with_context(skip_telnyx_sync=True).write({'sid': existing.id})
             debug(self, 'Adopted existing TeXML app {} ({}).'.format(
                 self.name, existing.id))
