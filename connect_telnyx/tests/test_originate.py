@@ -191,7 +191,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self.assertEqual(len(attempts), 3)
             submit.assert_called_once()
             # The next transaction on this cursor starts without the receipt.
-            self.assertNotIn(connect_telnyx.accepted_calls, vars(cr))
+            self.assertNotIn('connect_telnyx.accepted_calls', vars(cr))
             self.assertEqual(env['connect.channel'].search([('sid', '=', 'retry-leg')]).caller_user,
                              self.caller.user)
 
