@@ -168,6 +168,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         with self.assertRaisesRegex(UserError, 'already used'):
             second._submit_mms(phone, second.body, base)
         self.assertEqual(second.status, 'unconfirmed')
+        self.assertIn('Delivery unconfirmed', second.status_display)
         self.assertFalse(second.message_sid)
         self.assertEqual(first.message_sid, 'test-mms-submitted')
 

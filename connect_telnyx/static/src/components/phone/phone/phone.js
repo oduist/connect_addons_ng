@@ -369,6 +369,7 @@ export class Phone extends Component {
         clearTimeout(this.registrationTimer)
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
+        this.peerClock = null
         this.mini.close()
         this._closeAlert()
         this.peers?.close()
@@ -1706,6 +1707,14 @@ export class Phone extends Component {
         this._updateQuery()
     }
 
+    _onPhoneInput(ev) {
+        if (!this.state.inCall) return this._updateQuery()
+        // Send the typed character. A keyup event reports "3" when Shift is released
+        // before "#", and mobile keyboards often report no key at all.
+        for (const key of ev.data || '') this.sendDTMF(key)
+        ev.target.value = ''
+    }
+
     _updateQuery() {
         if (this.state.inCall) return
         const number = this.state.phoneNumber = this.phoneInput.el.value
@@ -1729,11 +1738,7 @@ export class Phone extends Component {
 
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            ev.target.value = ''
-            if (this.session) this.sendDTMF(ev.key)
-            return
-        }
+        if (this.state.inCall) return
         if (this.state.phoneNumber !== ev.target.value) this._updateQuery()
         if (ev.key === "Enter") return this._onClickMakeCall()
     }

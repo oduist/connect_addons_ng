@@ -80,7 +80,7 @@
                 <field name="texml"/>
                 <field name="texpy"/>
                 <field name="code_type"/>
-                <filter name="by_type" context="{'group_by': 'code_type'}"/>
+                <filter name="by_type" string="Type" context="{'group_by': 'code_type'}"/>
             </search>
         </field>
     </record>

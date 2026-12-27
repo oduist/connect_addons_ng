@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 17.0.1.6.32
+- **Version:** 17.0.1.6.33
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -126,8 +126,13 @@ there is no remote Pull/import workflow ([ADR-054](decisions/054-telnyx-ai-recep
 model/voice/transcription settings, recording/memory switches and the Odoo
 tool allowlist. Voice settings include `voice`, `voice_speed`, optional
 `language_boost`, and opt-in `expressive_mode` ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)). Empty
-`language_boost` is omitted from the Telnyx payload; expressive mode is always
-published as a Boolean. `voice_speed` is constrained to `[0.5, 1.5]` and a
+`language_boost` publishes `null`; expressive mode is always
+published as a Boolean. Telnyx merges assistant updates and keeps omitted keys.
+A published assistant therefore rejects clearing `model`, `voice` or
+`transcription_model`, an empty `transcription_language` publishes `null` on
+updates, and Employee or protected assistants publish
+`insight_settings.insight_group_id: null` to detach an earlier group.
+Clearing stays possible before the first publication. `voice_speed` is constrained to `[0.5, 1.5]` and a
 remote value is clamped into that range on read, because a speed the selected
 voice cannot honor makes Telnyx fail greeting synthesis and end the call after
 one second with `Reason=greeting_error` ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)).
@@ -136,7 +141,8 @@ Direct routing to an archived assistant returns Hangup. A fallback that
 builds an existing TeXML response skips the archived assistant instead.
 An archived assistant's variables callback returns HTTP 404 before contact
 lookup if there is no corresponding local call. Existing calls still go
-through the conversation and assistant checks.
+through the conversation and assistant checks. They keep their link to an
+archived assistant, and its Employee mode and redaction still apply on import.
 Changing only `active` for an assistant with a messaging profile preserves
 chat assignments and skips remote publication, including on restore.
 
@@ -156,7 +162,7 @@ Model methods `telnyx_get_voice_options(language, provider, search, limit)`,
 check `connect.group_admin` in the method, because `call_kw` runs no access
 check and the sample spends Telnyx TTS credit ([ADR-057](decisions/057-telnyx-ai-assistant-voice-controls.md)). A voice without
 expressive support publishes `expressive_mode: false` and a stored
-`language_boost` outside the published list is omitted.
+`language_boost` outside the published list is published as `null`.
 
 `telephony_settings` publishes `time_limit_secs` and `user_idle_timeout_secs`.
 The latter defaults to 60 seconds and is constrained to 0 or the Telnyx range
@@ -974,8 +980,9 @@ TeXML templates and user voicemail prompts render in Jinja2's sandbox. Voicemail
 prompts can read record fields, but not call ORM methods or reach the
 environment.
 Templates XML-escape webhook values. Local template edits do not update the
-remote application. Authoring `texpy` or
+remote application. Neither does linking an extension. Authoring `texpy` or
 `model_method` applications requires `base.group_system` or superuser mode.
+Only Connect administrators can read `texpy`, `model` and `method`.
 TeXPy executes trusted Python with the TeXML builder and Odoo environment.
 CRUD synchronizes with `texml_applications` (`sid` = app id).
 
@@ -985,7 +992,8 @@ Each domain retains its selected application. A constraint prevents two
 domains sharing that application's single SIP subdomain. Telnyx keeps a
 subdomain unique across applications, so moving a domain to another
 application first releases it from our previous, now unused one and returns
-it there if the move fails. Disable linked
+it there if the move fails. If a new connection cannot get its subdomain,
+delete the connection again. Disable linked
 Telnyx phones before deleting a domain, including those of archived users.
 Shared PBX users survive deletion. Only a 404 from the credential connection
 update triggers replacement. A missing TeXML application neither triggers
@@ -1275,6 +1283,7 @@ deletion of referenced sounds and playlists. Keep hold controls independent.
 
 ## Bounded IVR (ADR-051)
 
+A form with choices always renders Gather, even without a prompt.
 Each Gather carries a one-based `attempt` in the action URL. For custom
 `silence_action` choices a subsequent Redirect POST carries the same
 ordinal and `silence=1`. Missing digits and blank speech also count as
@@ -1301,7 +1310,9 @@ For a completed Dial on the current step, retain the parent SID. Once
 that leg ends, preserve the confirmed answer during aggregation even if
 the only child reported so far failed. The confirmation alone identifies
 no employee and changes no individual leg.
-The final extension runs on timeout or exhaustion. Working schedules and
+The final extension runs on timeout or exhaustion. If nobody could ring, a
+retry of the first request gets the same extension. A later menu selection
+of the finished group ends the call. Working schedules and
 closed routes reuse the number and call flow engine.
 
 ## Incoming employee transfer (ADR-032)
@@ -1637,6 +1648,9 @@ Creating a quote never submits an order. A worker commits a claim in a separate 
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. An omitted number keeps its lock until explicitly resolved.
+Telnyx reports `cancelled` on number orders and their numbers after a portal
+cancellation or an expired requirements deadline. Settle those lines as failed
+and release their locks. Keep the carrier status on the order.
 While a special request has fewer lines and linked orders than requested
 numbers, recheck the parent after visiting each known child. Continue
 discovering deliveries while earlier orders wait for documents.
@@ -1793,7 +1807,8 @@ SIP, browser and other additional credentials.
 labels and opaque selections. `originate_call(telnyx_method=...)` resolves
 the same list server-side and refuses revoked or unrelated selections.
 Without a selection the first provisioned priority step is used. On mobile,
-phone fields respect the click-to-call provider. The Telnyx keypad
+phone fields respect the click-to-call provider. When Asterisk is the
+provider and its web phone is active, form links use the Asterisk handler. The Telnyx keypad
 offers WebRTC, SIP callback and an optional native tel link.
 Before originating from a form, wait for the pending field update and
 stop on a stale or cleared value. On either web phone line, check a

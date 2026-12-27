@@ -554,10 +554,11 @@ class Settings(models.Model):
                 timeout=timeout,
                 allow_redirects=False,
             )
-        except requests.RequestException as exc:
+        except (requests.RequestException, ValueError) as exc:
+            # The original text can quote the Authorization header or phone numbers in the URL.
             raise ValidationError(
-                "Telnyx API request failed: {}".format(exc)
-            ) from exc
+                "Telnyx API request failed: {}".format(type(exc).__name__)
+            ) from None
         if 300 <= response.status_code < 400:
             raise ValidationError("Unexpected redirect from the Telnyx API.")
         if allow_missing and method.upper() == 'GET' and response.status_code == 404:
@@ -1307,7 +1308,7 @@ class Settings(models.Model):
         changed_fields = {}
         for field_name in TELNYX_PROTECTED_FIELDS:
             if field_name in vals:
-                secret = vals[field_name] or ""
+                secret = (vals[field_name] or "").strip()
                 if secret and not secret.strip("*"):
                     continue
                 changed_fields[field_name.replace("display_", "")] = secret or False

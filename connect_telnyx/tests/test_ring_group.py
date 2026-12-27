@@ -199,6 +199,22 @@ class TestRingGroup(TelnyxTestCommon):
         self.channel.status = 'completed'
         self.assertIn('<Hangup', self.action(0, 'no-answer'))
 
+    def test_first_request_retry_keeps_fallback_when_nobody_could_ring(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'code_type': 'texml', 'texml': '<Response><Say>Outside</Say></Response>'})
+        self.group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}'})
+        members = self.first | self.second
+        members.write({'telnyx_dnd_until': fields.Datetime.now() + timedelta(hours=1)})
+        result = str(self.group.render(self.request))
+        self.assertIn('Outside', result)
+        members.write({'telnyx_dnd_until': False})
+        self.assertEqual(str(self.group.render(self.request)), result)
+        # A menu that leads back to the exhausted group must not loop.
+        self.assertIn('<Hangup', str(self.group.render(dict(self.request, attempt='1'))))
+        self.channel.status = 'completed'
+        self.assertIn('<Hangup', str(self.group.render(self.request)))
+
     def test_invalid_settings(self):
         for vals in [{'timeout': 4}, {'fallback_exten': self.ext.id},
                      {'members': [(0, 0, {'employee': self.first.id})]}]:
