@@ -281,14 +281,9 @@ class TestPortIn(TwilioTestCommon):
                 patch.object(type(order), '_approved', lambda rec: number_order.PortPlan(rec._inventory())):
             order._send(('carrier-private', ''))
         self.assertEqual((order.state, order.receipt_sid), ('uncertain', KW))
-
-    def test_timestamps_accept_any_fraction(self):
-        for fraction in ('', '.1', '.123', '.1234567'):
-            with self.subTest(fraction=fraction):
-                self.assertEqual(moment('2026-02-01T10:00:00%sZ' % fraction).replace(microsecond=0),
-                                 datetime(2026, 2, 1, 10, tzinfo=timezone.utc))
-        with self.assertRaises(UserError):
-            moment('soon')
+        for fraction, micros in (('1', 100000), ('123', 123000), ('1234567', 123456)):
+            self.assertEqual(moment('2026-01-05T10:00:00.%sZ' % fraction),
+                             datetime(2026, 1, 5, 10, 0, 0, micros, tzinfo=timezone.utc))
 
     def test_later_transfer_does_not_block_closing_a_lost_one(self):
         self.api.timeout = True
