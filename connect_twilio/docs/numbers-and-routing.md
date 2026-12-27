@@ -113,7 +113,8 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
 - **Number** — the extension digits, unique within Twilio. There is no enforced
   length limit, but keep extensions to 4 digits or fewer: click-to-call treats
   anything longer as an external number, and the caller-ID mapping heuristics
-  only recognize extensions up to 4 digits.
+  only recognize extensions up to 4 digits. Leading zeros count: `0100` and
+  `100` are different extensions.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
   (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
 - A **TwiML preview** shows what the extension renders.
