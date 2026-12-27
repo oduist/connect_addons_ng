@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, ValidationError
@@ -91,6 +92,14 @@ class TestQueue(AsteriskTestCommon):
         self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=event['EventTime'] + 4))
         self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=event['EventTime'] + 5))
         return self.Channel._asterisk_get(sid)
+
+    def test_delayed_delivery_keeps_the_time_of_the_missed_call(self):
+        missed = datetime(2026, 1, 5, 10, 0)
+        event = self._ami_event
+        with patch.object(type(self), '_ami_event', lambda _self, *args, **kwargs: dict(
+                event(*args, **kwargs), EventTime=missed.replace(tzinfo=timezone.utc).timestamp())):
+            self._miss('delayed')
+        self.assertEqual(self.tasks.search([]).last_request, missed + timedelta(seconds=4))
 
     def test_transferred_queue_call_resolves_the_callback(self):
         self._miss('missed')

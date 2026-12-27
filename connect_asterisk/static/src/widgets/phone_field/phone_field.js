@@ -14,8 +14,11 @@ patch(PhoneField.prototype, {
     async _onClickCallButton(e) {
         e.preventDefault()
         // The root model may be the parent company of a contact dialog.
-        const {resModel, resId} = this.props.record
-        const phone = this.props.record.data[this.props.name]
+        const {record, name} = this.props
+        const {resModel, resId} = record
+        // An edited number reaches record.data only after its onchange.
+        await record.model.mutex.getUnlockedDef()
+        const phone = record.data[name]
         const bus = this.env.services.connect_asterisk_phone
         if (bus) {
             // The JsSIP web phone is active: place the call from the
