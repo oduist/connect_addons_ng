@@ -750,4 +750,4 @@ class Settings(models.Model):
                 Forward.create({'extension_id': d.id})
         self.env[VERSION]._publish(spec, calendars, '{} extensions, {} routes'.format(
             len(spec['destinations']), len(spec['routes'])))
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'connect_asterisk.soft_reload'}

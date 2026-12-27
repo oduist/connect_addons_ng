@@ -22,5 +22,6 @@ registry.category("actions").add("connect_asterisk.pair", async (env, action) =>
     await new Promise(resolve => {
         env.services.dialog.add(PairingDialog, { url, login, password }, { onClose: resolve })
     })
-    return { type: "ir.actions.client", tag: "reload" }
+    // A full page reload would drop a call held by the web phone.
+    return { type: "ir.actions.client", tag: "connect_asterisk.soft_reload" }
 })
