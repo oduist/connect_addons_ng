@@ -390,7 +390,8 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertEqual((data['other_leg_uuid'], data['caller']), ('fs-caller', '+15550001'))
         self.assertEqual(data['called_pbx_user_id'], agent.id)
         calls = self.env['connect.call'].sudo()
-        with patch.object(type(calls), 'register_call') as register:
+        # autospec: a plain Mock has a truthy _ondelete and unlink() would call it.
+        with patch.object(type(calls), 'register_call', autospec=True) as register:
             calls._process_cdr_locked(data)
             register.assert_not_called()
             call_id = calls._process_cdr_locked({
