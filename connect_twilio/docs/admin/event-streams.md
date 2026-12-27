@@ -25,7 +25,8 @@ in US1. Only a Connect administrator can open its settings or the journal.
    first, then the unused sink. Pausing the local receiver alone causes
    delivery errors at Twilio. A local deletion cannot remove a remote sink.
 
-If a response is lost, use **Read Twilio**. The destination and the
+If Twilio rejects a change, Connect shows the error code and keeps the
+current state. If a response is lost, use **Read Twilio**. The destination and the
 generated label prefix must still match. Check the console for a changed
 address, renamed resource or additional subscription. Never reuse the
 destination of another database.
