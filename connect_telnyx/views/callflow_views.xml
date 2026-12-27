@@ -19,6 +19,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
+                    <field name="has_published_version" invisible="1"/>
                     <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"
                             groups="connect.group_admin"/>
                     <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"
