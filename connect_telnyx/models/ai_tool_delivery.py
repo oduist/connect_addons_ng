@@ -78,6 +78,15 @@ class Call(models.Model):
                     and root.status in ('initiated', 'ringing', 'in-progress')
                     and self.channels.filtered(lambda leg: leg.parent_channel == root and leg.status == self.status))
 
+    def _telnyx_ai_line_completed(self):
+        """A failed Dial stays the aggregate status after the caller finishes with AI."""
+        self.ensure_one()
+        if self.status not in CALL_END_STATUSES or not self.telnyx_call_sid:
+            return self.status == 'completed'
+        root = self.channels.filtered(lambda leg: leg.sid == self.telnyx_call_sid)
+        return self.status == 'completed' or bool(
+            len(root) == 1 and not root.parent_channel and not root.parent_sid and root.status == 'completed')
+
     def _telnyx_ai_closed(self):
         # A redirect can replace the assistant without ending the customer
         # leg or delivering conversation_ended. Fail closed during the switch.
@@ -101,6 +110,14 @@ class Call(models.Model):
         if not vals.keys() <= _PROTECTED:
             raise ValueError('Unexpected voice tool field.')
         self.with_context(telnyx_tool_internal=_INTERNAL).write(vals)
+
+    @api.model
+    def _on_telnyx_call_status(self, params, **kwargs):
+        # The analysis arrives minutes after the assistant left. It describes
+        # the conversation, never the phone line, which can still be connected.
+        if params.get('CallStatus') == 'analyzed':
+            return self.sudo()._on_telnyx_ai_lifecycle(params, None)
+        return super()._on_telnyx_call_status(params, **kwargs)
 
     @api.model
     def _on_telnyx_ai_lifecycle(self, params, error_data):

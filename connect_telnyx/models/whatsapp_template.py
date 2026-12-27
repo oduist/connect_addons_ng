@@ -155,8 +155,10 @@ class TelnyxWhatsappTemplate(models.Model):
                 'or set the Business Account ID on the template.')
         components = [{'type': 'BODY', 'text': self.body}]
         sample_values = self._ordered_variable_values(self.variables)
+        if any(value is None or not str(value).strip() for value in sample_values):
+            raise ValidationError('Enter a sample value for every template variable before submitting.')
         if sample_values:
-            components[0]['example'] = {'body_text': [sample_values]}
+            components[0]['example'] = {'body_text': [[str(value) for value in sample_values]]}
         try:
             # Called through the settings helper: the SDK WhatsApp
             # resources double the /v2 path segment (see sender sync).

@@ -66,6 +66,13 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.provider.assert_not_called()
         self.assertFalse(call.recording_ids)
 
+    def test_switching_to_employee_mode_clears_hidden_customer_options(self):
+        draft = self.env['connect.telnyx.ai_assistant'].sudo().new({
+            'name': 'Staff', 'receptionist_mode': 'employee', 'structured_intake': True})
+        draft._onchange_employee_mode()
+        self.assertFalse(draft.structured_intake)
+        self.assertFalse(draft.specialist_ids)
+
     def test_messaging_draft_cannot_disable_employee_login(self):
         sender = self.env['connect.telnyx.whatsapp_sender'].create({
             'number': '+12025550146', 'phone_number_id': 'wa46', 'waba_id': 'business46'})

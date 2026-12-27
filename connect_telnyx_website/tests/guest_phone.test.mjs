@@ -1,6 +1,8 @@
 // Run with node --test connect_telnyx_website/tests/guest_phone.test.mjs (Node 22+).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { GuestPhone } from "../static/src/widget/guest_phone.js";
 
 function fixture(t) {
@@ -255,4 +257,40 @@ test("staff invitation sends the ticket without the PIN", async (t) => {
     await phone.start(async () => {}, "01234567");
     await listeners["telnyx.ready"]();
     assert.deepEqual(requests, [["/telnyx/website/invite", "csrf_token=site&ticket=staff"]]);
+});
+
+test("a call recovered by the SDK after a network change keeps its controls", async (t) => {
+    const { phone, phases, listeners, track } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const sandbox = {
+        performance, crypto, setTimeout, clearTimeout, setInterval, clearInterval,
+        navigator: { userAgent: "test" }, document: { getElementById: () => null },
+        HTMLMediaElement: class {}, console: { info() {}, debug() {}, log() {}, warn() {}, error() {} },
+    };
+    const sdk = new URL("../../connect_telnyx/static/src/lib/telnyx-webrtc.js", import.meta.url);
+    runInNewContext(readFileSync(sdk, "utf8"), sandbox);
+    const session = {
+        calls: {}, options: { enableCallReports: false }, mediaConstraints: { audio: false, video: false },
+        uuid: "local", trackCallReportUpload() {},
+    };
+    const options = {
+        id: "guest", audio: false, video: false,
+        onNotification: (event) => listeners["telnyx.notification"](event),
+    };
+    const original = new sandbox.TelnyxWebRTC.Call(session, options);
+    original.direction = "inbound";
+    phone.call = original;
+    phone.connected = true;
+    // Attach retires the old object and publishes a replacement with the same ID.
+    await original.hangup({ isRecovering: true }, false);
+    const recovered = new sandbox.TelnyxWebRTC.Call(session, { ...options, recoveredCallId: "guest", attach: true });
+    assert.equal(phone.call, recovered);
+    assert.equal(phone.finished, undefined);
+    const mute = t.mock.method(recovered, "muteAudio", () => {});
+    phone.mute(true);
+    assert.equal(mute.mock.callCount(), 1);
+    await recovered.hangup({ cause: "NORMAL_CLEARING", causeCode: 16 }, false);
+    assert.equal(phases.at(-1), "ended");
+    assert.equal(track.stop.mock.callCount(), 1);
 });
