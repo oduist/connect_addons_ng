@@ -19,3 +19,4 @@ from . import test_archive
 from . import test_backup
 from . import test_provisioning
 from . import test_announcement
+from . import test_view_migration
