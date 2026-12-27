@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-import jinja2
+from jinja2.exceptions import TemplateError
+from jinja2.sandbox import SandboxedEnvironment
 import logging
 import secrets
 import re
@@ -25,6 +26,15 @@ logger = logging.getLogger(__name__)
 
 SIP_TWILIO_EDGES = TWILIO_EDGES.copy()
 SIP_TWILIO_EDGES.insert(0, ['roaming', 'Global Low-latency Roaming'])
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -190,7 +200,7 @@ class User(models.Model):
         default='roaming',
     )
 
-    @api.depends('username', 'domain', 'twilio_edge')
+    @api.depends('username', 'domain.subdomain', 'twilio_edge')
     def _get_sip_uri(self):
         settings = self.env['connect.settings']
         default_edge = settings.get_param('twilio_edge') or 'roaming'
@@ -263,9 +273,12 @@ class User(models.Model):
         if not self.twilio_sip_managed or not valid_sid(self.sid, 'CR'):
             raise ValidationError('Only a credential created by Connect can be removed here.')
         endpoint = credentials(self.sid)
-        self._validate_sip_credential(api_request('SIP credential', endpoint.fetch))
-        if not api_request('SIP credential removal', endpoint.delete):
-            raise ValidationError('Verify the credential in Twilio before retrying.')
+        row = api_request('SIP credential', endpoint.fetch, allow_missing=True)
+        # A credential already removed in Twilio must not keep the employee bound to it.
+        if row is not None:
+            self._validate_sip_credential(row)
+            if not api_request('SIP credential removal', endpoint.delete):
+                raise ValidationError('Verify the credential in Twilio before retrying.')
         self._bind_sip_credential(False)
         super(User, self).write({'password': False})
         return True
@@ -291,14 +304,24 @@ class User(models.Model):
                     rec._save_sip_password(values['password'])
         return records
 
+    def _twilio_foreign_credential(self):
+        account = self.env['connect.settings'].get_param('account_sid')
+        owner = self.domain.twilio_account_sid
+        return bool(self.sid and account and owner and owner != account)
+
     def write(self, vals):
         if {'sid', 'twilio_sip_managed'}.intersection(vals):
             raise ValidationError('Use the Twilio credential actions to manage a SIP binding.')
-        if 'domain' in vals and any(rec.sid and rec.domain.id != vals['domain'] for rec in self):
+        moved = self.filtered(lambda rec: 'domain' in vals and rec.sid and rec.domain.id != vals['domain'])
+        if any(not rec._twilio_foreign_credential() for rec in moved):
             raise ValidationError('A SIP credential belongs to its original domain.')
         if 'username' in vals and any(
                 rec.username and rec.username != vals['username'] for rec in self):
             raise ValidationError('Username cannot be changed!')
+        if moved:
+            # The active account cannot reach the old credential. Forget it here
+            # so the employee can work in the new account. Twilio is unchanged.
+            super(User, moved).write({'sid': False, 'twilio_sip_managed': False, 'password': False})
         password = vals.get('password')
         if password and password != '****':
             self.ensure_one()
@@ -335,7 +358,7 @@ class User(models.Model):
         )
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         status_url = urljoin(
             api_url,
@@ -403,7 +426,7 @@ class User(models.Model):
         edge = self.env['connect.settings'].get_param('twilio_edge')
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         status_url = urljoin(
             api_url,
@@ -472,15 +495,15 @@ class User(models.Model):
         }
         if self.record_calls:
             attrs.update(record='record-from-answer-dual', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
-                api_url, 'twilio/webhook/recordingstatus#e=%s' % edge))
+                api_url, 'twilio/webhook/recordingstatus#e=%s&rp=ct,rt,5xx&rc=2' % edge))
         response.dial(**attrs).number(
             self.twilio_mobile_number, status_callback_event='initiated ringing answered completed',
             status_callback=urljoin(api_url, 'twilio/webhook/callstatus#e=%s' % edge))
 
     def render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        environment = PromptEnvironment()
+        template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def get_greeting_message(self, response):
@@ -493,7 +516,15 @@ class User(models.Model):
 
     def get_voicemail_prompt(self, response):
         self.ensure_one()
-        voicemail_prompt = self.render_voicemail_prompt()
+        try:
+            voicemail_prompt = self.render_voicemail_prompt()
+        except TemplateError as exc:
+            # A broken prompt must not cost the caller their message.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)', self.id, type(exc).__name__)
+            voicemail_prompt = ''
+        if not voicemail_prompt.strip():
+            # A cleared prompt still records after the tone.
+            return
         response.say(
             voicemail_prompt,
             language=self.language or 'en-US',
@@ -513,7 +544,7 @@ class User(models.Model):
         )
         voicemail_record_status_url = urljoin(
             api_url,
-            'twilio/webhook/vm_recordingstatus#e={}'.format(edge),
+            'twilio/webhook/vm_recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         self.get_voicemail_prompt(response)
         response.record(
@@ -759,17 +790,20 @@ class User(models.Model):
             caller_name = caller_user.name
         return caller_name
 
-    @api.constrains('sip_enabled', 'sip_priority')
+    # Installing Twilio over existing PBX users fills the switches without
+    # running constraints. The username completes the account, so build the
+    # call flow then as well.
+    @api.constrains('sip_enabled', 'sip_priority', 'username')
     def _manage_sip_callflow(self):
         for user in self:
             user._manage_channel_callflow('sip', user.sip_enabled)
 
-    @api.constrains('client_enabled', 'client_priority')
+    @api.constrains('client_enabled', 'client_priority', 'username')
     def _manage_client_callflow(self):
         for user in self:
             user._manage_channel_callflow('client', user.client_enabled)
 
-    @api.constrains('voicemail_enabled')
+    @api.constrains('voicemail_enabled', 'username')
     def _manage_voicemail_enabled(self):
         flows = self.env['connect.twilio.user_callflow']
         for user in self:
@@ -822,7 +856,7 @@ class User(models.Model):
 
     @api.onchange('domain')
     def _restrict_sip_domain_change(self):
-        if self.sip_enabled and self.sid:
+        if self.sip_enabled and self.sid and not self._origin._twilio_foreign_credential():
             raise ValidationError(
                 'A SIP credential belongs to its original domain.'
             )
@@ -871,7 +905,7 @@ class User(models.Model):
         if not callflow_ids or not request.get('CallSid'):
             return
         channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
+            [('sid', '=', request['CallSid'])], limit=1
         )
         call = channel.call
         if not call:

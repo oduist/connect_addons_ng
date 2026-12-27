@@ -25,7 +25,8 @@ class TestLogPrivacy(TwilioTestCommon):
         marker = uuid4().hex
         path = '/twilio/media/fetch/18/' + marker + '?more=' + marker
         normal = '/twilio/media/file/32/4'
-        with self.assertLogs(name, 'INFO') as captured:
+        # Odoo 15 registers the name 'INFO' for its RUNBOT level (25).
+        with self.assertLogs(name, logging.INFO) as captured:
             access.info('127.0.0.1 "%s" %d', 'GET ' + path + ' HTTP/1.1', 200)
             access.info('HEAD ' + path.replace('/', '%2F') + ' HTTP/1.1 404')
             access.info('GET %s HTTP/1.1 %d', normal, 403)
@@ -60,7 +61,7 @@ class TestLogPrivacy(TwilioTestCommon):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('debug_mode', True)
         set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
-        settings.invalidate_model(['api_url'])
+        settings.invalidate_cache(['api_url'])
         marker = uuid4().hex
         number = fixture_number(75)
         data = dict(Caller=number, To=number, Digits='93574196', SpeechResult=marker,

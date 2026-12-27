@@ -81,21 +81,40 @@ class TestTwilioExten(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             second.write({
                 'model': 'connect.user', 'res_id': self.connect_user.id})
-            self.env.flush_all()
+            self.env['base'].flush()
         self.env.cache.invalidate()
         self.assertEqual(self.connect_user.twilio_exten, self.exten)
 
     def test_moving_an_extension_releases_the_previous_user(self):
         other = self._create_connect_user('tw_extenuser2')
         self.exten.write({'model': 'connect.user', 'res_id': other.id})
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertFalse(self.connect_user.twilio_exten)
         self.assertEqual(other.twilio_exten, self.exten)
 
     def test_clearing_the_destination_releases_the_user(self):
         self.exten.write({'model': False, 'res_id': False})
-        self.env.flush_all()
+        self.env['base'].flush()
         self.assertFalse(self.connect_user.twilio_exten)
+
+    def test_copy_assigns_the_next_free_numbers(self):
+        extens = self.env['connect.twilio.exten']
+        first = extens.create({'number': '8299'})
+        second = extens.create({'number': '8300'})
+        copies = first.copy() + second.copy()
+        self.assertEqual(copies.mapped('number'), ['8301', '8302'])
+        self.assertFalse(any(copies.mapped('model')))
+        self.assertFalse(self.exten.copy().dst)
+
+    def test_copy_keeps_the_requested_number_and_leading_zeros(self):
+        source = self.env['connect.twilio.exten'].create({'number': '0830'})
+        self.assertEqual(source.copy().number, '0831')
+        self.assertEqual(source.copy({'number': '8350'}).number, '8350')
+
+    def test_copy_refuses_a_dial_pattern(self):
+        pattern = self.env['connect.twilio.exten'].create({'number': '83..'})
+        with self.assertRaises(ValidationError):
+            pattern.copy()
 
     def test_create_extension_action(self):
         result = self.env['connect.twilio.exten'].create_extension(

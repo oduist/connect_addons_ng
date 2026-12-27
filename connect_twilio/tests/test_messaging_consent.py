@@ -11,7 +11,8 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
-from ..models.messaging_consent import CONSENT, HOLD, OUT, UNKNOWN
+from ..models.messaging_consent import CONSENT, HOLD, OUT, UNKNOWN, scope_valid
+from ..models.rcs_route import is_agent
 from .common import fixture_number, response
 from .service_http import ACCOUNT, OTHER, PHONE, SERVICE, ServiceSendHTTP
 from .test_messaging_service import ServiceCommon
@@ -74,6 +75,18 @@ class TestMessagingConsent(ServiceCommon):
 
     def records(self):
         return self.registry_model.search([('recipient', '=', NUMBER)], order='id')
+
+    def test_every_accepted_rcs_agent_is_a_consent_scope(self):
+        for agent in ('rcs:brand_agent', 'rcs:brand@example.org', 'rcs:' + 'a' * 255):
+            self.assertTrue(is_agent(agent) and scope_valid(agent))
+            message = self.env['connect.message'].create({
+                'message_type': 'RCS', 'message_sid': 'SM' + uuid4().hex, 'account_sid': ACCOUNT,
+                'from_number': NUMBER, 'to_number': agent, 'status': 'received', 'messaging_service_sid': SERVICE,
+                'twilio_message_region': 'us1', 'twilio_verified_arrival': True})
+            keyword = self.env[CONSENT].sudo()._inbound(message, {'Body': 'STOP', 'MessagingServiceSid': SERVICE})
+            self.assertEqual(keyword, 'STOP')
+            self.assertEqual(self.records().filtered(lambda r: r.sender == agent).decision, 'opt-out')
+        self.assertFalse(scope_valid('rcs:brand agent'))
 
     def test_scopes_and_event_replays(self):
         self.reply('STOP')

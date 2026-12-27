@@ -16,6 +16,7 @@ ROUTES = frozenset({
     'amd', 'callaction', 'callflow', 'callstatus', 'domain', 'number', 'queue', 'conference',
     'recordingstatus', 'twiml', 'vm_recordingstatus', 'connect.user', 'connect.twilio.callflow',
     'message', 'message_status', 'voice_message', 'usage', 'batch_transcription', 'link_event',
+    'live', 'outgoing_callerid',
 })
 
 

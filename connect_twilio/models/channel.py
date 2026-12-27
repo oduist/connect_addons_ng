@@ -281,6 +281,10 @@ class Channel(models.Model):
         if channel.sudo().twilio_room_id:
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
+        # route_call() refuses WhatsApp and hangs up. Refuse before moving
+        # the customer so the conversation stays connected.
+        if 'whatsapp' in (channel.call_type, channel.call.call_type):
+            raise UserError('WhatsApp calls cannot be forwarded.')
         number = (payload.get('number') or '').strip()
         if not number:
             raise UserError('No number to forward the call to.')
@@ -320,8 +324,13 @@ class Channel(models.Model):
                 raise UserError('Twilio did not confirm the transfer. Check the call before retrying.')
             return {'sid': other_sid}
 
+        # The redirect interrupts <Dial> without its action callback, so the
+        # finished walk stays recorded. Without this a transfer back to a
+        # colleague who already took the call skips their phone.
+        self.env['connect.twilio.user_callflow_call'].sudo().search(
+            [('call', '=', channel.call.id)]).unlink()
         paid_request(self.env, 'UpdateCall', (channel.id, other_sid), options, forward)
-        debug(self, 'Forwarded channel for call %s' % self.call.id)
+        debug(self, 'Forwarded channel for call %s' % channel.call.id)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
     def _forward_target_sid(self, client):

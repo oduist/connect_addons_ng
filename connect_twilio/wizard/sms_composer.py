@@ -4,7 +4,8 @@ import json
 from odoo import api, models, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from odoo.addons.connect.models.message import composer_numbers, composer_recipient
+from odoo.addons.connect import compat
+from odoo.addons.connect.models.message import composer_numbers
 
 from ..models.sms_options import ENCODINGS
 from ..models.twilio_api import region, revision
@@ -49,6 +50,41 @@ class SendSMS(models.TransientModel):
     twilio_sms_expected = fields.Char(default=lambda self: self._sms_route_revision(), copy=False)
     twilio_sms_region = fields.Char(compute='_compute_twilio_options')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
+
+    recipient_single_number_itf = fields.Char(compute='_compute_twilio_recipient')
+
+    # Odoo 15 fills the editable number while it computes the stored one. That
+    # restores a recipient the user has cleared, and the message is sent to the
+    # contact after all. Compute them separately, as Odoo 17 does.
+    @api.depends('res_model', 'number_field_name')
+    def _compute_twilio_recipient(self):
+        for composer in self:
+            records = composer._get_records()
+            if (not records or not isinstance(records, self.pool['mail.thread'])
+                    or not composer.comment_single_recipient):
+                composer.recipient_single_number_itf = ''
+            elif not composer.recipient_single_number_itf:
+                records.ensure_one()
+                info = records._sms_get_recipients_info(
+                    force_field=composer.number_field_name, partner_fallback=True)[records.id]
+                composer.recipient_single_number_itf = info['number'] or ''
+
+    def _compute_recipient_single(self):
+        entered = [(composer, composer.recipient_single_number_itf) for composer in self]
+        super()._compute_recipient_single()
+        for composer, number in entered:
+            if composer.recipient_single_number_itf != number:
+                composer.recipient_single_number_itf = number
+
+    def _twilio_recipient(self):
+        """Read the edited number in the country of the document."""
+        self.ensure_one()
+        value = self.recipient_single_number_itf
+        record = self._get_records()
+        if not value or not record:
+            return False
+        compat.check_access(record, 'read')
+        return compat.phone_number(record, value)
 
     # Odoo 18 needs a form dependency to evaluate these flags on the initial onchange.
     @api.depends('composition_mode', 'res_model')
@@ -204,7 +240,7 @@ class SendSMS(models.TransientModel):
             if number and ',' in number:
                 raise ValidationError('Choose one recipient for a Twilio message.')
         elif self.comment_single_recipient:
-            number = composer_recipient(self)
+            number = self._twilio_recipient()
         else:
             raise ValidationError('Choose one recipient for a Twilio message.')
         if not number:

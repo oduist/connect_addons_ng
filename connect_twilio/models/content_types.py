@@ -75,7 +75,7 @@ def _text(value):
 def _url(value):
     if not _text(value):
         return False
-    if re.fullmatch(r'\{\{\s*\w+\s*\}\}', value):
+    if re.fullmatch(r'\{\{\s*[\w.-]+\s*\}\}', value):
         return True
     try:
         url = urlsplit(value)

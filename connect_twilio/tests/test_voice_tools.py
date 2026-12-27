@@ -21,7 +21,7 @@ class TestVoiceTools(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.account = 'AC' + uuid4().hex
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         for key, value in {
             'account_sid': cls.account, 'auth_token': 'local_test_token', 'twilio_verify_requests': True,
             'twilio_sdk_messages': True,

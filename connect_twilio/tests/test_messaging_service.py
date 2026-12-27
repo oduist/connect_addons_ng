@@ -26,7 +26,7 @@ class ServiceCommon(TwilioTestCommon):
                             'twilio_message_service_sid': False, 'twilio_service_query': False})
         set_system_param(cls.env, 'connect.api_url', 'https://site.example.org/')
         cls.settings.write({'api_fallback_url': False, 'twilio_message_fallback_url': False})
-        cls.settings.invalidate_model(['api_url', 'api_fallback_url'])
+        cls.settings.invalidate_cache(['api_url', 'api_fallback_url'])
         cls.operator = new_test_user(cls.env, login='pooloperator', groups='base.group_user,connect.group_user')
         cls.manager = new_test_user(cls.env, login='poolmanager', groups='base.group_user,connect.group_admin')
 

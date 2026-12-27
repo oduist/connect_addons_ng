@@ -19,6 +19,11 @@ def utc(value):
     return value.replace(tzinfo=None, microsecond=0)
 
 
+def language_subtag(code):
+    """Odoo separates a script with '@', for example sr@latin."""
+    return re.split('[_@]', code or 'en')[0]
+
+
 def approval_values(whatsapp):
     if not isinstance(whatsapp, dict):
         raise ValidationError('Invalid WhatsApp approval response.')
@@ -130,7 +135,7 @@ class ConnectMessageContentTemplate(models.Model):
     def _content_payload(self):
         self.ensure_one()
         require_admin(self)
-        lang = (self.language.code or 'en').split('_')[0]
+        lang = language_subtag(self.language.code)
         tag = self.twilio_language_tag or lang
         if not re.fullmatch(r'[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*', tag) or re.split('[-_]', tag)[0] != lang:
             raise ValidationError('Choose a matching language code, for example en or pt_BR.')
@@ -170,6 +175,7 @@ class ConnectMessageContentTemplate(models.Model):
                         if not (rec.body or '').strip():
                             raise ValidationError('Enter the request text.')
 
+    @api.depends('status')
     def _compute_display_status(self):
         icon_map = {
             'approved': ('fa fa-check-circle text-success', 'Approved'),
@@ -228,15 +234,18 @@ class ConnectMessageContentTemplate(models.Model):
         """Find res.lang by ISO code like 'en' or 'en-US'. Returns record or False."""
         if not code:
             return False
-        code = str(code)
+        code = str(code).replace('-', '_')
         # Exact match
         lang = self.env['res.lang'].search([('code', '=', code)], limit=1)
         if lang:
             return lang
         # Match prefix e.g. 'en' -> 'en_US'
-        prefix = code.split('-')[0].split('_')[0]
+        prefix = language_subtag(code)
         if prefix:
-            lang = self.env['res.lang'].search([('code', '=ilike', prefix + '%')], limit=1)
+            # Match the whole language subtag. 'ka' must not select 'kab_DZ'.
+            lang = self.env['res.lang'].search([
+                '|', '|', ('code', '=ilike', prefix), ('code', '=ilike', prefix + r'\_%'),
+                ('code', '=ilike', prefix + '@%')], limit=1)
             if lang:
                 return lang
         return False
@@ -298,10 +307,15 @@ class ConnectMessageContentTemplate(models.Model):
                     raise ValidationError('Content can be modified only when status is Unsubmitted or Rejected.')
                 if changing_category and not category_allowed:
                     raise ValidationError('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.')
+        # A rejected SID cannot be submitted again, so a corrected category needs a new draft too.
+        changed = self.filtered(lambda r: r.status == 'rejected' and 'category' in vals
+                                and (vals['category'] or False) != r.category)
         result = super().write(vals)
-        if (content_fields - {'category'}).intersection(vals) and 'sid' not in vals:
+        if (content_fields - {'category'}).intersection(vals):
+            changed = self
+        if changed and 'sid' not in vals:
             # Default to a new SID. Only a separate, reviewed operation can replace an unsubmitted original.
-            for rec in self.filtered(lambda r: r.sid and r.status in ('unsubmitted', 'rejected')):
+            for rec in changed.filtered(lambda r: r.sid and r.status in ('unsubmitted', 'rejected')):
                 original = rec.status == 'unsubmitted' and rec.twilio_account_sid
                 rec.with_context(skip_check=True).write({
                     'twilio_previous_sid': rec.sid if original else False, 'twilio_previous_account': original,

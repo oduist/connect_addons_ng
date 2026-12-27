@@ -8,7 +8,7 @@ from uuid import uuid4
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import new_test_user, tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..models.twilio_api import TwilioTransport, validate_origin
 from .common import TwilioTestCommon, fixture_number, response
@@ -124,6 +124,8 @@ class CatalogHTTP:
         if path.endswith('/Credentials.json'):
             return response(self.employees[0], 201) if method == 'POST' else response({'credentials': self.employees})
         if '/Credentials/' in path:
+            if not self.employees:
+                return response({'code': 20404, 'message': 'Not found'}, 404)
             return response(self.employees[0])
         if path.startswith(('/v2/PhoneNumbers/', '/v2/SipDomains/')):
             if not self.region:
@@ -144,7 +146,7 @@ class TestCatalog(TwilioTestCommon):
                             'twilio_verify_requests': True, 'twilio_allow_routing': False,
                             'twilio_signature_mode': 'token'})
         set_system_param(cls.env, 'connect.api_url', 'https://site.example.org/')
-        cls.settings.invalidate_model(['api_url'])
+        cls.settings.invalidate_cache(['api_url'])
         cls.numbers = cls.env['connect.twilio.number']
         cls.callers = cls.env['connect.twilio.outgoing_callerid']
         cls.senders = cls.env['connect.whatsapp_sender']
@@ -674,6 +676,40 @@ class TestCatalog(TwilioTestCommon):
         self.assertFalse(employee.twilio_sip_managed)
         self.assertEqual([entry[0] for entry in self.api.changes], ['POST', 'POST', 'DELETE'])
 
+    def test_credential_missing_in_twilio_can_be_unbound(self):
+        domain = self._domain()
+        self.settings.twilio_allow_routing = True
+        domain.action_twilio_create_domain()
+        employee = self._create_connect_user('connectcatalog', username='connectcatalog', domain=domain.id,
+                                             sip_enabled=True)
+        employee.password = employee.generate_twilio_password()
+        self.api.employees = []
+        self.api.calls.clear()
+        employee.delete_sip_account()
+        self.assertFalse(employee.sid or employee.twilio_sip_managed or employee.password)
+        self.assertFalse(self.api.changes)
+        employee.unlink()
+
+    def test_employee_moves_to_a_domain_after_an_account_switch(self):
+        domain = self._domain()
+        self.settings.twilio_allow_routing = True
+        domain.action_twilio_create_domain()
+        employee = self._create_connect_user('connectcatalog', username='connectcatalog', domain=domain.id,
+                                             sip_enabled=True)
+        employee.password = employee.generate_twilio_password()
+        other = self.domains.create({'subdomain': SUBDOMAIN + 'new', 'friendly_name': 'New account'})
+        with self.assertRaises(ValidationError):
+            employee.domain = other
+        self.assertTrue(employee.sid)
+        self.settings.account_sid = OTHER
+        self.api.calls.clear()
+        with Form(employee) as form:
+            form.domain = other
+        self.assertEqual(employee.domain, other)
+        self.assertFalse(employee.sid or employee.twilio_sip_managed or employee.password)
+        self.assertFalse(self.api.calls)
+        employee.unlink()
+
     def test_caller_id_changes_are_account_scoped(self):
         caller = self.callers.create({'friendly_name': 'External', 'number': self.api.caller['phone_number']})
         caller.validate()
@@ -684,6 +720,9 @@ class TestCatalog(TwilioTestCommon):
         self.assertTrue(self.callers.sudo().update_status(callback))
         self.assertFalse(caller.validation_code)
         self.assertEqual(caller.status, 'validated')
+        for vals in ({'number': '+12025550177'}, {'callerid_type': 'number'}):
+            with self.subTest(vals=vals), self.assertRaises(ValidationError):
+                caller.write(vals)
         self.api.calls.clear()
         caller.friendly_name = 'Branch'
         self.assertEqual(self.api.changes[0][2], {'FriendlyName': 'Branch'})

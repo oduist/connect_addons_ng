@@ -5,6 +5,8 @@ import logging
 import re
 from uuid import uuid4
 
+from psycopg2.errors import DeadlockDetected, SerializationFailure
+
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.compat import invalidate_read_access
@@ -84,10 +86,26 @@ class Conference(models.Model):
         registry, room_id = self.env.registry, self.id
 
         def run():
-            with registry.cursor() as cr:
-                room = api.Environment(cr, SUPERUSER_ID, {})['connect.twilio.conference'].browse(room_id).exists()
-                if room:
-                    method(room, *args)
+            for remaining in (2, 1, 0):
+                locked = False
+                try:
+                    with registry.cursor() as cr:
+                        room = api.Environment(cr, SUPERUSER_ID, {})[
+                            'connect.twilio.conference'].browse(room_id).exists()
+                        if room:
+                            room._lock()
+                            locked = True
+                            method(room, *args)
+                    return
+                except Exception as exc:
+                    # A concurrent callback can invalidate the snapshot before
+                    # the lock. Never replay once a paid request may have run.
+                    if (not locked and remaining
+                            and isinstance(exc, (SerializationFailure, DeadlockDetected))):
+                        continue
+                    _logger.warning('Conference %s, %s failed (%s)', room_id, method.__name__,
+                                    type(exc).__name__)
+                    return
         self.env.cr.postcommit.add(run)
 
     @api.model
@@ -255,7 +273,8 @@ class Conference(models.Model):
                 raise ValueError('Unconfirmed participant')
             return
         except TwilioRestException as exc:
-            if exc.status and 400 <= exc.status < 500:
+            # A request timeout may still have placed the call.
+            if exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 self.issue = 'Twilio rejected the invitation (%s).' % (exc.code or exc.status)
                 self._left(leg, 'failed')
                 return
@@ -369,7 +388,11 @@ class Conference(models.Model):
             return
         self._mark_left(leg, status)
         if leg == self.consult_id:
-            self.write({'consult_id': False, 'cancel_consult': False})
+            values = {'consult_id': False, 'cancel_consult': False}
+            if self.cancel_consult:
+                # The cancellation is done. Drop its "stop speaking" warning.
+                values['issue'] = False
+            self.write(values)
             self._after_commit(self._resume_checked.__func__)
         elif leg == self.supervisor_id:
             self.write({'supervisor_id': False, 'supervision': False})

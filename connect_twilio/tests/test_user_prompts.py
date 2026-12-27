@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """User TTS prompt rendering: language/voice Say attributes (ADR-037)."""
 from odoo.tests import tagged
+from jinja2.exceptions import SecurityError
 from twilio.twiml.voice_response import VoiceResponse
 
 from .common import TwilioTestCommon
@@ -34,3 +35,29 @@ class TestTwilioUserPrompts(TwilioTestCommon):
         self.assertIn('language="de-DE"', xml)
         self.assertIn('voice="Polly.Marlene"', xml)
         self.assertIn('Leave a message for', xml)
+
+    def test_voicemail_prompt_reads_fields_only(self):
+        self.user.voicemail_prompt = '{{ user.name }} {{ user.user.login }}'
+        self.assertEqual(self.user.render_voicemail_prompt(), '%s tw_prompts' % self.user.name)
+        for prompt in ("{{ user.env['ir.config_parameter'] }}", '{{ user.sudo().name }}',
+                       "{{ user.write({'greeting_message': 'changed'}) }}"):
+            self.user.voicemail_prompt = prompt
+            with self.subTest(prompt=prompt), self.assertRaises(SecurityError):
+                self.user.render_voicemail_prompt()
+        self.assertEqual(self.user.greeting_message, 'Welcome to my line')
+
+    def test_empty_voicemail_prompt_still_records(self):
+        self.user.voicemail_prompt = False
+        response = VoiceResponse()
+        self.user.render_voicemail(response, {}, {})
+        xml = str(response)
+        self.assertNotIn('<Say', xml)
+        self.assertIn('<Record', xml)
+
+    def test_broken_voicemail_prompt_still_records(self):
+        self.user.voicemail_prompt = '{{ user.sudo().name }}'
+        response = VoiceResponse()
+        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
+            self.user.render_voicemail(response, {}, {})
+        self.assertNotIn('<Say', str(response))
+        self.assertIn('<Record', str(response))

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """connect.twilio.callflow tests (moved from the shared core callflow
 suite after the provider model separation, ADR-031)."""
+from ast import literal_eval
+
 from lxml import etree
 
 from odoo import Command
@@ -68,7 +70,8 @@ class TestTwilioCallflow(TwilioTestCommon):
 
         self.assertIs(gather_settings.getparent(), invalid_message.getparent())
         self.assertEqual(
-            gather_settings.getparent().get('invisible'), 'not gather_input'
+            literal_eval(gather_settings.getparent().get('attrs')),
+            {'invisible': [('gather_input', '=', False)]}
         )
 
     def test_callflow_with_choices(self):
@@ -114,6 +117,60 @@ class TestTwilioCallflow(TwilioTestCommon):
 
         self.assertIn('<Record', str(response))
         self.assertIn('Leave a message.', str(response))
+
+    def test_voicemail_recording_ends_the_call(self):
+        """Without an action Twilio replays the voicemail document."""
+        self.callflow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message.'})
+        for response in (self.callflow.render(request={'Caller': '+15550100'}),
+                         self.callflow.on_call_action(self.callflow.id, {'DialCallStatus': 'busy'})):
+            record = etree.fromstring(str(response).encode()).find('Record')
+            self.assertIn('/twilio/webhook/callaction', record.get('action'))
+
+    def test_ring_users_without_devices_reach_voicemail(self):
+        user = self._create_connect_user('tw_nodevice')
+        self.env['connect.twilio.user_callflow'].search([('user', '=', user.id)]).unlink()
+        self.callflow.write({'ring_users': [Command.set([user.id])], 'voicemail_enabled': True,
+                             'voicemail_prompt': 'Leave a message.'})
+        response = str(self.callflow.render(request={'Caller': '+15550100'}))
+        self.assertNotIn('<Dial', response)
+        self.assertIn('<Record', response)
+
+    def test_speech_choice_ignores_case_and_punctuation(self):
+        self.env['connect.settings'].set_param('api_url', 'https://odoo.test/')
+        app = self.env['connect.twilio.twiml'].create({
+            'name': 'Sales', 'twiml': '<Response><Say>Sales team</Say></Response>'})
+        exten = self.env['connect.twilio.exten'].create({
+            'number': '8401', 'model': app._name, 'res_id': app.id})
+        self.callflow.write({'gather_input': True, 'gather_input_type': 'speech', 'choices': [
+            Command.create({'choice_digits': '1', 'exten': exten.id, 'speech': 'sales'})]})
+        response = self.callflow.gather_action(self.callflow.id, {'SpeechResult': 'Sales.'})
+        self.assertIn('Sales team', str(response))
+
+    def test_ring_group_ignores_a_caller_id_of_another_account(self):
+        self.env['connect.settings'].sudo().set_param('account_sid', 'AC' + 'c' * 32)
+        self.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
+            'friendly_name': 'Former account', 'number': '+15550100', 'callerid_type': 'number',
+            'is_default': True, 'twilio_account_sid': 'AC' + 'd' * 32})
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Ring group', 'subdomain': 'ringgroupcid'})
+        agent = self._create_connect_user(
+            'tw_ringcid', username='twringcid', domain=domain.id, client_enabled=True)
+        self.callflow.ring_users = agent
+        response = str(self.callflow.render(request={'Caller': 'client:colleague@example.com'}))
+        self.assertNotIn('+15550100', response)
+        self.assertIn('default number for caller ID', response)
+
+    def test_blank_invalid_message_is_skipped(self):
+        self.callflow.write({'gather_input': True, 'invalid_input_message': False})
+        response = self.callflow.gather_action(self.callflow.id, {'Digits': '9', 'Caller': '+15550100'})
+        root = etree.fromstring(str(response).encode())
+        self.assertEqual(root[0].tag, 'Gather')
+
+    def test_copy_does_not_claim_the_extension(self):
+        exten = self.env['connect.twilio.exten'].create({
+            'number': '8402', 'model': self.callflow._name, 'res_id': self.callflow.id})
+        self.assertEqual(self.callflow.exten, exten)
+        self.assertFalse(self.callflow.copy().exten)
 
     def test_create_extension_action(self):
         result = self.callflow.create_extension()

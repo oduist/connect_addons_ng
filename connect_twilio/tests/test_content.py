@@ -139,6 +139,42 @@ class TestContent(TwilioTestCommon):
                 self.draft(**options).create_in_twilio()
         self.assertFalse(self.api.calls)
 
+    def test_language_lookup_matches_the_whole_subtag(self):
+        languages = self.env['res.lang'].with_context(active_test=False)
+        languages.search([('code', '=like', 'ka%')]).active = False
+        kabyle = languages.search([('code', '=', 'kab_DZ')])
+        self.assertTrue(kabyle)
+        kabyle.active = True
+        self.assertFalse(self.templates._find_lang_by_code('ka'))
+        self.assertEqual(self.templates._find_lang_by_code('kab'), kabyle)
+        self.assertEqual(self.templates._find_lang_by_code('en-US').code, 'en_US')
+
+    def test_language_with_a_script_modifier_can_be_imported_and_published(self):
+        languages = self.env['res.lang'].with_context(active_test=False)
+        serbian = languages.search([('code', '=', 'sr@latin')])
+        self.assertTrue(serbian)
+        languages.search([('code', '=like', 'sr%')]).active = False
+        serbian.active = True
+        self.assertEqual(self.templates._find_lang_by_code('sr'), serbian)
+        self.assertEqual(self.draft(language=serbian.id)._content_payload()['language'], 'sr')
+
+    def test_media_accepts_the_same_named_variables_as_the_composers(self):
+        payload = self.draft('twilio/media', {'body': 'Label', 'media': ['{{label-url}}']})._content_payload()
+        self.assertEqual(payload['types']['twilio/media']['media'], ['{{label-url}}'])
+
+    def test_corrected_category_of_a_rejected_template_starts_a_new_draft(self):
+        values = dict(category='UTILITY', sid=self.api.sid, twilio_account_sid=ACCOUNT)
+        rejected = self.draft(status='rejected', **values)
+        rejected.category = 'UTILITY'
+        self.assertEqual((rejected.sid, rejected.status), (self.api.sid, 'rejected'))
+        rejected.category = 'MARKETING'
+        self.assertEqual((rejected.sid, rejected.status, rejected.category), (False, 'unsubmitted', 'MARKETING'))
+        self.assertFalse(rejected.twilio_previous_sid)
+        unsubmitted = self.draft(status='unsubmitted', **values)
+        unsubmitted.category = 'MARKETING'
+        self.assertEqual(unsubmitted.sid, self.api.sid)
+        self.assertFalse(self.api.calls)
+
     def test_import_retains_language_card_buttons_and_fallback_unchanged(self):
         expected = {'twilio/text': {'body': 'Pickup {{1}}'}, 'twilio/card': EXAMPLES['twilio/card'][0]}
         self.api.content['types'] = expected

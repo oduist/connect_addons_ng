@@ -144,9 +144,23 @@ on a linked employee updates the credential in Twilio. This can affect any
 other phone sharing it. Connect retains only a mask.
 
 Use **Remove credential in Twilio** before deleting an employee with a
-Connect-created credential. Imported and legacy credentials stay in
+Connect-created credential. If it was already deleted in the Twilio Console,
+the same action clears the link in Odoo. Imported and legacy credentials stay in
 Twilio on local removal. Revoke them separately in Twilio during offboarding.
+
+After switching to another Twilio account, select a **Domain** of the new
+account on each SIP employee and save. Connect forgets the old credential
+without contacting Twilio. Link or create a credential in the new account, then
+revoke the old one in the previous account.
+
 Create the user's [extension](#extension) separately.
+
+### Voicemail prompt template
+
+The shared **Voicemail Prompt** can read record fields, for example
+`{{ user.name }}`. It cannot call methods. Replace a method call in an
+existing prompt with a field or plain text before upgrading, or the
+prompt is skipped. The caller still hears the tone and can leave a message.
 
 ### Other per-user fields
 
@@ -196,7 +210,8 @@ Press the keys, or just type. The two behave differently on purpose:
 - **Typing on your keyboard** searches, and the matches take the keypad's
   place — **Colleagues** (reached on their extension) above **Customers**
   (reached on their number). For a number or extension, select **Call** or
-  press <kbd>Enter</kbd> even when no contact matches.
+  press <kbd>Enter</kbd> even when no contact matches. A name is only a
+  search: pick a contact to call it.
 
 !!! note "What colleagues can see of each other"
     Any Connect user can look a colleague up by name or extension and dial
@@ -221,7 +236,8 @@ call** returns without dropping anything.
 
 Picking someone hands the call straight over and drops you out of it — there is
 no announcement first. Colleagues are reached on their extension and anyone
-else on their number, exactly as if you had dialled them.
+else on their number, exactly as if you had dialled them. If the transfer is
+refused, the phone shows the reason and you stay on the call.
 
 ### After a call
 
@@ -267,6 +283,9 @@ The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
 users cannot register, verify the Account SID and both key fields. During
 setup Odoo skips token generation until all three values are available.
+
+The phone renews the token every hour. If Odoo is unreachable at that moment,
+the phone tries again every 30 seconds. A reload is not needed.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.

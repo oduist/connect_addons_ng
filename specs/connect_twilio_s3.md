@@ -81,7 +81,7 @@ isolation, without a database or AWS.
 | `normalize_bucket_name(name, prefix)` | Idempotently force the bucket name to start with `prefix`. Blank stays blank. Lets the admin type only a suffix (`recordings-acme` → `oduist-connect-recordings-acme`). |
 | `build_iam_policy(prefix)` | Least-privilege IAM policy as pretty JSON, with bucket ARNs derived from `prefix` so the policy always matches the auto-prefixed names. Grants bucket create/configure + object read/write under the prefix; no `iam:*`. |
 | `build_s3_url(bucket, region, prefix)` | The Twilio-ready `https://{bucket}.s3.{region}.amazonaws.com/{prefix}` URL, no trailing slash. |
-| `is_s3_media_url(media_url, bucket)` | True when `media_url` points at our bucket (host ends in `amazonaws.com` and the bucket name occurs in the URL). Distinguishes S3 recordings from Twilio-hosted ones. |
+| `is_s3_media_url(media_url, bucket)` | True when `media_url` points at our bucket (an S3 endpoint host whose complete bucket part, or leading path segment for path-style URLs, equals the bucket). Distinguishes S3 recordings from Twilio-hosted ones. |
 | `parse_s3_key(media_url, bucket)` | Extract the object key, handling both virtual-hosted (`bucket.s3….amazonaws.com/key`) and path-style (`s3….amazonaws.com/bucket/key`) URLs. |
 | `build_lifecycle_config(prefix, days)` | S3 lifecycle configuration expiring objects under `prefix` after `days`. Rule ID `connect-recordings-retention`. |
 | `is_recording_expired(start_time, retention_days, now)` | True once `start_time + retention_days` has passed. Pure date arithmetic — no S3 call. |
@@ -135,7 +135,7 @@ display mirror and bindings through `get_param`.
 | Method | Description |
 |--------|-------------|
 | `_get_s3_client()` | boto3 S3 client built from the singleton settings under `sudo()` (the secret is `group_erp_manager`-restricted). `import boto3` is done inside the method so the module still loads when boto3 is absent. |
-| `action_provision_s3_bucket()` | `create_bucket` (with `LocationConstraint` except in `us-east-1`) → `put_public_access_block` (all four blocks on) → `put_bucket_encryption` (AES256) → `put_bucket_lifecycle_configuration` when `s3_retention_days > 0`. Idempotent: `BucketAlreadyOwnedByYou` / `BucketAlreadyExists` are tolerated. An `AccessDenied` is re-raised with a message naming the prefix and the exact ARN the policy needs, because a prefix mismatch is the common failure. |
+| `action_provision_s3_bucket()` | `create_bucket` (with `LocationConstraint` except in `us-east-1`) → `put_public_access_block` (all four blocks on) → `put_bucket_encryption` (AES256) → `put_bucket_lifecycle_configuration` when `s3_retention_days > 0`. Idempotent: `BucketAlreadyOwnedByYou` is tolerated. `BucketAlreadyExists` means another AWS account owns the name and asks for a different one. An `AccessDenied` is re-raised with a message naming the prefix and the exact ARN the policy needs, because a prefix mismatch is the common failure. A rejected configuration call after creation raises a `ValidationError` asking to check the policy and provision again. |
 | `action_create_twilio_aws_credential()` | Verify the existing account and exact SID, or link a unique `connect-s3-recordings`. Create when absent and unbound. |
 | `action_recreate_twilio_aws_credential()` | Prepare a second credential with a label derived from the verified old SID. Keep both. Never deletes. |
 | `action_twilio_finish_aws_rotation()` | Verify the displayed pair and typed old SID. Recheck both via the Accounts SDK. Delete only the old SID after manual Console checks, then restore the name. A confirmed 20404 and matching inventory allow recovery after a lost response. |
@@ -161,8 +161,8 @@ the hard dependency.
 |--------|-------------|
 | `_s3_object()` | Return `(bucket, key)` when this recording's audio lives in our bucket, else `()` (attachment present, S3 disabled, or a non-S3 `media_url`). The single predicate every S3 read path branches on. |
 | `_fetch_media_to(temp_file)` | Override of the core seam. When `_s3_object()` matches, `download_fileobj(bucket, key, temp_file)`; otherwise `super()` (attachment or `requests.get`). |
-| `_get_media_src(proxy_recordings)` | Override of the core seam. With `proxy_recordings` off and an S3 URL, return a boto3 presigned URL; otherwise `super()`. |
-| `_get_recording_widget()` | Override: call `super()`, then replace the widget with `<i>Recording expired</i>` for records where `recording_expired` is set. |
+| `_get_media_src(proxy_recordings)` | Override of the core seam. With `proxy_recordings` off and an S3 URL, return a boto3 presigned URL; otherwise `super()`. A signing failure is logged and leaves the player empty. `connect.call._get_voicemail_src()` does the same for voicemail. |
+| `_get_recording_widget()` | Override: call `super()`, then replace the widget with `<i>Recording expired</i>` for records where `recording_expired` is set. `connect.call._get_voicemail_widget()` does the same for the call's own voicemail clip. |
 
 The recording row — transcript, summary, price, partner links — is **kept** when
 the audio expires; only the audio is gone.
@@ -192,7 +192,7 @@ from `odoo.addons.connect.controllers.main` and overrides one method.
 
 | Method | Description |
 |--------|-------------|
-| `_serve_media(media_url)` | When S3 is enabled and the URL is ours: `get_object` and stream the bytes with the object's `ContentType` (fallback `audio/mpeg`) and a `Content-Disposition` built from the key's basename. `NoSuchKey` → HTTP **410 Gone**, the safety net for a lifecycle deletion that `recording_expired` has not predicted (retention changed after the fact). Anything else falls through to `super()`. |
+| `_serve_media(media_url)` | When S3 is enabled and the URL is ours: `get_object` and stream the bytes with the object's `ContentType` (fallback `audio/mpeg`) and a `Content-Disposition` built from the key's basename. `NoSuchKey` → HTTP **410 Gone**, the safety net for a lifecycle deletion that `recording_expired` has not predicted (retention changed after the fact). Other storage errors return 502. Byte ranges are supported and responses are private and uncached. Any other URL falls through to `super()`. |
 
 This covers both existing core routes, `/connect/recording/<id>` and
 `/connect/voicemail/<id>`, since both funnel through `_serve_media`.
@@ -205,9 +205,9 @@ with `account_sid` / `auth_token`. There is **no controller subclass in
 `ConnectController._serve_media()` (`connect/controllers/main.py`) asks
 `connect.settings.get_media_auth(media_url)` for credentials before its
 `requests.get`, and `connect_twilio` overrides that method
-(`connect_twilio/models/settings.py`) to return `(account_sid, auth_token)` for
-`*.twilio.com` hosts only — an External Storage bucket URL must never receive
-the Twilio token. `ConnectS3Controller._serve_media` simply falls through to
+(`connect_twilio/models/settings.py`) to return `(account_sid, auth_token)`, or the
+API key pair when no Auth Token is configured, for `*.twilio.com` hosts only — an
+External Storage bucket URL must never receive Twilio credentials. `ConnectS3Controller._serve_media` simply falls through to
 `super()` for non-S3 URLs, which picks up that auth ([ADR-169](decisions/169-recording-media-proxy-auth.md)).
 
 ---
@@ -258,7 +258,7 @@ No new models, therefore no `ir.model.access.csv`. Access is controlled by:
 | `test_s3_utils.py` | Every `s3_utils` function without a database: prefix normalization idempotence and blank handling, IAM policy ARNs tracking a custom prefix, URL building with and without a folder prefix, S3-vs-Twilio URL detection, key parsing for virtual-hosted and path-style URLs, lifecycle config shape, expiry arithmetic including the `retention_days = 0` case. |
 | `test_s3_settings.py` | `aws_s3_bucket_name` and `aws_s3_url` computes, `aws_iam_policy` following `aws_s3_bucket_prefix`, and the `display_aws_secret_access_key` masking round-trip. |
 | `test_s3_credentials.py` | Real Accounts SDK against simulated HTTP, pagination, strict account and SID matching, missing or rejected responses, idempotent recovery, operator access and explicit retirement. |
-| `test_s3_recording.py` | 11 tests over the read path with a stubbed S3 client: `recording_expired` arithmetic and its `_s3_object()` gating (Twilio-hosted and disabled-S3 recordings never expire, attachments never go to S3), the expired widget text, `_get_media_src` returning a presigned URL vs falling through (Twilio URL, proxy setting, S3 disabled), and `_fetch_media_to` downloading from the stub. |
+| `test_s3_recording.py` | The read path with a stubbed S3 client: `recording_expired` arithmetic and its `_s3_object()` gating (Twilio-hosted and disabled-S3 recordings never expire, attachments never go to S3), the expired widget text, `_get_media_src` returning a presigned URL vs falling through (Twilio URL, proxy setting, S3 disabled), and `_fetch_media_to` downloading from the stub. |
 
 No test contacts AWS or Twilio — the boto3 client is stubbed.
 
