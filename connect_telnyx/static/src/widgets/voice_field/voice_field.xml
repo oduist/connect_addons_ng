@@ -9,7 +9,7 @@
             <div class="d-flex align-items-center gap-1 w-100">
                 <AutoComplete t-key="this.state.revision" value="this.state.displayValue" id="this.props.id" placeholder="this.placeholder" sources="this.sources" autoSelect="false" class="'flex-grow-1'" onBlur.bind="this.resetUnselectedInput"/>
                 <button type="button" class="btn btn-link p-1 o_telnyx_voice_play" t-if="this.rawValue" t-att-disabled="this.state.playing" title="Play a sample of this voice" t-on-click="() =&gt; this.playSample()">
-                    <i t-att-class="this.state.playing ? 'fa fa-spinner fa-spin' : 'fa fa-volume-up'"/>
+                    <i class="oi" t-att-class="{'oi-spin': this.state.playing}" t-att-data-icon="this.state.playing ? 'progress_activity' : 'volume_up'"/>
                 </button>
             </div>
         </t>

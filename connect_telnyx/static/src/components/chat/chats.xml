@@ -11,7 +11,7 @@
                             <span t-else="" class="text-muted">WhatsApp and RCS conversations assigned to you</span>
                         </div>
                         <button class="btn btn-secondary" t-on-click="this.refresh" t-att-disabled="this.state.pending">
-                            <i t-attf-class="fa fa-refresh me-2 {{ this.state.pending ? 'fa-spin' : '' }}" aria-hidden="true"/>Refresh
+                            <i class="oi me-2" data-icon="refresh" t-att-class="{'oi-spin': this.state.pending}" aria-hidden="true"/>Refresh
                         </button>
                     </header>
                     <div t-if="this.state.error" role="alert" class="alert alert-danger" t-out="this.state.error"/>
@@ -30,7 +30,7 @@
                                     <small class="text-muted" t-out="this.time.format(new Date(row.updated))"/>
                                 </span>
                                 <span class="d-flex align-items-center justify-content-between gap-2 mt-2">
-                                    <span><i t-attf-class="fa me-2 {{ row.channel === 'WhatsApp' ? 'fa-whatsapp text-success' : 'fa-comment-o text-info' }}" aria-hidden="true"/><t t-out="row.channel"/></span>
+                                    <span><i class="oi me-2" t-att-class="row.channel === 'WhatsApp' ? 'text-success' : 'text-info'" t-att-data-icon="row.channel === 'WhatsApp' ? 'oi_whatsapp' : 'chat_bubble'" aria-hidden="true"/><t t-out="row.channel"/></span>
                                     <span t-attf-class="badge rounded-pill {{ row.mode === 'mine' ? 'text-bg-success' : 'text-bg-light' }}" t-out="this.labels[row.mode]"/>
                                 </span>
                             </button>
@@ -42,7 +42,7 @@
                         <div class="o_tnx_chat_body" t-if="this.state.chat">
                             <t t-set="current" t-value="this.state.chat"/>
                             <div class="p-3 d-flex align-items-center flex-wrap gap-2 border-bottom">
-                                <button class="btn btn-link d-md-none" t-on-click="this.back" t-att-disabled="this.state.pending" aria-label="Back to chats"><i class="fa fa-chevron-left"/></button>
+                                <button class="btn btn-link d-md-none" t-on-click="this.back" t-att-disabled="this.state.pending" aria-label="Back to chats"><i class="oi" data-icon="chevron_left"/></button>
                                 <div class="me-auto">
                                     <h2 class="h4 mb-1" dir="ltr" t-out="current.customer"/>
                                     <span class="text-muted"><t t-out="current.channel"/> · <bdi t-out="current.sender"/></span>
@@ -103,7 +103,7 @@
                             </footer>
                         </div>
                         <div class="o_tnx_chat_empty text-center text-muted p-4" t-else="">
-                            <i class="fa fa-comments-o fa-3x mb-3" aria-hidden="true"/>
+                            <i class="oi oi-3x mb-3" data-icon="forum" aria-hidden="true"/>
                             <h2 class="h4">Select a conversation</h2>
                             <p>Review the latest messages before taking over.</p>
                         </div>

@@ -14,7 +14,11 @@
                 <field name="telnyx_client_enabled" string="Telnyx Web"/>
                 <field name="telnyx_domain" optional="hide"/>
             </xpath>
-            <xpath expr="//field[@name='voicemail_enabled']" position="replace">
+            <!-- Other providers in the same database still use the shared flag. -->
+            <xpath expr="//field[@name='voicemail_enabled']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='voicemail_enabled']" position="after">
                 <field name="telnyx_unavailable_action"/>
             </xpath>
         </field>
@@ -94,7 +98,7 @@
                         <group string="SIP Phones">
                             <button type="action" name="%(action_telnyx_devices)d" string="Additional phones"
                                     context="{'default_employee_id':id,'search_default_employee_id':id}"
-                                    icon="fa-mobile" class="btn-link ps-0" colspan="2" invisible="not id"/>
+                                    icon="smartphone" class="btn-link ps-0" colspan="2" invisible="not id"/>
                             <field name="telnyx_sip_enabled" string="Primary phone"/>
                             <field name="telnyx_sip_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_sip_ring_timeout" string="Ring Timeout"
@@ -113,7 +117,7 @@
                                    invisible="telnyx_sip_enabled == False"/>
                             <button name="action_regenerate_telnyx_sip_credential"
                                     type="object" class="btn-link ps-0"
-                                    icon="fa-refresh"
+                                    icon="refresh"
                                     colspan="2"
                                     string="Regenerate SIP credential"
                                     invisible="telnyx_sip_enabled == False"

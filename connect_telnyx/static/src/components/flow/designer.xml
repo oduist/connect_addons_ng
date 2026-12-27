@@ -4,7 +4,7 @@
         <main class="o_action tnx_designer" t-on-keydown="this.keydown">
             <header class="tnx_top d-flex align-items-center gap-2 flex-wrap">
                 <button class="btn btn-link px-2" title="Back to Call Flow" aria-label="Back to Call Flow" t-on-click="() => this.action.restore()">
-                    <i class="fa fa-arrow-left"/>
+                    <i class="oi" data-icon="arrow_back"/>
                 </button>
                 <div class="tnx_title me-auto">
                     <h1 class="h4 text-truncate mb-0" t-out="this.state.name"/>
@@ -25,12 +25,12 @@
                             t-att-selected="(this.state.history || !this.state.editable) and this.state.selected === v.id" t-out="this.versionLabel(v)"/>
                 </select>
                 <button class="btn btn-light" title="Reload" aria-label="Reload" t-att-disabled="this.state.pending"
-                        t-on-click="() => this.task(() => this.reload())"><i class="fa fa-refresh"/></button>
+                        t-on-click="() => this.task(() => this.reload())"><i class="oi" data-icon="refresh"/></button>
                 <t t-if="this.state.editable">
                     <button class="btn btn-secondary" t-on-click="() => this.task(() => this.check())" t-att-disabled="this.state.pending">Check</button>
                     <button class="btn btn-secondary" t-att-class="{'active': this.state.preview}"
                             t-on-click="() => { this.state.preview = !this.state.preview; this.state.inspector = true; this.state.link = null; }">
-                        <i class="fa fa-play-circle-o me-1"/>Preview
+                        <i class="oi me-1" data-icon="play_circle"/>Preview
                     </button>
                     <t t-if="this.editing">
                         <button class="btn btn-secondary" t-att-disabled="this.state.pending || (!this.state.dirty and this.state.draft)" t-on-click="this.save">Save draft</button>
@@ -47,7 +47,7 @@
                 <button class="btn btn-link btn-sm" t-on-click="() => this.state.link = null">Cancel</button>
             </div>
             <div t-elif="this.state.issues.length" class="tnx_notice alert-warning" role="alert">
-                <i class="fa fa-exclamation-circle me-2"/>
+                <i class="oi oi-filled me-2" data-icon="error"/>
                 <strong><t t-out="this.state.issues.length"/> to fix</strong>
                 <button t-foreach="this.state.issues" t-as="issue" t-key="issue_index" class="btn btn-link btn-sm text-start"
                         t-on-click="() => this.focus(issue.node)">
@@ -55,16 +55,16 @@
                 </button>
             </div>
             <div t-elif="this.state.checked" class="tnx_notice alert-success" role="status">
-                <i class="fa fa-check me-2"/>All paths are connected and the selected resources are available.
+                <i class="oi me-2" data-icon="check"/>All paths are connected and the selected resources are available.
             </div>
             <div t-elif="this.state.notice" class="tnx_notice alert-success" role="status">
-                <i class="fa fa-check me-2"/><t t-out="this.state.notice"/>
+                <i class="oi me-2" data-icon="check"/><t t-out="this.state.notice"/>
             </div>
             <div class="tnx_body">
                 <aside t-if="this.editing" class="tnx_palette" t-att-class="{'tnx_visible':this.state.palette}">
                     <div class="d-flex justify-content-between align-items-center">
                         <h2 class="h5 mb-0">Add a node</h2>
-                        <button class="tnx_mobile btn btn-link" aria-label="Close palette" t-on-click="() => this.state.palette = false"><i class="fa fa-times"/></button>
+                        <button class="tnx_mobile btn btn-link" aria-label="Close palette" t-on-click="() => this.state.palette = false"><i class="oi" data-icon="close"/></button>
                     </div>
                     <input type="search" class="form-control form-control-sm mt-3" placeholder="Find a node" aria-label="Find a node" t-att-value="this.state.filter" t-on-input="ev => this.state.filter = ev.target.value"/>
                     <div t-foreach="this.visibleSections" t-as="section" t-key="section[0]">
@@ -72,24 +72,24 @@
                         <button t-foreach="section[1]" t-as="kind" t-key="kind" t-att-data-add="kind"
                                 class="tnx_add" t-att-disabled="this.state.pending || this.state.graph.length >= 80"
                                 t-on-click="() => this.add(kind)">
-                            <i t-attf-class="tnx_icon tnx_{{ this.types[kind][2] }} fa fa-{{ this.types[kind][1] }}"/>
+                            <i t-attf-class="oi oi-filled tnx_icon tnx_{{ this.types[kind][2] }}" t-att-data-icon="this.types[kind][1]"/>
                             <span t-out="this.types[kind][0]"/>
-                            <i class="fa fa-plus ms-auto"/>
+                            <i class="oi ms-auto" data-icon="add"/>
                         </button>
                     </div>
                 </aside>
                 <section class="tnx_map">
                     <div class="tnx_tools d-flex gap-1 align-items-center">
-                        <button t-if="this.editing" class="btn btn-primary tnx_mobile" aria-label="Add node" t-on-click="() => this.state.palette = true"><i class="fa fa-plus"/></button>
+                        <button t-if="this.editing" class="btn btn-primary tnx_mobile" aria-label="Add node" t-on-click="() => this.state.palette = true"><i class="oi" data-icon="add"/></button>
                         <t t-if="this.editing">
-                            <button class="btn btn-light" title="Undo" aria-label="Undo" t-att-disabled="!this.state.back" t-on-click="() => this.undo()"><i class="fa fa-undo"/></button>
-                            <button class="btn btn-light" title="Redo" aria-label="Redo" t-att-disabled="!this.state.forward" t-on-click="() => this.undo(true)"><i class="fa fa-repeat"/></button>
-                            <button class="btn btn-light" title="Arrange nodes" aria-label="Arrange nodes" t-att-disabled="this.state.pending" t-on-click="this.arrange"><i class="fa fa-sitemap"/></button>
+                            <button class="btn btn-light" title="Undo" aria-label="Undo" t-att-disabled="!this.state.back" t-on-click="() => this.undo()"><i class="oi" data-icon="undo"/></button>
+                            <button class="btn btn-light" title="Redo" aria-label="Redo" t-att-disabled="!this.state.forward" t-on-click="() => this.undo(true)"><i class="oi" data-icon="redo"/></button>
+                            <button class="btn btn-light" title="Arrange nodes" aria-label="Arrange nodes" t-att-disabled="this.state.pending" t-on-click="this.arrange"><i class="oi" data-icon="account_tree"/></button>
                         </t>
-                        <button class="btn btn-light ms-auto" aria-label="Zoom out" t-on-click="() => this.zoom(-0.1)"><i class="fa fa-minus"/></button>
+                        <button class="btn btn-light ms-auto" aria-label="Zoom out" t-on-click="() => this.zoom(-0.1)"><i class="oi" data-icon="remove"/></button>
                         <button class="btn btn-light" title="Reset zoom" t-on-click="() => this.state.zoom = 1"><t t-out="Math.round(this.state.zoom * 100)"/>%</button>
-                        <button class="btn btn-light" aria-label="Zoom in" t-on-click="() => this.zoom(0.1)"><i class="fa fa-plus"/></button>
-                        <button class="btn btn-light" aria-label="Fit to view" title="Fit to view" t-on-click="() => this.fit()"><i class="fa fa-expand"/></button>
+                        <button class="btn btn-light" aria-label="Zoom in" t-on-click="() => this.zoom(0.1)"><i class="oi" data-icon="add"/></button>
+                        <button class="btn btn-light" aria-label="Fit to view" title="Fit to view" t-on-click="() => this.fit()"><i class="oi" data-icon="expand_content"/></button>
                     </div>
                     <div class="tnx_canvas" t-ref="this.canvas" tabindex="0" aria-label="Routing canvas">
                         <div t-att-style="this.frameStyle" class="tnx_frame">
@@ -108,7 +108,7 @@
                                          t-att-class="{'is_selected': n.id === this.current.id, 'is_active': this.state.path.some(s => s.node === n.id),
                                              'has_issue': this.state.issues.some(i => i.node === n.id), 'can_link': this.state.link and this.state.link.from !== n.id and n.id !== 'start'}">
                                     <button class="tnx_card_head" t-on-pointerdown="e => this.begin(e,n)" t-on-click="() => this.select(n.id)">
-                                        <i t-attf-class="tnx_icon tnx_{{this.types[n.type][2]}} fa fa-{{this.types[n.type][1]}}"/>
+                                        <i t-attf-class="oi oi-filled tnx_icon tnx_{{this.types[n.type][2]}}" t-att-data-icon="this.types[n.type][1]"/>
                                         <span class="tnx_card_label">
                                             <strong class="d-block text-truncate" t-out="this.title(n)"/>
                                             <small class="text-muted d-block text-truncate" t-att-title="this.subtitle(n)" t-out="this.subtitle(n)"/>
@@ -131,7 +131,7 @@
                     </footer>
                 </section>
                 <aside class="tnx_inspector" t-att-class="{'tnx_visible':this.state.inspector}">
-                    <button class="btn btn-link tnx_mobile float-end" aria-label="Close details" t-on-click="() => this.state.inspector = false"><i class="fa fa-times"/></button>
+                    <button class="btn btn-link tnx_mobile float-end" aria-label="Close details" t-on-click="() => this.state.inspector = false"><i class="oi" data-icon="close"/></button>
                     <t t-if="this.state.preview" t-call="connect_telnyx.FlowPreview"/>
                     <t t-else="" t-call="connect_telnyx.FlowInspector"/>
                 </aside>
@@ -147,14 +147,14 @@
         <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2">
             <div class="d-flex gap-1">
                 <input class="form-control" aria-label="Field name" maxlength="40" placeholder="order_id" t-att-value="a.name"
-                       t-on-input="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
+                       t-on-change="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
                 <select class="form-select" aria-label="Answer type" t-on-change="e => this.gatherAnswer(a_index, 'type', e.target.value)">
                     <option value="string" t-att-selected="a.type === 'string'">Text</option>
                     <option value="integer" t-att-selected="a.type === 'integer'">Integer</option>
                     <option value="boolean" t-att-selected="a.type === 'boolean'">Yes / No</option>
                 </select>
                 <button class="btn btn-link text-danger px-1" aria-label="Remove answer" t-on-click="() => this.gatherAnswer(a_index)">
-                    <i class="fa fa-trash-o"/>
+                    <i class="oi" data-icon="delete"/>
                 </button>
             </div>
             <textarea class="form-control mt-1" maxlength="300" rows="2" t-att-value="a.description" aria-label="What to collect"
@@ -230,15 +230,15 @@
         <ol class="tnx_path list-unstyled text-break" aria-live="polite" t-ref="this.trace">
             <li t-foreach="this.state.path" t-as="step" t-key="step_index">
                 <strong t-out="this.display(this.node(step.node))"/>
-                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="this.portLabel(step.port)"/></div>
+                <div class="text-muted" t-if="step.port"><i class="oi me-1" data-icon="subdirectory_arrow_right"/><t t-out="this.portLabel(step.port)"/></div>
             </li>
         </ol>
         <div class="tnx_trace d-flex align-items-center gap-2">
             <button type="button" class="btn btn-primary flex-grow-1" t-att-disabled="this.state.pending" t-on-click="() => this.task(() => this.check(true))">
-                <i class="fa fa-play me-1"/>Trace path
+                <i class="oi me-1" data-icon="play_arrow"/>Trace path
             </button>
             <button type="button" class="btn btn-secondary" t-if="this.state.path.length" t-on-click="this.editSamples">
-                <i class="fa fa-arrow-up me-1"/>Samples
+                <i class="oi me-1" data-icon="arrow_upward"/>Samples
             </button>
         </div>
     </t>
@@ -246,10 +246,10 @@
     <t t-name="connect_telnyx.FlowInspector">
         <t t-set="n" t-value="this.current"/>
         <div class="d-flex align-items-center gap-2">
-            <i t-attf-class="tnx_icon tnx_{{this.types[n.type][2]}} fa fa-{{this.types[n.type][1]}}"/>
+            <i t-attf-class="oi oi-filled tnx_icon tnx_{{this.types[n.type][2]}}" t-att-data-icon="this.types[n.type][1]"/>
             <h2 class="h4 mb-0" t-out="this.title(n)"/>
             <button t-if="this.editing and n.type !== 'start'" class="btn btn-link text-danger ms-auto"
-                    title="Remove node" aria-label="Remove node" t-att-disabled="this.state.pending" t-on-click="this.remove"><i class="fa fa-trash-o"/></button>
+                    title="Remove node" aria-label="Remove node" t-att-disabled="this.state.pending" t-on-click="this.remove"><i class="oi" data-icon="delete"/></button>
         </div>
         <p class="text-muted mt-3" t-if="n.type === 'start' and this.editing">Choose a node below or add one from the palette. Click an exit, then a destination to connect them.</p>
         <p class="text-muted mt-3" t-elif="n.type === 'form'">Use this flow’s existing form settings, including the menu, working hours and voicemail.</p>
@@ -262,11 +262,11 @@
                 </label>
                 <div class="tnx_resource" t-if="n.ref">
                     <span t-out="this.state.labels[n.id] || 'Unavailable'"/>
-                    <button class="btn btn-link text-muted p-1" aria-label="Clear resource" t-on-click="this.clearResource"><i class="fa fa-times"/></button>
+                    <button class="btn btn-link text-muted p-1" aria-label="Clear resource" t-on-click="this.clearResource"><i class="oi" data-icon="close"/></button>
                 </div>
                 <div class="d-flex gap-2 mt-1">
-                    <button class="btn btn-secondary flex-grow-1" t-on-click="() => this.resource()"><i class="fa fa-search me-1"/>Choose</button>
-                    <button class="btn btn-light" t-on-click="() => this.resource(true)"><i class="fa fa-plus me-1"/>Create</button>
+                    <button class="btn btn-secondary flex-grow-1" t-on-click="() => this.resource()"><i class="oi me-1" data-icon="search"/>Choose</button>
+                    <button class="btn btn-light" t-on-click="() => this.resource(true)"><i class="oi me-1" data-icon="add"/>Create</button>
                 </div>
             </div>
             <t t-if="this.state.editable">

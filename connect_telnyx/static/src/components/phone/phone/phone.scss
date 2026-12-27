@@ -89,7 +89,7 @@
       background: transparent;
       color: $muted;
       &:where(:hover:not(:disabled)) { background: $soft; }
-      .fa { font-size: 18px; }
+      .oi, [class*="icon-"] { font-size: 18px; }
     }
   }
   .o_phone_tabs {
@@ -209,7 +209,7 @@
       gap: 8px;
       color: $muted;
       strong { font-size: 16px; color: $ink; }
-      .fa { font-size: 28px; }
+      .oi { font-size: 28px; }
     }
     .o_history_list, .o_favorites_list {
       height: auto;

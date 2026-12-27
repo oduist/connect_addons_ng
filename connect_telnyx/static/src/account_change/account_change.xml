@@ -100,7 +100,7 @@
                 <t t-else="">
                     <button class="btn btn-primary" t-on-click="this.submit"
                             t-att-disabled="this.state.busy || !this.state.key.trim() || !this.state.publicKey.trim() || (this.state.preview and this.state.preview.switching and !this.state.confirmed)">
-                        <t t-if="this.state.busy"><i class="fa fa-spinner fa-spin me-1"/>Working…</t>
+                        <t t-if="this.state.busy"><i class="oi oi-spin me-1" data-icon="progress_activity"/>Working…</t>
                         <t t-elif="!this.state.preview">Test Connection</t>
                         <t t-elif="this.state.preview.switching">Switch and Sync</t>
                         <t t-else="">Update Keys and Sync</t>

@@ -5,10 +5,10 @@
             <div class="mx-auto p-3 p-lg-4" style="max-width:1180px">
                 <t t-set="plan" t-value="this.state.plan"/>
                 <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
-                    <button class="btn btn-link" aria-label="Back to settings" t-on-click="() => this.action.restore()"><i class="fa fa-arrow-left"/></button>
+                    <button class="btn btn-link" aria-label="Back to settings" t-on-click="() => this.action.restore()"><i class="oi" data-icon="arrow_back"/></button>
                     <h1 class="h2 me-auto m-0">Review Telnyx routes</h1>
                     <button class="btn btn-secondary" t-att-disabled="this.state.pending" t-on-click="() => this.refresh()">
-                        <i t-attf-class="fa fa-refresh me-2 {{ this.state.pending ? 'fa-spin' : '' }}"/>Refresh
+                        <i class="oi me-2" data-icon="refresh" t-att-class="{'oi-spin': this.state.pending}"/>Refresh
                     </button>
                     <t t-if="plan">
                         <button t-if="plan.binding === 'ready'" class="btn btn-primary" t-att-disabled="this.state.pending" t-on-click="() => this.confirm('apply')">Apply sync</button>

@@ -35,7 +35,8 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         cls.another = cls.env['res.partner'].create({'name': 'Other record'})
         cls.call = cls.env['connect.call'].create({
             'caller': cls.number, 'called': '+12025550123', 'direction': 'incoming', 'status': 'in-progress',
-            'partner': cls.partner.id, 'answered_user': cls.agent.user.id, 'telnyx_logged': True,
+            # The shared ledger leaves answered_user empty until the call ends.
+            'partner': cls.partner.id, 'telnyx_logged': True,
             'routing_company_id': cls.env.company.id, 'called_users': [(4, cls.agent.user.id)]})
         cls.channels = cls.env['connect.channel'].sudo()
         cls.parent = cls.channels.create({
@@ -208,6 +209,18 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         with self.assertRaises(AccessError):
             self.operator.telnyx_begin_verification(*self.args, True)
         self.provider.assert_not_called()
+
+    def test_only_the_connected_employee_can_verify(self):
+        self.assertTrue(self.operator.telnyx_verification_selection(*self.args[:2]))
+        self.call.answered_user = self.peer.user
+        with self.assertRaises(AccessError):
+            self.operator.telnyx_verification_selection(*self.args[:2])
+        self.call.answered_user = False
+        self.channels.create({
+            'sid': 'v3:verify-second', 'call': self.call.id, 'parent_channel': self.parent.id,
+            'called_user': self.peer.user.id, 'called_pbx_user': self.peer.id, 'status': 'in-progress'})
+        with self.assertRaises(AccessError):
+            self.operator.telnyx_verification_selection(*self.args[:2])
 
     def test_phone_match_and_opt_out(self):
         self.another.mobile = self.number

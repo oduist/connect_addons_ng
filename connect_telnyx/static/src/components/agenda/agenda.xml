@@ -43,10 +43,10 @@
                     <h1 class="h2 mb-0">Call agenda</h1>
                     <div class="d-flex gap-2">
                         <button class="btn btn-secondary" t-on-click="() => this.load()" t-att-disabled="this.state.pending or this.state.loading">
-                            <i t-attf-class="fa fa-refresh me-2 {{ this.state.loading ? 'fa-spin' : '' }}" aria-hidden="true"/>Refresh
+                            <i class="oi me-2" data-icon="refresh" t-att-class="{'oi-spin': this.state.loading}" aria-hidden="true"/>Refresh
                         </button>
                         <button class="btn btn-primary" t-on-click="() => this.manual()">
-                            <i class="fa fa-plus me-2" aria-hidden="true"/>Log a call
+                            <i class="oi me-2" data-icon="add" aria-hidden="true"/>Log a call
                         </button>
                     </div>
                 </header>
@@ -70,7 +70,7 @@
                                 <div class="d-flex justify-content-between align-items-start gap-2">
                                     <strong class="text-truncate" t-out="row.title"/>
                                     <small t-attf-class="text-nowrap {{row.period === 'overdue' ? 'text-danger' : 'text-muted'}}">
-                                        <i t-if="row.period === 'overdue'" class="fa fa-clock-o me-1"/>
+                                        <i t-if="row.period === 'overdue'" class="oi me-1" data-icon="schedule"/>
                                         <t t-out="this.date(row.date)"/>
                                     </small>
                                 </div>
@@ -94,7 +94,7 @@
                                 <small t-if="row.period === 'overdue'" class="text-danger fw-semibold">Overdue</small>
                                 <h2 class="h3 text-break" t-out="row.title"/>
                                 <button class="btn btn-link text-start px-0 py-0" t-on-click="() => this.open(row.model, row.res_id)">
-                                    <i class="fa fa-external-link me-2"/><t t-out="row.document"/>
+                                    <i class="oi me-2" data-icon="open_in_new"/><t t-out="row.document"/>
                                 </button>
                             </div>
                             <button t-if="!row.call and row.number" class="btn btn-outline-secondary text-nowrap"
@@ -112,13 +112,13 @@
                                 </select>
                                 <button class="btn btn-primary" t-on-click="() => this.change('call', row)"
                                         t-att-disabled="this.state.pending or this.state.loading or this.state.waiting">
-                                    <i class="fa fa-phone me-2" aria-hidden="true"/>Call
+                                    <i class="oi oi-filled me-2" data-icon="phone" aria-hidden="true"/>Call
                                 </button>
                             </t>
                             <small t-elif="row.number" class="text-muted">Select a Telnyx phone for click-to-call.</small>
                         </section>
                         <div t-if="row.call or this.state.waiting === row.id" class="mt-2">
-                            <i t-if="this.state.waiting === row.id" class="fa fa-spin fa-spinner me-2"/>
+                            <i t-if="this.state.waiting === row.id" class="oi oi-spin me-2" data-icon="progress_activity"/>
                             <button t-if="row.call" class="btn btn-link ps-0 text-capitalize" t-on-click="() => this.open('connect.call', row.call.id)">
                                 <t t-out="row.call.status"/> · <t t-out="row.call.duration"/> · #<t t-out="row.call.id"/>
                             </button>
@@ -126,18 +126,18 @@
                             <t t-if="row.can_create_task and this.state.waiting !== row.id">
                                 <button t-if="edit.savedTask and edit.savedTask.callId === row.call.id"
                                         class="btn btn-link" t-on-click="() => this.open(edit.savedTask.model, edit.savedTask.id)">
-                                    <i class="fa fa-check me-1" aria-hidden="true"/>Open task
+                                    <i class="oi me-1" data-icon="check" aria-hidden="true"/>Open task
                                 </button>
                                 <button t-else="" class="btn btn-secondary btn-sm" t-on-click="() => this.newTask(row)"
                                         t-att-disabled="this.state.pending or this.state.loading">
-                                    <i class="fa fa-plus me-1" aria-hidden="true"/>New task
+                                    <i class="oi me-1" data-icon="add" aria-hidden="true"/>New task
                                 </button>
                             </t>
                         </div>
                         <div class="d-flex gap-2 align-items-center flex-wrap my-3">
                             <label for="tnx_due_date" class="me-1">Due date</label>
                             <input type="date" id="tnx_due_date" class="form-control w-auto" t-att-value="edit.date" t-on-input="ev => edit.date = ev.target.value"/>
-                            <button class="btn btn-secondary" t-att-disabled="this.state.pending or !edit.date or row.date === edit.date"
+                            <button class="btn btn-secondary" t-att-disabled="this.state.pending or this.state.loading or !edit.date or row.date === edit.date"
                                     t-on-click="() => this.change('reschedule', row)">Reschedule</button>
                         </div>
                         <form class="border-top pt-3" t-on-submit.prevent="() => this.change('finish', row)">
@@ -162,7 +162,7 @@
                         </form>
                     </article>
                     <div t-else="" class="text-center text-muted mx-auto p-5 align-self-center">
-                        <i class="fa fa-calendar-check-o fa-3x mb-3"/>
+                        <i class="oi oi-3x mb-3" data-icon="event_available"/>
                         <h2 class="h4">No call selected</h2>
                         Schedule a Call activity on a contact or business record.
                     </div>

@@ -57,7 +57,7 @@
                                     <span class="text-muted small" t-if="this.caps.length">Coverage · <t t-out="this.caps.join(', ')"/></span>
                                     <span t-else="" class="text-muted small">No published coverage for this type</span>
                                     <button type="submit" class="btn btn-primary ms-auto px-4">
-                                        <i t-attf-class="fa me-2 {{ this.state.busy ? 'fa-spinner fa-spin' : 'fa-search' }}"/>Search
+                                        <i class="oi me-2" t-att-class="{'oi-spin': this.state.busy}" t-att-data-icon="this.state.busy ? 'progress_activity' : 'search'"/>Search
                                     </button>
                                 </div>
                             </fieldset>
@@ -104,11 +104,11 @@
                     </div>
                     <aside class="col-lg-3">
                         <div class="card p-3 position-sticky top-0">
-                            <h2 class="h4 mb-3"><i class="fa fa-shopping-cart me-2"/>Cart · <t t-out="this.state.cart.length"/> / 10</h2>
+                            <h2 class="h4 mb-3"><i class="oi me-2" data-icon="shopping_cart"/>Cart · <t t-out="this.state.cart.length"/> / 10</h2>
                             <p t-if="!this.state.cart.length" class="text-muted">Search for a number, then select Add. Items are not reserved.</p>
                             <div t-foreach="this.state.cart" t-as="r" t-key="r.phone" class="d-flex align-items-center justify-content-between">
                                 <span t-out="r.phone"/>
-                                <button class="btn btn-link text-muted" aria-label="Remove item" t-att-disabled="this.state.busy" t-on-click="() => this.toggle(r)"><i class="fa fa-times"/></button>
+                                <button class="btn btn-link text-muted" aria-label="Remove item" t-att-disabled="this.state.busy" t-on-click="() => this.toggle(r)"><i class="oi" data-icon="close"/></button>
                             </div>
                             <div class="border-top mt-2 pt-3">
                                 <div class="d-flex justify-content-between"><span>One-time</span><strong t-out="this.total('upfront')"/></div>

@@ -6,7 +6,7 @@
             <header class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <h3 class="h5 mb-0 text-break" t-if="thread" t-out="thread.reference"/>
                 <button class="btn btn-secondary ms-auto" t-on-click="() => this.reload()" t-att-disabled="this.state.busy">
-                    <i class="fa fa-refresh me-1"/>Refresh
+                    <i class="oi me-1" data-icon="refresh"/>Refresh
                 </button>
             </header>
             <div t-if="this.state.notice" role="status" class="alert alert-success" t-out="this.state.notice"/>
@@ -44,7 +44,7 @@
                 <p class="small text-muted mt-2 mb-0">Messages are read from Telnyx. Local notes on the History tab stay in Odoo.</p>
             </t>
             <a class="d-inline-block mt-3" href="https://portal.telnyx.com/" target="_blank" rel="noopener noreferrer">
-                Open Mission Control <i class="fa fa-external-link"/>
+                Open Mission Control <i class="oi" data-icon="open_in_new"/>
             </a>
         </section>
     </t>

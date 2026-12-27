@@ -37,21 +37,21 @@ export class FlowDesigner extends Component {
             back: 0, forward: 0, palette: false, inspector: false, filter: "", notice: "",
         })
         this.types = {
-            start: [_t("Start"), "play", "green"],
-            schedule: [_t("Schedule"), "calendar", "blue"],
-            sound: [_t("Sound"), "volume-up", "teal"],
-            ai_gather: [_t("AI Gather"), "comments", "ochre"],
-            menu: [_t("IVR menu"), "th", "blue"],
-            employee: [_t("Employee"), "user", "purple"],
-            contact: [_t("Contact"), "address-book", "purple"],
-            extension: [_t("Extension"), "hashtag", "purple"],
-            group: [_t("Ring group"), "users", "purple"],
+            start: [_t("Start"), "play_arrow", "green"],
+            schedule: [_t("Schedule"), "calendar_today", "blue"],
+            sound: [_t("Sound"), "volume_up", "teal"],
+            ai_gather: [_t("AI Gather"), "forum", "ochre"],
+            menu: [_t("IVR menu"), "grid_view", "blue"],
+            employee: [_t("Employee"), "person", "purple"],
+            contact: [_t("Contact"), "contact_page", "purple"],
+            extension: [_t("Extension"), "tag", "purple"],
+            group: [_t("Ring group"), "group", "purple"],
             queue: [_t("Queue"), "headphones", "purple"],
             number: [_t("External number"), "phone", "purple"],
-            mailbox: [_t("Mailbox"), "envelope", "teal"],
+            mailbox: [_t("Mailbox"), "mail", "teal"],
             texml: [_t("TeXML"), "code", "ochre"],
-            ai: [_t("AI assistant"), "microphone", "ochre"],
-            form: [_t("Form settings"), "sliders", "ochre"],
+            ai: [_t("AI assistant"), "mic", "ochre"],
+            form: [_t("Form settings"), "tune", "ochre"],
             hangup: [_t("Hang up"), "stop", "red"],
         }
         this.sections = [
@@ -415,7 +415,8 @@ export class FlowDesigner extends Component {
         const keys = new Set(n.choices.map(c => c.key))
         let key = ""
         for (let i=1; i<=20; i++) {
-            const candidate = String(i % 10).padStart(clamp(n.digits, 1, 6), "0")
+            const digits = clamp(n.digits, 1, 6)
+            const candidate = String(digits > 1 ? i : i % 10).padStart(digits, "0")
             if (!keys.has(candidate)) { key = candidate; break }
         }
         n.choices.push({key, speech: ""})

@@ -13,7 +13,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 my-3">
                     <button class="btn btn-primary" t-if="!this.props.busy" t-on-click="this.call">
-                        <i class="fa fa-phone me-1"/>Call
+                        <i class="oi oi-filled me-1" data-icon="phone"/>Call
                     </button>
                     <button t-if="card.partner" class="btn btn-secondary"
                             t-on-click="() => this.open('res.partner', card.partner.id)">Open contact</button>
@@ -21,10 +21,10 @@
                             t-on-click="() => this.open('res.partner', false, {default_phone: card.number})">Create contact</button>
                     <button t-if="!this.props.busy and !card.practice" class="btn btn-secondary" t-on-click="this.manual">Log a call</button>
                     <button t-if="card.mail" class="btn btn-secondary" t-on-click="() => this.compose(false)" aria-label="Email">
-                        <i class="fa fa-envelope-o me-1" aria-hidden="true"/>Email
+                        <i class="oi me-1" data-icon="mail" aria-hidden="true"/>Email
                     </button>
                     <button t-if="card.sms" class="btn btn-secondary" t-on-click="() => this.compose(true)" aria-label="SMS">
-                        <i class="fa fa-comment-o me-1" aria-hidden="true"/>SMS
+                        <i class="oi me-1" data-icon="chat_bubble" aria-hidden="true"/>SMS
                     </button>
                 </div>
                 <section t-if="card.documents.length" class="o_tnx_documents">
@@ -38,7 +38,7 @@
                         </select>
                     </label>
                     <div t-if="this.state.check" class="border rounded p-3" role="status">
-                        <strong><i class="fa fa-lock me-1"/>Waiting for the caller · <t t-out="this.state.check.label"/> · <t t-out="this.state.check.method"/></strong>
+                        <strong><i class="oi me-1" data-icon="lock"/>Waiting for the caller · <t t-out="this.state.check.label"/> · <t t-out="this.state.check.method"/></strong>
                         <p class="my-2">Ask the caller to visit <b class="text-break" t-out="this.state.check.page"/>
                             and enter the reference below. Never ask for the code.</p>
                         <div class="text-center rounded bg-light p-2 mb-2 fs-4 font-monospace" t-out="this.state.check.reference"/>
@@ -52,14 +52,14 @@
                         <div t-foreach="card.documents" t-as="doc" t-key="doc.key" class="btn-group">
                             <button t-if="doc.count" t-att-data-open="doc.key" class="btn btn-outline-secondary"
                                     t-on-click="() => this.documentAction(doc)">
-                                <i t-if="card.verifyDocuments" class="fa fa-lock me-1" title="Caller verification required"/>
+                                <i t-if="card.verifyDocuments" class="oi me-1" data-icon="lock" title="Caller verification required"/>
                                 <span t-out="doc.label"/>
                                 <span class="badge rounded-pill bg-primary ms-2" t-out="doc.count"/>
                             </button>
                             <button t-if="doc.create" t-att-data-create="doc.key" class="btn btn-outline-primary"
                                     t-att-title="doc.create" t-att-aria-label="doc.create"
                                     t-on-click="() => this.documentAction(doc, true)">
-                                <i class="fa fa-plus" aria-hidden="true"/>
+                                <i class="oi" data-icon="add" aria-hidden="true"/>
                                 <span t-if="!doc.count" class="ms-1" t-out="doc.create"/>
                             </button>
                         </div>
@@ -71,11 +71,11 @@
                     <button t-foreach="card.recent" t-as="call" t-key="call.id"
                             class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-1"
                             t-on-click="() => this.open('connect.call', call.id)">
-                        <i t-att-class="call.direction === 'incoming' ? 'fa fa-arrow-down text-info' : 'fa fa-arrow-up'"/>
+                        <i class="oi" t-att-class="{'text-info': call.direction === 'incoming'}" t-att-data-icon="call.direction === 'incoming' ? 'arrow_downward' : 'arrow_upward'"/>
                         <span class="flex-grow-1" t-out="this.when(call.create_date)"/>
                         <span class="text-capitalize" t-out="call.status"/>
                         <span class="text-muted" t-out="call.duration_human"/>
-                        <i class="fa fa-angle-right"/>
+                        <i class="oi" data-icon="keyboard_arrow_right"/>
                     </button>
                 </div>
             </section>
