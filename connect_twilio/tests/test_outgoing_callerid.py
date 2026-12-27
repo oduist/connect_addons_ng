@@ -62,3 +62,13 @@ class TestTwilioOutgoingCallerid(TwilioTestCommon):
         user = self._create_connect_user('tw_ciduser1',
                                          twilio_outgoing_callerid=cid.id)
         self.assertEqual(cid.callerid_users, user)
+
+    def test_users_are_offered_only_usable_numbers(self):
+        external = self.Cid.create({'friendly_name': 'E', 'number': '+15550007777'})
+        did = self.Cid.create({'friendly_name': 'D', 'number': '+15550008888', 'callerid_type': 'number'})
+        offered = self.Cid.search(self.env['connect.user']._fields['twilio_outgoing_callerid'].domain)
+        self.assertIn(did, offered)
+        self.assertNotIn(external, offered)
+        external.status = 'validated'
+        self.assertIn(external, self.Cid.search(
+            self.env['connect.user']._fields['twilio_outgoing_callerid'].domain))

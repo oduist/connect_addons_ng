@@ -626,3 +626,39 @@ test("the recent list masks customer numbers and keeps redial and extensions int
     assert.equal(present(false).name, "+12025550101")
     assert.equal(present(true, {caller: "102", caller_user: [8, "Colleague"]}).shown, "102")
 })
+
+test("a double click on a phone field rings the desk phone once", async () => {
+    let patched, release
+    runInNewContext(read("widgets/phone_field/phone_field.js"), {
+        PhoneField: class {}, useService() {}, patch: (target, methods) => { patched = methods },
+    })
+    let calls = 0
+    const field = {
+        props: {name: "phone", record: {data: {phone: "101"}, model: {mutex: {getUnlockedDef: async () => {}}}}},
+        env: {services: {}, model: {orm: {call: () => {
+            calls++
+            return new Promise((resolve) => { release = resolve })
+        }}}},
+    }
+    const click = () => patched._onClickCallButton.call(field, {preventDefault() {}})
+    const first = click()
+    click()
+    await flush()
+    assert.equal(calls, 1)
+    release(true)
+    await first
+    const again = click()
+    await flush()
+    release(true)
+    await again
+    assert.equal(calls, 2)
+})
+
+test("closing the pairing dialog keeps the page and its call", async () => {
+    let pair
+    const context = {Component: class {}, Dialog: {}, registry: {category: () => ({add: (name, action) => { pair = action }})}}
+    runInNewContext(read("components/provisioning/provisioning.js"), context)
+    const env = {services: {dialog: {add: (component, props, {onClose}) => onClose()}}}
+    const next = await pair(env, {params: {url: "", login: "", password: "synthetic"}})
+    assert.equal(next.tag, "soft_reload")
+})

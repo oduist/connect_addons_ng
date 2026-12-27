@@ -15,7 +15,7 @@ from .insights_settings import ADMIN, diagnostics
 from .insights_values import (
     ANNOTATIONS, DIRECTIONS, EDGES, QUALITY, TAGS, checked_call, event_line, metric_lines, selected, summary,
 )
-from .twilio_api import paid_request, read_pages, reload_form, request, require_admin, revision
+from .twilio_api import paid_request, read_pages, rejection, reload_form, request, require_admin, revision
 
 PREFIX = 'twilio_iv_note'
 FEEDBACK = {'twilio_iv_answer', 'twilio_iv_connectivity', 'twilio_iv_issues', 'twilio_iv_spam',
@@ -206,7 +206,10 @@ class Channel(models.Model):
 
         try:
             label = paid_request(self.env, 'InsightAnnotation', digest, data, submit)['label']
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the annotation (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             label = 'Update unconfirmed. Read the annotation before submitting again.'
         super().write(dict(review_values(self, PREFIX, False, False), **dict.fromkeys(FEEDBACK, False),
                            twilio_iv_annotation=label))

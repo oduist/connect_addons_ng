@@ -63,6 +63,8 @@ class ExportHTTP:
             return response({'resource_type': self.name})
         if key[1] == 'Configuration':
             if method == 'POST':
+                if self.rejected:
+                    return response({'code': 20001, 'message': 'confidential'}, 400)
                 assert set(data) == {'Enabled'}
                 self.config['enabled'] = str(data['Enabled']).lower() == 'true'
             return response(self.config)
@@ -209,6 +211,18 @@ class TestBulkExport(TwilioTestCommon):
         self.api.rejected = False
         self._review().action_apply()
         self.assertTrue(self.report.job_sid)
+
+    def test_rejected_daily_change_is_not_uncertain(self):
+        self.settings.twilio_manage_bulk_exports = True
+        self.report.operation = 'enable'
+        self.api.rejected = True
+        reviewed = self._review()
+        with self.assertRaisesRegex(UserError, r'rejected the change \(20001\)'):
+            reviewed.action_apply()
+        self.assertFalse(self.report.uncertain)
+        self.api.rejected = False
+        self._review().action_apply()
+        self.assertEqual(self.report.daily, 'on')
 
     def test_timeout_discovery_preserves_original_reference(self):
         self.api.timed_out = True
