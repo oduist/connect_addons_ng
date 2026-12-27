@@ -741,6 +741,51 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertIn(user._get_verto_login(), self._directory(alias))
         self.assertNotIn(user.webrtc_password, self._directory(alias, action='sip_auth'))
 
+    def test_user_name_cannot_expand_in_directory(self):
+        user = self._create_connect_user('fs_dir_name', webrtc_enabled=True)
+        desk = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Desk', 'connect_user_id': user.id, 'auth_user': 'fs_dir_desk'})
+        user.user.name = 'Bob $${webhook_token} $5'
+        user.webrtc_password = 'secret'
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)), \
+                patch.object(FreeSwitchXMLController, '_xml_response_str', side_effect=str):
+            full = FreeSwitchXMLController()._get_full_directory('pbx.example')
+        for body in (full, self._directory(user._get_verto_login()),
+                     self._directory('fs_ep+%d+' % desk.id)):
+            self.assertIn('Bob {webhook_token} $5', body)
+            self.assertNotIn('$${', body)
+
+    def test_running_recording_keeps_its_path(self):
+        user = self._create_connect_user('fs_rec_path', record_calls=True)
+        line = self.extens.create({'number': '9811', 'model': user._name, 'res_id': user.id})
+        group = self.flows.create({
+            'name': 'Path group', 'record_calls': True, 'ring_users': [Command.set(user.ids)]})
+        for target in (line, group):
+            self.assertIn('odoo_recording_path=', target.generate_dialplan({}))
+            xml = target.generate_dialplan({
+                'Answer-State': 'answered', 'variable_odoo_recording_state': 'on'})
+            self.assertNotIn('odoo_recording_path=', xml)
+            self.assertNotIn('execute_on_answer=', xml)
+
+    def test_queue_only_flow_records_the_call(self):
+        queue = self.env['connect.fs_fifo'].create({'name': 'Recorded queue'})
+        flow = self.flows.create({
+            'name': 'Queue entry', 'record_calls': True, 'fs_fifo_id': queue.id})
+        for state, action in (('ringing', 'execute_on_answer=record_session'),
+                              ('answered', 'application="record_session"')):
+            xml = flow.generate_dialplan({'Answer-State': state})
+            self.assertLess(xml.index(action), xml.index('fs_fifo_%d XML default' % queue.id))
+            self.assertNotIn('application="bridge"', xml)
+        flow.record_calls = False
+        self.assertNotIn('record_session', flow.generate_dialplan({}))
+
+    def test_sip_login_cannot_capture_a_web_phone(self):
+        user = self._create_connect_user('fs_web_login', webrtc_enabled=True)
+        with self.assertRaises(ValidationError):
+            self.env['connect.freeswitch.endpoint'].create({
+                'name': 'Trap', 'auth_user': user._get_verto_login()})
+
     def test_pasted_did_matches_the_trunk_format(self):
         numbers = self.env['connect.freeswitch.number']
         did = numbers.create({'phone_number': '+1 (555) 222-9990'})
