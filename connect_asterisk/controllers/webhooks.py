@@ -159,6 +159,15 @@ class AsteriskWebhooksController(http.Controller):
         file_data = request.httprequest.get_data()
         if not file_data:
             return Response('No file data', status=400)
+        # The agent retries when a slow upload exceeds its timeout. Nothing is
+        # written yet: start a new snapshot that sees a finished first attempt,
+        # and refuse to run next to one that is still storing the same audio.
+        request.env.cr.commit()
+        request.env.cr.execute(
+            'SELECT pg_try_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+            ('connect_asterisk.recording', uniqueid))
+        if not request.env.cr.fetchone()[0]:
+            return Response('Upload in progress', status=503)
         try:
             # Returning a 500 response still commits the request. Roll back a
             # partial recording so the agent's retry starts from scratch.

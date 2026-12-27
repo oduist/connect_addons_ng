@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.2.4
+- **Version:** 19.0.2.2.5
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -478,7 +478,8 @@ Asterisk directives. The header defines webrtc, udp, tcp and tls peers.
 - `POST /asterisk/webhook/events` — batch of trimmed AMI events;
   `EVENT_HANDLERS` maps `Event` → channel adapter;
 - `PUT|POST /asterisk/webhook/recording/<filename>` — raw audio,
-  `<uniqueid>.<ext>`; dedupe by `call_sid`, orphan-tolerant;
+  `<uniqueid>.<ext>`; dedupe by `call_sid`, orphan-tolerant. A retry that
+  overlaps an unfinished upload of the same file gets HTTP 503;
 - `POST /asterisk/webhook/heartbeat` — agent status into settings.
 
 Event batches commit together. Handler failures roll back the batch and
@@ -503,6 +504,7 @@ ordinary HTTP dispatch in place of JSON-RPC.
 - `GET /asterisk/api/manager_conf` — AMI account snippet.
 
 Numbers shorter than the Odoo phone search minimum return an empty lookup.
+An unescaped leading `+` in the query string is restored before the lookup.
 Responses are marked `no-store`.
 
 ## Frontend (`static/src/`)
@@ -525,6 +527,8 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   rings. A call held by one tab makes the others decline a second call.
   When every tab gets an auto-answered call, the last open tab answers and
   the others wait 500 ms, because two answers would end the call.
+  A ringing tab plays the sound itself when the last tab does not reply within
+  a second. Declined and second calls get SIP 486, so busy routing applies.
   `mask_call_number` covers customer numbers on call screens and in the
   Recent, Favourites and search lists. Colleagues' extensions stay readable.
   The registry keys and the tab channel are prefixed with `connect_asterisk`,

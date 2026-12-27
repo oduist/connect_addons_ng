@@ -40,7 +40,7 @@ export class Favorites extends Component {
             "phone_number",
         ]
 
-        this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
+        this.orm.searchRead("connect.favorite", [], fields).then((records) => {
             this.state.favorites = records
         })
     }

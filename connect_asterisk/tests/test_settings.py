@@ -66,6 +66,10 @@ class TestAsteriskSettings(AsteriskTestCommon):
             self.Settings.get_param('display_asterisk_agent_token'),
             '*' * len(token))
 
+    def test_token_is_stored_without_surrounding_spaces(self):
+        self.Settings.set_param('display_asterisk_agent_token', ' ' + 'b' * 32 + ' ')
+        self.assertEqual(self.Settings.get_param('asterisk_agent_token'), 'b' * 32)
+
     def test_token_hidden_from_non_admin(self):
         # asterisk_agent_token carries groups="connect.group_admin":
         # get_param must not leak it to a plain internal user.

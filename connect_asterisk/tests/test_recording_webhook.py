@@ -5,6 +5,7 @@ import time
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
+from odoo.sql_db import db_connect
 from odoo.tests import tagged, HttpCase, new_test_user
 from odoo.tools import mute_logger
 from odoo.addons.connect.compat import binary_content
@@ -149,6 +150,15 @@ class TestRecordingWebhook(HttpCase):
         self.assertEqual(self._put('uid-rec-3.wav').status_code, 200)
         self.assertEqual(self.Recording.search_count(
             [('call_sid', '=', 'uid-rec-3')]), 1)
+
+    def test_overlapping_upload_is_retried_later(self):
+        with db_connect(self.env.cr.dbname).cursor() as other:
+            other.execute('SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))',
+                          ('connect_asterisk.recording', 'uid-overlap'))
+            self.assertEqual(self._put('uid-overlap.wav').status_code, 503)
+        self.assertFalse(self.Recording.search([('call_sid', '=', 'uid-overlap')]))
+        self.assertEqual(self._put('uid-overlap.wav').status_code, 200)
+        self.assertEqual(self.Recording.search_count([('call_sid', '=', 'uid-overlap')]), 1)
 
     def test_empty_body_rejected(self):
         self.assertEqual(self._put('uid-rec-4.wav', data=b'').status_code,

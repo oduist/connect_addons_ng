@@ -65,6 +65,14 @@ class TestAgentAPI(HttpCase):
         response = self._get('/asterisk/api/get_caller_name?number=999')
         self.assertEqual(response.text, '')
 
+    def test_unescaped_plus_from_the_dialplan_finds_a_foreign_number(self):
+        self.partner.write({'phone': '+4930901820', 'user_id': self.odoo_user.id})
+        for number in ('+4930901820', '%2B4930901820'):
+            self.assertEqual(self._get(
+                '/asterisk/api/get_caller_name?number=' + number).text, 'API Test Partner')
+            self.assertEqual(self._get(
+                '/asterisk/api/get_partner_manager?number=' + number).text, 'PJSIP/201')
+
     def test_non_ascii_token_is_unauthorized(self):
         for path in ('/asterisk/api/config', '/asterisk/api/get_caller_name?number=999'):
             self.assertEqual(self._get(path, token='%C3%A9', bearer=False).status_code, 401)

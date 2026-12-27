@@ -49,7 +49,7 @@ export class Supervisor extends Component {
             }
         } catch (error) {
             if (seq === this.request) {
-                this.cancel()
+                // Keep the typed reason: the next poll checks that the call is still there.
                 this.state.error = error.data?.message || _t("Could not refresh calls. Check the connection and try again.")
             }
         } finally {
