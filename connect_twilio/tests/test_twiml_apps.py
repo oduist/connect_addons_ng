@@ -138,7 +138,7 @@ class TestTwilioApplications(TwilioTestCommon):
                                            client_enabled=True, application=local.id)
         self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
         with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
-            agent.with_user(agent.user).get_client_token()
+            self.assertTrue(agent.with_user(agent.user).get_client_token()['outgoing'])
             token.assert_called_once()
             token.side_effect = ValueError('sensitive signing material')
             with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
@@ -150,6 +150,16 @@ class TestTwilioApplications(TwilioTestCommon):
             self.settings.account_sid = 'AC' + uuid4().hex
             self.assertEqual(agent.with_user(agent.user).get_client_token(), {'token': False})
             token.assert_not_called()
+
+    def test_browser_phone_reports_an_unpublished_application(self):
+        domain = self.env['connect.twilio.domain'].create({
+            'friendly_name': 'First use', 'subdomain': 'firstuse',
+            'application': self.apps.with_context(twilio_local_draft=True).create({'name': 'Draft router'}).id})
+        agent = self._create_connect_user('tw_first', username='first', domain=domain.id, client_enabled=True)
+        self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
+        data = agent.with_user(agent.user).get_client_token()
+        self.assertTrue(data['token'])
+        self.assertFalse(data['outgoing'])
 
     def test_account_permissions_and_https(self):
         local = self._link()

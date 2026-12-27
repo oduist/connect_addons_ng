@@ -22,7 +22,8 @@ _logger = logging.getLogger(__name__)
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    message_sid = fields.Char('Message SID')
+    # Every delivery callback looks its message up by SID.
+    message_sid = fields.Char('Message SID', index=True)
     account_sid = fields.Char('Account SID', readonly=True)
     twilio_message_region = fields.Selection(
         [('us1', 'US1'), ('ie1', 'IE1'), ('au1', 'AU1')], 'Messaging region', readonly=True, copy=False)
@@ -299,6 +300,7 @@ class ConnectMessage(models.Model):
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
                                         shorten=kwargs.get('twilio_shorten_urls', False),
                                         location=kwargs.get('twilio_location'))
+        # Only the Connect groups can read caller IDs. Take the number, not the record.
         sender = (outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
                   or self.env['connect.twilio.outgoing_callerid'].sudo()._active().number)
         return self._twilio_send(

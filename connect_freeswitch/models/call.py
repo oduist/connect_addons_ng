@@ -1,6 +1,7 @@
 import logging
 import re
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError
 from odoo.addons.connect.models.settings import debug
@@ -269,10 +270,12 @@ class Call(models.Model):
             # private endpoint records under the initiating user's account.
             destination = '{} XML default'.format(number)
         else:
-            # Never disclose the internal display name to the PSTN.
+            # Never disclose the internal display name to the PSTN (ADR-139).
+            # The originate API strips quotes before `bridge` runs, so another
+            # delimiter has to protect the comma of the codec list.
             destination = (
-                "&bridge([origination_caller_id_name='',origination_caller_id_number={},"
-                "absolute_codec_string='PCMU,PCMA']{})".format(caller_number, b_leg))
+                "&bridge([^^:origination_caller_id_name=_undef_:origination_caller_id_number={}:"
+                "absolute_codec_string=PCMU,PCMA]{})".format(caller_number, b_leg))
         cmd = '{{{}}}{} {}'.format(','.join(variables), a_leg, destination)
 
         result = settings.freeswitch_api('originate', cmd)
@@ -302,6 +305,7 @@ class Call(models.Model):
                 odoo_call_direction (str): dialplan-stamped business
                     direction, 'inbound' or 'outgoing' (optional; preferred
                     over the native FreeSWITCH `direction` when present)
+                start_epoch (int): UTC start of the leg (optional)
 
         Returns:
             call id or False
@@ -381,6 +385,16 @@ class Call(models.Model):
         return super().register_call(channel, params)
 
     @api.model
+    def _cdr_started_at(self, cdr_data):
+        """Start of the call. The CDR itself only arrives after hangup."""
+        if not cdr_data.get('start_epoch'):
+            return None
+        started = datetime.fromtimestamp(
+            cdr_data['start_epoch'], timezone.utc).replace(tzinfo=None)
+        # The clock of the FreeSWITCH host can be ahead.
+        return min(started, fields.Datetime.now())
+
+    @api.model
     def _adopt_leg_parties(self, channel, leg):
         """Give the call what an earlier leg knows about its parties."""
         call = channel.call
@@ -444,11 +458,8 @@ class Call(models.Model):
             ])
             orphan_channels.write({'parent_channel': channel.id})
         dialed = channel.parent_channel.call.called
-        call = self.process_call_event(channel)
-        if dialed:
-            # The core takes the number from the second leg, which here may be
-            # a SIP login or a rewritten trunk number.
-            channel.call.called = dialed
+        call = self.process_call_event(
+            channel, started_at=self._cdr_started_at(cdr_data))
 
         if channel:
             for orphan in orphan_channels:
@@ -477,6 +488,10 @@ class Call(models.Model):
             if orphan_channels:
                 # The answered leg is known only now. Recompute and register.
                 call = self.process_call_event(channel)
+            if dialed:
+                # The core takes the number from the second leg, which here may
+                # be a SIP login or a rewritten trunk number.
+                channel.call.called = dialed
 
             # Link any recording that arrived before the CDR created the channel
             orphan_recordings = self.env['connect.recording'].search([
