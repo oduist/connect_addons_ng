@@ -106,8 +106,13 @@ async def consume(client, policy):
     async for event in client.events():
         address = policy.observe(event, time.monotonic())
         if address is not None:
-            await asyncio.to_thread(ipset, 'add', BAN_SET, str(address),
-                                    'timeout', str(policy.duration), '-exist')
+            try:
+                await asyncio.to_thread(ipset, 'add', BAN_SET, str(address),
+                                        'timeout', str(policy.duration), '-exist')
+            except (OSError, subprocess.SubprocessError) as exc:
+                # A full set must not restart the worker and lose all counters.
+                LOG.warning('Could not ban %s (%s)', address, type(exc).__name__)
+                continue
             policy.reasons[str(address)] = event['Event']
             if len(policy.reasons) > MAX_SOURCES:
                 policy.reasons.popitem(last=False)
@@ -233,7 +238,11 @@ async def run():
     policy = Policy(os.environ)
     managed = bool(os.getenv('ODOO_URL') and os.getenv('AGENT_TOKEN'))
     if managed and CACHE.exists():
-        apply_policy(policy, json.loads(CACHE.read_text()), persist=False)
+        try:
+            apply_policy(policy, json.loads(CACHE.read_text()), persist=False)
+        except (ValueError, KeyError, TypeError) as exc:
+            # Keep the environment policy until Odoo sends a valid one.
+            LOG.warning('Ignoring the cached firewall policy (%s)', type(exc).__name__)
     elif not managed:
         replace_blocks(policy.blocked)
     release_trusted(policy)

@@ -98,7 +98,8 @@ class TestOduistPBX(AsteriskTestCommon):
         box.user_id = user
         actor.active = False
         old.calendar_ids = {'0': 1}
-        old._cron_refresh()
+        with self.assertLogs('odoo.addons.connect_asterisk.models.pbx', 'WARNING'):
+            old._cron_refresh()
         self.assertEqual(self.settings.asterisk_pbx_revision_id, old)
         with self.assertRaisesRegex(ValidationError, 'mailbox owner'):
             old.action_restore()
@@ -249,6 +250,14 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertTrue(exported['windows'])
         self.assertEqual(exported['target'], '101')
         self.assertEqual(exported['closed'], '902')
+        # A restore must not bring back windows that ended weeks ago.
+        spec = json.loads(before.snapshot)
+        spec['routes'][0]['windows'] = [[1700000000, 1700003600]]
+        before.snapshot = json.dumps(spec)
+        before.action_restore()
+        restored = json.loads(self.settings.asterisk_pbx_revision_id.snapshot)['routes'][0]
+        self.assertEqual(restored['windows'], exported['windows'])
+        self.assertEqual(restored['target'], '101')
 
     def test_pickup_keeps_the_original_call(self):
         self.settings.asterisk_managed = True

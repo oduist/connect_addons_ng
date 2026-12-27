@@ -117,16 +117,22 @@ class Access:
         self.rules, self.revision, self.trial = rules, revision, ''
 
     def reconcile(self, command):
+        unreadable = False
         if not self.installed:
-            self.restore()
+            try:
+                self.restore()
+            except (ValueError, KeyError, TypeError):
+                # Replace a damaged cache with the confirmed policy from Odoo.
+                unreadable = True
         identifier = command['id']
         rules = normalize(command['rules'])
         if identifier or rules:
             if not TOKEN.fullmatch(identifier):
                 raise ValueError('Invalid service policy revision')
-        if (identifier, rules) != (self.revision, self.rules):
+        if unreadable or (identifier, rules) != (self.revision, self.rules):
             # Recover the last confirmed state on a new or restored worker.
             self._save(identifier, rules)
+            self.installed = True
         trial = command.get('test')
         if not trial or trial['session'] != self.session:
             if self.trial:

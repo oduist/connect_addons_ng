@@ -27,6 +27,7 @@ from typing import AsyncIterator, Awaitable, Callable, Optional
 logger = logging.getLogger(__name__)
 
 EVENT_QUEUE_MAX = 10000
+OPEN_TIMEOUT = 15.0
 
 
 class AMIAuthError(Exception):
@@ -224,7 +225,9 @@ class AMIClient:
         while True:
             ping_task = None
             try:
-                await self._open()
+                # The keepalive starts after login. A peer that accepts TCP but
+                # never answers must not block the supervisor before that.
+                await asyncio.wait_for(self._open(), OPEN_TIMEOUT)
                 backoff = 1.0
                 if self.pbx_revision:
                     # Preserve the boundary after all events already read
@@ -239,7 +242,7 @@ class AMIClient:
             except Exception as exc:
                 logger.warning(
                     "AMI connection lost (%s); reconnecting in %.1fs",
-                    exc, backoff)
+                    str(exc) or type(exc).__name__, backoff)
             finally:
                 self.is_connected = False
                 self._fail_pending(ConnectionError("AMI reconnecting"))

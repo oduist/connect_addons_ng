@@ -62,7 +62,7 @@
                 <div t-attf-class="o_csp_dialfield {{ showDialField ? '' : 'o_hide' }}">
                     <div class="o_csp_num">
                         <input class="o_csp_val" type="tel" t-ref="phone-input"
-                               t-on-keyup="_onEnterPhoneNumber"
+                               t-on-keyup="_onEnterPhoneNumber" t-on-input="_onInputPhoneNumber"
                                t-att-placeholder="screen === 'dtmf' ? 'Enter DTMF digits' : 'Name, number or extension'"
                                t-att-aria-label="screen === 'dtmf' ? 'DTMF' : 'Name, number or extension'" autocomplete="off"/>
                         <button t-if="state.phoneNumber and !state.inCall" class="o_csp_bsp" aria-label="Backspace"
@@ -121,7 +121,7 @@
                     t-if'd into existence afterwards would never hear it.
                 -->
                 <div t-attf-class="o_csp_screen {{ showContacts ? '' : 'o_hide' }}">
-                    <Contacts bus="bus" contactSearch="contactSearch"/>
+                    <Contacts bus="bus" contactSearch="contactSearch" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <div t-if="showDialActions" class="o_csp_dialbar">
@@ -145,12 +145,12 @@
 
                 <!-- recent -->
                 <div t-if="screen === 'recents'" class="o_csp_screen">
-                    <Recents bus="bus"/>
+                    <Recents bus="bus" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <!-- favourites -->
                 <div t-if="screen === 'favorites'" class="o_csp_screen">
-                    <Favorites bus="bus" />
+                    <Favorites bus="bus" isMasked="isMaskCallNumber"/>
                 </div>
 
                 <!-- ========================= incoming ========================= -->
@@ -218,10 +218,12 @@
                         </div>
                         <div class="o_csp_gap"/>
                         <div t-if="state.callDurationTime" class="o_csp_timer" t-out="state.callDurationTime"/>
+                        <!-- only the tab that holds the call runs the timer -->
+                        <div t-elif="state.phone_status === status.accepted" class="o_csp_status">Connected</div>
                         <div t-else="" class="o_csp_status">Connecting…</div>
                         <!-- the leg this call was forwarded to -->
                         <div t-if="state.xTransferPartner" class="o_csp_leg"
-                             t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">
+                             t-on-click="() => state.xTransferPartner.partnerId and this._openPartner(state.xTransferPartner.partnerId)">
                             <t t-call="connect_asterisk.icon_forward"/>
                             <span t-out="state.xTransferPartner.partnerName"/>
                             <span class="o_csp_leg_num" t-out="state.xTransferPartner.displayNumber"/>

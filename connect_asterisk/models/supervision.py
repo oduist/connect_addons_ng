@@ -1,6 +1,7 @@
 """Supervisor console, permission checks and a read-only history of requests."""
 from odoo.addons.connect.compat import group_rows
 from datetime import timedelta
+import logging
 import re
 import uuid
 
@@ -14,6 +15,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 
+_logger = logging.getLogger(__name__)
 AUDIT = 'connect.asterisk.supervision'
 PHONE = re.compile(r'PJSIP/(' + LOGIN + r')-[0-9a-fA-F]{8,}')
 LIVE = ('ringing', 'in-progress', 'initiated', 'queued')
@@ -132,15 +134,20 @@ class Supervision(models.Model):
 
         def _dispatch():
             # The audit request must be committed even if the PBX refuses the session.
-            with registry.cursor() as cr:
-                env = api.Environment(cr, uid, {})
-                result = env['connect.settings']._asterisk_agent_request(
-                    '/api/supervision', payload, timeout=8, raise_exc=False)
-                if not isinstance(result, dict) or result.get('ok') is not True:
-                    entry = env[AUDIT].sudo().browse(row).exists()
+            try:
+                with registry.cursor() as cr:
+                    result = api.Environment(cr, uid, {})['connect.settings']._asterisk_agent_request(
+                        '/api/supervision', payload, timeout=8, raise_exc=False)
+                if isinstance(result, dict) and result.get('ok') is True:
+                    return
+                # Events can advance the session during the request. Read a fresh snapshot.
+                with registry.cursor() as cr:
+                    entry = api.Environment(cr, uid, {})[AUDIT].sudo().browse(row).exists()
                     if entry and entry.state == 'requested':
                         entry.write(dict(state='unknown'))
                         cr.commit()
+            except Exception:
+                _logger.exception('Could not dispatch supervision request %s', row)
 
         self.env.cr.postcommit.add(_dispatch)
         return rec.id
