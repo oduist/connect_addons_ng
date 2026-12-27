@@ -223,13 +223,15 @@ class NumberOrder(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if set(vals) == {'case_note'}:
-            if any(order.mode != 'special' for order in self) or len(vals['case_note'] or '') > 500:
-                raise UserError('Keep special request notes within 500 characters.')
-        elif set(vals) - {'confirmation'}:
+        if set(vals) - {'case_note', 'confirmation'}:
             _internal(self.env)
-        elif any(order.state != 'quoted' for order in self):
-            raise UserError('This quote cannot be edited.')
+        else:
+            # The form saves a note together with the typed confirmation.
+            if 'case_note' in vals and (any(order.mode != 'special' for order in self)
+                                        or len(vals['case_note'] or '') > 500):
+                raise UserError('Keep special request notes within 500 characters.')
+            if 'confirmation' in vals and any(order.state != 'quoted' for order in self):
+                raise UserError('This quote cannot be edited.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)

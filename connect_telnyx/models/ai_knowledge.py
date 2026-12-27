@@ -1,5 +1,6 @@
 """Approved Odoo answers and optional public Telnyx embedding sources."""
 import re
+import unicodedata
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -21,6 +22,17 @@ def parse_buckets(raw):
             any(not BUCKET.fullmatch(name) or '..' in name for name in names)):
         raise ValidationError('Enter distinct storage bucket names separated by commas.')
     return names
+
+
+def search_tokens(query):
+    """Split words the way the PostgreSQL parser indexes them.
+
+    Vowel signs and other combining marks belong to a Hindi, Tamil or Thai
+    word, but \\w does not match them. Zero-width joiners stay inside too.
+    """
+    return ''.join(
+        char if char in '\u200c\u200d' or unicodedata.category(char)[0] in 'LMN' else ' '
+        for char in query).split()
 
 
 class KnowledgeArticle(models.Model):
@@ -91,7 +103,7 @@ class KnowledgeArticle(models.Model):
             return []
         # PostgreSQL folds case for both sides. Python casefold() would turn
         # "Straße" into "strasse", which never matches the indexed word.
-        tokens = [s for s in re.findall(r'[^\W_]+', query) if 2 <= len(s) <= 48]
+        tokens = [s for s in search_tokens(query) if 2 <= len(s) <= 48]
         terms = list(dict.fromkeys(t for t in tokens if t.lower() not in ('or', 'and')))[:12]
         if not terms:
             return []

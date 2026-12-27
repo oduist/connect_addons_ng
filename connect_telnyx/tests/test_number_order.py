@@ -417,6 +417,22 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(self.posts[0][0], 'advanced_orders')
         self.assertEqual(self.posts[0][1]['quantity'], 2)
 
+    def test_note_and_confirmation_save_together_on_a_special_request(self):
+        action = self.orders.create_request('PL', 'local', 2, '22', ['voice'], 'Local coverage')
+        order = self.orders.browse(action['res_id']).with_user(self.admin)
+        order.write({'case_note': 'Call the customer first', 'confirmation': order.challenge})
+        self.assertEqual((order.case_note, order.confirmation), ('Call the customer first', order.challenge))
+        with self.assertRaises(UserError):
+            order.write({'case_note': 'x' * 501, 'confirmation': order.challenge})
+        with self.assertRaises(AccessError):
+            order.write({'case_note': 'Note', 'state': 'confirmed'})
+        with self.assertRaises(UserError):
+            self.cart().write({'case_note': 'Note', 'confirmation': 'BUY'})
+        order.action_cancel()
+        order.write({'case_note': 'Canceled by the customer'})
+        with self.assertRaises(UserError):
+            order.write({'case_note': 'Note', 'confirmation': 'REQUEST'})
+
     def test_restored_or_disabled_database_cannot_submit(self):
         order = self.cart()
         self.confirm(order)
