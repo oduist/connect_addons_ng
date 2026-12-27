@@ -1,4 +1,5 @@
 """Supervisor console, permission checks and a read-only history of requests."""
+from odoo.addons.connect.compat import group_rows
 from datetime import timedelta
 import re
 import uuid
@@ -199,11 +200,11 @@ class Supervision(models.Model):
                        status=labels.get(a.observed), code=a.observed, taken=a.handled) for a in agents]
         queues = [dict(number=n, **metrics[n]) for n in sorted(metrics) if not queue or queue == n]
         period = base + [('call.started_at', '>=', now - timedelta(days=days))]
-        answered = channels._read_group(period + [('status', '=', 'completed'), ('asterisk_operator', '!=', False)],
+        answered = group_rows(channels, period + [('status', '=', 'completed'), ('asterisk_operator', '!=', False)],
                                         ['asterisk_operator'], ['__count', 'duration:sum'])
         stats = [dict(uid=employee.id, name=employee.name, calls=count, seconds=duration or 0)
                  for employee, count, duration in answered]
-        scores = dict(channels._read_group(period + [('asterisk_rating', '>', 0)],
+        scores = dict(group_rows(channels, period + [('asterisk_rating', '>', 0)],
                                             ['asterisk_rating'], ['__count']))
         total = sum(scores.values())
         return dict(fresh=fresh, source=source, pending=pending.state, calls=calls, roster=roster,

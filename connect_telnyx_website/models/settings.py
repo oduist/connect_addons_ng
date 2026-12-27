@@ -1,4 +1,6 @@
 """Guest credentials always belong to an isolated, parked connection."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import re
 import secrets
 
@@ -40,27 +42,27 @@ class Settings(models.Model):
         if (not self._website_application_sid() or not re.fullmatch(r'[0-9]{1,32}', connection or '')
                 or self.env['connect.telnyx.domain'].with_context(active_test=False).search_count(
                     [('sid', '=', connection)], limit=1)):
-            raise UserError(self.env._('Check your Telnyx account, webhook verification and guest connection.'))
+            raise UserError(translate('Check your Telnyx account, webhook verification and guest connection.'))
         result = self._telnyx_api_request('GET', 'credential_connections/' + connection, timeout=5)
         if has_errors(result) or not isinstance(result.get('data'), dict):
-            raise UserError(self.env._('Could not verify the guest connection.'))
+            raise UserError(translate('Could not verify the guest connection.'))
         data = result['data']
         outbound = data.get('outbound') or {}
         if (data.get('id') != connection or data.get('active') is not True
                 or data.get('sip_uri_calling_preference') != 'unrestricted'
                 or outbound.get('call_parking_enabled') is not True or outbound.get('outbound_voice_profile_id')
                 or data.get('webhook_event_url') or data.get('webhook_event_failover_url')):
-            raise UserError(self.env._('Use an active, separate connection with SIP URI calling unrestricted, '
+            raise UserError(translate('Use an active, separate connection with SIP URI calling unrestricted, '
                                       'outbound calls parked, and empty outbound profile and webhook fields.'))
         return connection
 
     def action_setup_website_calls(self):
         self.ensure_one()
         self._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         settings = self.sudo()
         if not settings._website_application_sid():
-            raise UserError(self.env._('Authorize this database and configure HTTPS, signed webhooks and Number Calls.'))
+            raise UserError(translate('Authorize this database and configure HTTPS, signed webhooks and Number Calls.'))
         if not self.telnyx_website_connection:
             # One connection per installation. Never adopt or patch an employee connection.
             settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', [self.id])
@@ -74,11 +76,11 @@ class Settings(models.Model):
             }, timeout=10)
             data = result.get('data') if not has_errors(result) else None
             if not isinstance(data, dict) or not re.fullmatch(r'[0-9]{1,32}', str(data.get('id'))):
-                raise UserError(self.env._('Check the guest connection in Telnyx before trying again.'))
+                raise UserError(translate('Check the guest connection in Telnyx before trying again.'))
             self.telnyx_website_connection = data['id']
         settings._check_guest_connection()
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
-            'title': self.env._('Website calls'),
-            'message': self.env._('Guest connection verified. Assign a website on the Telnyx number.'),
+            'title': translate('Website calls'),
+            'message': translate('Guest connection verified. Assign a website on the Telnyx number.'),
             'type': 'success', 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
         }}

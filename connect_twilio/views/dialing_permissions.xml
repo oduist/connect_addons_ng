@@ -10,20 +10,19 @@
                     <field name="twilio_dp_review_revision" invisible="1"/>
                     <field name="twilio_dp_pending" invisible="1"/>
                     <button name="action_twilio_dialing_review" type="object" string="Check permissions"
-                            class="btn-primary" invisible="twilio_dp_pending or twilio_region != 'us1'"/>
+                            class="btn-primary" attrs="{'invisible': ['|', ('twilio_dp_pending', '!=', False), ('twilio_region', '!=', 'us1')]}"/>
                     <button name="action_twilio_dialing_apply" type="object" string="Apply reviewed changes"
-                            invisible="not twilio_dp_enabled or not twilio_dp_review_revision or twilio_dp_pending"
                             context="{'twilio_review_revision': twilio_dp_review_revision}"
-                            confirm="Change Voice dialing permissions in Twilio for the whole account? This may block calls or expose the account to high charges."/>
+                            confirm="Change Voice dialing permissions in Twilio for the whole account? This may block calls or expose the account to high charges." attrs="{'invisible': ['|', '|', ('twilio_dp_enabled', '=', False), ('twilio_dp_review_revision', '=', False), ('twilio_dp_pending', '!=', False)]}"/>
                     <button name="action_twilio_dialing_verify" type="object" string="Recheck submitted settings"
-                            class="btn-primary" invisible="not twilio_dp_pending"/>
+                            class="btn-primary" attrs="{'invisible': [('twilio_dp_pending', '=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title"><h1>Voice dialing permissions</h1></div>
-                    <div class="alert alert-warning" role="alert" invisible="twilio_region == 'us1'">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('twilio_region', '=', 'us1')]}">
                         Voice permission management in Connect requires a US1 account.
                     </div>
-                    <div class="alert alert-warning" role="alert" invisible="not twilio_dp_pending">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': [('twilio_dp_pending', '=', False)]}">
                         Twilio has not confirmed the change. Recheck before another request or account change.
                     </div>
                     <group>
@@ -31,12 +30,12 @@
                             <field name="account_sid" readonly="1"/>
                             <field name="twilio_region" readonly="1"/>
                         </group>
-                        <group invisible="twilio_region != 'us1'">
-                            <field name="twilio_dp_action" readonly="twilio_dp_pending"/>
+                        <group attrs="{'invisible': [('twilio_region', '!=', 'us1')]}">
+                            <field name="twilio_dp_action" attrs="{'readonly': [('twilio_dp_pending', '!=', False)]}"/>
                             <field name="twilio_dp_enabled"/>
                         </group>
                     </group>
-                    <group invisible="twilio_region != 'us1' or twilio_dp_pending or twilio_dp_action != 'list'">
+                    <group attrs="{'invisible': ['|', '|', ('twilio_region', '!=', 'us1'), ('twilio_dp_pending', '!=', False), ('twilio_dp_action', '!=', 'list')]}">
                         <group string="Destination">
                             <field name="twilio_dp_iso" placeholder="GB"/>
                             <field name="twilio_dp_continent"/>
@@ -51,8 +50,8 @@
                             Leave all filters blank to list every destination. Searching cannot change a country.
                         </div>
                     </group>
-                    <group invisible="twilio_region != 'us1' or twilio_dp_pending or twilio_dp_action == 'list'">
-                        <group string="Country policy" invisible="twilio_dp_action != 'countries'">
+                    <group attrs="{'invisible': ['|', '|', ('twilio_region', '!=', 'us1'), ('twilio_dp_pending', '!=', False), ('twilio_dp_action', '=', 'list')]}">
+                        <group string="Country policy" attrs="{'invisible': [('twilio_dp_action', '!=', 'countries')]}">
                             <field name="twilio_dp_countries" placeholder="GB, IE"/>
                             <field name="twilio_dp_low"/>
                             <field name="twilio_dp_special"/>
@@ -62,7 +61,7 @@
                                 Keep current values for a read-only check.
                             </div>
                         </group>
-                        <group string="Subaccount policy" invisible="twilio_dp_action != 'inherit'">
+                        <group string="Subaccount policy" attrs="{'invisible': [('twilio_dp_action', '!=', 'inherit')]}">
                             <field name="twilio_dp_inherit"/>
                             <div class="text-muted" colspan="2">
                                 Inheritance changes affect every destination on this subaccount.
@@ -78,10 +77,10 @@
                             </div>
                         </group>
                     </group>
-                    <group string="Current review" invisible="not twilio_dp_review_preview">
+                    <group string="Current review" attrs="{'invisible': [('twilio_dp_review_preview', '=', False)]}">
                         <field name="twilio_dp_review_preview" colspan="2" nolabel="1"/>
                     </group>
-                    <group string="Last change" invisible="not twilio_dp_result">
+                    <group string="Last change" attrs="{'invisible': [('twilio_dp_result', '=', False)]}">
                         <field name="twilio_dp_result" colspan="2" nolabel="1"/>
                     </group>
                 </sheet>

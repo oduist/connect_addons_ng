@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 import logging
 from datetime import timedelta
 
@@ -252,11 +253,11 @@ class TelnyxWhatsappSender(models.Model):
             connect.message record or False on error when raise_on_error=False
         """
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if not self.active:
             raise ValidationError('Sync WhatsApp senders and choose an available number.')
         messages = self.env['connect.message']
-        messages.check_access('create')
+        check_access(messages, 'create')
         messages._telnyx_message_document(res_model, res_id)
         self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', self)
         if not E164.fullmatch(self.number or '') or not isinstance(recipient, str) or not E164.fullmatch(recipient):
@@ -266,7 +267,7 @@ class TelnyxWhatsappSender(models.Model):
                     or len(template) != 1):
                 raise ValidationError('Select one approved WhatsApp template.')
             template = self.env[template._name].browse(template.id)
-            template.check_access('read')
+            check_access(template, 'read')
             if (not template.exists() or template.status != 'APPROVED' or not template.telnyx_id
                     or not self.waba_id or template.waba_id != self.waba_id):
                 raise ValidationError('Select an approved template for this WhatsApp Business Account.')

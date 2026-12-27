@@ -10,9 +10,9 @@ import {Contacts} from "@connect_asterisk/components/contacts/contacts"
 import {contactInitial, contactTone, browser, dialTone, setFocus, maskNumber} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, markup} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 export class Phone extends Component {
     static template = 'connect_asterisk.phone'

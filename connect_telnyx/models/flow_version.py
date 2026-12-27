@@ -1,4 +1,5 @@
 """Editing and publication of Telnyx routing graphs."""
+from odoo.addons.connect.compat import check_access, has_access
 from copy import deepcopy
 
 from odoo import api, fields, models, release
@@ -69,7 +70,7 @@ class FlowVersion(models.Model):
         if not node.get('ref') or kind not in RESOURCES:
             return False
         target = self.env[RESOURCES[kind]].browse(node['ref']).exists()
-        if not target or not target.has_access('read') or ('active' in target and not target.active):
+        if not target or not has_access(target, 'read') or ('active' in target and not target.active):
             return False
         company = flow.designer_company_id or self.env.company
         if kind == 'schedule' and target.calendar_id.company_id and target.calendar_id.company_id != company:
@@ -82,7 +83,7 @@ class FlowVersion(models.Model):
             return False
         if kind == 'extension':
             dest = target._stored_dst()
-            if not dest or dest == flow or not dest.has_access('read'):
+            if not dest or dest == flow or not has_access(dest, 'read'):
                 return False
             if dest._name == 'connect.telnyx.callflow':
                 version = dest.sudo().published_version_id
@@ -170,7 +171,7 @@ class FlowDesigner(models.Model):
 
     def _check_designer(self, edit=False):
         self.ensure_one()
-        self.check_access('write' if edit else 'read')
+        check_access(self, 'write' if edit else 'read')
         admin = self.env.su or self.env.user.has_group(ADMIN)
         if not admin and (edit or not self.env.user.has_group('connect.group_user')):
             raise AccessError('Only Connect administrators can edit call flows.')

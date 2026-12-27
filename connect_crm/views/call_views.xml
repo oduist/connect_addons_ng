@@ -32,8 +32,7 @@
                             <field name="source"/>
                         </group>
                         <group>
-                            <button name="unlink_crm_lead" type="object" string="Unlink"
-                                    invisible="not lead"/>
+                            <button name="unlink_crm_lead" type="object" string="Unlink" attrs="{'invisible': [('lead', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

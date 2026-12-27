@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
                 <field name="voicetel_can_send_sms" invisible="1"/>
-                <group groups="connect.group_user" invisible="not voicetel_can_send_sms">
+                <group groups="connect.group_user" attrs="{'invisible': [('voicetel_can_send_sms', '=', False)]}">
                     <field name="outgoing_callerid" string="From" placeholder="Default SMS number"/>
                 </group>
             </xpath>

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from __future__ import annotations
 import ipaddress
 import logging
 from datetime import timedelta

@@ -10,12 +10,10 @@
                 <button name="action_fs_park"
                         type="object"
                         string="Park"
-                        class="btn-secondary"
-                        invisible="status in ('completed','busy','failed','no-answer','canceled') or fs_parked_slot"/>
+                        class="btn-secondary" attrs="{'invisible': ['|', ('status', 'in', ['completed', 'busy', 'failed', 'no-answer', 'canceled']), ('fs_parked_slot', '!=', False)]}"/>
                 <field name="fs_parked_slot"
                        readonly="1"
-                       widget="many2one_tag"
-                       invisible="not fs_parked_slot"/>
+                       widget="many2one_tag" attrs="{'invisible': [('fs_parked_slot', '=', False)]}"/>
             </xpath>
         </field>
     </record>

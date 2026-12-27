@@ -89,7 +89,5 @@ export class TwilioLiveVoice extends Component {
     }
 }
 
-registry.category("fields").add("connect_twilio_live", {
-    component: TwilioLiveVoice,
-    supportedTypes: ["boolean"],
-})
+TwilioLiveVoice.supportedTypes = ["boolean"]
+registry.category("fields").add("connect_twilio_live", TwilioLiveVoice)

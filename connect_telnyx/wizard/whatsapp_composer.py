@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import sanitized_phone, check_access
 import json
 import re
 
@@ -53,7 +54,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
                     phone = rec.phone_sanitized
             if phone:
                 country = self.env['connect.user']._telnyx_document_country(rec, phone)
-                phone = rec._phone_format(number=phone, country=country)
+                phone = sanitized_phone(rec, phone, country)
         except (AccessError, ValidationError):
             raise
         except (AttributeError, ValueError):
@@ -117,7 +118,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
         self.ensure_one()
         if not self.exists():
             raise UserError('Reopen the WhatsApp composer and select a current template or write a new message.')
-        self.check_access('write')
+        check_access(self, 'write')
         if self.sudo().ai_profile_id:
             raise UserError('Use Start WhatsApp with AI for this request.')
         if not self.phone:
@@ -166,7 +167,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
     def action_start_assistant(self):
         """One native template submission. Never forward the admin's instructions as the message."""
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if not self.env.su and not self.env.user.has_group('connect.group_admin'):
             raise AccessError('Only a Connect administrator can start an assistant conversation.')
         self.flush_recordset()
@@ -174,7 +175,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
         if not self.env.cr.fetchone():
             raise UserError('Reopen the WhatsApp composer.')
         self.invalidate_recordset()
-        self.check_access('write')
+        check_access(self, 'write')
         profile = self.ai_profile_id
         sender = self.whatsapp_sender_id
         if not profile or not self.ai_opt_in or sender != profile.whatsapp_id or self.template_id:

@@ -3,7 +3,6 @@ from unittest.mock import patch
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, new_test_user, tagged
-from odoo.tools import SQL
 
 
 @tagged('post_install', '-at_install')
@@ -27,7 +26,7 @@ class TestBridge(TransactionCase):
         modules = ('connect', 'connect_elevenlabs', 'connect_twilio', None)
         for loaded in (False, True):
             selected = modules + (('connect_elevenlabs_twilio',) if loaded else ())
-            self.env.cr.execute(SQL(query, res_ids=(parent.id, view.id), modules=selected))
+            self.env.cr.execute(query, {'res_ids': (parent.id, view.id), 'modules': selected})
             ids = {row[0] for row in self.env.cr.fetchall()}
             self.assertIn(parent.id, ids)
             self.assertEqual(view.id in ids, loaded)

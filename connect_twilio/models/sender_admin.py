@@ -4,7 +4,7 @@ import re
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import SQL
+from psycopg2 import sql
 
 from .catalog import ADMIN, SENDER, TEMPLATE, check_review, check_rows, review_values
 from .twilio_api import (
@@ -70,6 +70,13 @@ class SenderAdmin(models.Model):
     wa_review_checked = fields.Datetime(readonly=True, copy=False, groups=ADMIN)
     wa_review_reviewer = fields.Many2one('res.users', readonly=True, copy=False, groups=ADMIN)
     wa_can_verify = fields.Boolean(compute='_compute_wa_can_verify', groups=ADMIN)
+
+    wa_sid_changed = fields.Boolean(compute='_compute_wa_sid_changed', groups=ADMIN)
+
+    @api.depends('sid', 'wa_owned_sid')
+    def _compute_wa_sid_changed(self):
+        for row in self:
+            row.wa_sid_changed = row.sid != row.wa_owned_sid
 
     @api.depends('status', 'sid', 'no_sync', 'twilio_account_sid')
     def _compute_wa_can_verify(self):
@@ -272,7 +279,8 @@ class SenderAdmin(models.Model):
         client = self._sender_client(change=True)
         if not isinstance(code, str) or not re.fullmatch(r'[0-9]{6}', code):
             raise ValidationError('Enter the six-digit verification code.')
-        self.env.cr.execute(SQL('SELECT id FROM %s WHERE id = %s FOR UPDATE', SQL.identifier(self._table), self.id))
+        self.env.cr.execute(
+            sql.SQL('SELECT id FROM {} WHERE id = %s FOR UPDATE').format(sql.Identifier(self._table)), (self.id,))
         if not self.env.cr.fetchone() or self.status != 'PENDING_VERIFICATION' or self.wa_remove:
             raise ValidationError('Refresh a sender awaiting verification before entering the code.')
         row = self._refresh_sender(client)

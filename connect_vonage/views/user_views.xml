@@ -36,8 +36,7 @@
                             <field name="vonage_exten"/>
                             <field name="vonage_outgoing_callerid"/>
                             <field name="vonage_client_enabled" string="Enabled"/>
-                            <field name="vonage_client_ring_timeout" string="Ring Timeout"
-                                   invisible="vonage_client_enabled == False"/>
+                            <field name="vonage_client_ring_timeout" string="Ring Timeout" attrs="{'invisible': [('vonage_client_enabled', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

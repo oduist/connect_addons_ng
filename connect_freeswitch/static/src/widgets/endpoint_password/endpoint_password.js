@@ -54,4 +54,4 @@ export const endpointPasswordField = {
     supportedTypes: ["char"],
 }
 
-registry.category("fields").add("endpoint_password", endpointPasswordField)
+registry.category("fields").add("endpoint_password", Object.assign(EndpointPasswordField, endpointPasswordField))

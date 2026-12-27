@@ -6,28 +6,27 @@
         <field name="arch" type="xml">
             <xpath expr="//page[@name='odoo_tools']" position="after">
                 <page name="sales_tools" string="Sales" groups="connect.group_admin">
-                    <group string="Employee sales tools" invisible="receptionist_mode != 'employee'">
+                    <group string="Employee sales tools" attrs="{'invisible': [('receptionist_mode', '!=', 'employee')]}">
                         <field name="employee_quotes"/>
-                        <field name="employee_quote_calls" invisible="not employee_quotes"/>
-                        <field name="employee_quote_email" invisible="not employee_quotes or employee_login != 'sms'"/>
+                        <field name="employee_quote_calls" attrs="{'invisible': [('employee_quotes', '=', False)]}"/>
+                        <field name="employee_quote_email" attrs="{'invisible': ['|', ('employee_quotes', '=', False), ('employee_login', '!=', 'sms')]}"/>
                         <p colspan="2">Employees can review up to five of their own unexpired sent quotations.
                             Calls require external transfer permission. Email requires phone sign-in and a fresh SMS code.</p>
                     </group>
-                    <group name="sales_scope" invisible="receptionist_mode == 'employee'">
-                        <field name="sales_company_id" required="catalog_enabled or order_status_enabled" options="{'no_create': True}"/>
+                    <group name="sales_scope" attrs="{'invisible': [('receptionist_mode', '=', 'employee')]}">
+                        <field name="sales_company_id" options="{'no_create': True}" attrs="{'required': ['|', ('catalog_enabled', '!=', False), ('order_status_enabled', '!=', False)]}"/>
                         <field name="catalog_enabled"/>
-                        <field name="catalog_product_ids" widget="many2many_tags" invisible="receptionist_mode == 'employee' or not catalog_enabled"
-                               required="catalog_enabled" options="{'no_create': True}"
-                               domain="[('sale_ok', '=', True), ('default_code', '!=', False), ('company_id', 'in', [False, sales_company_id])]"/>
+                        <field name="catalog_product_ids" widget="many2many_tags" options="{'no_create': True}"
+                               domain="[('sale_ok', '=', True), ('default_code', '!=', False), ('company_id', 'in', [False, sales_company_id])]" attrs="{'invisible': ['|', ('receptionist_mode', '=', 'employee'), ('catalog_enabled', '=', False)], 'required': [('catalog_enabled', '!=', False)]}"/>
                     </group>
-                    <p class="text-muted" invisible="receptionist_mode == 'employee' or not catalog_enabled">
+                    <p class="text-muted" attrs="{'invisible': ['|', ('receptionist_mode', '=', 'employee'), ('catalog_enabled', '=', False)]}">
                         Approve only public names, references and list prices. Each verified inbound call must
                         belong to the selected company. Price checks include variant extras.
                     </p>
-                    <group name="order_scope" invisible="receptionist_mode == 'employee'">
+                    <group name="order_scope" attrs="{'invisible': [('receptionist_mode', '=', 'employee')]}">
                         <field name="order_status_enabled"/>
                     </group>
-                    <p class="text-muted" invisible="receptionist_mode == 'employee' or not order_status_enabled">
+                    <p class="text-muted" attrs="{'invisible': ['|', ('receptionist_mode', '=', 'employee'), ('order_status_enabled', '=', False)]}">
                         A signed-in customer enters six digits on the selected order to approve one spoken
                         status. The code expires in three minutes. The assistant never asks for a password.
                     </p>
@@ -41,7 +40,7 @@
         <field name="inherit_id" ref="connect_telnyx.view_connect_call_form_telnyx"/>
         <field name="arch" type="xml">
             <field name="telnyx_employee_audit" position="before">
-                <group invisible="not telnyx_dial_quotation_id">
+                <group attrs="{'invisible': [('telnyx_dial_quotation_id', '=', False)]}">
                     <field name="telnyx_dial_quotation_id" options="{'no_create': True}"/>
                 </group>
             </field>

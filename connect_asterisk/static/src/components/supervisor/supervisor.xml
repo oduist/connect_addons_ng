@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_asterisk.Supervisor">
+    <t owl="1" t-name="connect_asterisk.Supervisor">
         <main class="o_action overflow-auto o_connect_dashboard o_pbx_supervisor">
             <div class="cd_body">
                 <t t-set="r" t-value="state.report"/>

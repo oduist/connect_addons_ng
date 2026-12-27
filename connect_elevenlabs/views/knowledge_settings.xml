@@ -8,8 +8,7 @@
         <field name="type">form</field>
         <field name="arch" type="xml">
             <button name="elevenlabs_sync_tools" position="after">
-                <button name="action_sync_from_elevenlabs" type="object" string="Knowledge" class="btn btn-secondary me-1"
-                        invisible="not elevenlabs_enabled"/>
+                <button name="action_sync_from_elevenlabs" type="object" string="Knowledge" class="btn btn-secondary me-1" attrs="{'invisible': [('elevenlabs_enabled', '=', False)]}"/>
             </button>
         </field>
     </record>

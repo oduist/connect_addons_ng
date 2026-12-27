@@ -4,7 +4,7 @@
     <record id="action_connect_whatsapp_sender" model="ir.actions.act_window">
         <field name="name">WhatsApp Senders</field>
         <field name="res_model">connect.whatsapp_sender</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_whatsapp_sender"
@@ -18,7 +18,7 @@
         <field name="name">connect.whatsapp_sender.tree</field>
         <field name="model">connect.whatsapp_sender</field>
         <field name="arch" type="xml">
-            <list duplicate="0">
+            <tree duplicate="0">
                 <field name="number"/>
                 <field name="status"/>
                 <field name="voice_application"/>
@@ -26,7 +26,7 @@
                 <field name="no_sync" string="Ignore" optional="hide"/>
                 <field name="quality_rating"/>
                 <field name="messaging_limit"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -37,15 +37,15 @@
             <form duplicate="0">
                 <header>
                     <button name="action_twilio_read_sender" string="Refresh Sender" type="object"
-                            groups="connect.group_admin" invisible="not sid or no_sync"/>
+                            groups="connect.group_admin" attrs="{'invisible': ['|', ('sid', '=', False), ('no_sync', '!=', False)]}"/>
                     <button name="action_sync" type="object" string="Review sender import" groups="connect.group_admin" class="btn btn-secondary"/>
                 </header>
                 <sheet>
                     <group>
                         <group>
-                            <field name="number" readonly="sid or status == 'REMOVED'" placeholder="+12025550144"/>
-                            <field name="sid" invisible="not sid"/>
-                            <field name="twilio_account_sid" invisible="not twilio_account_sid" groups="connect.group_admin"/>
+                            <field name="number" placeholder="+12025550144" attrs="{'readonly': ['|', ('sid', '!=', False), ('status', '=', 'REMOVED')]}"/>
+                            <field name="sid" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="twilio_account_sid" groups="connect.group_admin" attrs="{'invisible': [('twilio_account_sid', '=', False)]}"/>
                             <field name="number_id"/>
                             <field name="status"/>
                             <field name="voice_application"/>
@@ -64,24 +64,24 @@
                         </group>
                     </group>
                     <group groups="connect.group_admin">
-                        <field name="wa_pending_name" invisible="not wa_pending_name"/>
-                        <field name="wa_name_status" invisible="not wa_name_status"/>
+                        <field name="wa_pending_name" attrs="{'invisible': [('wa_pending_name', '=', False)]}"/>
+                        <field name="wa_name_status" attrs="{'invisible': [('wa_name_status', '=', False)]}"/>
+                        <field name="wa_sid_changed" invisible="1"/>
                         <field name="wa_owned_sid" invisible="1"/>
-                        <field name="wa_can_verify" invisible="not wa_can_verify or wa_remove" widget="twilio_sender_verification"
-                               nolabel="1" colspan="2"/>
-                        <field name="wa_remove" invisible="not sid or sid != wa_owned_sid or no_sync"/>
-                        <field name="wa_confirm_sid" invisible="not wa_remove" placeholder="XE…"/>
-                        <div class="alert alert-warning" role="alert" colspan="2" invisible="not wa_remove">
+                        <field name="wa_can_verify" widget="twilio_sender_verification"
+                               nolabel="1" colspan="2" attrs="{'invisible': ['|', ('wa_can_verify', '=', False), ('wa_remove', '!=', False)]}"/>
+                        <field name="wa_remove" attrs="{'invisible': ['|', '|', ('sid', '=', False), ('wa_sid_changed', '=', True), ('no_sync', '!=', False)]}"/>
+                        <field name="wa_confirm_sid" placeholder="XE…" attrs="{'invisible': [('wa_remove', '=', False)]}"/>
+                        <div class="alert alert-warning" role="alert" colspan="2" attrs="{'invisible': [('wa_remove', '=', False)]}">
                             Removal affects all applications using this sender. Check assignments and unprocessed
                             messages in other systems before continuing.
                         </div>
                     </group>
-                    <group string="Registration and public profile" groups="connect.group_admin"
-                           invisible="no_sync or wa_remove or status == 'PENDING_VERIFICATION'">
+                    <group string="Registration and public profile" groups="connect.group_admin" attrs="{'invisible': ['|', '|', ('no_sync', '!=', False), ('wa_remove', '!=', False), ('status', '=', 'PENDING_VERIFICATION')]}">
                         <group>
-                            <field name="wa_waba_id" readonly="sid" invisible="sid and not wa_waba_id"/>
-                            <field name="wa_verification_method" invisible="sid"/>
-                            <field name="wa_new_name" required="not sid and not no_sync"/>
+                            <field name="wa_waba_id" attrs="{'readonly': [('sid', '!=', False)], 'invisible': ['&amp;', ('sid', '!=', False), ('wa_waba_id', '=', False)]}"/>
+                            <field name="wa_verification_method" attrs="{'invisible': [('sid', '!=', False)]}"/>
+                            <field name="wa_new_name" attrs="{'required': ['&amp;', ('sid', '=', False), ('no_sync', '=', False)]}"/>
                             <field name="wa_new_about"/>
                             <field name="wa_new_description"/>
                             <field name="wa_new_vertical"/>
@@ -92,11 +92,11 @@
                             <field name="wa_new_websites" placeholder="One public HTTPS address per line"/>
                             <field name="wa_new_emails" placeholder="One email address per line"/>
                         </group>
-                        <div colspan="2" class="text-muted" invisible="sid">
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('sid', '!=', False)]}">
                             Register the first number in Twilio. Enter its WABA ID here for an additional number.
                             Registration can send a verification SMS or call to the new number.
                         </div>
-                        <div colspan="2" class="text-muted" invisible="not sid">
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('sid', '=', False)]}">
                             Only filled fields are submitted. New website and email lists replace the existing lists.
                             A changed name may need Meta review. Manage routes in Twilio Settings.
                         </div>
@@ -104,13 +104,11 @@
                     <group groups="connect.group_admin">
                         <field name="wa_review_revision" invisible="1"/>
                         <button name="action_twilio_review_sender" type="object" string="Review Sender Change"
-                                invisible="no_sync or (status == 'PENDING_VERIFICATION' and not wa_remove)"
-                                class="btn-secondary" colspan="2"/>
-                        <field name="wa_review_preview" invisible="not wa_review_preview" nolabel="1" colspan="2"/>
-                        <button name="action_twilio_apply_sender" string="Apply Sender Change" type="object"
-                                invisible="not wa_review_revision" class="btn-primary" colspan="2"
+                                class="btn-secondary" colspan="2" attrs="{'invisible': ['|', ('no_sync', '!=', False), '&amp;', ('status', '=', 'PENDING_VERIFICATION'), ('wa_remove', '=', False)]}"/>
+                        <field name="wa_review_preview" nolabel="1" colspan="2" attrs="{'invisible': [('wa_review_preview', '=', False)]}"/>
+                        <button name="action_twilio_apply_sender" string="Apply Sender Change" type="object" class="btn-primary" colspan="2"
                                 context="{'twilio_review_revision': wa_review_revision}"
-                                confirm="Apply the reviewed WhatsApp sender change in Twilio?"/>
+                                confirm="Apply the reviewed WhatsApp sender change in Twilio?" attrs="{'invisible': [('wa_review_revision', '=', False)]}"/>
                     </group>
                 </sheet>
             </form>

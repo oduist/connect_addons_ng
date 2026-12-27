@@ -37,8 +37,7 @@
                         <group string="Phone">
                             <field name="eightx8_phone_enabled" string="Enabled"/>
                             <field name="eightx8_phone_number" string="Phone Number"
-                                   placeholder="+15551234567"
-                                   required="eightx8_phone_enabled"/>
+                                   placeholder="+15551234567" attrs="{'required': [('eightx8_phone_enabled', '!=', False)]}"/>
                         </group>
                         <group>
                             <div colspan="2" class="text-muted">

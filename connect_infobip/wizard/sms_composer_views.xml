@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
                 <field name="infobip_can_send_sms" invisible="1"/>
-                <group groups="connect.group_user" invisible="not infobip_can_send_sms">
+                <group groups="connect.group_user" attrs="{'invisible': [('infobip_can_send_sms', '=', False)]}">
                     <field name="outgoing_callerid" string="From" placeholder="Default SMS number"/>
                 </group>
             </xpath>

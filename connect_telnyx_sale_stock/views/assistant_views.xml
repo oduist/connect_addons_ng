@@ -5,11 +5,11 @@
         <field name="inherit_id" ref="connect_telnyx_sale.view_telnyx_sales_assistant_form"/>
         <field name="arch" type="xml">
             <field name="catalog_product_ids" position="after">
-                <field name="sales_warehouse_id" invisible="not catalog_enabled"
-                       domain="[('company_id', '=', sales_company_id)]" options="{'no_create': True}"/>
+                <field name="sales_warehouse_id"
+                       domain="[('company_id', '=', sales_company_id)]" options="{'no_create': True}" attrs="{'invisible': [('catalog_enabled', '=', False)]}"/>
             </field>
             <field name="order_status_enabled" position="after">
-                <field name="share_delivery_status" invisible="not order_status_enabled"/>
+                <field name="share_delivery_status" attrs="{'invisible': [('order_status_enabled', '=', False)]}"/>
             </field>
         </field>
     </record>

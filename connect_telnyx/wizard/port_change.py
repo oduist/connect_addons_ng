@@ -1,4 +1,5 @@
 """Ephemeral form for a single, reviewed port-in change."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 
 from odoo import api, fields, models
@@ -68,7 +69,7 @@ class PortChange(models.TransientModel):
             if wizard.task not in ('date', 'reply') or not wizard.port_id:
                 continue
             case = wizard.port_id
-            case.check_access('read')
+            check_access(case, 'read')
             if case.company_id != self.env.company:
                 raise AccessError(REVIEW)
             settings = self.env['connect.settings']
@@ -120,7 +121,7 @@ class PortChange(models.TransientModel):
 
     def action_send(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.create_uid != self.env.user or self.create_date + timedelta(minutes=30) < fields.Datetime.now():
             raise AccessError(REVIEW)
         case = self.port_id

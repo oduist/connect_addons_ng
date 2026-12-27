@@ -1,12 +1,13 @@
 """Read-only Max Pricing estimates and explicit typing notifications."""
 
+from odoo.addons.connect.compat import check_access
 import math
 import re
 from datetime import timedelta
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import SQL
+from psycopg2 import sql
 
 from .catalog import ADMIN
 from .twilio_api import (
@@ -98,7 +99,7 @@ class TypingIndicator(models.Model):
         self.ensure_one()
         if not self._twilio_same_region():
             raise ValidationError('Check the Messaging region on the original message.')
-        self.check_access('read')
+        check_access(self, 'read')
         settings = self.env['connect.settings']
         if (not self.env.su and not self.env.user.has_group('connect.group_user')
                 and not self.env.user.has_group(ADMIN)):
@@ -124,7 +125,8 @@ class TypingIndicator(models.Model):
 
     def action_twilio_typing(self):
         version, payload = self._typing_data()
-        self.env.cr.execute(SQL('SELECT id FROM %s WHERE id = %s FOR UPDATE', SQL.identifier(self._table), self.id))
+        self.env.cr.execute(
+            sql.SQL('SELECT id FROM {} WHERE id = %s FOR UPDATE').format(sql.Identifier(self._table)), (self.id,))
         if not self.env.cr.fetchone():
             raise ValidationError('Reopen the incoming message.')
         now = fields.Datetime.now()

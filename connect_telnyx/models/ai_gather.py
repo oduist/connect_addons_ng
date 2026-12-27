@@ -1,4 +1,5 @@
 """Typed, bounded collection for one published TeXML AI Gather step."""
+from odoo import _ as translate
 import base64
 import json
 import re
@@ -111,22 +112,22 @@ def gather_port(node, values):
 
 def answer_card(key, values, node, version, positions):
     """Render only retained answers. A removed version has no routing label."""
-    header = [version.env._('Step %s', positions[key])] if key in positions else [key]
+    header = [translate('Step %s', positions[key])] if key in positions else [key]
     names = list(values)
     if node:
         names = [a['name'] for a in node['answers'] if a['name'] in values]
         header.append(version.name)
         if not node.get('match') or isinstance(values.get(node['match']), str):
             port = gather_port(node, values)
-            label = version.env._('Match') if port == 'matched' else version.env._('Collected')
+            label = translate('Match') if port == 'matched' else translate('Collected')
             target = positions.get(node['exits'][port])
             if target:
-                header.append('%s → %s' % (label, version.env._('Step %s', target)))
+                header.append('%s → %s' % (label, translate('Step %s', target)))
     items = []
     for name in names:
         value = values[name]
         if isinstance(value, bool):
-            value = version.env._('Yes') if value else version.env._('No')
+            value = translate('Yes') if value else translate('No')
         items.append(Markup(
             '<div class="col-12 col-sm-6 text-break">'
             '<div class="small text-muted">%s</div>'

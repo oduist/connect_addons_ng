@@ -2,10 +2,10 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart, onWillDestroy} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 import {contactInitial, contactTone} from "@connect_twilio/js/utils"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 // How a call that never connected is named, from the ledger status and the
 // side of it you were on. A status listed here means the two ends did not

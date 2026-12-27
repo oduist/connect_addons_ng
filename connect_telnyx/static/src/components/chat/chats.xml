@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.AssistantChats">
+    <t owl="1" t-name="connect_telnyx.AssistantChats">
         <div class="o_action o_tnx_chat_action">
             <Layout display="{ controlPanel: {} }" className="'o_telnyx_chats'">
                 <main class="o_tnx_chat_desk p-2 p-md-4">

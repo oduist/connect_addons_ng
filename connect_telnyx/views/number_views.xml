@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.number.tree</field>
         <field name="model">connect.telnyx.number</field>
         <field name="arch" type="xml">
-            <list duplicate="0">
+            <tree duplicate="0">
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
                 <field name="routing_company_id" groups="connect.group_admin" optional="hide"/>
@@ -16,7 +16,7 @@
                 <field name="is_ignored"/>
                 <field name="inbound_paused" optional="show"/>
                 <field name="schedule_id" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -28,22 +28,19 @@
                 <header groups="connect.group_admin">
                     <field name="release_enabled" invisible="1"/>
                     <button type="object" name="action_pause_inbound" string="Pause incoming calls"
-                            invisible="not id or not active or is_ignored or inbound_paused"
-                            confirm="Reject incoming calls in Odoo? Outgoing calls, messaging and Telnyx billing continue."/>
-                    <button type="object" name="action_resume_inbound" string="Resume incoming calls" class="btn-primary"
-                            invisible="not active or is_ignored or not inbound_paused"/>
-                    <button type="object" name="action_review_release" string="Review release" class="btn-outline-danger"
-                            invisible="not active or is_ignored or not inbound_paused or not release_enabled"/>
+                            confirm="Reject incoming calls in Odoo? Outgoing calls, messaging and Telnyx billing continue." attrs="{'invisible': ['|', '|', '|', ('id', '=', False), ('active', '=', False), ('is_ignored', '!=', False), ('inbound_paused', '!=', False)]}"/>
+                    <button type="object" name="action_resume_inbound" string="Resume incoming calls" class="btn-primary" attrs="{'invisible': ['|', '|', ('active', '=', False), ('is_ignored', '!=', False), ('inbound_paused', '=', False)]}"/>
+                    <button type="object" name="action_review_release" string="Review release" class="btn-outline-danger" attrs="{'invisible': ['|', '|', '|', ('active', '=', False), ('is_ignored', '!=', False), ('inbound_paused', '=', False), ('release_enabled', '=', False)]}"/>
                 </header>
                 <sheet>
                     <field name="active" invisible="1"/>
-                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" attrs="{'invisible': [('active', '!=', False)]}"/>
                     <field name="inbound_paused" invisible="1"/>
                     <field name="released_at" invisible="1"/>
-                    <div class="alert alert-warning" role="alert" invisible="not inbound_paused or released_at">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('inbound_paused', '=', False), ('released_at', '!=', False)]}">
                         Incoming calls are paused in Odoo. Messaging, outgoing calls and Telnyx billing continue.
                     </div>
-                    <div class="alert alert-info" role="status" invisible="not released_at">
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('released_at', '=', False)]}">
                         Released on <field name="released_at" class="oe_inline"/>. This record is retained for history.
                     </div>
                     <group>
@@ -51,45 +48,39 @@
                             <field name="phone_number"/>
                             <field name="friendly_name"/>
                             <field name="routing_company_id" groups="connect.group_admin"
-                                   options="{'no_create': True, 'no_open': True}" readonly="released_at"/>
+                                   options="{'no_create': True, 'no_open': True}" attrs="{'readonly': [('released_at', '!=', False)]}"/>
                             <field name="is_ignored"/>
                         </group>
                         <group string="Routing">
                             <field name="destination"/>
-                            <field name="user" invisible="destination != 'user'"/>
-                            <field name="mailbox" invisible="destination != 'mailbox'" required="destination == 'mailbox'"/>
-                            <field name="queue" invisible="destination != 'queue'" required="destination == 'queue'"/>
-                            <field name="ring_group" invisible="destination != 'ring_group'"
-                                   required="destination == 'ring_group'"/>
-                            <field name="callflow" invisible="destination != 'callflow'"/>
-                            <field name="texml"
-                                   invisible="destination != 'texml'"
-                                   required="destination == 'texml'"/>
-                            <field name="ai_assistant"
-                                   invisible="destination != 'ai_assistant'"
-                                   required="destination == 'ai_assistant'"/>
+                            <field name="user" attrs="{'invisible': [('destination', '!=', 'user')]}"/>
+                            <field name="mailbox" attrs="{'invisible': [('destination', '!=', 'mailbox')], 'required': [('destination', '=', 'mailbox')]}"/>
+                            <field name="queue" attrs="{'invisible': [('destination', '!=', 'queue')], 'required': [('destination', '=', 'queue')]}"/>
+                            <field name="ring_group" attrs="{'invisible': [('destination', '!=', 'ring_group')], 'required': [('destination', '=', 'ring_group')]}"/>
+                            <field name="callflow" attrs="{'invisible': [('destination', '!=', 'callflow')]}"/>
+                            <field name="texml" attrs="{'invisible': [('destination', '!=', 'texml')], 'required': [('destination', '=', 'texml')]}"/>
+                            <field name="ai_assistant" attrs="{'invisible': [('destination', '!=', 'ai_assistant')], 'required': [('destination', '=', 'ai_assistant')]}"/>
                         </group>
                     </group>
-                    <group string="Live captions" groups="connect.group_admin" invisible="destination != 'user'">
+                    <group string="Live captions" groups="connect.group_admin" attrs="{'invisible': [('destination', '!=', 'user')]}">
                         <group>
                             <field name="live_captions"/>
-                            <field name="caption_language" invisible="not live_captions" required="live_captions"/>
+                            <field name="caption_language" attrs="{'invisible': [('live_captions', '=', False)], 'required': [('live_captions', '!=', False)]}"/>
                         </group>
-                        <group invisible="not live_captions">
-                            <field name="caption_prompt" required="live_captions" rows="3"/>
+                        <group attrs="{'invisible': [('live_captions', '=', False)]}">
+                            <field name="caption_prompt" rows="3" attrs="{'required': [('live_captions', '!=', False)]}"/>
                             <div colspan="2" class="text-muted">
                                 Use key 1 to request consent. Applies to a direct web phone call only.
                                 Telnyx charges may apply.
                             </div>
                         </group>
                     </group>
-                    <group string="Call audio" groups="connect.group_admin"
-                           invisible="destination not in ['user', 'queue', 'ring_group', 'callflow']">
+                    <group string="Call audio" groups="connect.group_admin" attrs="{'invisible': [('destination', 'not in', ['user', 'queue', 'ring_group', 'callflow'])]}">
                         <group>
                             <field name="noise_filter"/>
-                            <field name="noise_engine" invisible="noise_filter == 'off'"/>
+                            <field name="noise_engine" attrs="{'invisible': [('noise_filter', '=', 'off')]}"/>
                         </group>
-                        <group invisible="noise_filter == 'off'">
+                        <group attrs="{'invisible': [('noise_filter', '=', 'off')]}">
                             <div colspan="2" class="text-muted">
                                 Applies to this incoming line until hangup. Select the inbound company.
                                 Telnyx charges may apply.
@@ -99,28 +90,28 @@
                     <group string="Working Hours">
                         <group>
                             <field name="schedule_id" placeholder="Always open"/>
-                            <label for="month_from" string="Months" invisible="not schedule_id"/>
-                            <div class="o_row" invisible="not schedule_id">
+                            <label for="month_from" string="Months" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <div class="o_row" attrs="{'invisible': [('schedule_id', '=', False)]}">
                                 <field name="month_from" class="oe_inline"/>
                                 <span>to</span>
                                 <field name="month_to" class="oe_inline"/>
                             </div>
-                            <label for="day_from" string="Days of Month" invisible="not schedule_id"/>
-                            <div class="o_row" invisible="not schedule_id">
+                            <label for="day_from" string="Days of Month" attrs="{'invisible': [('schedule_id', '=', False)]}"/>
+                            <div class="o_row" attrs="{'invisible': [('schedule_id', '=', False)]}">
                                 <field name="day_from" class="oe_inline"/>
                                 <span>to</span>
                                 <field name="day_to" class="oe_inline"/>
                             </div>
-                            <div colspan="2" class="text-muted" invisible="not schedule_id">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('schedule_id', '=', False)]}">
                                 Open during calendar hours within both ranges.
                                 Use 11 to 2 for November through February.
                             </div>
                         </group>
-                        <group string="When Closed" invisible="not schedule_id">
+                        <group string="When Closed" attrs="{'invisible': [('schedule_id', '=', False)]}">
                             <field name="closed_exten" domain="[('model', '!=', False)]"
                                    placeholder="Play a message and hang up"/>
-                            <field name="closed_message" invisible="closed_exten"
-                                   placeholder="Leave empty to hang up silently"/>
+                            <field name="closed_message"
+                                   placeholder="Leave empty to hang up silently" attrs="{'invisible': [('closed_exten', '!=', False)]}"/>
                         </group>
                     </group>
                 </sheet>
@@ -131,7 +122,7 @@
     <record id="action_telnyx_number" model="ir.actions.act_window">
         <field name="name">Numbers</field>
         <field name="res_model">connect.telnyx.number</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_numbers"

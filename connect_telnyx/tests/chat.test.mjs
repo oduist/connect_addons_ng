@@ -84,7 +84,7 @@ for (const removed of [1, 2]) {
         const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
             '\nAssistantChats', {
             Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
-            useService: () => bus, useState: state => state, useRef() {}, useEffect() {}, document: {},
+            subscribe: (bus, ...args) => bus.subscribe(...args), useService: () => bus, useState: state => state, useRef() {}, useEffect() {}, document: {},
             onMounted() {}, onWillDestroy() {}, useExternalListener() {}, _t: text => text,
             chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,
         })

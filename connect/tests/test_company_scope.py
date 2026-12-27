@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 from odoo.tools.safe_eval import safe_eval
@@ -41,10 +42,10 @@ class TestCompanyScope(ConnectTestCommon):
         contact.company_id = False
         for row in (call, leg, recording):
             self.assertEqual(row.company_id, own.company_id)
-            self.assertTrue(row.with_user(own).has_access('read'))
+            self.assertTrue(has_access(row.with_user(own), 'read'))
         call.routing_company_id = company.id
-        self.assertFalse(recording.with_user(own).has_access('read'))
-        self.assertFalse(leg.with_user(own).has_access('read'))
+        self.assertFalse(has_access(recording.with_user(own), 'read'))
+        self.assertFalse(has_access(leg.with_user(own), 'read'))
 
     def test_analysis_company_domain_keeps_unmatched_calls(self):
         action = self.env.ref('connect.action_call_report')

@@ -1,4 +1,5 @@
 """Opt-in booking tools on the existing authenticated assistant route."""
+from odoo import _ as translate
 from datetime import date, datetime
 import re
 
@@ -268,7 +269,7 @@ class AccountChange(models.Model):
     def _check_telnyx_booking_history(self):
         # Account reset removes all assistants across companies, including archived ones.
         if self.env[BOOKING].sudo().search_count([], limit=1):
-            raise ValidationError(self.env._(
+            raise ValidationError(translate(
                 'Appointment history requires the original Telnyx assistants. '
                 'Account switching is unavailable in this database.'))
 

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -106,7 +107,7 @@ class TestNumberOrder(TelnyxTestCommon):
     def test_access_and_immutable_history(self):
         order = self.cart()
         for model in (ORDER, LINE, EVENT):
-            self.assertFalse(self.env[model].with_user(self.employee.user).has_access('read'))
+            self.assertFalse(has_access(self.env[model].with_user(self.employee.user), 'read'))
         reader = self.settings.with_user(self.employee.user)
         with self.assertRaises(AccessError):
             reader.telnyx_catalog_info('US')
@@ -122,8 +123,8 @@ class TestNumberOrder(TelnyxTestCommon):
                 action()
         company = self.env['res.company'].create({'name': 'Other inventory'})
         order.sudo()._change(company_id=company.id)
-        self.assertFalse(order.has_access('read'))
-        self.assertFalse(order.sudo().line_ids.with_user(self.admin).has_access('read'))
+        self.assertFalse(has_access(order, 'read'))
+        self.assertFalse(has_access(order.sudo().line_ids.with_user(self.admin), 'read'))
 
     def test_invalid_missing_mixed_and_unknown_prices(self):
         for invalid in [None, '', 'nan', 'Infinity', '-1']:

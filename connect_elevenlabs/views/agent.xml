@@ -4,7 +4,7 @@
     <record id="agent_action" model="ir.actions.act_window">
         <field name="name">Agents</field>
         <field name="res_model">connect.elevenlabs_agent</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_elevenlabs_agents"
@@ -17,13 +17,13 @@
         <field name="name">connect_elevenlabs_agent_list</field>
         <field name="model">connect.elevenlabs_agent</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="llm"/>
                 <field name="voice"/>
                 <field name="language" optional="show"/>
                 <field name="additional_languages" widget="many2many_tags" optional="show"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -34,11 +34,11 @@
             <form>
                 <header>
                     <button name="action_review" type="object" string="Review changes" class="btn-primary" groups="connect.group_admin"/>
-                    <button name="update_elevenlabs_agent" type="object" string="Publish" invisible="not review_token or review_kind != 'publish'"
-                            groups="connect.group_admin" confirm="Publish the reviewed changes to ElevenLabs?"/>
-                    <button name="action_reload_agent" type="object" string="Load remote" invisible="not agent_uid"
-                            groups="connect.group_admin" confirm="Replace this local draft with the remote configuration?"/>
-                    <button name="action_session" string="Open session" type="object" groups="connect.group_admin" invisible="not agent_uid"/>
+                    <button name="update_elevenlabs_agent" type="object" string="Publish"
+                            groups="connect.group_admin" confirm="Publish the reviewed changes to ElevenLabs?" attrs="{'invisible': ['|', ('review_token', '=', False), ('review_kind', '!=', 'publish')]}"/>
+                    <button name="action_reload_agent" type="object" string="Load remote"
+                            groups="connect.group_admin" confirm="Replace this local draft with the remote configuration?" attrs="{'invisible': [('agent_uid', '=', False)]}"/>
+                    <button name="action_session" string="Open session" type="object" groups="connect.group_admin" attrs="{'invisible': [('agent_uid', '=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -50,7 +50,7 @@
                     <notebook>
                         <page name="prompt" string="Prompt">
                             <group>
-                                <field name="template" invisible="prompt"/>
+                                <field name="template" attrs="{'invisible': [('prompt', '!=', False)]}"/>
                                 <field name="active_prompt_version" options="{'no_create': True, 'no_create_edit': True}"/>
                                 <field name="first_message"/>
                                 <field name="company_id" groups="connect.group_admin"/>
@@ -65,14 +65,14 @@
                                 <group>
                                     <field name="name"/>
                                     <field name="text_only"/>
-                                    <field name="voice" required="not text_only" options="{'no_create':True}"/>
+                                    <field name="voice" options="{'no_create':True}" attrs="{'required': [('text_only', '=', False)]}"/>
                                     <field name="tools" widget="many2many_tags"/>
                                     <field name="has_transfer_tool" invisible="1"/>
-                                    <field name="transfer_to_agent" invisible="not has_transfer_tool">
-                                        <list>
+                                    <field name="transfer_to_agent" attrs="{'invisible': [('has_transfer_tool', '=', False)]}">
+                                        <tree>
                                             <field name="transfer_to_agent" string="Agent"/>
                                             <field name="condition"/>
-                                        </list>
+                                        </tree>
                                     </field>
                                 </group>
                                 <group>
@@ -82,7 +82,7 @@
                                     <field name="turn_eagerness"/>
                                     <field name="disable_first_message_interruptions"/>
                                     <field name="enable_dtmf"/>
-                                    <field name="dtmf_timeout" invisible="not enable_dtmf"/>
+                                    <field name="dtmf_timeout" attrs="{'invisible': [('enable_dtmf', '=', False)]}"/>
                                     <field name="silence_end_call_timeout"/>
                                     <field name="max_duration_seconds"/>
                                     <field name="agent_concurrency_limit"/>
@@ -94,8 +94,8 @@
                             <group>
                                 <group>
                                     <field name="el_virtual_number_uid" readonly="1"/>
-                                    <button name="action_register_sip" type="object" invisible="not agent_uid"
-                                            string="Register or update SIP" confirm="Apply this agent's SIP source restrictions?"/>
+                                    <button name="action_register_sip" type="object"
+                                            string="Register or update SIP" confirm="Apply this agent's SIP source restrictions?" attrs="{'invisible': [('agent_uid', '=', False)]}"/>
                                 </group>
                                 <group>
                                     <field name="el_inbound_allowed_ips"
@@ -105,7 +105,7 @@
                                 </group>
                             </group>
                         </page>
-                        <page name="channels" string="Channels" groups="connect.group_admin" invisible="not agent_uid">
+                        <page name="channels" string="Channels" groups="connect.group_admin" attrs="{'invisible': [('agent_uid', '=', False)]}">
                             <group>
                                 <group>
                                     <field name="channel_kind"/>
@@ -114,9 +114,9 @@
                                     <button name="action_channels" type="object" string="Load numbers"/>
                                 </group>
                                 <group>
-                                    <field name="channel_messaging" invisible="channel_kind != 'whatsapp'"/>
-                                    <field name="channel_voice_replies" invisible="channel_kind != 'whatsapp'"/>
-                                    <field name="channel_typing" invisible="channel_kind != 'whatsapp'"/>
+                                    <field name="channel_messaging" attrs="{'invisible': [('channel_kind', '!=', 'whatsapp')]}"/>
+                                    <field name="channel_voice_replies" attrs="{'invisible': [('channel_kind', '!=', 'whatsapp')]}"/>
+                                    <field name="channel_typing" attrs="{'invisible': [('channel_kind', '!=', 'whatsapp')]}"/>
                                     <button name="action_assign_channel" type="object" string="Assign to agent"
                                             confirm="Route this number to the selected agent in ElevenLabs?"/>
                                     <button name="action_detach_channel" type="object" string="Detach number"
@@ -133,7 +133,7 @@
                                     <field name="llm_choice" domain="[('kind','=','llm'),('available','=',True),('deprecated','=',False)]"
                                            options="{'no_create':True}"/>
                                     <field name="llm"/>
-                                    <field name="llm_warning" nolabel="1" colspan="2" class="text-warning" invisible="not llm_warning"/>
+                                    <field name="llm_warning" nolabel="1" colspan="2" class="text-warning" attrs="{'invisible': [('llm_warning', '=', False)]}"/>
                                     <field name="fallback_llm" domain="[('kind','=','llm'),('available','=',True),('deprecated','=',False)]"
                                            options="{'no_create':True}"/>
                                     <field name="max_tokens"/>
@@ -150,24 +150,25 @@
                                     <field name="dictionary_ids" widget="many2many_tags" domain="[('kind','=','dictionary'),('available','=',True)]"
                                            options="{'no_create':True}"/>
                                     <button name="action_refresh_dictionary_versions" type="object" groups="connect.group_admin"
-                                            string="Use latest dictionary versions" invisible="not dictionary_ids"/>
+                                            string="Use latest dictionary versions" attrs="{'invisible': [('dictionary_ids', '=', False)]}"/>
                                 </group>
                             </group>
                         </page>
                         <page name="publication" string="Publication" groups="connect.group_admin">
-                            <p class="text-muted" invisible="agent_uid">
+                            <p class="text-muted" attrs="{'invisible': [('agent_uid', '!=', False)]}">
                                 The first publication creates a main branch and an initial version in ElevenLabs.
                             </p>
                             <group>
                                 <group>
                                     <field name="agent_uid"/>
                                     <field name="review_token" invisible="1"/>
+                                    <field name="review_action_changed" invisible="1"/>
                                     <field name="review_kind" invisible="1"/>
                                     <field name="include_delivery"/>
-                                    <field name="branch_id" invisible="not branch_id"/>
-                                    <field name="version_id" invisible="not version_id"/>
+                                    <field name="branch_id" attrs="{'invisible': [('branch_id', '=', False)]}"/>
+                                    <field name="version_id" attrs="{'invisible': [('version_id', '=', False)]}"/>
                                 </group>
-                                <group invisible="not agent_uid">
+                                <group attrs="{'invisible': [('agent_uid', '=', False)]}">
                                     <button name="action_set_agent_hooks" type="object" string="Review agent webhooks"
                                             confirm="Include the endpoint registered in Settings in the next publication?"/>
                                     <button name="action_detach_agent" type="object" string="Detach in Odoo"
@@ -185,16 +186,16 @@
                             <group>
                                 <group>
                                     <field name="zero_retention"/>
-                                    <field name="published_zero_retention" invisible="not agent_uid"/>
+                                    <field name="published_zero_retention" attrs="{'invisible': [('agent_uid', '=', False)]}"/>
                                     <field name="memory_status"/>
                                     <field name="memory_mode"/>
-                                    <field name="memory_scale" invisible="memory_mode != 'enable'"/>
+                                    <field name="memory_scale" attrs="{'invisible': [('memory_mode', '!=', 'enable')]}"/>
                                 </group>
-                                <group string="Recognize customers by" invisible="memory_mode != 'enable'">
+                                <group string="Recognize customers by" attrs="{'invisible': [('memory_mode', '!=', 'enable')]}">
                                     <field name="memory_workspace_identity"/>
                                     <field name="memory_challenge_identity"/>
                                     <field name="memory_provider_identity"/>
-                                    <p colspan="2" invisible="not memory_provider_identity">A reassigned account may disclose earlier customer information.</p>
+                                    <p colspan="2" attrs="{'invisible': [('memory_provider_identity', '=', False)]}">A reassigned account may disclose earlier customer information.</p>
                                 </group>
                             </group>
                             <p class="text-muted">Review and publish these settings like other agent changes. Workspace retention is configured separately.</p>

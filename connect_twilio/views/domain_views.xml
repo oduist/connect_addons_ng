@@ -4,7 +4,7 @@
     <record id="domain_action" model="ir.actions.act_window">
         <field name="name">Domains</field>
         <field name="res_model">connect.twilio.domain</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_domains"
@@ -17,11 +17,11 @@
         <field name="name">connect.domain.tree</field>
         <field name="model">connect.twilio.domain</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="friendly_name"/>
                 <field name="domain_name"/>
                 <field name="delete_protection"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -32,14 +32,11 @@
             <form>
                 <header groups="connect.group_admin">
                     <button name="action_twilio_link_domain" type="object" string="Link existing domain"
-                            invisible="sid or not twilio_link_sid"
-                            confirm="Link this domain and matching enabled employees to the existing Twilio credential list?"/>
+                            confirm="Link this domain and matching enabled employees to the existing Twilio credential list?" attrs="{'invisible': ['|', ('sid', '!=', False), ('twilio_link_sid', '=', False)]}"/>
                     <button name="action_twilio_create_domain" type="object" string="Create in Twilio"
-                            invisible="sid or twilio_link_sid"
-                            confirm="Create this SIP domain and a new credential list with REGISTER and INVITE mappings in Twilio?"/>
+                            confirm="Create this SIP domain and a new credential list with REGISTER and INVITE mappings in Twilio?" attrs="{'invisible': ['|', ('sid', '!=', False), ('twilio_link_sid', '!=', False)]}"/>
                     <button name="action_twilio_retire_domain" type="object" string="Retire in Twilio"
-                            invisible="not twilio_provisioned or delete_protection"
-                            confirm="Delete this unused SIP domain and both mappings in Twilio? The empty credential list is also deleted if selected. This cannot be undone."/>
+                            confirm="Delete this unused SIP domain and both mappings in Twilio? The empty credential list is also deleted if selected. This cannot be undone." attrs="{'invisible': ['|', ('twilio_provisioned', '=', False), ('delete_protection', '!=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -50,51 +47,50 @@
                     </div>
                     <group>
                         <group>
-                            <field name="sid" invisible="not sid"/>
-                            <field name="subdomain" readonly="sid != False"/>
-                            <field name="twilio_link_sid" groups="connect.group_admin" invisible="sid" placeholder="SD…"/>
+                            <field name="sid" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="subdomain" attrs="{'readonly': [('sid', '!=', False)]}"/>
+                            <field name="twilio_link_sid" groups="connect.group_admin" placeholder="SD…" attrs="{'invisible': [('sid', '!=', False)]}"/>
                             <field name="application"/>
                         </group>
                         <group>
                             <field name="delete_protection"/>
-                            <field name="twilio_provisioned" invisible="not sid"/>
-                            <field name="cred_list_sid" invisible="not sid" groups="connect.group_admin"/>
-                            <field name="twilio_remove_empty_list" invisible="not twilio_provisioned or delete_protection"
-                                   groups="connect.group_admin"/>
+                            <field name="twilio_provisioned" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="cred_list_sid" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
+                            <field name="twilio_remove_empty_list"
+                                   groups="connect.group_admin" attrs="{'invisible': ['|', ('twilio_provisioned', '=', False), ('delete_protection', '!=', False)]}"/>
                             <field name="domain_name" string="Global Hostname"/>
                             <field name="edge_domains" string="Edges"
                                 help="Twilio Edges are regional connection points for Twilio. Choose the one closest to your users or infrastructure to reduce latency and improve call quality."/>
                         </group>
                     </group>
-                    <group string="SIP authentication" groups="connect.group_admin" invisible="not sid">
+                    <group string="SIP authentication" groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}">
                         <group>
                             <field name="twilio_sip_operation"/>
-                            <field name="twilio_sip_target" invisible="twilio_sip_operation not in ['attach', 'detach']"
-                                placeholder="CL… or AL…"/>
-                            <field name="twilio_sip_name" invisible="twilio_sip_operation != 'rename'"/>
-                            <field name="twilio_sip_direct" invisible="twilio_sip_operation == 'rename'"/>
-                            <field name="twilio_sip_ack" invisible="twilio_sip_operation == 'inspect'"/>
+                            <field name="twilio_sip_target"
+                                placeholder="CL… or AL…" attrs="{'invisible': [('twilio_sip_operation', 'not in', ['attach', 'detach'])]}"/>
+                            <field name="twilio_sip_name" attrs="{'invisible': [('twilio_sip_operation', '!=', 'rename')]}"/>
+                            <field name="twilio_sip_direct" attrs="{'invisible': [('twilio_sip_operation', '=', 'rename')]}"/>
+                            <field name="twilio_sip_ack" attrs="{'invisible': [('twilio_sip_operation', '=', 'inspect')]}"/>
                         </group>
                         <group>
                             <field name="twilio_sip_review_revision" invisible="1"/>
                             <field name="twilio_sip_enabled" invisible="1"/>
-                            <div colspan="2" class="text-muted" invisible="not twilio_sip_direct">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': [('twilio_sip_direct', '=', False)]}">
                                 Use direct domain mappings only for an existing compatible deployment.
                                 Connect will not retry a change through a second API.
                             </div>
-                            <div colspan="2" class="text-muted" invisible="twilio_sip_enabled or twilio_sip_operation == 'inspect'">
+                            <div colspan="2" class="text-muted" attrs="{'invisible': ['|', ('twilio_sip_enabled', '!=', False), ('twilio_sip_operation', '=', 'inspect')]}">
                                 Review only. Enable routing and SIP changes in Twilio Settings to apply.
                             </div>
                             <button name="action_twilio_sip_review" type="object" string="Review SIP access"
                                 class="btn-secondary" colspan="2"/>
                             <button name="action_twilio_sip_apply" type="object" string="Apply SIP change"
                                 class="btn-primary" colspan="2"
-                                invisible="not twilio_sip_review_revision or not twilio_sip_ack or not twilio_sip_enabled"
                                 context="{'twilio_review_revision': twilio_sip_review_revision}"
-                                confirm="Change the reviewed SIP list or mapping in Twilio? Phones and other applications may lose or gain calling access."/>
+                                confirm="Change the reviewed SIP list or mapping in Twilio? Phones and other applications may lose or gain calling access." attrs="{'invisible': ['|', '|', ('twilio_sip_review_revision', '=', False), ('twilio_sip_ack', '=', False), ('twilio_sip_enabled', '=', False)]}"/>
                         </group>
-                        <field name="twilio_sip_review_preview" colspan="2" invisible="not twilio_sip_review_preview"/>
-                        <field name="twilio_sip_result" colspan="2" invisible="not twilio_sip_result"/>
+                        <field name="twilio_sip_review_preview" colspan="2" attrs="{'invisible': [('twilio_sip_review_preview', '=', False)]}"/>
+                        <field name="twilio_sip_result" colspan="2" attrs="{'invisible': [('twilio_sip_result', '=', False)]}"/>
                     </group>
                 </sheet>
             </form>

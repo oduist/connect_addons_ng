@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import csv
 from datetime import date
 from io import StringIO
@@ -69,7 +70,7 @@ class TestUsageReport(TwilioTestCommon):
         for user in (self.operator, self.env.ref('connect.user_connect_webhook')):
             for right in ('read', 'write', 'create', 'unlink'):
                 with self.assertRaises(AccessError):
-                    self.env[REPORT].with_user(user).check_access(right)
+                    check_access(self.env[REPORT].with_user(user), right)
             with self.assertRaises(AccessError):
                 self.rec.with_user(user).action_refresh()
         with self.assertRaises(AccessError):

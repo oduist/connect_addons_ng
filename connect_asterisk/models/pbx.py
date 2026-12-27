@@ -147,6 +147,9 @@ class Extension(models.Model):
     else:
         _sql_constraints = [('unique_number', 'UNIQUE(number)', 'Extension already in use.')]
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'number')
     def _compute_display_name(self):
         for rec in self:
@@ -484,6 +487,9 @@ class Revision(models.Model):
     digest = fields.Char(copy=False)
     calendar_ids = fields.Json(groups=ADMIN, copy=False)
     feature_codes = fields.Json(groups=ADMIN, copy=False, readonly=True)
+
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
 
     @api.depends('name')
     def _compute_display_name(self):

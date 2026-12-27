@@ -1,5 +1,6 @@
 """Policy for Twilio audio shared by calls, rooms, voicemail and transcription."""
 
+from odoo.addons.connect.compat import check_access
 import re
 from urllib.parse import urlsplit
 
@@ -88,7 +89,7 @@ class Recording(models.Model):
         """Check rights and ownership before accessing a specific remote object."""
         self.ensure_one()
         require_admin(self)
-        self.call.check_access('read')
+        check_access(self.call, 'read')
         if (not self.call or not self.channel or self.channel.call != self.call
                 or self.call_sid != self.channel.sid or not valid_sid(self.call_sid, 'CA')
                 or not valid_sid(self.sid, 'RE') or self.twilio_account_sid != account_sid(self.env)

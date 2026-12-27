@@ -3,16 +3,16 @@
         <field name="name">connect.telnyx.knowledge_article.list</field>
         <field name="model">connect.telnyx.knowledge_article</field>
         <field name="arch" type="xml">
-            <list decoration-muted="expired">
+            <tree decoration-muted="expired">
                 <field name="name"/>
                 <field name="assistant_id"/>
                 <field name="company_id"/>
                 <field name="lang_id"/>
                 <field name="expires_at"/>
                 <field name="approved_by" optional="show"/>
-                <field name="expired" column_invisible="True"/>
+                <field name="expired" invisible="True"/>
                 <field name="state" widget="badge" decoration-success="state == 'published' and not expired"/>
-            </list>
+            </tree>
         </field>
     </record>
     <record id="view_telnyx_knowledge_form" model="ir.ui.view">
@@ -22,14 +22,13 @@
             <form>
                 <header>
                     <button name="action_publish" string="Publish" type="object" class="btn-primary"
-                            invisible="state != 'draft' or expired"
-                            confirm="Allow the selected assistant to share this answer with callers of this company in this language?"/>
-                    <button name="action_withdraw" string="Withdraw" type="object" invisible="state != 'published'"/>
+                            confirm="Allow the selected assistant to share this answer with callers of this company in this language?" attrs="{'invisible': ['|', ('state', '!=', 'draft'), ('expired', '!=', False)]}"/>
+                    <button name="action_withdraw" string="Withdraw" type="object" attrs="{'invisible': [('state', '!=', 'published')]}"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
                     <field name="expired" invisible="1"/>
-                    <widget name="web_ribbon" title="Expired" bg_color="text-bg-warning" invisible="not expired"/>
+                    <widget name="web_ribbon" title="Expired" bg_color="text-bg-warning" attrs="{'invisible': [('expired', '=', False)]}"/>
                     <div class="oe_title"><h1><field name="name" placeholder="How long does a brake inspection take?"/></h1></div>
                     <group>
                         <group>
@@ -39,8 +38,8 @@
                         </group>
                         <group>
                             <field name="expires_at"/>
-                            <field name="approved_by" invisible="not approved_by"/>
-                            <field name="approved_at" invisible="not approved_at"/>
+                            <field name="approved_by" attrs="{'invisible': [('approved_by', '=', False)]}"/>
+                            <field name="approved_at" attrs="{'invisible': [('approved_at', '=', False)]}"/>
                         </group>
                     </group>
                     <group>
@@ -55,7 +54,7 @@
     <record id="action_telnyx_knowledge" model="ir.actions.act_window">
         <field name="name">Assistant Knowledge</field>
         <field name="res_model">connect.telnyx.knowledge_article</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
     <menuitem id="menu_telnyx_knowledge" name="Assistant Knowledge" parent="menu_connect_telnyx"
               groups="connect.group_admin" sequence="22" action="action_telnyx_knowledge"/>
@@ -72,15 +71,14 @@
                     </group>
                     <p>Only published articles matching the routed company, assistant and initial call language are eligible.</p>
                     <button name="%(action_telnyx_knowledge)d" type="action" string="Manage Answers"
-                            context="{'default_assistant_id': id}" invisible="not id"/>
+                            context="{'default_assistant_id': id}" attrs="{'invisible': [('id', '=', False)]}"/>
                     <group string="Public sources on Telnyx">
                         <field name="public_buckets" placeholder="public-manuals, public-guides"/>
-                        <field name="public_sources_approved" invisible="not public_buckets"/>
+                        <field name="public_sources_approved" attrs="{'invisible': [('public_buckets', '=', False)]}"/>
                     </group>
                     <p>Use existing embedded buckets only for material approved for every caller.
                         Changing the list clears approval. Push the assistant to apply changes when automatic sync is off.</p>
-                    <button name="action_check_public_buckets" type="object" string="Check Embedded Buckets"
-                            invisible="not public_buckets"/>
+                    <button name="action_check_public_buckets" type="object" string="Check Embedded Buckets" attrs="{'invisible': [('public_buckets', '=', False)]}"/>
                 </page>
             </xpath>
         </field>

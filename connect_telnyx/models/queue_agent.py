@@ -1,4 +1,5 @@
 """Personal queue presence without granting write access to the queue."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 import re
 from time import monotonic
@@ -54,7 +55,7 @@ class QueueAgent(models.Model):
                  'revision': current['revision'] + 1}
         # As for reservations, do not edit res.groups on an availability change.
         # The employee row is the conflict boundary for two simultaneous tabs.
-        self.check_access('write')
+        check_access(self, 'write')
         columns = ['telnyx_queue_presence']
         self.flush_recordset(columns)
         self.env.cr.execute("""

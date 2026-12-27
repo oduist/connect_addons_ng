@@ -1,5 +1,6 @@
 """RCS Content permissions, fallback representations and operator preview."""
 
+from odoo.addons.connect.compat import check_access
 import json
 import re
 
@@ -42,7 +43,7 @@ class RcsContent(models.Model):
 
     def _rcs_representations(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         if (not self.twilio_for_rcs or not valid_sid(self.sid, 'HX') or self.sender_id
                 or self.twilio_account_sid != account_sid(self.env)
                 or self.content_type not in TYPES or self.status == 'missing'):

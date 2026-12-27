@@ -1,4 +1,5 @@
 """Follow ordinary employee messages from the composer to the SDK and the ledger."""
+from odoo.addons.connect.compat import has_access
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -578,7 +579,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         group = self.env.ref('mass_mailing.group_mass_mailing_user')
         groups = 'group_ids' if 'group_ids' in self.employee._fields else 'groups_id'
         self.employee.write({groups: [(3, group.id)]})
-        self.assertFalse(mailing.has_access('read'))
+        self.assertFalse(has_access(mailing, 'read'))
         row.send()
         self.assertEqual(row.state, 'error')
         self.sdk.messages.send.assert_not_called()

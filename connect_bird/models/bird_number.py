@@ -28,6 +28,9 @@ class BirdNumber(models.Model):
         'Default',
         help='Default sender for outgoing messages and calls.')
 
+    def name_get(self):
+        return [(row.id, row.display_name) for row in self]
+
     @api.depends('name', 'number')
     def _compute_display_name(self):
         for rec in self:

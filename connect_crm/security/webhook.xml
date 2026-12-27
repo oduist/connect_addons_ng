@@ -10,11 +10,14 @@
         <field name="perm_unlink" eval="0"/>
     </record>
 
+    <!-- 16.0 computes alias_domain from mail.catchall.domain. Preserve the ACL
+         identifier without granting access to alias records or system settings. -->
     <record id="access_mail_alias_domain_webhook" model="ir.model.access">
         <field name="name">mail.alias_domain webhook</field>
-        <field name="model_id" ref="mail.model_mail_alias_domain"/>
+        <field name="model_id" ref="mail.model_mail_alias"/>
         <field name="group_id" ref="connect.group_webhook"/>
-        <field name="perm_read" eval="1"/>
+        <field name="active" eval="False"/>
+        <field name="perm_read" eval="0"/>
         <field name="perm_create" eval="0"/>
         <field name="perm_write" eval="0"/>
         <field name="perm_unlink" eval="0"/>
@@ -32,7 +35,7 @@
 
     <record id="access_crm_team_webhook" model="ir.model.access">
         <field name="name">crm.team webhook</field>
-        <field name="model_id" ref="crm.model_crm_team"/>
+        <field name="model_id" ref="sales_team.model_crm_team"/>
         <field name="group_id" ref="connect.group_webhook"/>
         <field name="perm_read" eval="1"/>
         <field name="perm_create" eval="0"/>

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import logging
 import os
 import re
@@ -249,7 +250,7 @@ class Recording(models.Model):
     def _check_transcription_access(self):
         self.ensure_one()
         if release.version_info[0] >= 18:
-            self.check_access('write')
+            check_access(self, 'write')
         else:
             self.check_access_rights('write')
             self.check_access_rule('write')

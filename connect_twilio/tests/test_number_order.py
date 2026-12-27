@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -57,7 +58,7 @@ class TestNumberOrder(TwilioTestCommon):
         for user in (self.operator, self.env.ref('connect.user_connect_webhook')):
             for right in ('read', 'write', 'create', 'unlink'):
                 with self.assertRaises(AccessError):
-                    self.env[ORDER].with_user(user).check_access(right)
+                    check_access(self.env[ORDER].with_user(user), right)
             for name in ('countries', 'lookup', 'search', 'review', 'confirm', 'cancel', 'reconcile', 'link_draft'):
                 with self.assertRaises(AccessError):
                     getattr(order.with_user(user), 'action_' + name)()

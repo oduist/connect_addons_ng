@@ -1,4 +1,5 @@
 """One authorized Telnyx Scheduled Event and its provider retry history."""
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timezone
 import logging
 import re
@@ -158,13 +159,13 @@ class ScheduledCall(models.Model):
 
     def _lock_event(self, states):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_scheduled_call WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             raise UserError('This event no longer exists.')
         self.invalidate_recordset()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state not in states:
             raise UserError('This action is unavailable in the current event state.')
         self.env['connect.settings'].sudo()._telnyx_check_binding()

@@ -1,5 +1,6 @@
 """Per-leg Insights and a role-filtered call card (ADR-119)."""
 
+from odoo.addons.connect.compat import check_access
 import re
 from collections import defaultdict
 from datetime import timedelta
@@ -302,7 +303,7 @@ class Settings(models.Model):
             raise UserError('Multiple local channels match a Voice Insights call.')
         total = 0
         for leg in legs:
-            leg.call.check_access('read')
+            check_access(leg.call, 'read')
             if leg._insights_summary(by_sid[leg.sid]):
                 total += 1
         self.write({'twilio_iv_call_filters': False, 'twilio_iv_sync_status':

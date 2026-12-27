@@ -1,5 +1,6 @@
 """Live calls cross the actual Twilio SDK boundary, with the audio providers replaced."""
 
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 import json
 from unittest.mock import patch
@@ -120,10 +121,10 @@ class TestLiveVoice(TwilioTestCommon):
         for user in (self.actor, self.env.ref('connect.user_connect_webhook')):
             for name in (PROFILE, SESSION):
                 for mode in ('read', 'create', 'write', 'unlink'):
-                    self.assertFalse(self.env[name].with_user(user).has_access(mode), (user.id, name, mode))
+                    self.assertFalse(has_access(self.env[name].with_user(user), mode), (user.id, name, mode))
         self.assertTrue(self.call.twilio_live_tools)
         other = self.call.with_user(self.other)
-        if other.has_access('read'):
+        if has_access(other, 'read'):
             self.assertFalse(other.twilio_live_snapshot())
         with self.assertRaises(AccessError):
             other.action_twilio_start_live('ignored')

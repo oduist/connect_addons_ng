@@ -28,8 +28,7 @@
                             <field name="ticket"/>
                         </group>
                         <group>
-                            <button name="unlink_ticket" type="object" string="Unlink"
-                                    invisible="not ticket"/>
+                            <button name="unlink_ticket" type="object" string="Unlink" attrs="{'invisible': [('ticket', '=', False)]}"/>
                         </group>
                     </group>
                 </page>

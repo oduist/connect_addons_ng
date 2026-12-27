@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import logging
 from datetime import timedelta
 from urllib.parse import urljoin
@@ -74,7 +75,7 @@ class Queue(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return self.env['connect.twilio.exten'].create_extension(self, self._name)
 
     def render(self, request=None, params=None):

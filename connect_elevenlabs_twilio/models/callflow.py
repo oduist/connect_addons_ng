@@ -2,7 +2,7 @@
 
 import logging
 
-from odoo import models, fields, release, api
+from odoo import models, fields, api
 
 logger = logging.getLogger(__name__)
 
@@ -14,18 +14,11 @@ class ElevenLabsCallflow(models.Model):
     prompt_message_file = fields.Many2one('connect.elevenlabs_file', ondelete='set null')
     invalid_input_message_file = fields.Many2one('connect.elevenlabs_file', ondelete='set null')
     voicemail_prompt_file = fields.Many2one('connect.elevenlabs_file', ondelete='set null')
-    if release.version_info[0] >= 17.0:
-        prompt_message_widget = fields.Html(related='prompt_message_file.preview_audio', string='prompt_message_widget')
-        invalid_input_message_widget = fields.Html(
-            related='invalid_input_message_file.preview_audio', string='invalid_input_message_widget')
-        voicemail_prompt_widget = fields.Html(
-            related='voicemail_prompt_file.preview_audio', string='voicemail_prompt_widget')
-    else:
-        prompt_message_widget = fields.Char(related='prompt_message_file.preview_audio', string='prompt_message_widget')
-        invalid_input_message_widget = fields.Char(
-            related='invalid_input_message_file.preview_audio', string='invalid_input_message_widget')
-        voicemail_prompt_widget = fields.Char(
-            related='voicemail_prompt_file.preview_audio', string='voicemail_prompt_widget')
+    prompt_message_widget = fields.Html(related='prompt_message_file.preview_audio', string='prompt_message_widget')
+    invalid_input_message_widget = fields.Html(
+        related='invalid_input_message_file.preview_audio', string='invalid_input_message_widget')
+    voicemail_prompt_widget = fields.Html(
+        related='voicemail_prompt_file.preview_audio', string='voicemail_prompt_widget')
 
     def _get_elevenlabs_enabled(self):
         elevenlabs_enabled = self.env['connect.settings'].sudo().get_param('elevenlabs_enabled')

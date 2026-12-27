@@ -1,4 +1,5 @@
 """Activation of individual DIDs, local inbound pause and single-shot release."""
+from odoo.addons.connect.compat import check_access
 from datetime import timedelta
 
 from odoo import api, fields, models
@@ -79,7 +80,7 @@ class Number(models.Model):
     def _lock_number(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_number WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset()
@@ -264,7 +265,7 @@ class OrderLifecycle(models.Model):
     def action_collect_special(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if (self.mode != 'special' or self.carrier_status != 'ordered' or not self.child_refs
                 or self.state not in ('submitted', 'partial', 'requirements', 'succeeded', 'review')):
             raise UserError('Wait for the carrier to provide linked number orders.')
@@ -354,9 +355,18 @@ class OrderNumber(models.Model):
     preview_at = fields.Datetime(readonly=True)
     preview_installation = fields.Char(readonly=True)
 
+    voice_unchanged = fields.Boolean(compute='_compute_voice_unchanged')
+    profile_unchanged = fields.Boolean(compute='_compute_voice_unchanged')
+
+    @api.depends('voice_target', 'voice_before', 'profile_target', 'profile_before')
+    def _compute_voice_unchanged(self):
+        for row in self:
+            row.voice_unchanged = row.voice_target == row.voice_before
+            row.profile_unchanged = row.profile_target == row.profile_before
+
     def _active_line(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.order_id._lock()
         self.invalidate_recordset()
         if self.order_id.mode == 'release' or self.carrier_status != 'success':

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import group_rows
 import logging
 
 from odoo import api, fields, models
@@ -67,7 +68,7 @@ class Lead(models.Model):
     @api.depends('connect_calls')
     @api.depends_context('uid')
     def _get_connect_calls_count(self):
-        counts = dict(self.env['connect.call']._read_group(
+        counts = dict(group_rows(self.env['connect.call'],
             [('lead', 'in', self.ids)], ['lead'], ['__count']))
         for rec in self:
             rec.connect_calls_count = counts.get(rec._origin, 0)

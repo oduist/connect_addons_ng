@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.ai_assistant.list</field>
         <field name="model">connect.telnyx.ai_assistant</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="receptionist_mode"/>
                 <field name="exten_number" string="Extension"/>
@@ -14,7 +14,7 @@
                 <field name="memory_enabled"/>
                 <field name="sid"/>
                 <field name="last_sync_at"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -26,11 +26,11 @@
                 <header>
                     <button name="action_call_with_assistant" type="object"
                             string="Call with Assistant" class="btn-primary"
-                            groups="connect.group_admin" invisible="not sid or receptionist_mode == 'employee'"/>
+                            groups="connect.group_admin" attrs="{'invisible': ['|', ('sid', '=', False), ('receptionist_mode', '=', 'employee')]}"/>
                     <button name="%(action_telnyx_scheduled_call)d" type="action" string="Schedule"
-                            context="{'default_assistant_id': id}" groups="connect.group_admin" invisible="not sid or receptionist_mode == 'employee'"/>
+                            context="{'default_assistant_id': id}" groups="connect.group_admin" attrs="{'invisible': ['|', ('sid', '=', False), ('receptionist_mode', '=', 'employee')]}"/>
                     <button name="action_refresh_versions" type="object" string="Versions"
-                            groups="connect.group_admin" invisible="not sid"/>
+                            groups="connect.group_admin" attrs="{'invisible': [('sid', '=', False)]}"/>
                     <button name="action_push_to_telnyx" type="object"
                             groups="connect.group_admin" string="Push to Telnyx"/>
                     <button name="create_extension" type="object"
@@ -61,8 +61,7 @@
                                              'text_field': 'greeting'}"/>
                             <field name="voice_speed"/>
                             <field name="language_boost"/>
-                            <field name="expressive_mode"
-                                   invisible="not voice_is_expressive"/>
+                            <field name="expressive_mode" attrs="{'invisible': [('voice_is_expressive', '=', False)]}"/>
                             <field name="language_mode"/>
                             <field name="default_lang" required="1"/>
                             <field name="transcription_model"/>
@@ -81,54 +80,37 @@
                             <group>
                                 <group string="Receptionist">
                                     <field name="receptionist_mode"/>
-                                    <field name="share_for_unanswered_calls"
-                                           invisible="receptionist_mode != 'personal'"/>
-                                    <div class="text-muted" colspan="2"
-                                         invisible="receptionist_mode != 'personal' or not share_for_unanswered_calls">
+                                    <field name="share_for_unanswered_calls" attrs="{'invisible': [('receptionist_mode', '!=', 'personal')]}"/>
+                                    <div class="text-muted" colspan="2" attrs="{'invisible': ['|', ('receptionist_mode', '!=', 'personal'), ('share_for_unanswered_calls', '=', False)]}">
                                         Users can choose this assistant in Call Settings when Record Calls is on.
                                         Shared assistants skip caller history to keep conversations separate.
                                     </div>
-                                    <field name="transfer_enabled" invisible="receptionist_mode == 'employee'"/>
-                                    <field name="manager"
-                                           invisible="receptionist_mode != 'personal'"
-                                           required="transfer_enabled and receptionist_mode == 'personal'"/>
-                                    <field name="transfer_callflows" widget="many2many_tags"
-                                           invisible="receptionist_mode != 'company'"
-                                           required="transfer_enabled and receptionist_mode == 'company'"/>
-                                    <field name="check_registration_before_transfer"
-                                           invisible="not transfer_enabled or keypad_acceptance"/>
-                                    <field name="warm_transfer_instructions"
-                                           invisible="not transfer_enabled or keypad_acceptance"/>
-                                    <field name="warm_transfer_message_delay_ms"
-                                           invisible="not transfer_enabled or keypad_acceptance"/>
-                                    <field name="require_transfer_acceptance" readonly="keypad_acceptance"
-                                           invisible="not transfer_enabled"/>
-                                    <field name="keypad_acceptance" readonly="keypad_voice_reply"
-                                           invisible="not transfer_enabled or not require_transfer_acceptance"/>
-                                    <field name="keypad_voice_reply"
-                                           invisible="not transfer_enabled or not keypad_acceptance"/>
-                                    <div class="text-muted" colspan="2"
-                                         invisible="not transfer_enabled or not keypad_voice_reply">
+                                    <field name="transfer_enabled" attrs="{'invisible': [('receptionist_mode', '=', 'employee')]}"/>
+                                    <field name="manager" attrs="{'invisible': [('receptionist_mode', '!=', 'personal')], 'required': ['&amp;', ('transfer_enabled', '!=', False), ('receptionist_mode', '=', 'personal')]}"/>
+                                    <field name="transfer_callflows" widget="many2many_tags" attrs="{'invisible': [('receptionist_mode', '!=', 'company')], 'required': ['&amp;', ('transfer_enabled', '!=', False), ('receptionist_mode', '=', 'company')]}"/>
+                                    <field name="check_registration_before_transfer" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
+                                    <field name="warm_transfer_instructions" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
+                                    <field name="warm_transfer_message_delay_ms" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '!=', False)]}"/>
+                                    <field name="require_transfer_acceptance" attrs="{'readonly': [('keypad_acceptance', '!=', False)], 'invisible': [('transfer_enabled', '=', False)]}"/>
+                                    <field name="keypad_acceptance" attrs="{'readonly': [('keypad_voice_reply', '!=', False)], 'invisible': ['|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False)]}"/>
+                                    <field name="keypad_voice_reply" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '=', False)]}"/>
+                                    <div class="text-muted" colspan="2" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_voice_reply', '=', False)]}">
                                         Wait for the code, then say “connect line” and the digit in English,
                                         or say “decline”. Telnyx processes the employee’s reply and may
                                         charge for speech recognition. The keypad remains available.
                                     </div>
-                                    <div class="text-muted" colspan="2"
-                                         invisible="not transfer_enabled or not keypad_acceptance">
+                                    <div class="text-muted" colspan="2" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('keypad_acceptance', '=', False)]}">
                                         On incoming calls, the assistant stays with the caller.
                                         A registered web phone rings for up to 15 seconds.
                                         Press 1 to accept or 2 to decline. The invitation and
                                         two-person conference may incur extra charges.
                                     </div>
-                                    <field name="transfer_acceptance_timeout"
-                                           invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance"/>
+                                    <field name="transfer_acceptance_timeout" attrs="{'invisible': ['|', '|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False), ('keypad_acceptance', '!=', False)]}"/>
                                     <button name="action_check_transfer_acceptance" type="object"
                                             string="Check deployed acceptance" class="btn-secondary" colspan="2"
-                                            groups="connect.group_admin"
-                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                            groups="connect.group_admin" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False)]}"/>
                                     <div class="alert alert-warning mb-0" role="alert" colspan="2"
-                                         groups="connect.group_admin"
-                                         invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance">
+                                         groups="connect.group_admin" attrs="{'invisible': ['|', '|', ('transfer_enabled', '=', False), ('require_transfer_acceptance', '=', False), ('keypad_acceptance', '!=', False)]}">
                                         <strong>Test caller audio before going live.</strong>
                                         A transcript can show an AI reply while the caller hears silence.
                                         Check both directions after acceptance. After refusal or timeout,
@@ -148,19 +130,16 @@
                                 <field name="time_limit_secs"/>
                                 <field name="user_idle_timeout_secs"/>
                                 <field name="record_calls"/>
-                                <field name="recording_redaction" invisible="not record_calls and recording_redaction in [False, 'off']"/>
-                                <div colspan="2" class="alert alert-warning" role="alert"
-                                     invisible="not recording_redaction or recording_redaction == 'off'">
+                                <field name="recording_redaction" attrs="{'invisible': ['&amp;', ('record_calls', '=', False), ('recording_redaction', 'in', [False, 'off'])]}"/>
+                                <div colspan="2" class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('recording_redaction', '=', False), ('recording_redaction', '=', 'off')]}">
                                     Paid English-only filtering. Choose fixed English and English speech recognition.
                                     Use a dedicated voice assistant. Clear the workflow, remove specialists and disable
                                     delegation, intake, memory and live briefings.
                                     Odoo skips conversation content, audio copies, briefings and tools that write notes.
                                     Publish and test the assistant before routing calls.
                                 </div>
-                                <field name="live_briefing" groups="connect.group_admin"
-                                       invisible="not transfer_enabled or not record_calls"/>
-                                <field name="memory_enabled"
-                                       invisible="receptionist_mode == 'personal' and share_for_unanswered_calls"/>
+                                <field name="live_briefing" groups="connect.group_admin" attrs="{'invisible': ['|', ('transfer_enabled', '=', False), ('record_calls', '=', False)]}"/>
+                                <field name="memory_enabled" attrs="{'invisible': ['&amp;', ('receptionist_mode', '=', 'personal'), ('share_for_unanswered_calls', '!=', False)]}"/>
                             </group>
                             <group string="Turn Taking">
                                 <field name="allow_interruptions"/>
@@ -171,20 +150,19 @@
                                 <field name="endpointing_number_secs"/>
                             </group>
                         </page>
-                        <page string="Employee Access" name="employee_access" invisible="receptionist_mode != 'employee'">
+                        <page string="Employee Access" name="employee_access" attrs="{'invisible': [('receptionist_mode', '!=', 'employee')]}">
                             <group>
-                                <field name="employee_company_id" required="receptionist_mode == 'employee'" options="{'no_create': True}"/>
+                                <field name="employee_company_id" options="{'no_create': True}" attrs="{'required': [('receptionist_mode', '=', 'employee')]}"/>
                                 <field name="employee_login" invisible="1"/>
-                                <field name="employee_profile" invisible="employee_login != 'sms'"
-                                       required="receptionist_mode == 'employee' and employee_login == 'sms'" placeholder="Telnyx Verify profile UUID"/>
+                                <field name="employee_profile" placeholder="Telnyx Verify profile UUID" attrs="{'invisible': [('employee_login', '!=', 'sms')], 'required': ['&amp;', ('receptionist_mode', '=', 'employee'), ('employee_login', '=', 'sms')]}"/>
                                 <field name="employee_ids" widget="many2many_tags" options="{'no_create': True}"
                                        domain="[('telnyx_employee_phone', '!=', False)] if employee_login == 'sms' else []"/>
                             </group>
-                            <p invisible="employee_login != 'sms'">Only listed employees can sign in. Set their verification numbers under Connect Users.
+                            <p attrs="{'invisible': [('employee_login', '!=', 'sms')]}">Only listed employees can sign in. Set their verification numbers under Connect Users.
                                SMS codes expire after three minutes and allow three attempts. A session lasts up to
                                30 minutes on the same call. Spoken codes may appear in Telnyx transcripts and recordings.</p>
                         </page>
-                        <page string="Odoo Tools" name="odoo_tools" invisible="receptionist_mode == 'employee'">
+                        <page string="Odoo Tools" name="odoo_tools" attrs="{'invisible': [('receptionist_mode', '=', 'employee')]}">
                             <group>
                                 <field name="structured_intake" groups="connect.group_admin"/>
                                 <field name="collect_quality" groups="connect.group_admin"/>
@@ -210,7 +188,7 @@
     <record id="action_telnyx_ai_assistant" model="ir.actions.act_window">
         <field name="name">AI Assistants</field>
         <field name="res_model">connect.telnyx.ai_assistant</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_ai_assistants"

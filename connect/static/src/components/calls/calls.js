@@ -3,9 +3,9 @@
 import {useService} from "@web/core/utils/hooks"
 import {deserializeDateTime, formatDateTime} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 class CallDetail extends Component {
     static template = 'connect.call_detail'

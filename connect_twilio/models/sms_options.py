@@ -1,4 +1,5 @@
 """Per-message options are independent of the defaults on a Messaging Service."""
+from __future__ import annotations
 
 import re
 from datetime import datetime, timezone

@@ -1,4 +1,5 @@
 """Conversation counts, local reporting periods and access-checked drilldowns."""
+from odoo.addons.connect.compat import check_access, group_rows
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 
@@ -75,7 +76,7 @@ class CallDashboard(models.Model):
                     'period': window(start + timedelta(days=i), start + timedelta(days=i), zone)}
                    for i in range(count)]
         summary = {k: 0 for k in ('total', 'incoming', 'outgoing', 'internal', 'handled', 'seconds', 'average')}
-        for at, direction, handled, volume, seconds in self._read_group(
+        for at, direction, handled, volume, seconds in group_rows(self,
                 domain, ['started_at:day', 'direction', 'handled_call'], ['__count', 'duration:sum']):
             day = at.date() if isinstance(at, datetime) else at
             index = (day - start).days
@@ -99,7 +100,7 @@ class CallDashboard(models.Model):
             ('answered_user', [('direction', '!=', 'outgoing')]),
         ]
         for key, extra in groups:
-            for entity, volume, duration in self._read_group(
+            for entity, volume, duration in group_rows(self,
                     domain + extra + [(key, '!=', False)], [key], ['__count', 'duration:sum']):
                 sums[entity.id][0] += volume
                 sums[entity.id][1] += duration or 0
@@ -168,7 +169,7 @@ class CallDashboard(models.Model):
         if not (self.env.su or self.env.user.has_group('connect.group_user')
                 or self.env.user.has_group('connect.group_admin')):
             raise AccessError('Connect access is required.')
-        self.check_access('read')
+        check_access(self, 'read')
         supervisor = self.env.su or self.env.user.has_group('connect.group_reporting')
         if type(company_report) is not bool or company_report and not supervisor:
             raise AccessError('Company totals require Connect Supervisor access.')

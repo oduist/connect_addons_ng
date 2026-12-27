@@ -7,8 +7,7 @@
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="asterisk_has_trace" invisible="1" groups="connect.group_admin"/>
                 <button name="action_pbx_trace" type="object" icon="fa-stethoscope"
-                        string="PBX Diagnostics" class="oe_stat_button" groups="connect.group_admin"
-                        invisible="not asterisk_has_trace"/>
+                        string="PBX Diagnostics" class="oe_stat_button" groups="connect.group_admin" attrs="{'invisible': [('asterisk_has_trace', '=', False)]}"/>
             </xpath>
         </field>
     </record>
@@ -16,7 +15,7 @@
         <field name="name">connect.asterisk.trace.list</field>
         <field name="model">connect.asterisk.trace</field>
         <field name="arch" type="xml">
-            <list create="false" delete="false" edit="false">
+            <tree create="false" delete="false" edit="false">
                 <field name="local_time"/>
                 <field name="observed_at" optional="hide"/>
                 <field name="channel_name"/>
@@ -25,8 +24,8 @@
                 <field name="detail"/>
                 <field name="log_id" optional="hide"/>
                 <field name="sip_key" optional="hide"/>
-                <field name="cause" optional="hide" invisible="kind != 'hangup'"/>
-            </list>
+                <field name="cause" optional="hide" attrs="{'invisible': [('kind', '!=', 'hangup')]}"/>
+            </tree>
         </field>
     </record>
     <record id="pbx_trace_form" model="ir.ui.view">
@@ -41,9 +40,9 @@
                             <field name="observed_at"/>
                             <field name="millisecond"/>
                             <field name="kind"/>
-                            <field name="log_id" invisible="not log_id"/>
-                            <field name="sip_key" invisible="not sip_key"/>
-                            <field name="cause" invisible="kind != 'hangup'"/>
+                            <field name="log_id" attrs="{'invisible': [('log_id', '=', False)]}"/>
+                            <field name="sip_key" attrs="{'invisible': [('sip_key', '=', False)]}"/>
+                            <field name="cause" attrs="{'invisible': [('kind', '!=', 'hangup')]}"/>
                         </group>
                         <group>
                             <field name="call_id"/>
@@ -52,7 +51,7 @@
                             <field name="peer"/>
                         </group>
                     </group>
-                    <group string="RTP audio" invisible="kind != 'media'">
+                    <group string="RTP audio" attrs="{'invisible': [('kind', '!=', 'media')]}">
                         <group>
                             <field name="rx_packets"/>
                             <field name="tx_packets"/>
@@ -64,7 +63,7 @@
                             <field name="rx_jitter"/>
                             <field name="tx_jitter"/>
                             <field name="has_rtt" invisible="1"/>
-                            <field name="rtt_ms" invisible="not has_rtt"/>
+                            <field name="rtt_ms" attrs="{'invisible': [('has_rtt', '=', False)]}"/>
                         </group>
                     </group>
                 </sheet>
@@ -106,7 +105,7 @@
         <field name="model">connect.asterisk.trace</field>
         <field name="priority">24</field>
         <field name="arch" type="xml">
-            <list create="false" delete="false" edit="false" default_order="observed_at desc,id desc">
+            <tree create="false" delete="false" edit="false" default_order="observed_at desc,id desc">
                 <field name="observed_at"/>
                 <field name="peer"/>
                 <field name="call_id"/>
@@ -117,9 +116,9 @@
                 <field name="loss_pct"/>
                 <field name="rx_jitter"/>
                 <field name="tx_jitter"/>
-                <field name="has_rtt" column_invisible="True"/>
-                <field name="rtt_ms" invisible="not has_rtt"/>
-            </list>
+                <field name="has_rtt" invisible="True"/>
+                <field name="rtt_ms" attrs="{'invisible': [('has_rtt', '=', False)]}"/>
+            </tree>
         </field>
     </record>
     <record id="pbx_quality_graph" model="ir.ui.view">
@@ -136,7 +135,7 @@
     <record id="action_pbx_quality" model="ir.actions.act_window">
         <field name="name">Call Quality</field>
         <field name="res_model">connect.asterisk.trace</field>
-        <field name="view_mode">list,graph,form</field>
+        <field name="view_mode">tree,graph,form</field>
         <field name="view_id" ref="pbx_quality_list"/>
         <field name="domain">[('kind','=','media')]</field>
         <field name="help" type="html">

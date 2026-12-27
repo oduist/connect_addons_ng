@@ -227,7 +227,7 @@ export const telnyxVoiceField = {
             availableTypes: ["char", "text"],
         },
     ],
-    extractProps: ({options}) => ({
+    extractProps: ({attrs: {options = {}}}) => ({
         languageField: options.language_field || "telnyx_system_voice_language",
         providerField: options.provider_field || "telnyx_system_voice_provider",
         speedField: options.speed_field || "",
@@ -235,4 +235,4 @@ export const telnyxVoiceField = {
     }),
 }
 
-registry.category("fields").add("telnyx_voice", telnyxVoiceField)
+registry.category("fields").add("telnyx_voice", Object.assign(TelnyxVoiceField, telnyxVoiceField))

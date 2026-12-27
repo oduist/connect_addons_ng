@@ -5,12 +5,12 @@
         <field name="name">connect.freeswitch.template.tree</field>
         <field name="model">connect.freeswitch.template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="key"/>
                 <field name="name"/>
                 <field name="section"/>
                 <field name="is_customized"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -23,8 +23,7 @@
                     <button name="reset_to_default" type="object"
                             string="Reset to Default"
                             class="btn-secondary"
-                            confirm="This will overwrite your customizations. Continue?"
-                            invisible="not is_customized"/>
+                            confirm="This will overwrite your customizations. Continue?" attrs="{'invisible': [('is_customized', '=', False)]}"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -55,7 +54,7 @@
     <record id="action_freeswitch_template" model="ir.actions.act_window">
         <field name="name">XML Templates</field>
         <field name="res_model">connect.freeswitch.template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_freeswitch_template"

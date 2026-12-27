@@ -2,10 +2,10 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 export class Favorites extends Component {
     static template = 'connect_asterisk.favorites'

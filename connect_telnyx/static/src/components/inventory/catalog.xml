@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.NumberCatalog">
+    <t owl="1" t-name="connect_telnyx.NumberCatalog">
         <main class="o_action overflow-auto tnx_catalog">
             <div class="mx-auto p-3 p-lg-4" style="max-width:1260px">
                 <header class="d-flex flex-wrap gap-3 align-items-center mb-4">

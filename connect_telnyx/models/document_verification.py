@@ -1,4 +1,5 @@
 """One approval per connected employee, caller and related document."""
+from odoo.addons.connect.compat import group_rows, has_access
 from datetime import timedelta
 import logging
 import math
@@ -175,7 +176,7 @@ class VerifiedDocument(models.Model):
         if record_id is not None:
             model = employee.env[doc['model']]
             record = model.search([('id', '=', record_id), *doc['domain']], limit=1)
-            if not record or not record.has_access('read'):
+            if not record or not has_access(record, 'read'):
                 raise AccessError(BLOCKED)
         return leg, phone, profile, doc
 
@@ -291,7 +292,7 @@ class VerificationLeg(models.Model):
 
     def _verification_consent(self, phone):
         consent = self.env['connect.telnyx.sms.consent'].sudo()
-        profiles = consent._read_group(
+        profiles = group_rows(consent,
             [('recipient', '=', phone), ('blocked', '=', True)], ['profile_sid'])
         if any(consent._latest(phone, profile).blocked for profile, in profiles):
             raise UserError('This caller opted out of messages. Do not send a verification code.')

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from urllib.parse import urlsplit
 
 from odoo import api, fields, models, release
@@ -59,6 +60,13 @@ class ElevenlabsKnowledge(models.Model):
     )
     agent_count = fields.Integer(compute='_compute_agent_count', string='Number of Agents')
 
+    same_remote_name = fields.Boolean(compute='_compute_same_remote_name')
+
+    @api.depends('remote_name', 'name')
+    def _compute_same_remote_name(self):
+        for row in self:
+            row.same_remote_name = row.remote_name == row.name
+
     @api.depends('agent_ids')
     def _compute_agent_count(self):
         for record in self:
@@ -95,7 +103,7 @@ class ElevenlabsKnowledge(models.Model):
         self.ensure_one()
         settings = self.env['connect.settings']
         settings._check_elevenlabs_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if owned and not settings._elevenlabs_owned('document', self.knowledge_id):
             raise ValidationError('Only locally created documents can be modified remotely.')
         return settings._elevenlabs_api()
@@ -227,8 +235,8 @@ class ElevenlabsKnowledge(models.Model):
     @api.model
     def sync_with_elevenlabs(self, page_size=100, search_term=None):
         self.env['connect.settings']._check_elevenlabs_admin()
-        self.check_access('create')
-        self.check_access('write')
+        check_access(self, 'create')
+        check_access(self, 'write')
         client = self.env['connect.settings']._elevenlabs_api()
         known = {doc.knowledge_id: doc for doc in self.search([('knowledge_id', '!=', False)])}
         query = {'page_size': page_size, 'show_only_owned_documents': False}
@@ -269,7 +277,7 @@ class ElevenlabsKnowledge(models.Model):
             'name': f'Agents using "{self.name}"',
             'type': 'ir.actions.act_window',
             'res_model': 'connect.elevenlabs_agent',
-            'view_mode': 'list,form' if release.version_info[0] >= 18 else 'tree,form',
+            'view_mode': 'tree,form' if release.version_info[0] >= 18 else 'tree,form',
             'domain': [('knowledge_base', 'in', [self.id])],
             'context': {'default_knowledge_base': [(6, 0, [self.id])]}
         }

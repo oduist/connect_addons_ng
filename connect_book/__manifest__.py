@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Oduist Connect Book',
-    'version': '19.0.1.0.5',
+    'version': '16.0.1.0.5',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

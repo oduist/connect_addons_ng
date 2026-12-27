@@ -1,4 +1,5 @@
 """Call-scoped technical history. All identifiers refer to the managed PBX."""
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, timedelta, timezone
 import hashlib
 import re
@@ -91,7 +92,7 @@ class Trace(models.Model):
     _rec_name = 'detail'
 
     observed_at = fields.Datetime(required=True, index=True)
-    millisecond = fields.Integer(string='ms', aggregator=False)
+    millisecond = fields.Integer(string='ms', group_operator=False)
     local_time = fields.Char(compute='_compute_local_time', string='Local time')
     event_key = fields.Char(required=True, index=True)
     kind = fields.Selection([('channel', 'Channel'), ('dialplan', 'Dialplan'), ('route', 'Route'),
@@ -105,15 +106,15 @@ class Trace(models.Model):
     detail = fields.Char(required=True)
     log_id = fields.Char(string='Log tag')
     sip_key = fields.Char(string='Dialog fingerprint', index='btree_not_null')
-    cause = fields.Integer(aggregator=False)
+    cause = fields.Integer(group_operator=False)
     rx_packets = fields.Integer(string='Received')
     tx_packets = fields.Integer(string='Sent')
     lost = fields.Integer(string='Lost')
     remote_lost = fields.Integer(string='Remote loss')
-    loss_pct = fields.Float(string='Loss (%)', digits=(9, 3), aggregator='avg')
-    rx_jitter = fields.Float(string='RX jitter (ms)', digits=(18, 3), aggregator='avg')
-    tx_jitter = fields.Float(string='TX jitter (ms)', digits=(18, 3), aggregator='avg')
-    rtt_ms = fields.Float(string='RTCP RTT (ms)', digits=(18, 3), aggregator='avg')
+    loss_pct = fields.Float(string='Loss (%)', digits=(9, 3), group_operator='avg')
+    rx_jitter = fields.Float(string='RX jitter (ms)', digits=(18, 3), group_operator='avg')
+    tx_jitter = fields.Float(string='TX jitter (ms)', digits=(18, 3), group_operator='avg')
+    rtt_ms = fields.Float(string='RTCP RTT (ms)', digits=(18, 3), group_operator='avg')
     has_rtt = fields.Boolean()
 
     @api.depends('observed_at', 'millisecond')
@@ -187,7 +188,7 @@ class Call(models.Model):
     def action_pbx_trace(self):
         require_admin(self.env)
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         return {'type': 'ir.actions.act_window', 'name': 'PBX Call Diagnostics',
-                'res_model': TRACE, 'view_mode': 'list,form',
+                'res_model': TRACE, 'view_mode': 'tree,form',
                 'domain': [('call_id', '=', self.id)]}

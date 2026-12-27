@@ -1,4 +1,6 @@
 """Private staff reservations using Connect working hours and Odoo Calendar."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 from datetime import datetime, time, timedelta
 import secrets
 
@@ -57,8 +59,8 @@ def service_time(env, dt, tz):
     label = '%s · %s (UTC%s)' % (instant.strftime('%Y-%m-%d %H:%M'), tz.zone, offset)
     occurrence = clock_occurrence(instant, tz)
     if occurrence:
-        label += ' · ' + (env._('Before the clock change') if occurrence == 'before'
-                          else env._('After the clock change'))
+        label += ' · ' + (translate('Before the clock change') if occurrence == 'before'
+                          else translate('After the clock change'))
     return label
 
 
@@ -213,6 +215,15 @@ class Booking(models.Model):
             ('reference_unique', 'UNIQUE(reference)', 'Booking reference already in use.'),
         ]
 
+    has_started = fields.Boolean(compute='_compute_has_started')
+    before_end = fields.Boolean(compute='_compute_has_started')
+
+    @api.depends('start_at', 'stop_at')
+    def _compute_has_started(self):
+        for row in self:
+            row.has_started = bool(row.start_at and row.start_at <= fields.Datetime.now())
+            row.before_end = bool(row.stop_at and row.stop_at > fields.Datetime.now())
+
     @api.depends('start_at', 'proposed_at', 'schedule_id.calendar_id.tz')
     @api.depends_context('lang')
     def _compute_service_time(self):
@@ -258,7 +269,7 @@ class Booking(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        self.check_access('create')
+        check_access(self, 'create')
         records = self.browse()
         for vals in vals_list:
             if set(vals) - {'name', 'assistant_id', 'phone', 'start_at', 'source_call_id', 'note'}:
@@ -311,13 +322,13 @@ class Booking(models.Model):
 
     def _lock_booking(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_booking WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             raise UserError('This appointment no longer exists.')
         self.invalidate_recordset()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.state != 'booked':
             raise UserError('Only a confirmed appointment can be changed.')
         row = self.sudo()

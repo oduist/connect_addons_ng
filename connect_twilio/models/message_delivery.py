@@ -1,5 +1,6 @@
 """Twilio send payloads and transaction ordering for private uploads."""
 
+from odoo.addons.connect.compat import check_access, has_access
 import json
 import logging
 from datetime import timedelta
@@ -92,7 +93,7 @@ class MessageDelivery(models.Model):
                      content_sid=None, content_variables=None, call_request=False, composer_id=None,
                      send_at=None, feedback=False, shorten=False, rcs=False, rcs_expected=None,
                      content_expected=None, sms=None, location=None):
-        self.check_access('create')
+        check_access(self, 'create')
         target = self._twilio_document(res_model, res_id)
         company = target and 'company_id' in target and target.company_id or self.env.company
         settings = self.env['connect.settings'].sudo()
@@ -186,7 +187,7 @@ class MessageDelivery(models.Model):
         partner = (self.env['res.partner'].get_partner_by_number(recipient)
                    if not whatsapp or recipient.startswith('+') else self.env['res.partner'])
         partner = partner.with_env(self.env)
-        if partner and (not partner.has_access('read') or (partner.company_id and partner.company_id != company)):
+        if partner and (not has_access(partner, 'read') or (partner.company_id and partner.company_id != company)):
             partner = self.env['res.partner']
         values = {
             'message_type': 'WhatsApp' if whatsapp else ('mms' if composer_id or as_mms else 'sms'),
@@ -353,8 +354,8 @@ class MessageDelivery(models.Model):
             raise DeliveryBlocked('The sender no longer has access to this company.')
         original = self.with_user(author).with_context({}, allowed_company_ids=[company.id])
         try:
-            original.env['connect.message'].check_access('create')
-            original.check_access('read')
+            check_access(original.env['connect.message'], 'create')
+            check_access(original, 'read')
             original._twilio_document(self.res_model, self.res_id)
         except UserError:
             raise DeliveryBlocked('Check your access to the message and the linked document.') from None
@@ -379,7 +380,7 @@ class MessageDelivery(models.Model):
             if (not registration or registration.sid != self.twilio_wa_registration
                     or registration.no_sync or registration.status != 'ONLINE'):
                 raise DeliveryBlocked('The WhatsApp sender changed.')
-            registration.with_user(author).check_access('read')
+            check_access(registration.with_user(author), 'read')
             try:
                 registration._check_service_window(self.account_sid, self.to_number, fields.Datetime.now())
             except ValidationError:

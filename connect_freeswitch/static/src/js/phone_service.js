@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import {subscribe} from "@connect/services/active_calls/bus"
 import { registry } from "@web/core/registry";
 import { EventBus } from "@odoo/owl";
 import { PhoneSystray } from "./phone_systray";
@@ -12,7 +13,7 @@ export const phoneService = {
 
     async start(env, { orm, bus_service }) {
         const pathname = document.location.pathname;
-        if (!pathname.includes("/odoo")) {
+        if (!pathname.includes("/web")) {
             return { enabled: false };
         }
 
@@ -160,7 +161,7 @@ export const phoneService = {
 
         // Subscribe to Odoo bus channel for server-pushed events (e.g. parking).
         bus_service.addChannel("connect_actions");
-        bus_service.subscribe("parking_state_changed", (payload) => {
+        subscribe(bus_service, "parking_state_changed", (payload) => {
             bus.trigger("parkingStateChanged", payload);
         });
 
@@ -168,7 +169,7 @@ export const phoneService = {
         // issuance and pushes the new credentials to the user's private bus
         // channel. Update the live Verto client in place so this tab keeps a
         // valid password after another tab rotated it (see ADR-141).
-        bus_service.subscribe("connect_freeswitch.verto_credentials", (payload) => {
+        subscribe(bus_service, "connect_freeswitch.verto_credentials", (payload) => {
             if (vertoClient && payload) {
                 vertoClient.updateCredentials(payload);
             }

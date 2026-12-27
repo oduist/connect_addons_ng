@@ -2,9 +2,9 @@
 
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart} from "@odoo/owl"
-import {user} from "@web/core/user"
+import {session as connectSession} from "@web/session"
 
-const uid = user.userId
+const uid = connectSession.uid
 
 export class Favorites extends Component {
     static template = 'connect_voicetel.favorites'

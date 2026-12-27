@@ -1,4 +1,5 @@
 """Public IVR prompts. Never put customer recordings or transcripts here."""
+from odoo.addons.connect.compat import check_access
 import base64
 import uuid
 from datetime import timedelta
@@ -52,7 +53,7 @@ class ElevenlabsFile(models.Model):
     def action_retry(self):
         self.env['connect.settings']._check_elevenlabs_admin()
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env.cr.execute('SELECT id FROM connect_elevenlabs_file WHERE id = %s FOR UPDATE', (self.id,))
         self.invalidate_recordset()
         if self.state not in ('unknown', 'failed'):

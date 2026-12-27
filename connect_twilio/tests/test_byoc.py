@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -66,7 +67,7 @@ class TestByoc(TwilioTestCommon):
             for model in (ROUTE, TARGET):
                 for right in ('read', 'write', 'create', 'unlink'):
                     with self.assertRaises(AccessError):
-                        self.env[model].with_user(user).check_access(right)
+                        check_access(self.env[model].with_user(user), right)
             for op in ('list', 'refresh', 'review', 'apply'):
                 with self.assertRaises(AccessError):
                     getattr(rec.with_user(user), 'action_' + op)()

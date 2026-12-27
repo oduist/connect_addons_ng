@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import check_access
 import re
 
 from odoo import api, fields, models, tools
@@ -38,7 +39,7 @@ class Composer(models.TransientModel):
 
     def _voice_route(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         if (self.create_uid != self.env.user or self.res_model != 'res.partner' or not self.res_id
                 or not self.env.user.has_group('connect.group_user') or self.sudo().ai_profile_id
                 or self.body or self.template_id or self.voice_state in ('review', 'submitted')):
@@ -47,7 +48,7 @@ class Composer(models.TransientModel):
         if not partner or partner._wa_number() != self.phone:
             raise UserError(CHECK)
         sender = self.whatsapp_sender_id
-        sender.check_access('read')
+        check_access(sender, 'read')
         line = sender._voice_number()
         settings = self.env['connect.settings']
         actor = self.env.user.connect_user
@@ -66,7 +67,7 @@ class Composer(models.TransientModel):
 
     def _lock_voice(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         self.env.cr.execute('SELECT id FROM connect_telnyx_whatsapp_composer WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             raise UserError(CHECK)

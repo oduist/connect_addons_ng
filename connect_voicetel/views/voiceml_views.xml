@@ -4,7 +4,7 @@
     <record id="voiceml_action" model="ir.actions.act_window">
         <field name="name">VoiceML</field>
         <field name="res_model">connect.voicetel.voiceml</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_connect_voiceml"
@@ -17,12 +17,12 @@
         <field name="name">connect.voiceml.tree</field>
         <field name="model">connect.voicetel.voiceml</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="exten"/>
                 <field name="description"/>
                 <field name="code_type"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -51,18 +51,10 @@
                         </group>
                     </group>
                     <group>
-                        <field name="python_code" widget="ace" options="{'mode': 'python'}"
-                               invisible="code_type != 'python'"
-                               required="code_type == 'python'"/>
-                        <field name="model"
-                               invisible="code_type != 'model_method'"
-                               required="code_type == 'model_method'"/>
-                        <field name="method"
-                               invisible="code_type != 'model_method'"
-                               required="code_type == 'model_method'"/>
-                        <field name="voiceml" widget="ace"
-                               invisible="code_type != 'voiceml'"
-                               required="code_type == 'voiceml'"/>
+                        <field name="python_code" widget="ace" options="{'mode': 'python'}" attrs="{'invisible': [('code_type', '!=', 'python')], 'required': [('code_type', '=', 'python')]}"/>
+                        <field name="model" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="method" attrs="{'invisible': [('code_type', '!=', 'model_method')], 'required': [('code_type', '=', 'model_method')]}"/>
+                        <field name="voiceml" widget="ace" attrs="{'invisible': [('code_type', '!=', 'voiceml')], 'required': [('code_type', '=', 'voiceml')]}"/>
                     </group>
                 </sheet>
             </form>

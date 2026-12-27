@@ -1,3 +1,5 @@
+from odoo import _ as translate
+from odoo.addons.connect.compat import check_access
 import base64
 import io
 import secrets
@@ -81,10 +83,10 @@ class Employee(models.Model):
         for flow in flows:
             if flow.callflow_type == 'client':
                 if self.telnyx_client_enabled and self.telnyx_client_username:
-                    methods['client'] = (self.env._('Web phone'), self.telnyx_client_username, False)
+                    methods['client'] = (translate('Web phone'), self.telnyx_client_username, False)
                 continue
             if self.telnyx_sip_enabled and self.telnyx_sip_username:
-                methods['sip'] = (self.env._('Primary SIP phone'), self.telnyx_sip_username, False)
+                methods['sip'] = (translate('Primary SIP phone'), self.telnyx_sip_username, False)
             for device in self._telnyx_devices():
                 if device.company_id.id in self.env.companies.ids:
                     methods[f'device-{device.id}'] = (device.name, device.username, device.company_id.id)
@@ -140,7 +142,7 @@ class Device(models.Model):
 
     def write(self, vals):
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if set(vals) - {'name', 'employee_id', 'company_id'}:
             raise AccessError('Use the setup and revocation actions to manage a phone.')
         for rec in self:
@@ -170,7 +172,7 @@ class Device(models.Model):
     def _admin_lock(self):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         self._lock()
 
     def _usable(self):

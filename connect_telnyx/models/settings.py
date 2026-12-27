@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import sanitized_phone, check_access, has_access
 import base64
 import hashlib
 import json
@@ -223,6 +224,9 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_language_selection(self):
+        # Odoo 16 validates the default before the voice catalog column exists.
+        if not self.env.registry.ready:
+            return [("en-US", self._get_telnyx_language_label("en-US"))]
         languages = {
             voice["language"] for voice in self._get_cached_telnyx_voices()
             if voice["language"]
@@ -239,6 +243,9 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_provider_selection(self):
+        # Odoo 16 validates the default before the voice catalog column exists.
+        if not self.env.registry.ready:
+            return [("aws", self._get_telnyx_provider_label("aws"))]
         providers = {
             voice["provider"] for voice in self._get_cached_telnyx_voices()
             if voice["provider"]
@@ -1017,7 +1024,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('The source record no longer exists.')
             obj.ensure_one()
-            obj.check_access('read')
+            check_access(obj, 'read')
             if ('company_id' in obj._fields and obj._fields['company_id'].type == 'many2one'
                     and obj._fields['company_id'].comodel_name == 'res.company' and obj.company_id):
                 if company and company != obj.company_id:
@@ -1028,7 +1035,7 @@ class Settings(models.Model):
             if not obj:
                 raise ValidationError('Save the source record before dialing a local phone number.')
             country = connect_user._telnyx_document_country(obj, digits, kwargs.get('telnyx_phone_field'))
-            number = obj._phone_format(number=digits, country=country)
+            number = sanitized_phone(obj, digits, country)
             if not number:
                 raise ValidationError('Check the phone number and country before calling.')
         if voice:
@@ -1054,7 +1061,7 @@ class Settings(models.Model):
         if partner_id:
             contact = self.env['res.partner'].with_user(user).with_context(
                 allowed_company_ids=[(company or user.company_id).id]).browse(partner_id)
-            if not contact.has_access('read') or (company and contact.company_id and contact.company_id != company):
+            if not has_access(contact, 'read') or (company and contact.company_id and contact.company_id != company):
                 partner_id = False
                 caller_name = ''
         if method != 'client':

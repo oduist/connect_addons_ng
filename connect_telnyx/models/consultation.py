@@ -1,4 +1,5 @@
 """Attended transfer of two independently identified TeXML legs."""
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 import logging
 import re
@@ -38,7 +39,7 @@ class ConsultUser(models.Model):
         employee = self.sudo().search([('user', '=', self.env.uid)], limit=1)
         query = (query or '').strip()
         if (not employee.telnyx_external_transfer or len(query) < 2
-                or not self.env['res.partner'].has_access('read')):
+                or not has_access(self.env['res.partner'], 'read')):
             return []
         contacts = self.env['res.partner'].search([
             ('phone_sanitized', '!=', False), '|',

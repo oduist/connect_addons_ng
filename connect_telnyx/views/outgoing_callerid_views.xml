@@ -4,7 +4,7 @@
         <field name="name">connect.telnyx.outgoing_callerid.tree</field>
         <field name="model">connect.telnyx.outgoing_callerid</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="number"/>
                 <field name="friendly_name"/>
                 <field name="is_default"/>
@@ -14,7 +14,7 @@
                 <field name="reputation_category" groups="connect.group_admin" optional="show"/>
                 <field name="reputation_refreshed" groups="connect.group_admin" optional="show"/>
                 <field name="reputation_stage" groups="connect.group_admin" optional="hide"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -34,17 +34,17 @@
                             <field name="callerid_users" widget="many2many_tags"/>
                         </group>
                     </group>
-                    <group string="Number reputation" groups="connect.group_admin" invisible="not id">
-                        <div colspan="2" class="text-muted" invisible="reputation_risk != 'country'">
+                    <group string="Number reputation" groups="connect.group_admin" attrs="{'invisible': [('id', '=', False)]}">
+                        <div colspan="2" class="text-muted" attrs="{'invisible': [('reputation_risk', '!=', 'country')]}">
                             Telnyx currently provides spam labels for US numbers only.
                         </div>
-                        <group invisible="reputation_risk == 'country'">
+                        <group attrs="{'invisible': [('reputation_risk', '=', 'country')]}">
                             <field name="reputation_risk" widget="badge" decoration-success="reputation_risk == 'low'"
                                    decoration-warning="reputation_risk == 'medium'" decoration-danger="reputation_risk == 'high'"/>
-                            <field name="reputation_category" invisible="not reputation_category"/>
-                            <field name="reputation_scores" invisible="not reputation_scores"/>
-                            <field name="reputation_refreshed" invisible="not reputation_refreshed"/>
-                            <field name="reputation_checked" invisible="not reputation_checked"/>
+                            <field name="reputation_category" attrs="{'invisible': [('reputation_category', '=', False)]}"/>
+                            <field name="reputation_scores" attrs="{'invisible': [('reputation_scores', '=', False)]}"/>
+                            <field name="reputation_refreshed" attrs="{'invisible': [('reputation_refreshed', '=', False)]}"/>
+                            <field name="reputation_checked" attrs="{'invisible': [('reputation_checked', '=', False)]}"/>
                             <button type="object" name="action_read_reputation" icon="fa-refresh" class="btn-primary"
                                     string="Read reputation" colspan="2"/>
                             <div class="text-muted" colspan="2">
@@ -52,17 +52,17 @@
                                 a number, forces a new score or submits a review.
                             </div>
                         </group>
-                        <group string="Track an existing review" invisible="reputation_risk == 'country'">
+                        <group string="Track an existing review" attrs="{'invisible': [('reputation_risk', '=', 'country')]}">
                             <field name="reputation_request" placeholder="Request ID from Telnyx"/>
-                            <field name="reputation_stage" invisible="not reputation_stage"/>
-                            <field name="reputation_updated" invisible="not reputation_updated"/>
-                            <field name="reputation_first" invisible="not reputation_first"/>
-                            <field name="reputation_second" invisible="not reputation_second"/>
-                            <field name="reputation_result" invisible="not reputation_result"/>
-                            <div class="text-muted" colspan="2" invisible="not reputation_stage or reputation_result">
+                            <field name="reputation_stage" attrs="{'invisible': [('reputation_stage', '=', False)]}"/>
+                            <field name="reputation_updated" attrs="{'invisible': [('reputation_updated', '=', False)]}"/>
+                            <field name="reputation_first" attrs="{'invisible': [('reputation_first', '=', False)]}"/>
+                            <field name="reputation_second" attrs="{'invisible': [('reputation_second', '=', False)]}"/>
+                            <field name="reputation_result" attrs="{'invisible': [('reputation_result', '=', False)]}"/>
+                            <div class="text-muted" colspan="2" attrs="{'invisible': ['|', ('reputation_stage', '=', False), ('reputation_result', '!=', False)]}">
                                 This status applies to the whole request. Telnyx has not listed a result for this number.
                             </div>
-                            <div class="text-muted" colspan="2" invisible="not reputation_result">
+                            <div class="text-muted" colspan="2" attrs="{'invisible': [('reputation_result', '=', False)]}">
                                 A successful review cannot guarantee removal from every carrier's spam list.
                             </div>
                         </group>
@@ -75,7 +75,7 @@
     <record id="action_telnyx_callerid" model="ir.actions.act_window">
         <field name="name">Outgoing Caller IDs</field>
         <field name="res_model">connect.telnyx.outgoing_callerid</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_callerids"

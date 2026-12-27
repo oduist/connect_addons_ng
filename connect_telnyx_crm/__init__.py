@@ -1,12 +1,14 @@
 from . import models
 
 
-def pre_init_hook(env):
+def pre_init_hook(cr):
     from odoo.addons.connect.upgrade_bridges import adopt
-    adopt(env.cr, 'connect_crm_telnyx', 'connect_telnyx_crm')
+    adopt(cr, 'connect_crm_telnyx', 'connect_telnyx_crm')
 
 
-def post_init_hook(env):
+def post_init_hook(cr, registry=None):
+    from odoo import api, SUPERUSER_ID
+    env = cr if isinstance(cr, api.Environment) else api.Environment(cr, SUPERUSER_ID, {})
     # Correct the stored Connect lookup keys for imports predating this bridge.
     leads = env['crm.lead'].with_context(active_test=False)
     last = 0

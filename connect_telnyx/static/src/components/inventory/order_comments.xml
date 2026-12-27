@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.OrderComments">
+    <t owl="1" t-name="connect_telnyx.OrderComments">
         <section class="o_telnyx_comments p-3 overflow-auto" style="max-height: 75vh">
             <t t-set="thread" t-value="state.thread"/>
             <header class="d-flex flex-wrap align-items-center gap-2 mb-3">

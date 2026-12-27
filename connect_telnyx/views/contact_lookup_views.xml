@@ -6,8 +6,8 @@
         <field name="inherit_id" ref="base.view_partner_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet/notebook" position="inside">
-                <page string="Phone checks" name="telnyx_lookup" groups="connect.group_user"
-                      invisible="not telnyx_lookup_visible or not id">
+                <page string="Phone checks" name="telnyx_lookup" groups="connect.group_user" attrs="{'invisible': ['|', ('telnyx_lookup_visible', '=', False), ('id', '=', False)]}">
+                    <field name="telnyx_same_mobile" invisible="1"/>
                     <field name="telnyx_lookup_visible" invisible="1"/>
                     <field name="telnyx_can_check_phone" invisible="1"/>
                     <field name="telnyx_can_check_mobile" invisible="1"/>
@@ -16,40 +16,40 @@
                     <field name="telnyx_phone_sms_blocked" invisible="1"/>
                     <field name="telnyx_mobile_sms_blocked" invisible="1"/>
                     <group>
-                        <group string="Phone" invisible="not phone">
+                        <group string="Phone" attrs="{'invisible': [('phone', '=', False)]}">
                             <field name="phone" readonly="1" nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_check_phone" string="Check phone"
-                                    icon="fa-search" class="btn-primary" invisible="not telnyx_can_check_phone"
-                                    confirm="Share this phone number with Telnyx for a paid carrier check?"/>
-                            <field name="telnyx_phone_check" invisible="not telnyx_phone_check"
-                                   nolabel="1" colspan="2" class="fw-semibold"/>
-                            <field name="telnyx_phone_advice" invisible="not telnyx_phone_advice"
+                                    icon="fa-search" class="btn-primary"
+                                    confirm="Share this phone number with Telnyx for a paid carrier check?" attrs="{'invisible': [('telnyx_can_check_phone', '=', False)]}"/>
+                            <field name="telnyx_phone_check"
+                                   nolabel="1" colspan="2" class="fw-semibold" attrs="{'invisible': [('telnyx_phone_check', '=', False)]}"/>
+                            <field name="telnyx_phone_advice"
                                    decoration-danger="telnyx_phone_sms_blocked"
-                                   nolabel="1" colspan="2"/>
+                                   nolabel="1" colspan="2" attrs="{'invisible': [('telnyx_phone_advice', '=', False)]}"/>
                             <button type="object" name="action_telnyx_phone_name" string="Check caller name"
-                                    icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_phone"
-                                    confirm="Share this phone number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today."/>
-                            <field name="telnyx_phone_name_note" invisible="not telnyx_phone_name_note"
-                                   nolabel="1" colspan="2" class="text-muted"/>
+                                    icon="fa-id-card-o" class="btn-secondary"
+                                    confirm="Share this phone number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today." attrs="{'invisible': [('telnyx_can_name_phone', '=', False)]}"/>
+                            <field name="telnyx_phone_name_note"
+                                   nolabel="1" colspan="2" class="text-muted" attrs="{'invisible': [('telnyx_phone_name_note', '=', False)]}"/>
                         </group>
-                        <group string="Mobile" invisible="not mobile or mobile == phone">
+                        <group string="Mobile" attrs="{'invisible': ['|', ('mobile', '=', False), ('telnyx_same_mobile', '=', True)]}">
                             <field name="mobile" readonly="1" nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_check_mobile" string="Check mobile"
-                                    icon="fa-search" class="btn-primary" invisible="not telnyx_can_check_mobile"
-                                    confirm="Share this mobile number with Telnyx for a paid carrier check?"/>
-                            <field name="telnyx_mobile_check" invisible="not telnyx_mobile_check"
-                                   nolabel="1" colspan="2" class="fw-semibold"/>
-                            <field name="telnyx_mobile_advice" invisible="not telnyx_mobile_advice"
+                                    icon="fa-search" class="btn-primary"
+                                    confirm="Share this mobile number with Telnyx for a paid carrier check?" attrs="{'invisible': [('telnyx_can_check_mobile', '=', False)]}"/>
+                            <field name="telnyx_mobile_check"
+                                   nolabel="1" colspan="2" class="fw-semibold" attrs="{'invisible': [('telnyx_mobile_check', '=', False)]}"/>
+                            <field name="telnyx_mobile_advice"
                                    decoration-danger="telnyx_mobile_sms_blocked"
-                                   nolabel="1" colspan="2"/>
+                                   nolabel="1" colspan="2" attrs="{'invisible': [('telnyx_mobile_advice', '=', False)]}"/>
                             <button type="object" name="action_telnyx_mobile_name" string="Check caller name"
-                                    icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_mobile"
-                                    confirm="Share this mobile number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today."/>
-                            <field name="telnyx_mobile_name_note" invisible="not telnyx_mobile_name_note"
-                                   nolabel="1" colspan="2" class="text-muted"/>
+                                    icon="fa-id-card-o" class="btn-secondary"
+                                    confirm="Share this mobile number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today." attrs="{'invisible': [('telnyx_can_name_mobile', '=', False)]}"/>
+                            <field name="telnyx_mobile_name_note"
+                                   nolabel="1" colspan="2" class="text-muted" attrs="{'invisible': [('telnyx_mobile_name_note', '=', False)]}"/>
                         </group>
                     </group>
-                    <div class="text-muted" invisible="not (telnyx_can_check_phone or telnyx_can_check_mobile or telnyx_phone_check or telnyx_mobile_check)">
+                    <div class="text-muted" attrs="{'invisible': ['!', '|', '|', '|', ('telnyx_can_check_phone', '!=', False), ('telnyx_can_check_mobile', '!=', False), ('telnyx_phone_check', '!=', False), ('telnyx_mobile_check', '!=', False)]}">
                         Carrier results are reused until midnight UTC. These checks do not verify ownership,
                         message delivery, WhatsApp or RCS availability, or permission to send.
                     </div>

@@ -1,4 +1,6 @@
 """Company-scoped directory and customer context for the Telnyx web phone."""
+from odoo import _ as translate
+from odoo.addons.connect.compat import sanitized_phone, has_access
 import re
 import unicodedata
 
@@ -72,7 +74,7 @@ class Directory(models.Model):
         # Resolve using the same precedence as the SIP domain, then restore ACLs.
         if routes is None and not self.env.su and digits.isdigit():
             route = self.sudo()._dial_extension(digits, strict=strict).with_env(self.env)
-            if route and not route.has_access('read'):
+            if route and not has_access(route, 'read'):
                 raise ValidationError('Check the destination or enter an international number starting with +.')
             return route
         extensions = self.env['connect.telnyx.exten']
@@ -144,7 +146,7 @@ class Directory(models.Model):
         if not isinstance(country, str) or country not in phonenumbers.SUPPORTED_REGIONS:
             raise ValidationError('Choose a supported country.')
         region = self.env['res.country'].search([('code', '=', country)], limit=1)
-        normalized = self._phone_format(number=number, country=region) if region else False
+        normalized = sanitized_phone(self, number, region) if region else False
         if not normalized:
             raise ValidationError('Check the number and the selected country.')
         return normalized
@@ -156,21 +158,21 @@ class Directory(models.Model):
 
     def _telnyx_directory_projection(self):
         busy = self._queue_busy(fields.Datetime.now())
-        presence = {'online': self.env._('Online in Odoo'), 'away': self.env._('Away in Odoo'),
-                    'offline': self.env._('Offline in Odoo')}
+        presence = {'online': translate('Online in Odoo'), 'away': translate('Away in Odoo'),
+                    'offline': translate('Offline in Odoo')}
         connected = set(self.env['connect.telnyx.device'].search([
             ('employee_id', 'in', self.ids), ('state', '=', 'active')]).mapped('employee_id').ids)
         result = []
         for rec in self:
             if rec._telnyx_dnd_active():
-                status, label = 'dnd', self.env._('Do not disturb')
+                status, label = 'dnd', translate('Do not disturb')
             elif rec in busy:
-                status, label = 'busy', self.env._('On a call')
+                status, label = 'busy', translate('On a call')
             elif not (rec.telnyx_client_enabled or rec.telnyx_sip_enabled or rec.id in connected):
-                status, label = 'none', self.env._('No phone')
+                status, label = 'none', translate('No phone')
             else:
                 status = rec.user.im_status if rec.user.im_status in presence else 'unknown'
-                label = presence.get(status, self.env._('Phone configured'))
+                label = presence.get(status, translate('Phone configured'))
             result.append({'id': rec.id, 'user': [rec.user.id], 'name': rec.name,
                            'status': status, 'status_label': label, 'exten_number': rec.telnyx_exten_number})
         return result
@@ -193,7 +195,7 @@ class Directory(models.Model):
             normalized = False
         result['normalized'] = normalized
         partners = self.env['res.partner']
-        if len(query) >= 2 and partners.has_access('read'):
+        if len(query) >= 2 and has_access(partners, 'read'):
             match = _match_name_or_number(query, 'phone_sanitized')
             if normalized and normalized != _digits(query):
                 match = ['|', ('phone_sanitized', '=', normalized)] + match
@@ -222,7 +224,7 @@ class Directory(models.Model):
     @api.model
     def _telnyx_visible_contact(self, number, partner_id=None):
         partners = self.env['res.partner']
-        if not partners.has_access('read'):
+        if not has_access(partners, 'read'):
             return partners
         if number and number.isdigit() and self._dial_extension(number):
             # Only an explicitly selected internal directory entry may be
@@ -289,13 +291,13 @@ class Directory(models.Model):
         return {
             'number': number,
             'partner': {'id': partner.id, 'name': partner.display_name} if partner else False,
-            'create': not (routes and number.isdigit()) and not partner and partners.has_access('create'),
+            'create': not (routes and number.isdigit()) and not partner and has_access(partners, 'create'),
             'practice': practice,
             'verifyDocuments': verify,
             'verifyChannels': settings._verification_channels() if verify else [],
             'mail': bool(not practice and partner and partner.email
-                         and self.env['mail.compose.message'].has_access('create')),
-            'sms': bool(not practice and partner and self.env['sms.composer'].has_access('create')),
+                         and has_access(self.env['mail.compose.message'], 'create')),
+            'sms': bool(not practice and partner and has_access(self.env['sms.composer'], 'create')),
             'documents': [
                 {key: doc[key] for key in ('key', 'count', 'create', 'label')}
                 for doc in partner._connect_contact_documents()
@@ -307,7 +309,7 @@ class Directory(models.Model):
     def telnyx_contact_action(self, partner_id, key, create=False):
         """Only native actions for the explicit contact and an installed bridge."""
         self._telnyx_operator()
-        unavailable = self.env._('This action is no longer available for the selected contact.')
+        unavailable = translate('This action is no longer available for the selected contact.')
         if type(partner_id) is not int or not isinstance(key, str) or type(create) is not bool:
             raise AccessError(unavailable)
         if not create and self.env['connect.settings'].sudo().get_param('telnyx_verify_documents'):

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="connect_asterisk.PairingDialog">
+    <t owl="1" t-name="connect_asterisk.PairingDialog">
         <Dialog title="title" size="'md'">
             <p>Enter these details in the phone’s Auto Provision settings. Run provisioning once and refresh the enrollment in Odoo.</p>
             <label class="d-block mb-3">Server URL

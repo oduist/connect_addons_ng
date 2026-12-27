@@ -1,5 +1,6 @@
 """RCS delivery evidence, fallback, Content and inbound button replies."""
 
+from odoo.addons.connect.compat import has_access
 import base64
 import json
 from unittest.mock import patch
@@ -396,7 +397,7 @@ class TestRcs(ServiceCommon):
                                                'sid': 'XE' + uuid4().hex, 'address': AGENT}])
         ambiguous = self.inbound(MessagingServiceSid=False)
         self.assertTrue(ambiguous.sudo().twilio_unmatched)
-        self.assertFalse(ambiguous.has_access('read'))
+        self.assertFalse(has_access(ambiguous, 'read'))
         known = self.inbound(Body='Ready?')
         self.assertEqual(known.messaging_service_sid, SERVICE)
         self.assertTrue(known.twilio_can_reply_rcs)

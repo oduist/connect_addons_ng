@@ -9,8 +9,8 @@
                     <field name="whatsapp_sender_id"/>
                     <field name="phone" widget="phone"/>
                     <field name="template_id"/>
-                    <field name="template_variables" invisible="not template_id"/>
-                    <field name="body" readonly="template_id != False" force_save="1"/>
+                    <field name="template_variables" attrs="{'invisible': [('template_id', '=', False)]}"/>
+                    <field name="body" force_save="1" attrs="{'readonly': [('template_id', '!=', False)]}"/>
                     <field name="res_model" invisible="1"/>
                     <field name="res_id" invisible="1"/>
                 </group>
@@ -64,24 +64,24 @@
                 <group>
                     <field name="whatsapp_sender_id" readonly="1" options="{'no_open': True}"/>
                     <field name="phone" readonly="1" string="Customer"/>
-                    <field name="voice_state" invisible="not voice_state" widget="badge"
+                    <field name="voice_state" widget="badge"
                            decoration-success="voice_state == 'granted'"
-                           decoration-warning="voice_state != 'granted'"/>
-                    <field name="voice_checked" invisible="not voice_checked"/>
+                           decoration-warning="voice_state != 'granted'" attrs="{'invisible': [('voice_state', '=', False)]}"/>
+                    <field name="voice_checked" attrs="{'invisible': [('voice_checked', '=', False)]}"/>
                 </group>
-                <p invisible="voice_state">Check this customer's permission with Meta. This sends their
+                <p attrs="{'invisible': [('voice_state', '!=', False)]}">Check this customer's permission with Meta. This sends their
                     number for verification. No call or message is placed.</p>
-                <p invisible="voice_state != 'granted'">Your web phone will ring first. The call uses WhatsApp
+                <p attrs="{'invisible': [('voice_state', '!=', 'granted')]}">Your web phone will ring first. The call uses WhatsApp
                     only. Permission is checked again when you call. Charges may apply.</p>
-                <p invisible="voice_state != 'unknown'">Calling could not be verified. Ask an administrator to
+                <p attrs="{'invisible': [('voice_state', '!=', 'unknown')]}">Calling could not be verified. Ask an administrator to
                     review the WhatsApp number and Meta access.</p>
-                <p invisible="voice_state != 'review'">Telnyx may already have placed the call. Check
+                <p attrs="{'invisible': [('voice_state', '!=', 'review')]}">Telnyx may already have placed the call. Check
                     the call log with your administrator before starting a new attempt.</p>
                 <footer>
                     <button name="action_start_voice" type="object" string="Call via WhatsApp"
-                            class="btn-primary" invisible="voice_state != 'granted'"/>
+                            class="btn-primary" attrs="{'invisible': [('voice_state', '!=', 'granted')]}"/>
                     <button name="action_check_voice_permission" type="object" string="Check permission"
-                            class="btn-secondary" invisible="voice_state in ['review','submitted']"/>
+                            class="btn-secondary" attrs="{'invisible': [('voice_state', 'in', ['review', 'submitted'])]}"/>
                     <button string="Close" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
@@ -95,7 +95,7 @@
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="telnyx_wa_voice" invisible="1" groups="connect.group_user"/>
                 <button class="oe_stat_button" icon="fa-whatsapp" type="object" groups="connect.group_user"
-                        name="action_telnyx_wa_call" invisible="not telnyx_wa_voice" string="WhatsApp Call"/>
+                        name="action_telnyx_wa_call" string="WhatsApp Call" attrs="{'invisible': [('telnyx_wa_voice', '=', False)]}"/>
             </xpath>
         </field>
     </record>

@@ -1,5 +1,5 @@
 <templates xml:space="preserve">
-    <t t-name="connect_telnyx.NumberCard">
+    <t owl="1" t-name="connect_telnyx.NumberCard">
         <Dialog title="title" size="'md'" footer="false">
             <t t-set="card" t-value="state.card"/>
             <section class="o_tnx_number_card">

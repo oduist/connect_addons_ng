@@ -1,4 +1,5 @@
 """Route one signed step of a published call flow at a time."""
+from odoo.addons.connect.compat import filtered_access
 import logging
 import re
 import secrets
@@ -75,7 +76,7 @@ class RoutedCall(models.Model):
             if not isinstance(answers, dict) or not answers:
                 call.telnyx_gather_summary = False
                 continue
-            version = call.telnyx_flow_version._filtered_access('read')
+            version = filtered_access(call.telnyx_flow_version, 'read')
             nodes = {n['id']: n for n in version.graph or [] if n['type'] == 'ai_gather'}
             positions = {n['id']: i for i, n in enumerate(version.graph or [], 1)}
             call.telnyx_gather_summary = Markup('').join(

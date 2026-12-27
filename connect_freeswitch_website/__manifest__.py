@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH Website',
-    'version': '19.0.1.0.2',
+    'version': '16.0.1.0.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -21,9 +21,6 @@
     'assets': {
         'web.assets_frontend': [
             'connect_freeswitch_website/static/src/snippets/**/*.js',
-        ],
-        'website.website_builder_assets': [
-            'connect_freeswitch_website/static/src/website_builder/**/*',
         ],
     },
     'images': ['static/description/banner.png'],

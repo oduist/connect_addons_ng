@@ -1,4 +1,5 @@
 """Persistent Telnyx queues. One TeXML response advances at most one step."""
+from odoo.addons.connect.compat import check_access, group_rows
 from datetime import timedelta
 import random
 from time import monotonic
@@ -33,7 +34,7 @@ class QueueUser(models.Model):
     def _set_queue_reservation(self, call_id=None, until=None):
         # A normal connect.user.write() also edits security groups. Runtime
         # reservations only touch these two columns, inside the dispatch transaction.
-        self.check_access('write')
+        check_access(self, 'write')
         columns = ['telnyx_reserved_call', 'telnyx_reserved_until']
         self.flush_recordset(columns)
         self.env.cr.execute("""
@@ -263,7 +264,7 @@ class Queue(models.Model):
     day_to = fields.Integer(default=31, required=True)
     closed_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     closed_message = fields.Text(groups=ADMIN)
-    revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, aggregator=False)
+    revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, group_operator=False)
     last_offered = fields.Many2one('connect.user', copy=False, readonly=True, groups=ADMIN)
 
     @api.constrains('ring_group', 'extra_groups', 'direct_agents')
@@ -343,7 +344,7 @@ class Queue(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         return self.env['connect.telnyx.exten'].create_extension(self, self._name)
 
     def _waiting(self, now):
@@ -375,7 +376,7 @@ class Queue(models.Model):
                 pos = order.index(self.last_offered.id) + 1
                 users = self.env['connect.user'].browse(order[pos:] + order[:pos]) & users
         elif self.strategy in ('idle', 'fewest'):
-            rows = self.env['connect.call']._read_group([
+            rows = group_rows(self.env['connect.call'], [
                 ('telnyx_queue_id', '=', self.id), ('telnyx_queue_state', '=', 'answered'),
                 ('telnyx_queue_agent', 'in', users.ids)], ['telnyx_queue_agent'],
                 ['__count', 'telnyx_queue_last_active:max'])
@@ -392,7 +393,7 @@ class Queue(models.Model):
         self.ensure_one()
         if not (self.env.su or self.env.user.has_group(ADMIN)):
             raise AccessError('Only a Connect administrator can dispatch waiting calls.')
-        self.check_access('write')
+        check_access(self, 'write')
 
     def action_dispatch_board(self):
         self._check_dispatch_access()
@@ -443,7 +444,7 @@ class Queue(models.Model):
             ('id', '=', call_id), ('telnyx_queue_id', '=', self.id)], limit=1)
         if not call:
             raise AccessError('This call is not available in the selected queue.')
-        call.check_access('write')
+        check_access(call, 'write')
         now = fields.Datetime.now()
         if not self._can_offer(call, now) or call.telnyx_queue_step['index'] != index:
             raise UserError('This offer is no longer available. Refresh the waiting list.')
@@ -599,7 +600,7 @@ class Queue(models.Model):
     @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
-        self.check_access('write')
+        check_access(self, 'write')
         request = request or {}
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         if not call or call._telnyx_dial_ended(request.get('CallSid')):

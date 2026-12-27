@@ -105,6 +105,13 @@ class Settings(models.Model):
     twilio_aws_confirm_removal = fields.Char(
         string='Type the old SID to retire it', groups='connect.group_admin', copy=False)
 
+    twilio_aws_mismatch = fields.Boolean(compute='_compute_twilio_aws_mismatch', groups='connect.group_admin')
+
+    @api.depends('twilio_aws_confirm_removal', 'twilio_aws_credential_sid')
+    def _compute_twilio_aws_mismatch(self):
+        for row in self:
+            row.twilio_aws_mismatch = row.twilio_aws_confirm_removal != row.twilio_aws_credential_sid
+
     @api.model_create_multi
     def create(self, vals_list):
         if (any(BINDING.intersection(values) for values in vals_list)

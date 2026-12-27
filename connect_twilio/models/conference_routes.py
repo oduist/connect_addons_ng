@@ -1,5 +1,6 @@
 """Route explicitly selected calls through a Twilio conference."""
 
+from odoo.addons.connect.compat import check_access
 from urllib.parse import urlsplit
 
 from odoo import api, fields, models
@@ -79,11 +80,11 @@ class Call(models.Model):
 
     def action_open_twilio_conference(self):
         self.ensure_one()
-        self.check_access('read')
+        check_access(self, 'read')
         room = self.twilio_conference_id
         if not room:
             raise UserError('There is no conference available for this call.')
-        room.check_access('read')
+        check_access(room, 'read')
         return {'type': 'ir.actions.act_window', 'res_model': room._name, 'view_mode': 'form',
                 'res_id': room.id, 'target': 'current'}
 

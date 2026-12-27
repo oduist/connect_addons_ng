@@ -4,12 +4,12 @@
         <field name="name">connect.telnyx.whatsapp_template.tree</field>
         <field name="model">connect.telnyx.whatsapp_template</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name"/>
                 <field name="language"/>
                 <field name="category"/>
                 <field name="display_status" string="Status"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -20,36 +20,36 @@
             <form>
                 <header>
                     <button name="create_in_telnyx" string="Submit for Approval" type="object"
-                            class="btn-primary" invisible="telnyx_id != False" groups="connect.group_admin"/>
+                            class="btn-primary" groups="connect.group_admin" attrs="{'invisible': [('telnyx_id', '!=', False)]}"/>
                     <button name="action_sync" string="Sync" type="object" groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <field name="status" invisible="1"/>
                     <div class="oe_title">
-                        <h1><field name="name" readonly="telnyx_id or status == 'APPROVED'" placeholder="my_template_name"/></h1>
+                        <h1><field name="name" placeholder="my_template_name" attrs="{'readonly': ['|', ('telnyx_id', '!=', False), ('status', '=', 'APPROVED')]}"/></h1>
                     </div>
                     <group>
                         <group string="Template">
-                            <field name="language" readonly="telnyx_id or status == 'APPROVED'"/>
-                            <field name="category" readonly="telnyx_id or status == 'APPROVED'"/>
+                            <field name="language" attrs="{'readonly': ['|', ('telnyx_id', '!=', False), ('status', '=', 'APPROVED')]}"/>
+                            <field name="category" attrs="{'readonly': ['|', ('telnyx_id', '!=', False), ('status', '=', 'APPROVED')]}"/>
                             <field name="display_status" string="Status"/>
-                            <field name="rejection_reason" invisible="not rejection_reason"/>
+                            <field name="rejection_reason" attrs="{'invisible': [('rejection_reason', '=', False)]}"/>
                         </group>
                         <group string="Identifiers">
                             <field name="telnyx_id"/>
                             <field name="template_id"/>
-                            <field name="waba_id" readonly="telnyx_id or status == 'APPROVED'"/>
+                            <field name="waba_id" attrs="{'readonly': ['|', ('telnyx_id', '!=', False), ('status', '=', 'APPROVED')]}"/>
                         </group>
                     </group>
                     <group string="Body">
-                        <field name="body" readonly="telnyx_id or status == 'APPROVED'" nolabel="1" colspan="2"
-                               placeholder="Hello {{1}}, your order {{2}} is ready!"/>
+                        <field name="body" nolabel="1" colspan="2"
+                               placeholder="Hello {{1}}, your order {{2}} is ready!" attrs="{'readonly': ['|', ('telnyx_id', '!=', False), ('status', '=', 'APPROVED')]}"/>
                     </group>
                     <group string="Sample Variables (JSON)">
                         <field name="variables" nolabel="1" colspan="2"
                                placeholder='{"1": "John", "2": "SO0042"}'/>
                     </group>
-                    <group string="Components" invisible="not components">
+                    <group string="Components" attrs="{'invisible': [('components', '=', False)]}">
                         <field name="components" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                 </sheet>
@@ -60,7 +60,7 @@
     <record id="action_telnyx_whatsapp_template" model="ir.actions.act_window">
         <field name="name">WhatsApp Templates</field>
         <field name="res_model">connect.telnyx.whatsapp_template</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
     </record>
 
     <menuitem id="menu_telnyx_whatsapp_templates"

@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 from datetime import timedelta
 import base64
 import json
@@ -232,7 +233,7 @@ class TestTelnyxOrderStatus(OrderCase):
             'model_id': self.env['ir.model']._get_id('sale.order'),
             'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.order.id, self.portal.id),
         })
-        self.assertFalse(self.own.has_access('read'))
+        self.assertFalse(has_access(self.own, 'read'))
         self.assertFalse(self.own._voice_panel())
         self.assertEqual(self.check(), DENIED)
 

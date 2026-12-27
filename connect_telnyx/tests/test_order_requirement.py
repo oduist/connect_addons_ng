@@ -1,3 +1,4 @@
+from odoo.addons.connect.compat import has_access
 import base64
 from datetime import timedelta
 from unittest.mock import patch
@@ -108,7 +109,7 @@ class TestNumberRequirements(TelnyxTestCommon):
             self.env[REQUIREMENT].create({'order_id': self.order.id})
         company = self.env['res.company'].create({'name': 'Other proof owner'})
         self.order.sudo()._change(company_id=company.id)
-        self.assertFalse(self.proof.has_access('read'))
+        self.assertFalse(has_access(self.proof, 'read'))
         with self.assertRaises(AccessError):
             self.order.action_load_requirements()
         self.assertFalse(self.posts)

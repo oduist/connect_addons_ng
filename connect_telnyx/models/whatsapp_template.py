@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from odoo.addons.connect.compat import check_access
 import json
 import logging
 import re
@@ -131,7 +132,7 @@ class TelnyxWhatsappTemplate(models.Model):
         """Submit the template for Meta approval via Telnyx."""
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
-        self.check_access('write')
+        check_access(self, 'write')
         if self.telnyx_id:
             raise ValidationError('This template is already submitted!')
         if not self.body:

@@ -7,6 +7,12 @@ telnyx
 pynacl
 # Keep pyOpenSSL compatible when pip installs a newer cryptography than Odoo's image.
 pyOpenSSL>=26.5.1
-livekit-api
+livekit-api<2; python_version < "3.10"
+livekit-api; python_version >= "3.10"
 elevenlabs==2.85.0
 boto3
+voiceml; python_version >= "3.10"
+phonenumbers
+
+# Debian Bullseye ships an urllib3 adapter importing a removed private X509 type.
+urllib3>=1.26.20,<2; python_version < "3.10"

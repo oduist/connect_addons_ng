@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {subscribe} from "@connect/services/active_calls/bus"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {Component, useState, useRef, onMounted, onWillUnmount} from "@odoo/owl"
 import {useService} from "@web/core/utils/hooks"
@@ -41,7 +42,7 @@ export class LivekitPhone extends Component {
             this.props.bus.addEventListener('busLivekitPhoneToggle', () => {
                 this.state.display = !this.state.display
             })
-            this.busService.subscribe('connect_livekit.call', (payload) => {
+            subscribe(this.busService, 'connect_livekit.call', (payload) => {
                 this.onBusCall(payload || {})
             })
             this.busService.start()

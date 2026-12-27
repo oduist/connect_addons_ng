@@ -1,5 +1,6 @@
 """Document-scoped access to Twilio files and safe conversation matching."""
 
+from odoo.addons.connect.compat import check_access, group_rows, has_access
 from markupsafe import Markup
 
 from odoo import api, fields, models
@@ -63,14 +64,14 @@ class MessageAccess(models.Model):
 
     def unlink(self):
         # A SQL cascade alone would leave the attachment payload in the filestore.
-        self.check_access('unlink')
+        check_access(self, 'unlink')
         self.sudo().twilio_media_ids.unlink()
         return super().unlink()
 
     def _twilio_can_read_files(self):
         self.ensure_one()
         try:
-            self.check_access('read')
+            check_access(self, 'read')
             if not self.account_sid or self.twilio_unmatched and not self.env.user.has_group(ADMIN):
                 return False
             if self.twilio_company_id and self.twilio_company_id not in self.env.companies:
@@ -79,7 +80,7 @@ class MessageAccess(models.Model):
                 if not self.res_model or self.res_model not in self.env or not self.res_id:
                     return False
                 target = self.env[self.res_model].browse(self.res_id).exists()
-                if not target or not target.has_access('read'):
+                if not target or not has_access(target, 'read'):
                     return False
                 if 'company_id' in target and target.company_id and target.company_id not in self.env.companies:
                     return False
@@ -120,7 +121,7 @@ class MessageAccess(models.Model):
         target = self.env[model].browse(res_id).exists()
         if not target:
             raise ValidationError('The linked document no longer exists.')
-        target.check_access('write')
+        check_access(target, 'write')
         if 'company_id' in target and target.company_id and target.company_id not in self.env.companies:
             raise AccessError('Use a document in an active company.')
         return target
@@ -149,7 +150,7 @@ class MessageAccess(models.Model):
         ]
         # Bound the distinct address set, not the number of messages. Never
         # traverse another account, business sender or a chain of aliases.
-        aliases = self._read_group(history, ['from_number', 'twilio_external_user_id',
+        aliases = group_rows(self, history, ['from_number', 'twilio_external_user_id',
                                              'twilio_parent_external_user_id'], ['__count'], limit=10)
         if len(aliases) == 10:
             return set(), []
@@ -172,9 +173,9 @@ class MessageAccess(models.Model):
             values['parent_message'] = previous.id
         else:
             groups = ['twilio_company_id', 'res_model', 'res_id']
-            targets = messages._read_group(domain, groups, ['__count'], limit=2)
+            targets = group_rows(messages, domain, groups, ['__count'], limit=2)
             if history:
-                targets += messages._read_group(history, groups, ['__count'], limit=2)
+                targets += group_rows(messages, history, groups, ['__count'], limit=2)
             if len({row[:3] for row in targets}) > 1:
                 return False
             previous = messages.search(domain, order='id desc', limit=1)
