@@ -282,7 +282,7 @@ class Exten(models.Model):
             params or {}).get('Caller-Destination-Number')
         if dialed and dialed != self.number:
             try:
-                if re.match('^{}$'.format(self.number), dialed):
+                if re.fullmatch(self.number, dialed):
                     return dialed
             except re.error:
                 pass
@@ -290,8 +290,16 @@ class Exten(models.Model):
 
     @api.model
     def _already_recording(self, params):
-        """Whether an earlier menu or queue left a recording running."""
-        return (params or {}).get('variable_odoo_recording_state') == 'on'
+        """Whether an earlier step left a recording running.
+
+        A ring group only sets the answer hook, which fires when a fallback
+        queue answers the caller.
+        """
+        params = params or {}
+        state = params.get('variable_odoo_recording_state')
+        if state:
+            return state == 'on'
+        return 'record_session' in (params.get('variable_execute_on_answer') or '')
 
     @api.model
     def _record_now(self, params):

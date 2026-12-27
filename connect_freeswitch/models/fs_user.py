@@ -3,11 +3,21 @@ import re
 import secrets
 from xml.sax.saxutils import escape as xml_escape
 
+from jinja2 import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
 logger = logging.getLogger(__name__)
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -18,7 +28,7 @@ class User(models.Model):
         ondelete={'freeswitch': 'set null'},
     )
     freeswitch_exten = fields.Many2one(
-        'connect.freeswitch.exten', ondelete='set null', readonly=True,
+        'connect.freeswitch.exten', ondelete='set null', readonly=True, copy=False,
         string='FreeSWITCH Extension')
     freeswitch_exten_number = fields.Char(
         related='freeswitch_exten.number', store=True,
@@ -56,7 +66,7 @@ class User(models.Model):
     # reach it via sudo / the own-record rule. The owning user still reads
     # their own credential for the softphone.
     webrtc_password = fields.Char(
-        string='WebRTC Password', readonly=True,
+        string='WebRTC Password', readonly=True, copy=False,
         groups="connect.group_admin,connect.group_user")
 
     @api.model_create_multi
@@ -190,9 +200,16 @@ class User(models.Model):
     def _render_freeswitch_voicemail_prompt(self):
         """Render and XML-escape the prompt for use in a dialplan attribute."""
         self.ensure_one()
-        environment = SandboxedEnvironment(autoescape=False)
-        template = environment.from_string(self.voicemail_prompt or '')
-        prompt = template.render({'user': self})
+        # Rendering runs as superuser, but Connect administrators edit the text.
+        environment = PromptEnvironment(autoescape=False)
+        try:
+            template = environment.from_string(self.voicemail_prompt or '')
+            prompt = template.render({'user': self})
+        except TemplateError as exc:
+            # A broken prompt must not make the extension unreachable.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)',
+                         self.id, type(exc).__name__)
+            return Markup('')
         # FreeSWITCH expands ${...} in action data, including API calls, and
         # users can edit their own name.
         prompt = re.sub(r'\$+(?=\{)', '', prompt)

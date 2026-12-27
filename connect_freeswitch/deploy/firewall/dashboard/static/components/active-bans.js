@@ -33,6 +33,7 @@ class ActiveBans extends LitElement {
         super();
         this.items = [];
         this._timer = null;
+        this._refreshTimer = null;
         this._sse = null;
     }
 
@@ -41,14 +42,26 @@ class ActiveBans extends LitElement {
         this._refresh();
         this._timer = setInterval(() => this._tick(), 1000);
         this._sse = new EventSource("/firewall/events");
-        this._sse.addEventListener("auto_ban", () => this._refresh());
-        this._sse.addEventListener("unban", () => this._refresh());
+        this._sse.addEventListener("auto_ban", () => this._scheduleRefresh());
+        this._sse.addEventListener("unban", () => this._scheduleRefresh());
     }
 
     disconnectedCallback() {
         super.disconnectedCallback();
         clearInterval(this._timer);
+        clearTimeout(this._refreshTimer);
+        this._refreshTimer = null;
         if (this._sse) this._sse.close();
+    }
+
+    _scheduleRefresh() {
+        // Each connect replays recent events, and attacks arrive in bursts:
+        // fetch the list once per burst instead of once per event.
+        if (this._refreshTimer) return;
+        this._refreshTimer = setTimeout(() => {
+            this._refreshTimer = null;
+            this._refresh();
+        }, 500);
     }
 
     async _refresh() {
