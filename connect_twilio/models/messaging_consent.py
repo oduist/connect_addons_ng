@@ -8,7 +8,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender
 from .twilio_api import (
-    account_sid, messaging_client, paid_request, region, reload_form, request, require_admin, require_us1, valid_sid,
+    account_sid, messaging_client, paid_request, region, rejection, reload_form, request, require_admin, require_us1,
+    valid_sid,
 )
 from .whatsapp import is_phone
 
@@ -317,7 +318,11 @@ class MessagingConsent(models.Model):
             body = [dict(items[key], correlation_id=cid) for cid, key in mapping.items()]
             try:
                 result = request('contact export' if contact else 'consent export', resource.create, items=body)
-            except UserError:
+            except UserError as exc:
+                if rejection(exc):
+                    # Nothing was exported. Do not block a recipient who could be written to before.
+                    raise UserError('Twilio rejected the export (%s). Nothing was changed. Check the records and '
+                                    'the access of this account.' % rejection(exc)) from None
                 return {}
             rows = getattr(result, 'items', None)
             if not isinstance(rows, list) or len(rows) > len(items):

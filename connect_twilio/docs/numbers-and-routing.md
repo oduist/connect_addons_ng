@@ -44,6 +44,9 @@ instead.
 
 *In this example each attempt rings for 20 seconds. The caller can wait up to 90 seconds across attempts.*
 
+A browser phone shows the bare extension of a waiting colleague and marks a
+WhatsApp caller. Agents answer WhatsApp callers over an ordinary voice call.
+
 Operators can open assigned queues and read **Queue history** for all agents
 in those queues. Open a row for the caller, timestamps and connection result.
 Only administrators can inspect the associated technical channel links.
@@ -149,7 +152,7 @@ Manage the numbers your users present on outbound external calls under
 | **Friendly Name** | Label. |
 | **Number** | E.164, unique, **must start with `+`**. |
 | **Type** (`callerid_type`) | **CallerID** — an external number verified through Twilio validation; **DID Number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
-| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
+| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. The same applies when you select a personal caller ID on a user. |
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 

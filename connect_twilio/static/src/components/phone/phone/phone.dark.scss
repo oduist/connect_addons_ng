@@ -1,8 +1,8 @@
 //
 // Connect softphone — dark theme.
 //
-// Loaded only into `web.assets_web_dark`, the bundle Odoo serves instead of
-// `web.assets_web` when the user's colour scheme is dark. That bundle
+// Loaded only into `web.dark_mode_assets_backend`, the bundle Odoo serves instead of
+// `web.assets_backend` when the user's colour scheme is dark. That bundle
 // `include`s the light one first, so everything here is an override of
 // phone.scss and the panel follows the rest of the backend automatically:
 // there is no toggle of our own, and no setting to keep in sync.
