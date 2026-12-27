@@ -9,6 +9,10 @@ from ..models import gcs
 from .common import TelnyxTestCommon
 
 
+class MissingObject(ValueError):
+    code = 404
+
+
 class Blob:
     def __init__(self):
         self.data = b''
@@ -26,7 +30,7 @@ class Blob:
 
     def reload(self, **kwargs):
         if not self.generation:
-            raise ValueError('Missing object')
+            raise MissingObject()
 
     def download_as_bytes(self, *, if_generation_match, **kwargs):
         if self.generation != if_generation_match:
@@ -152,6 +156,31 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.assertEqual(self.rec.telnyx_archive_object['name'], name)
         self.assertNotIn(self.call.caller, name)
         self.assertNotIn(self.rid, name)
+
+    def test_failed_copy_can_be_removed_and_deleted(self):
+        for uploaded in (False, True):
+            with self.subTest(uploaded=uploaded):
+                rid = str(uuid4())
+                rec = self.rec.copy({
+                    'call': self.call.id, 'channel': self.channel.id, 'call_sid': self.channel.sid,
+                    'telnyx_recording_id': rid, 'telnyx_callback_key': rid, 'status': 'completed'})
+                self.verify()
+                rec._queue_telnyx_archive()
+                with patch.object(gcs, 'put', side_effect=ValueError()):
+                    rec._cron_telnyx_archive()
+                self.assertEqual(rec.telnyx_archive_state, 'failed')
+                self.assertFalse(rec.telnyx_archive_object.get('generation'))
+                if uploaded:
+                    self.blob.upload_from_string(self.content, content_type='audio/mpeg', if_generation_match=0)
+                with self.assertRaises(UserError):
+                    rec.unlink()
+                rec.action_telnyx_remove_archive()
+                rec._cron_telnyx_archive()
+                self.assertEqual(rec.telnyx_archive_state, 'removed')
+                self.assertFalse(self.blob.data)
+                rec.unlink()
+                self.assertFalse(rec.exists())
+                self.settings.telnyx_archive_enabled = False
 
     def test_neutralized_or_changed_destination_cannot_export(self):
         self.queue()

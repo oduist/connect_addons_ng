@@ -460,10 +460,6 @@ class Call(models.Model):
         dialed = channel.parent_channel.call.called
         call = self.process_call_event(
             channel, started_at=self._cdr_started_at(cdr_data))
-        if dialed:
-            # The core takes the number from the second leg, which here may be
-            # a SIP login or a rewritten trunk number.
-            channel.call.called = dialed
 
         if channel:
             for orphan in orphan_channels:
@@ -492,6 +488,10 @@ class Call(models.Model):
             if orphan_channels:
                 # The answered leg is known only now. Recompute and register.
                 call = self.process_call_event(channel)
+            if dialed:
+                # The core takes the number from the second leg, which here may
+                # be a SIP login or a rewritten trunk number.
+                channel.call.called = dialed
 
             # Link any recording that arrived before the CDR created the channel
             orphan_recordings = self.env['connect.recording'].search([
