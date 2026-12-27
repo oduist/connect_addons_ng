@@ -750,6 +750,8 @@ export class Phone extends Component {
         const message = this.getTelnyxErrorMessage(envelope)
         if (message) {
             this.notifyError(message)
+            const line = isCallError && this.lines.lines.get(envelope.callId)
+            if (line) line.explained = true
         }
         // An unusable microphone is not fixed by a fresh token.
         if (!isCallError && envelope && envelope.recoverable !== false) {
@@ -856,7 +858,9 @@ export class Phone extends Component {
                 break
             case 'hangup':
             case 'destroy':
-                if (!this.practice && !line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
+                // Our own hangup and an error already on screen need no second explanation.
+                if (!this.practice && !line.accepted && !line.incoming && !line.closing &&
+                    (!line.explained || call.sipCode)) this._notifyCallFailure(call).catch(() => {})
                 this._finishLine(line)
                 break
         }
@@ -935,6 +939,8 @@ export class Phone extends Component {
 
     _disconnect(line) {
         if (!line || line.ended) return
+        // The SDK reports the hangup before disconnect() returns.
+        line.closing = true
         line.disconnect()
         this._finishLine(line)
     }
@@ -1120,7 +1126,10 @@ export class Phone extends Component {
         // Explain why an outbound call never got connected (ADR-040):
         // without this, a billing-blocked Telnyx account looks exactly
         // like a random call drop.
-        const cause = call.cause || ''
+        // The SDK labels every local teardown before the answer as USER_BUSY,
+        // including a lost connection. Only the carrier supplies a SIP code.
+        const lost = call.cause === 'USER_BUSY' && !call.sipCode && !this.sipRegistered
+        const cause = lost ? '' : call.cause || ''
         if (['ORIGINATOR_CANCEL', 'NORMAL_CLEARING', 'PURGE'].includes(cause)) {
             // The user hung up before the answer — nothing to explain.
             return

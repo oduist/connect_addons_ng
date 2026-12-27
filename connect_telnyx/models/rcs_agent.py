@@ -115,7 +115,7 @@ class TelnyxRcsAgent(models.Model):
         self.env['connect.telnyx.sms.consent']._check_send(recipient, sender, sid)
         settings = self.env['connect.settings'].sudo()
         settings._telnyx_check_binding()
-        if profile._read_profile(settings, sid) != profile.snapshot:
+        if not profile._matches_snapshot(profile._read_profile(settings, sid)):
             raise ValidationError('Refresh the SMS profile and review the fallback sender.')
         return sid
 
