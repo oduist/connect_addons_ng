@@ -18,17 +18,17 @@
                         <!-- No record to take an avatar from, so the tile is a
                              coloured initial; there is no default image file. -->
                         <t t-set="avatar" t-value="false"/>
-                        <t t-set="caller_id" t-value="favorite.name or favorite.phone_number"/>
+                        <t t-set="caller_id" t-value="favorite.name and favorite.name !== favorite.phone_number ? favorite.name : shownNumber(favorite)"/>
                     </t>
                     <div class="o_csp_favcell">
-                        <button class="o_csp_speed" t-attf-title="Call {{ favorite.phone_number }}"
+                        <button class="o_csp_speed" t-attf-title="Call {{ shownNumber(favorite) }}"
                                 t-on-click="() => this._onClickContactCall(favorite.phone_number)">
                             <img t-if="avatar" class="o_csp_av o_csp_av_md" alt="Avatar" t-att-src="avatar"/>
                             <span t-else="" class="o_csp_av o_csp_av_md o_csp_av_ph"
                                   t-attf-style="background:{{ tone(caller_id) }}" t-out="initial(caller_id)"/>
                             <div>
                                 <div class="o_csp_n" t-out="caller_id"/>
-                                <div t-if="caller_id !== favorite.phone_number" class="o_csp_favsub" t-out="favorite.phone_number"/>
+                                <div t-if="caller_id !== shownNumber(favorite)" class="o_csp_favsub" t-out="shownNumber(favorite)"/>
                             </div>
                         </button>
                         <button class="o_csp_rowbtn o_csp_favdel"

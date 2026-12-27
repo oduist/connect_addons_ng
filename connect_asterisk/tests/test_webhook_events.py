@@ -174,6 +174,39 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual(len(leg.call.channels), 2)
         self.assertFalse(self.Channel._on_ami_new_callerid(dict(root, CallerIDNum=called)))
 
+    def test_connected_line_fills_only_the_other_party(self):
+        root = self._ami_event('Newchannel', 'cid-root', channel='PJSIP/trunk-0001',
+                               caller='<unknown>', exten='s')
+        self.Channel._on_ami_new_channel(root)
+        self.Channel._on_ami_new_connected_line(dict(root, ConnectedLineNum='101'))
+        channel = self.Channel._asterisk_get('cid-root')
+        self.assertEqual(channel.called, '101')
+        self.assertEqual(channel.call.called, '101')
+        # An anonymous caller is not the employee who is being called.
+        self.assertFalse(channel.caller)
+        leg = self._ami_event('Newchannel', 'cid-leg', linkedid='cid-root', caller='', exten='s')
+        self.Channel._on_ami_new_channel(leg)
+        self.Channel._on_ami_new_connected_line(dict(leg, ConnectedLineNum='+15551234567'))
+        leg = self.Channel._asterisk_get('cid-leg')
+        self.assertEqual((leg.caller, leg.called), ('+15551234567', '101'))
+
+    def test_event_without_uniqueid_matches_no_channel(self):
+        self.Channel.create({'called': '101', 'status': 'ringing'})
+        self.assertFalse(self.Channel._asterisk_get(None))
+        self.assertFalse(self.Channel._asterisk_get(''))
+
+    def test_managed_queue_without_reachable_members_is_no_answer(self):
+        self.Settings.set_param('asterisk_managed', True)
+        for result in ('JOINEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL', 'FULL'):
+            with self.subTest(result=result):
+                event = self._ami_event('Newchannel', 'queue-' + result, channel='PJSIP/provider-1-0001',
+                                        caller='+15551234567', exten='700')
+                self.Channel._on_ami_new_channel(event)
+                for key, value in (('PBX_DEST', 'queue-700'), ('PBX_QUEUE_RESULT', result)):
+                    self.Channel._on_ami_var_set(dict(event, Variable=key, Value=value))
+                self.Channel._on_ami_hangup(dict(event, Cause='16'))
+                self.assertEqual(self.Channel._asterisk_get(event['Uniqueid']).status, 'no-answer')
+
     def test_newstate_non_up_ignored(self):
         self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-ns', caller='+15551234567', exten='101',

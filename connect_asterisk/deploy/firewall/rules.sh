@@ -4,6 +4,8 @@ set -eu
 action="${1:-start}"
 case "$action" in
     start)
+        # The marker can outlive a crashed worker in the same container.
+        rm -f /run/connected
         ipset create oduist_pbx_ban4 hash:ip family inet timeout 3600 maxelem 65536 -exist
         ipset create oduist_pbx_deny4 hash:net family inet -exist ;;
     check) test -f /run/connected ;;
@@ -21,7 +23,10 @@ for name in oduist_pbx_ban4 oduist_pbx_deny4; do
             exit 1
         fi
     done
-    if [ "$action" = remove ]; then ipset destroy "$name"; fi
+    if [ "$action" = remove ]; then
+        # A previous removal can have stopped halfway.
+        if ipset list -n "$name" >/dev/null 2>&1; then ipset destroy "$name"; fi
+    fi
 done
 if [ "$action" = remove ] && nft list table ip oduist_acl >/dev/null 2>&1; then
     nft delete table ip oduist_acl
