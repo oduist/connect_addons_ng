@@ -46,7 +46,9 @@
             'connect_freeswitch/static/src/widgets/phone_field/*',
             'connect_freeswitch/static/src/widgets/endpoint_password/*',
         ],
-        'web.assets_web_dark': [
+        # Odoo 16 serves the styles of this bundle instead of web.assets_backend
+        # in dark mode. It includes the light styles first.
+        'web.dark_mode_assets_backend': [
             'connect_freeswitch/static/src/css/phone_systray.dark.css',
         ],
     },

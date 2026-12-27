@@ -387,7 +387,7 @@ button on both tabs. An incoming event selects Dialer, including when
 Parking was open. The same key layout edits the number when idle and
 sends DTMF when active. The current destination identifies an outgoing
 call until caller information arrives. Parking slots are keyboard-accessible
-buttons. The dark bundle overrides the panel colour variables.
+buttons. The dark bundle (`web.dark_mode_assets_backend` in Odoo 16) overrides the panel colour variables.
 
 ### Softphone connection state
 
