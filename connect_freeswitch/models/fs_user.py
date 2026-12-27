@@ -3,7 +3,6 @@ import re
 import secrets
 from xml.sax.saxutils import escape as xml_escape
 
-from jinja2 import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
@@ -205,8 +204,9 @@ class User(models.Model):
         try:
             template = environment.from_string(self.voicemail_prompt or '')
             prompt = template.render({'user': self})
-        except TemplateError as exc:
-            # A broken prompt must not make the extension unreachable.
+        except Exception as exc:
+            # A broken prompt must not make the extension unreachable. Expressions
+            # also raise plain Python errors, such as TypeError.
             logger.error('Voicemail prompt of Connect user %s failed (%s)',
                          self.id, type(exc).__name__)
             return Markup('')

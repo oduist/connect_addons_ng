@@ -264,6 +264,14 @@ class TestRoutingRegressions(FsTestCommon):
             'choices': [Command.create({'choice_digits': '10', 'exten': target.id})],
         })
         self.assertIn('~^[23456789*#][23456789*#]?$,exec:', flow.generate_dialplan({}))
+        # A long choice stays dialable when the digit count was left at one.
+        flow.gather_digits = 1
+        xml = flow.generate_dialplan({})
+        self.assertIn('bind_digit_digit_timeout=1500', xml)
+        # A parser left by an earlier menu would keep that menu's timeout.
+        self.assertLess(xml.index('data="all"'), xml.index('bind_digit_action'))
+        with self.assertRaises(ValidationError):
+            flow.choices.choice_digits = '1,2'
 
     def test_queue_rings_only_the_selected_handset(self):
         owner = self._create_connect_user('fs_queue_owner')
@@ -462,7 +470,8 @@ class TestRoutingRegressions(FsTestCommon):
 
     def test_voicemail_prompt_is_confined_to_fields(self):
         user = self._create_connect_user('fs_vm_sandbox')
-        for prompt in ('{{ user.env }}{{ user.write({"record_calls": False}) }}', '{{ user.name'):
+        for prompt in ('{{ user.env }}{{ user.write({"record_calls": False}) }}', '{{ user.name',
+                       '{{ user.name + 1 }}'):
             user.voicemail_prompt = prompt
             with self.assertLogs('odoo.addons.connect_freeswitch.models.fs_user', 'ERROR'):
                 self.assertEqual(user._render_freeswitch_voicemail_prompt(), '')
