@@ -7,6 +7,7 @@ import re
 from urllib.parse import quote, urljoin
 from datetime import timedelta
 
+from markupsafe import escape
 import phonenumbers
 import requests
 from babel.core import Locale, UnknownLocaleError
@@ -661,7 +662,8 @@ class Settings(models.Model):
                     warnings.append(title)
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
-                        "{} sync failed: {}".format(title, e),
+                        # The notification renders its message as trusted HTML.
+                        "{} sync failed: {}".format(title, escape(str(e))),
                         title="Sync Warning", warning=True, sticky=True)
             if not self._check_telnyx_outbound_destinations():
                 warnings.append("Outbound destinations")
@@ -857,7 +859,8 @@ class Settings(models.Model):
                 region = phonenumbers.region_code_for_number(parsed)
             except Exception:
                 region = None
-            if region:
+            # Non-geographic numbers such as +800 report 001, not a country.
+            if region and region != phonenumbers.REGION_CODE_FOR_NON_GEO_ENTITY:
                 regions.add(region)
         country = self.env.company.country_id.code
         if country:
@@ -898,7 +901,7 @@ class Settings(models.Model):
                 ', '.join(allowed), ', '.join(missing)))
         logger.warning(message)
         self.connect_notify(
-            message, title='Outbound Calls Blocked', warning=True, sticky=True)
+            str(escape(message)), title='Outbound Calls Blocked', warning=True, sticky=True)
         return False
 
     def _ensure_telnyx_messaging_profile(self):

@@ -89,6 +89,23 @@ class TestTelnyxIVR(TelnyxTestCommon):
         xml = self.flow.on_call_action(self.flow.id, dict(request, DialCallStatus='no-answer'))
         self.assertEqual([x.tag for x in ElementTree.fromstring(str(xml))], ['Hangup'])
 
+    def test_voicemail_ends_after_one_message(self):
+        self.flow.write({'gather_input': False, 'voicemail_enabled': True,
+                         'voicemail_prompt': 'Leave a message'})
+        for xml in (self.flow.render(), self.flow.on_call_action(
+                self.flow.id, {'CallStatus': 'in-progress', 'DialCallStatus': 'no-answer'})):
+            record = ElementTree.fromstring(str(xml)).find('Record')
+            self.assertTrue(record.get('action').endswith('/telnyx/webhook/callaction'))
+            self.assertEqual(record.get('method'), 'POST')
+
+    def test_missing_caller_uses_default_number(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        employee = self._create_web_phone_user('ivr_missing_caller')
+        self.flow.write({'gather_input': False, 'ring_users': [(4, employee.id)]})
+        dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
+        self.assertEqual(dial.get('callerId'), '+12025550158')
+
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
         for status in ('completed', 'canceled'):
