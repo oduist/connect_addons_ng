@@ -906,6 +906,24 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertTrue(result['ambiguous'])
         self.assertEqual(result['match_count'], 2)
 
+    def test_outgoing_call_keeps_the_selected_contact_on_a_shared_number(self):
+        company = self.env.company
+        selected, other = self.env['res.partner'].create([
+            {'name': name, 'phone': '+12025550166'} for name in ('Selected Buyer', 'Colleague')])
+        call = self.env['connect.call'].create({
+            'caller': '+12025550167', 'called': '+12025550166', 'direction': 'outgoing',
+            'status': 'in-progress', 'routing_company_id': company.id, 'partner': selected.id})
+        match = self.assistant._call_partner_match
+        self.assertEqual(match(call.called, call), (selected, 1, False))
+        # An inbound caller on a shared number remains unidentified.
+        call.direction = 'incoming'
+        self.assertEqual(match(call.called, call)[:2], (self.env['res.partner'], 2))
+        # A contact that no longer owns the number is not a match.
+        call.direction = 'outgoing'
+        selected.phone = '+12025550168'
+        self.assertEqual(match(call.called, call), (self.env['res.partner'], 0, True))
+        self.assertTrue(other.exists())
+
     def test_personal_transfer_uses_registered_web_phone(self):
         manager = self._create_web_phone_user('ai_manager')
         self.assistant.with_context(skip_telnyx_ai_sync=True).write({

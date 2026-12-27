@@ -52,7 +52,7 @@ async function mount({id = 1, partner = async () => ({id: false}), colleague = f
         action: {doAction() {}},
     }
     const element = () => ({
-        value: "", focus() {}, addEventListener() {}, setAttribute() {}, pause() {},
+        value: "", focus() {}, addEventListener() {}, setAttribute() {}, pause() { this.pauses = (this.pauses || 0) + 1 },
         play() { env.played.push(this); return Promise.resolve() },
     })
     const hooks = {start: null, mounted: null}
@@ -111,8 +111,9 @@ class Session extends EventEmitter {
     isInProgress() { return !this.answers && !this.ended }
     mute() {}
     sendDTMF(tones) { this.tones = (this.tones || "") + tones }
-    terminate() {
+    terminate({status_code} = {}) {
         this.ended = true
+        this.code = status_code
         this.emit("failed", {cause: "Canceled"})
     }
 }
@@ -283,8 +284,10 @@ test("a ringing tab can answer again when the other answer falls through", async
     const session = await env.incoming()
     env.receive("bcAnswerCall", {id: 2, callerId: {}, isPartner: false})
     assert.equal(phone.screen, "incall")
+    const rings = env.played.filter((p) => p === phone.incomingPlayer).length
     env.receive("bcSipSession", {id: 2, action: "pop"})
     assert.equal(phone.screen, "incoming")
+    assert.equal(env.played.filter((p) => p === phone.incomingPlayer).length, rings + 1)
     phone._onClickAcceptIncoming()
     assert.equal(session.answers, 1)
 })
@@ -330,9 +333,79 @@ test("a pasted forward number is searched and used", () => {
     const list = new Contacts()
     list.state = {partners: [], users: []}
     list.orm = {searchRead: async () => [], call: async () => []}
-    list._onInputContact({target: {value: "+12025550144"}})
-    list._onEnterContact({key: "Enter"})
-    assert.deepEqual(sent, [["busPhoneMakeForward", "12025550144"]])
+    for (const value of ["+12025550144", "+1 (202) 555-0144"]) {
+        list._onInputContact({target: {value}})
+        list._onEnterContact({key: "Enter"})
+        assert.deepEqual(sent.splice(0), [["busPhoneMakeForward", "12025550144"]])
+    }
+})
+
+test("declined and second calls are refused as busy", async () => {
+    const {env, phone} = await mount()
+    const declined = await env.incoming()
+    await phone._onClickRejectIncoming()
+    await flush()
+    assert.equal(declined.code, 486)
+    const hidden = await env.incoming()
+    await phone._busPhoneHangUp()
+    await flush()
+    assert.equal(hidden.code, 486)
+    const active = await env.incoming()
+    phone._onClickAcceptIncoming()
+    assert.equal((await env.incoming()).code, 486)
+    await phone._onClickEndCall()
+    assert.equal(active.code, undefined)
+})
+
+test("answering stops the ringtone before the call connects", async () => {
+    const {env, phone} = await mount()
+    await env.incoming()
+    const before = phone.incomingPlayer.pauses || 0
+    phone._onClickAcceptIncoming()
+    assert.equal(phone.incomingPlayer.pauses, before + 1)
+})
+
+test("a tab rings when the last tab does not reply", async () => {
+    const rings = async (reply) => {
+        const {env, phone} = await mount({id: 1})
+        env.receive("bcNewTab", {id: 2})
+        await env.incoming()
+        assert.ok(!env.played.includes(phone.incomingPlayer))
+        if (reply) env.receive("bcRinging")
+        env.timers.forEach((timer) => timer.callback())
+        return env.played.includes(phone.incomingPlayer)
+    }
+    assert.equal(await rings(false), true)
+    assert.equal(await rings(true), false)
+})
+
+test("a failed refresh keeps the typed supervision reason", async () => {
+    const Supervisor = runInNewContext(read("components/supervisor/supervisor.js") + "\nSupervisor", {
+        Component: class {}, useProps: () => ({}), registry: {category: () => ({add() {}})}, _t: (text) => text,
+    })
+    const console = new Supervisor()
+    console.state = {target: 5, reason: "Coaching", days: 7}
+    console.request = 0
+    console.notification = {add() {}}
+    console.orm = {call: async () => { throw new Error("offline") }}
+    await console.refresh()
+    assert.equal(console.state.reason, "Coaching")
+    assert.ok(console.state.error)
+    console.orm = {call: async () => ({calls: []})}
+    await console.refresh()
+    assert.equal(console.state.target, null)
+})
+
+test("every favourite is loaded", () => {
+    const Favorites = runInNewContext(read("components/favorites/favorites.js") + "\nFavorites", {
+        Component: class {}, t, useProps: () => ({bus: {}}), user: {userId: 7},
+    })
+    const list = new Favorites()
+    list.state = {}
+    let options
+    list.orm = {searchRead: async (model, domain, fields, kwargs) => { options = kwargs; return [] }}
+    list.getFavorites()
+    assert.equal(options?.limit, undefined)
 })
 
 test("a late ring request does not play over an answered call", async () => {
