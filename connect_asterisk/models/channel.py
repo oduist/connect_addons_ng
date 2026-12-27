@@ -541,7 +541,7 @@ class Channel(models.Model):
                 leg._asterisk_relink_media()
         for leg in ended.sudo():
             if leg.asterisk_queue_number and leg.asterisk_queue_revision:
-                self.env['connect.asterisk.callback'].sudo()._finish(leg)
+                self.env['connect.asterisk.callback'].sudo()._finish(leg, at=_event_time(event))
         return channel.id
 
     @api.model

@@ -345,6 +345,8 @@ export class Phone extends Component {
                         self.windows.splice(index, 1)
                         if (self.id === self.windows.at(-1)) {
                             self.userAgent?.register()
+                            // The closed tab was the one playing the ringtone.
+                            if (self.session && self.state.inIncoming) self._play(self.incomingPlayer)
                         }
                     }
                 } else if (event === 'bcDtmf') {
@@ -749,19 +751,28 @@ export class Phone extends Component {
                 let xTransferTo = session._request.headers['X-Transfer-To']
                 xTransferTo = xTransferTo ? xTransferTo[0].raw : ''
                 self.state.xTransferTo = xTransferTo
+                self.state.xTransferPartner = xTransferTo ? self.computePartnerData({}, xTransferTo) : false
                 if (xTransferTo) {
-                    const partner = await self.getPartner(xTransferTo)
-                    if (self.session !== session) return
-                    self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
-                } else {
-                    self.state.xTransferPartner = false
+                    self.getPartner(xTransferTo).then((partner) => {
+                        if (partner && self.session === session) {
+                            self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
+                        }
+                    })
                 }
 
                 self.state.isContactList = false
 
 
                 self.state.callPhoneNumber = phoneNumber
-                await self.searchPartner(phoneNumber, () => self.session === session)
+                self.state.isPartner = false
+                self.state.callerId = {
+                    phoneNumber, displayNumber: shownNumber(phoneNumber, self.isMaskCallNumber),
+                }
+                // A slow server must not keep the phone silent. A late name still replaces the number.
+                await Promise.race([
+                    self.searchPartner(phoneNumber, () => self.session === session),
+                    new Promise((resolve) => setTimeout(resolve, 1500)),
+                ])
                 // The caller hung up or another tab answered during the lookups.
                 const isWaiting = () => self.session === session && self.state.phone_status !== self.status.accepted
                 if (!isWaiting()) return
