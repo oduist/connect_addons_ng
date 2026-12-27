@@ -35,9 +35,9 @@ class TestOriginate(AsteriskTestCommon):
             elif release.version_info[0] >= 19:
                 stack.enter_context(self.enter_registry_test_mode())
             else:
-                self.env.flush_all()
+                self.env['base'].flush()
                 self.registry.enter_test_mode(self.env.cr)
-                stack.callback(self.env.invalidate_all)
+                stack.callback(self.env['base'].invalidate_cache)
                 stack.callback(self.registry.leave_test_mode)
             self.env.cr.postcommit.run()
 
@@ -49,9 +49,8 @@ class TestOriginate(AsteriskTestCommon):
         with patch(target, return_value=_agent_response(payload)) as mock:
             self.Settings.with_user(self.odoo_user).originate_call(
                 number, **kwargs)
-            if self.Settings.get_param('asterisk_managed'):
-                mock.assert_not_called()
-                self._dispatch_after_commit()
+            mock.assert_not_called()
+            self._dispatch_after_commit()
         return mock
 
     def test_originate_creates_outbound_channel(self):
@@ -69,6 +68,34 @@ class TestOriginate(AsteriskTestCommon):
         self.assertEqual(channel.caller_pbx_user, self.connect_user)
         self.assertEqual(channel.asterisk_channel, 'PJSIP/101')
         self.assertEqual(channel.call.direction, 'outgoing')
+
+    def test_external_originate_waits_for_the_commit(self):
+        self.env['connect.asterisk.endpoint'].create({
+            'name': 'Second phone', 'connect_user_id': self.connect_user.id,
+            'asterisk_channel': 'PJSIP/102'})
+        mock = self._originate()
+        self.assertEqual([c.kwargs['json']['action']['Channel'] for c in mock.call_args_list],
+                         ['PJSIP/101', 'PJSIP/102'])
+        with patch('odoo.addons.connect_asterisk.models.settings.requests.request') as send:
+            self.Settings.with_user(self.odoo_user).originate_call('15551234567')
+            self.env.cr.postcommit.clear()
+            self.env.cr.postcommit.run()
+            send.assert_not_called()
+
+    def test_external_agent_failure_marks_the_call_failed(self):
+        target = 'odoo.addons.connect_asterisk.models.settings.requests.request'
+        with patch(target, side_effect=requests.ConnectionError()) as send:
+            self.Settings.with_user(self.odoo_user).originate_call('15551234567')
+            self._dispatch_after_commit()
+        channel = self.Channel._asterisk_get(send.call_args.kwargs['json']['action']['ChannelId'])
+        self.assertEqual(channel.status, 'failed')
+        self.assertIn('Agent unreachable', channel.call.error_message)
+
+    def test_originate_to_short_extension(self):
+        mock = self._originate(number='10')
+        action = mock.call_args.kwargs['json']['action']
+        self.assertEqual(action['Exten'], '10')
+        self.assertFalse(self.Channel._asterisk_get(action['ChannelId']).partner)
 
     def test_originate_uses_endpoint_context(self):
         self.endpoint.sudo().asterisk_originate_context = 'custom-ctx'

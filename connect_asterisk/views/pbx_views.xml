@@ -370,6 +370,7 @@
     </record>
     <menuitem id="menu_pbx_revision" name="Configuration History" parent="menu_pbx" action="action_pbx_revision" groups="connect.group_admin" sequence="70"/>
     <menuitem id="menu_pbx_publish" name="Status and Publication" parent="menu_pbx" action="asterisk_settings_action" groups="connect.group_admin" sequence="80"/>
+    <data noupdate="1">
     <record id="cron_pbx_schedule" model="ir.cron">
             <field name="numbercall">-1</field>
         <field name="name">Oduist PBX: Refresh calendar windows</field>
@@ -379,4 +380,5 @@
         <field name="interval_number">1</field>
         <field name="interval_type">weeks</field>
     </record>
+    </data>
 </odoo>

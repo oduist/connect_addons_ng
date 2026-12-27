@@ -1,5 +1,8 @@
 # Local development stack: vanilla Asterisk + the agent.
 # Odoo runs on the host (ODOO_URL points back through the bridge).
+# First create ./dev/manager.conf with a [general] section (enabled = yes,
+# port = 5038) and the [connect-agent] account from README.md. Docker
+# otherwise mounts an empty directory in its place.
 services:
   asterisk:
     image: andrius/asterisk:latest

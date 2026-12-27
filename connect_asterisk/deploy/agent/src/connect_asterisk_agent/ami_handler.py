@@ -104,11 +104,14 @@ class AMIHandler:
             if info and info.interrupted:
                 trimmed["PBXInterrupted"] = True
         trimmed["EventTime"] = time.time()
-        self.odoo.enqueue_event(trimmed)
-        self.forwarded_count += 1
-        if name == "Hangup":
-            uniqueid = event.get("Uniqueid", "")
-            path = self.call_state.pop_recording(uniqueid)
-            if path and self.recordings is not None:
-                self.recordings.schedule(uniqueid, path)
-            self.call_state.forget(uniqueid)
+        try:
+            self.odoo.enqueue_event(trimmed)
+            self.forwarded_count += 1
+        finally:
+            # A full disk can reject the event. Still upload the recording.
+            if name == "Hangup":
+                uniqueid = event.get("Uniqueid", "")
+                path = self.call_state.pop_recording(uniqueid)
+                if path and self.recordings is not None:
+                    self.recordings.schedule(uniqueid, path)
+                self.call_state.forget(uniqueid)

@@ -11,6 +11,8 @@ Odoo 15 consumes form bodies before ir.http dispatch and normally treats
 JSON posts as JSON-RPC. A post_load hook captures original request bytes
 before form parsing and selects ordinary HTTP dispatch for Telnyx webhook
 POSTs. The same Telnyx SDK verifies the original bytes for both encodings.
+connect_asterisk has its own hook that selects ordinary HTTP dispatch for
+JSON posts from its agent and firewall worker under /asterisk/webhook/.
 Other endpoints keep the standard Odoo dispatch.
 
 The port of the remaining 19.0 providers and integration modules uses

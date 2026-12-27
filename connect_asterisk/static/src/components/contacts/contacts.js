@@ -2,7 +2,7 @@
 
 import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
-import {setFocus} from "@connect_asterisk/js/utils"
+import {setFocus, shownNumber} from "@connect_asterisk/js/utils"
 const { Component } = owl;
 const { useState } = owl.hooks;
 const { useRef } = owl.hooks;
@@ -22,6 +22,7 @@ export class Contacts extends Component {
         isContact: {type: Boolean, optional: true},
         isForward: {type: Boolean, optional: true},
         contactSearch: {type: String, optional: true},
+        isMasked: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -107,6 +108,10 @@ export class Contacts extends Component {
         }
 
         this._onClickContact(phoneNumber)
+    }
+
+    shownNumber(number) {
+        return shownNumber(number, this.props.isMasked)
     }
 
     get actionLabel() {

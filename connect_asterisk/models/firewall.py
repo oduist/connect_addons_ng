@@ -288,6 +288,9 @@ class Firewall(models.Model):
                     releases.append(ban.address)
                 continue
             if not current and total > len(rows) and ban.expires > now:
+                # The report lists at most 512 bans. Still deliver a requested release.
+                if ban.pending:
+                    releases.append(ban.address)
                 continue
             self._log('Ban removed' if ban.expires > now else 'Ban expired', ban.address)
             ban.unlink()

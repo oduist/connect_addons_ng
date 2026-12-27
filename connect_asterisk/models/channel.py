@@ -69,6 +69,8 @@ class Channel(models.Model):
 
     @api.model
     def _asterisk_get(self, sid):
+        if not sid:
+            return self.sudo().browse()
         return self.sudo().search([('sid', '=', sid)], limit=1,
                                   order='id asc')
 
@@ -193,7 +195,8 @@ class Channel(models.Model):
     def _asterisk_relink_media(self):
         self.ensure_one()
         managed = self.env['connect.settings'].sudo().get_param('asterisk_managed')
-        finalize = managed and self.status in CALL_END_STATUSES
+        # An upload can precede the Hangup event and store a zero duration.
+        finalize = self.status in CALL_END_STATUSES
         recordings = self.env['connect.recording'].sudo().search([
             ('call_sid', '=', self.sid),
             ('source', '=', 'asterisk'),
@@ -418,13 +421,16 @@ class Channel(models.Model):
         if not connected or connected == '<unknown>':
             return False
         data = {}
-        if channel.called in (False, '', 's'):
-            data['called'] = connected
-        if channel.caller in (False, '', 's') and not (channel.asterisk_channel or '').startswith('Local/'):
-            data['caller'] = connected
+        # The connected line is always the other party: the caller of a dialed
+        # leg, or the destination of a leg that started the call.
+        field = 'caller' if channel.technical_direction == 'outbound-dial' else 'called'
+        if channel[field] in (False, '', 's'):
+            data[field] = connected
         if not data:
             return False
         channel.sudo().write(data)
+        if field == 'called' and channel.call and not channel.parent_channel and not channel.call.called:
+            channel.call.called = channel.called_number
         self.env['connect.call'].process_call_event(channel)
         return channel.id
 
@@ -499,13 +505,15 @@ class Channel(models.Model):
                       else UNANSWERED_CAUSE_MAP.get(str(event.get('Cause')), 'failed'))
         elif unanswered_route:
             status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-', 'application-'))
-                      or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
+                      or channel.asterisk_queue_result in (
+                          'TIMEOUT', 'FULL', 'JOINEMPTY', 'LEAVEEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL')
                       else 'canceled')
         else:
             status = UNANSWERED_CAUSE_MAP.get(
                 str(event.get('Cause', '')), 'failed')
         params = channel._asterisk_update_params(status, duration=duration)
         channel = self.process_channel_event(params)
+        ended = channel
         parent = channel.sudo().parent_channel
         if (parent and parent.asterisk_transferred_at and parent.status not in CALL_END_STATUSES
                 and not parent.call.channels.filtered(
@@ -515,7 +523,7 @@ class Channel(models.Model):
                 lambda ch: ch.parent_channel == parent and ch.asterisk_answered)
             start = min(answers.mapped('asterisk_answered')) if answers else parent.asterisk_transferred_at
             elapsed = max(0, int((_event_time(event) - start).total_seconds()))
-            self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
+            ended |= self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
         if (self.env['connect.settings'].sudo().get_param('asterisk_managed')
@@ -526,8 +534,9 @@ class Channel(models.Model):
             ])
             for leg in pending.channel:
                 leg._asterisk_relink_media()
-        if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
-            self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
+        for leg in ended.sudo():
+            if leg.asterisk_queue_number and leg.asterisk_queue_revision:
+                self.env['connect.asterisk.callback'].sudo()._finish(leg)
         return channel.id
 
     @api.model

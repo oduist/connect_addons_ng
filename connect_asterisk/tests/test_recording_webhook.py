@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged, HttpCase, new_test_user
+from odoo.tools import mute_logger
 from odoo.addons.connect.compat import binary_content
 
 from .common import AGENT_TOKEN
@@ -117,6 +118,30 @@ class TestRecordingWebhook(HttpCase):
         })
         self.assertEqual(recording.channel, channel)
         self.assertEqual(recording.call, channel.call)
+
+    def test_recording_before_hangup_receives_final_duration(self):
+        channel = self._new_channel('uid-early')
+        start = time.time()
+        event = {'Uniqueid': 'uid-early', 'Linkedid': 'uid-early',
+                 'Channel': 'PJSIP/trunk-9000', 'ChannelStateDesc': 'Up'}
+        self.Channel._on_ami_new_state(dict(event, EventTime=start))
+        self.assertEqual(self._put('uid-early.wav').status_code, 200)
+        recording = self.Recording.search([('call_sid', '=', 'uid-early')])
+        self.assertFalse(recording.duration)
+        self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=start + 12))
+        self.assertEqual(recording.channel, channel)
+        self.assertEqual(recording.duration, channel.duration)
+        self.assertTrue(recording.duration)
+
+    def test_failed_archive_registration_rolls_back_the_recording(self):
+        archive = type(self.env['connect.asterisk.archive'])
+        with patch.object(archive, '_enqueue', autospec=True, side_effect=ValueError('storage')), \
+                mute_logger('odoo.addons.connect_asterisk.controllers.webhooks'):
+            self.assertEqual(self._put('uid-partial.wav').status_code, 500)
+        self.assertFalse(self.Recording.search([('call_sid', '=', 'uid-partial')]))
+        with patch.object(archive, '_enqueue', autospec=True) as enqueue:
+            self.assertEqual(self._put('uid-partial.wav').status_code, 200)
+            enqueue.assert_called_once()
 
     def test_duplicate_upload_skipped(self):
         self._new_channel('uid-rec-3')
