@@ -177,6 +177,8 @@ class MailboxPhone(models.Model):
             if msg:
                 url = msg._audio_url()
                 if url and url.startswith('https://'):
+                    # Allow for the longest message. The step limit bounds the session.
+                    state['expires'] = int(time.time()) + 900
                     return box._challenge(call, state,
                                           'Press one to replay, two for the next message, or zero to exit.',
                                           audio=url)

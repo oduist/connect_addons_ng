@@ -230,13 +230,18 @@ class Exten(models.Model):
         data_list = super().copy_data(default)
         taken = set(self.search([]).mapped('number'))
         for source, vals in zip(self, data_list):
+            vals.update(model=False, res_id=False)
+            if default.get('number'):
+                continue
             if not source.number.isdecimal():
                 raise ValidationError('Create a new extension to assign a different dial pattern.')
+            # Keep leading zeros: 0100 is followed by 0101, not 101.
+            width = len(source.number)
             number = int(source.number) + 1
-            while str(number) in taken:
+            while str(number).zfill(width) in taken:
                 number += 1
-            taken.add(str(number))
-            vals.update(number=str(number), model=False, res_id=False)
+            vals['number'] = str(number).zfill(width)
+            taken.add(vals['number'])
         return data_list
 
     @api.depends('model', 'res_id')

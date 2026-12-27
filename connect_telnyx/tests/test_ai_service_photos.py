@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+import struct
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -10,9 +11,10 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from ..models.ai_assistant import TelnyxAIAssistant
-from ..models.ai_service_photos import MAX_BYTES, media_items
+from ..models.ai_service_photos import MAX_BYTES, fetch_photo, media_items
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_messaging import MessagingCase
+from .common import phone_jpeg
 
 
 @tagged('post_install', '-at_install')
@@ -199,6 +201,17 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(self.call.telnyx_service_photos)
         self.assertFalse(self.call.telnyx_photo_job)
 
+    def test_corrupt_photo_fails_without_stopping_the_queue(self):
+        for error in (EOFError('truncated'), struct.error('bad metadata')):
+            self.call.write({'telnyx_photo_status': False, 'telnyx_photo_request': False})
+            self.offer()
+            self.payload['id'] = 'corrupt-' + type(error).__name__
+            self.signed._receive_telnyx_photos(self.payload)
+            with patch('odoo.addons.connect_telnyx.models.ai_service_photos.fetch_photo', side_effect=error):
+                self.call._process_telnyx_photos()
+            self.assertEqual(self.call.telnyx_photo_status, 'failed')
+            self.assertFalse(self.call.telnyx_photo_job)
+
     def test_attachment_rejection_rolls_back_only_the_failed_job(self):
         self.offer()
         self.signed._receive_telnyx_photos(self.payload)
@@ -252,6 +265,13 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['from'], self.call.called)
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
+
+    def test_blank_image_lines_do_not_offer_or_send_images(self):
+        self.profile.write({'service_image_caption': False, 'service_image_urls': ' \n'})
+        names = [tool.get('webhook', {}).get('name') for tool in self.assistant._tool_payload()]
+        self.assertIn('request_service_photos', names)
+        self.assertNotIn('send_service_images', names)
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'photos_disabled')
 
     def test_diagrams_cannot_claim_an_existing_delivery_receipt(self):
         sid = 'previous-images'
@@ -359,3 +379,34 @@ class TestTelnyxServicePhotos(MessagingCase):
         with patch.object(type(self.profile), '_profile') as read:
             self.assertEqual(self.call._send_telnyx_diagrams(self.profile).get('error'), 'recipient_opted_out')
             read.assert_not_called()
+
+    def test_photo_request_locks_the_call_before_dispatch(self):
+        writes = self.assistant._local_voice_writes()
+        self.assertIn('request_service_photos', writes)
+        # An external message is never part of the retried local writes.
+        self.assertNotIn('send_service_images', writes)
+
+    def test_common_camera_resolution_is_accepted(self):
+        for size, accepted in (((4032, 3024), True), ((4200, 3024), False)):
+            stream = BytesIO()
+            Image.new('RGB', size, 'blue').save(stream, 'PNG')
+            image = stream.getvalue()
+            response = self.response()
+            response.iter_content.return_value = [image]
+            item = {'url': 'https://media.telnyx.com/photo.png', 'content_type': 'image/png', 'size': len(image)}
+            with self.subTest(size=size), patch('requests.get', return_value=response):
+                if accepted:
+                    self.assertTrue(fetch_photo(item))
+                else:
+                    with self.assertRaises(ValueError):
+                        fetch_photo(item)
+
+    def test_phone_jpeg_with_an_embedded_preview_is_accepted(self):
+        image = phone_jpeg(Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (4, 4), 'blue'))
+        response = self.response()
+        response.iter_content.return_value = [image]
+        response.headers['Content-Type'] = 'image/jpeg'
+        item = {'url': 'https://media.telnyx.com/photo.jpg', 'content_type': 'image/jpeg', 'size': len(image)}
+        with patch('requests.get', return_value=response):
+            with Image.open(BytesIO(fetch_photo(item))) as clean:
+                self.assertEqual(clean.size, (8, 8))

@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
             <button name="get_transcript" position="attributes">
-                <attribute name="invisible">telnyx_analysis_state</attribute>
+                <attribute name="invisible" add="telnyx_analysis_state" separator=" or "/>
             </button>
             <button name="get_transcript" position="after">
                 <button name="action_telnyx_request_analysis" type="object" string="Queue transcription"
