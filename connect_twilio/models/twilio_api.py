@@ -64,8 +64,20 @@ def verified_callbacks(env):
         raise ValidationError('Enable Twilio verification and configure the selected webhook credentials.')
 
 
+def refused(status):
+    """Twilio answered and applied nothing. A 404 can also follow an earlier, lost deletion."""
+    # The SDK copies the status of a problem response from its body, so it may not be a number.
+    return isinstance(status, int) and 400 <= status < 500 and status not in (404, 408, 409)
+
+
+def rejection(exc):
+    """The code of a definite refusal, or None if the request may have been accepted."""
+    return getattr(exc, 'twilio_rejection', None)
+
+
 def request(label, operation, *, allow_missing=False, **kwargs):
     """Never interpolate SDK exceptions, URLs or Twilio response text into logs or RPCs."""
+    definite = False
     try:
         return operation(**kwargs)
     except REST_ERRORS as exc:
@@ -74,6 +86,7 @@ def request(label, operation, *, allow_missing=False, **kwargs):
         code = str(exc.code or exc.status)
         if not code.isdecimal():
             code = 'API error'
+        definite = refused(exc.status)
     except TwilioException as exc:
         # Page.process_response raises a base exception carrying the HTTP
         # response. Keep only the numeric error identifier, never its body.
@@ -93,8 +106,11 @@ def request(label, operation, *, allow_missing=False, **kwargs):
         raise
     except Exception as exc:
         code = type(exc).__name__
-    raise UserError('Twilio could not confirm %s (%s). Check the remote state before retrying.'
-                    % (label, code)) from None
+    error = UserError('Twilio could not confirm %s (%s). Check the remote state before retrying.' % (label, code))
+    if definite:
+        # The web client recognizes UserError by its exact class. Mark it instead of deriving another.
+        error.twilio_rejection = code
+    raise error from None
 
 
 def reload_form():

@@ -333,7 +333,7 @@ class TestTelnyxQueue(TelnyxTestCommon):
         call, _xml = self.enter()
         call.telnyx_queue_deadline = fields.Datetime.now()
         request = {'CallSid': 'queue-a', 'From': call.caller, 'CallStatus': 'in-progress', 'step': '0'}
-        action = self.queue.with_user(self.webhook).on_call_action
+        action = self.queue.with_user(self.webhook)._on_call_action
         result = str(action(self.queue.id, request))
         self.assertIn('Outside', result)
         users.write({'telnyx_dnd_until': False})

@@ -32,6 +32,7 @@ class WhitelistView extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/whitelist");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.items = await r.json();
         } catch (_) { /* ignore */ }
     }

@@ -106,21 +106,21 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
     def test_report_opens_with_quality_first_without_changing_normal_calls(self):
         action = self.env.ref('connect_telnyx.action_telnyx_quality')
         detail = self.env.ref('connect_telnyx.view_telnyx_quality_detail')
-        self.assertEqual(action.views, [(self.env.ref('connect_telnyx.view_telnyx_quality_list').id, 'list'),
+        self.assertEqual(action.views, [(self.env.ref('connect_telnyx.view_telnyx_quality_list').id, 'tree'),
                                         (detail.id, 'form')])
         calls = self.call.with_user(self.owner)
         # The regular Calls action does not specify a view ID. Exercise the
         # same default selection as the actual menu, including search.
-        ledger = etree.fromstring(calls.get_view(view_type='list')['arch'])
+        ledger = etree.fromstring(calls.fields_view_get(view_type='tree')['arch'])
         self.assertTrue(ledger.xpath("//field[@name='caller']"))
         self.assertTrue(ledger.xpath("//field[@name='called']"))
         self.assertTrue(ledger.xpath("//field[@name='duration_human']"))
         self.assertFalse(ledger.xpath("//field[@name='telnyx_quality_present']"))
-        filters = etree.fromstring(calls.get_view(view_type='search')['arch'])
+        filters = etree.fromstring(calls.fields_view_get(view_type='search')['arch'])
         self.assertTrue(filters.xpath("//field[@name='caller']"))
         self.assertEqual(action.search_view_id, self.env.ref('connect_telnyx.view_telnyx_quality_search'))
-        report = etree.fromstring(calls.get_view(detail.id, 'form')['arch'])
-        regular = etree.fromstring(calls.get_view(view_type='form')['arch'])
+        report = etree.fromstring(calls.fields_view_get(detail.id, 'form')['arch'])
+        regular = etree.fromstring(calls.fields_view_get(view_type='form')['arch'])
         self.assertTrue(report.xpath("//sheet/group[1][@name='telnyx_quality_report']"))
         self.assertEqual(len(report.xpath("//field[@name='telnyx_ai_task']")), 1)
         self.assertTrue(report.xpath("//sheet/group[1]//button[@name='action_telnyx_quality_callback']"))

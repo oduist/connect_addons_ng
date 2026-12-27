@@ -201,8 +201,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             'name': 'London buyer', 'country_id': self.env.ref('base.uk').id, 'phone': '020 7946 0001'})
         tx = self.env['payment.transaction'].create({
             'partner_id': partner.id, 'amount': 12, 'currency_id': self.env.company.currency_id.id,
-            'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
-            'payment_method_id': self.env['payment.method'].with_context(active_test=False).search([], limit=1).id,
+            'acquirer_id': self.env['payment.acquirer'].search([('company_id', '=', self.env.company.id)], limit=1).id,
             'reference': 'telnyx-payment-test'})
         partner.country_id = self.env.ref('base.be')
         defaults = self.env['connect.telnyx.whatsapp_composer'].with_context(
@@ -501,7 +500,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         restored = model.get_number_app()
         self.assertEqual(restored.sid, 'created-app')
         self.assertFalse(restored.texpy)
-        self.assertEqual(restored.method, '_route_call')
+        self.assertEqual(restored.method, 'route_call')
         self.assertEqual(restored.model, 'connect.telnyx.number')
         self.assertFalse(compat.has_access(restored.with_user(self.caller.user), 'write'))
         self.assertFalse(compat.has_access(restored.with_user(self.caller.user), 'create'))

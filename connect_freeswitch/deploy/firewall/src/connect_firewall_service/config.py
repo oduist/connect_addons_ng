@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .ipset_manager import MAX_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +33,8 @@ class ServiceSettings(BaseSettings):
     # /freeswitch/firewall/api/* controllers and is also accepted on
     # /firewall/sync coming from Odoo. Must match
     # connect.settings.firewall_service_token. The service fails fast
-    # at boot if unset.
-    agent_token: str
+    # at boot if unset or empty.
+    agent_token: str = Field(min_length=1)
 
     # --- FreeSWITCH ESL -----------------------------------------------
     fs_esl_host: str = "127.0.0.1"
@@ -69,7 +72,10 @@ def load_runtime_cache(path: str) -> Optional[dict]:
     if not p.is_file():
         return None
     try:
-        return json.loads(p.read_text())
+        data = json.loads(p.read_text())
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
     except Exception as exc:
         logger.warning("Cannot read runtime cache %s: %s", path, exc)
         return None
@@ -80,19 +86,28 @@ def save_runtime_cache(path: str, data: dict) -> None:
     p = Path(path)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, indent=2, sort_keys=True))
+        # Replace atomically so a crash cannot leave a truncated cache.
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+        os.replace(tmp, p)
     except Exception as exc:
         logger.warning("Cannot write runtime cache %s: %s", path, exc)
 
 
 def apply_cache_to_settings(settings: ServiceSettings, cache: dict) -> None:
     """Mutate settings in-place with values from the runtime cache."""
-    for key, value in cache.items():
-        if hasattr(settings, key):
-            try:
-                setattr(settings, key, value)
-            except Exception:
-                pass
+    for key in runtime_cache_keys():
+        if key not in cache:
+            continue
+        value = cache[key]
+        if key.endswith("_timeout"):
+            # Versions before 1.2.3 cached 0, which ipset treats as "never
+            # expires", and values above its maximum, which it refuses.
+            if not isinstance(value, int) or value <= 0:
+                logger.warning("Ignoring cached %s=%s", key, value)
+                continue
+            value = min(value, MAX_TIMEOUT)
+        setattr(settings, key, value)
 
 
 def runtime_cache_keys() -> tuple[str, ...]:

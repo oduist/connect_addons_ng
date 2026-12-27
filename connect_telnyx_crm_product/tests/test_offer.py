@@ -10,6 +10,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo.tests.common import new_test_user
+from odoo.addons.connect.compat import phone_number
 from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
 
 
@@ -95,7 +96,7 @@ class TestTelnyxOffers(TransactionCase):
     def test_offer_for_imported_foreign_lead(self):
         self.env.company.country_id = self.env.ref('base.fr')
         self.lead.write({'country_id': self.env.ref('base.be').id, 'phone': '0456998877'})
-        self.phone = self.lead._phone_format(fname='phone')
+        self.phone = phone_number(self.lead, self.lead.phone)
         self.assertEqual(self.phone, '+32456998877')
         self.assertEqual(self.send()[1].to_number, self.phone)
         self.features = {'status': 'RCS is disabled or agent is not provisioned for the carrier'}
@@ -386,7 +387,7 @@ class TestTelnyxOffers(TransactionCase):
         self.assertEqual(receipt.status, 'unconfirmed')
         self.assertFalse(self.requests)
         # Run the callback on the test transaction without committing customer data.
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:

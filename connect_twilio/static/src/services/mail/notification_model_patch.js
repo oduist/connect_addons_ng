@@ -9,11 +9,17 @@ patch(Notification.prototype, {
         if (this.notification_type === "WhatsApp") {
             return "fa fa-whatsapp"
         }
+        if (this.notification_type === "RCS") {
+            return "fa fa-commenting-o"
+        }
         return super.icon
     },
     get label() {
         if (this.notification_type === "WhatsApp") {
             return _t("WhatsApp")
+        }
+        if (this.notification_type === "RCS") {
+            return _t("RCS")
         }
         return super.label
     },

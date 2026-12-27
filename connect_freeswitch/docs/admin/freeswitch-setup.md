@@ -53,12 +53,13 @@ services:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ODOO_URL` | `http://localhost:8069` | Base URL for XML cURL callbacks to Odoo. |
+| `ODOO_WAIT_SECS` | `60` | How long the container waits for Odoo before FreeSWITCH starts (images newer than 2.2.6). FreeSWITCH loads its SIP settings from Odoo only at startup. If Odoo starts later than this, restart the container. `0` disables the wait. To change it, add it to the `fs` service environment. |
 | `FS_WEBHOOK_TOKEN` | *(unset)* | Shared secret authenticating every FreeSWITCH → Odoo HTTP call (XML cURL, CDR, recordings, parking). **Required**: Odoo rejects the requests with 401 while it is unset or wrong. |
 | `FS_DOMAIN` | *(unset)* | Public FreeSWITCH host name used for SIP/WSS domain and Traefik ACME certificate extraction. |
 | `FS_ESL_PASSWORD` | `ConnectNGESLPassword` | Password for FreeSWITCH ESL. Set the same value on `fs` and `firewall`. |
 | `FIREWALL_AGENT_TOKEN` | *(unset)* | Shared secret for Odoo ↔ firewall service calls. Must match Firewall Service Token in Odoo settings. |
 | `FIREWALL_DASHBOARD_PASSWORD` | *(unset)* | Basic-auth password for the firewall dashboard. |
-| `SOUND_RATES` | `8000:16000` | Supported audio sample rates. |
+| `SOUND_RATES` | `8000:16000` | Sample rates of the downloaded sounds. Keep `16000`: its hold music also serves calls at other rates. |
 | `SOUND_TYPES` | `music:en-us-callie` | Prompt voices and hold music. |
 
 ### Webhook Token Pairing
@@ -186,7 +187,7 @@ The pinned FreeSWITCH image restricts the plain-HTTP backend to
 `127.0.0.1:8080`. Traefik shares the host network namespace and is the only
 public route to it.
 
-When configured, Odoo automatically sends `sofia profile external restart reloadxml` to FreeSWITCH whenever SIP gateways are created, modified, or deleted. This ensures FreeSWITCH picks up gateway changes immediately without manual intervention.
+When configured, Odoo automatically sends `sofia profile external restart reloadxml` to FreeSWITCH whenever SIP gateways are created, modified, or deleted. Changing only **Inbound IPs** reloads the ACL and leaves the profile running. This ensures FreeSWITCH picks up gateway changes immediately without manual intervention.
 
 #### Checking server status
 
@@ -219,6 +220,11 @@ Each PBX user needs at least one endpoint to make and receive calls.
 | **SIP Enabled** | Enable SIP phone registration for this endpoint. |
 | **WebRTC Enabled** | Enable browser-based Verto calling. |
 
+Each active endpoint needs its own **Auth User**. It can equal the extension of
+the same user, but not the extension of someone else. Users can rename their own
+endpoints, change the click-to-call options and regenerate the password. Other
+changes require a Connect administrator.
+
 ### SIP Gateways
 
 Navigate to **Connect > FreeSWITCH > Configuration > SIP Gateways** to configure PSTN trunks.
@@ -233,7 +239,7 @@ A gateway connects FreeSWITCH to an external SIP provider for making/receiving c
 | **Password** | Trunk authentication password. |
 | **Realm** | SIP realm (optional, defaults to proxy). |
 | **From Domain** | Custom From header domain (optional). |
-| **Register** | Enable SIP registration with the provider. |
+| **Register** | Enable SIP registration with the provider. Requires **Username** and **Password**. Disable it for IP-authenticated trunks. |
 | **Caller ID in From** | Include caller ID number in the SIP From header. |
 | **Expire Seconds** | Registration expiry (default: 3600). |
 | **Retry Seconds** | Registration retry interval (default: 30). |
@@ -528,6 +534,10 @@ If you hear silence, check that UDP ports 16000-17000 are open in your firewall.
 ### Hold Music Test
 
 Dial **9664** to hear hold music. This tests one-way audio from FreeSWITCH to the client.
+
+With `oduist/freeswitch` 2.2.6 and older, web phone and other Opus callers get
+no hold music and leave queues at once unless `SOUND_RATES` includes `48000`.
+Add `48000` or update the image.
 
 ## NAT Handling
 

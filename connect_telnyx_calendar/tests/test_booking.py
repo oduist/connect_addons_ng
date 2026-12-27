@@ -158,7 +158,7 @@ class TestTelnyxBooking(TransactionCase):
             self.assertIn('02:30 · Europe/Warsaw (UTC+02:00) · Before', row.service_start)
             self.assertNotIn('schedule_id', row.fields_get())
             self.assertFalse(row.clock_span)
-            span = row.with_context(tz='Europe/Chisinau').clock_span
+            span = row.with_context(tz='Europe/Bucharest').clock_span
             self.assertIn('03:30 (UTC+03:00)', span)
             self.assertIn('03:00 (UTC+02:00)', span)
             with self.assertRaises(AccessError):
@@ -644,7 +644,7 @@ class TestTelnyxBooking(TransactionCase):
 
     def _enable_sms_workers(self):
         # Worker cursors must see the uncommitted fixture and roll back with it.
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
@@ -792,11 +792,11 @@ class TestTelnyxBooking(TransactionCase):
         self._enable_sms_workers()
         cron = type(self.env['ir.cron'])
         with patch.object(fields.Datetime, 'now', return_value=row.sms_due), \
-                patch.object(cron, '_commit_progress', create=True) as progress, \
+                patch.object(cron, '_trigger') as trigger, \
                 patch.object(type(self.env['connect.settings']), '_telnyx_binding_state', return_value='ready'), \
                 patch.object(type(self.Booking), 'search_count', return_value=88):
-            self.Booking.sudo().with_context(ir_cron_progress_id=1)._cron_booking_sms(limit=1)
-        progress.assert_called_once_with(1, remaining=88)
+            self.Booking.sudo()._cron_booking_sms(limit=1)
+        trigger.assert_called_once_with()
         api.assert_called_once()
 
     def test_send_once_local_time_no_service_reference_or_shared_ledger(self):
@@ -912,7 +912,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertNotIn('delivered', domain[0][2])
         form = etree.fromstring(self.env.ref('connect_telnyx_calendar.view_telnyx_booking_form').arch)
         for element in ("button[@name='action_move']", "field[@name='proposed_at']", "field[@name='service_proposal']"):
-            self.assertIn('start_at <= now', form.xpath('//' + element + '/@invisible')[0])
+            self.assertIn("('connect_matches_start_at', '=', True)", form.xpath('//' + element + '/@attrs')[0])
         row.proposed_at = row.start_at + timedelta(minutes=30)
         with patch.object(fields.Datetime, 'now', return_value=row.start_at), self.assertRaises(ValidationError):
             row.action_move()

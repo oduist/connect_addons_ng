@@ -176,7 +176,7 @@ class TestFsQueueHandleRouting(HttpCase):
         patcher.start()
         cls.addClassCleanup(patcher.stop)
         cls.fifo = cls.env['connect.fs_fifo'].create({'name': 'Routed Queue'})
-        cls.env.flush_all()
+        cls.env['base'].flush()
 
     def _lookup_dialplan(self, destination):
         """POST the xml_curl dialplan lookup FreeSWITCH sends on a transfer."""
@@ -205,7 +205,7 @@ class TestFsQueueHandleRouting(HttpCase):
         flow = self.env['connect.freeswitch.callflow'].create({
             'name': 'Fallback callflow', 'fs_fifo_id': self.fifo.id,
         })
-        self.env.flush_all()
+        self.env['base'].flush()
         body = self._lookup_dialplan(flow._dialplan_target())
         self.assertIn('expression="^fs_callflow_%d$"' % flow.id, body)
         self.assertIn('data="fs_fifo_%d XML default"' % self.fifo.id, body)

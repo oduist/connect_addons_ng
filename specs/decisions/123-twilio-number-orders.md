@@ -53,6 +53,10 @@ after two independent inventory reads confirm the original state. This
 is a separate terminal outcome. A positive provider receipt or contradictory
 inventory blocks closure. No corrective remote write runs on this path.
 
+An immediate 4xx answer to the change itself is a definite refusal. It needs
+no support case. Record the error code, close the order and free the
+reservation. A 404, 408 or 409 stays ambiguous.
+
 ## Registration before provisioning
 
 Make marketplace searches, [regulations](https://www.twilio.com/docs/phone-numbers/regulatory/api/regulations)

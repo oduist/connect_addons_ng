@@ -3,6 +3,7 @@
 const { Component } = owl;
 const { onMounted } = owl.hooks;
 const { onWillStart } = owl.hooks;
+import {sprintf} from "@web/core/utils/strings"
 import { useEffect } from "@web/core/utils/hooks";
 const { useExternalListener } = owl.hooks;
 const { useRef } = owl.hooks;
@@ -133,7 +134,7 @@ export class FlowDesigner extends Component {
     node(id) { return this.state.graph.find(n => n.id === id) }
     outputs(node) { return ports(node, !this.state.editable) }
     portLabel(port) {
-        return port.startsWith("key:") ? _t("Press %s", port.slice(4)) : this.text[port] || port
+        return port.startsWith("key:") ? sprintf(_t("Press %s"), port.slice(4)) : this.text[port] || port
     }
     title(node) { return this.types[node.type][0] }
     subtitle(node) {
@@ -169,7 +170,7 @@ export class FlowDesigner extends Component {
     versionLabel(v) {
         return "v" + v.number + " · " + formatDateTime(deserializeDateTime(v.date)) +
             (v.id === this.state.active ? " · " + _t("Live") : "") +
-            (v.restored ? " · " + _t("Restored from v%s", v.restored) : "")
+            (v.restored ? " · " + sprintf(_t("Restored from v%s"), v.restored) : "")
     }
     get frameStyle() {
         const [width, height] = this.extent
@@ -260,7 +261,7 @@ export class FlowDesigner extends Component {
             if (!(await this.check()) || !(await this.confirm(body, rollback ? _t("Restore version") : _t("Publish")))) return
             this.apply(await this.rpc("designer_publish", this.state.revision, rollback))
             this.state.history = Boolean(rollback && this.state.draft)
-            this.state.notice = _t("Version %s is live.", this.ver.number)
+            this.state.notice = sprintf(_t("Version %s is live."), this.ver.number)
         })
     }
     async check(preview = false) {
@@ -437,11 +438,11 @@ export class FlowDesigner extends Component {
             this.state.labels[node.id] = rec.display_name
         }
         const add = () => this.dialog.add(FormViewDialog, {
-            resModel, title: _t("Create %s", this.title(node)), onRecordSaved: rec => select(rec.resId),
+            resModel, title: sprintf(_t("Create %s"), this.title(node)), onRecordSaved: rec => select(rec.resId),
         })
         if (create) add()
         else this.dialog.add(SelectCreateDialog, {
-            resModel, title: _t("Choose %s", this.title(node)), multiSelect: false,
+            resModel, title: sprintf(_t("Choose %s"), this.title(node)), multiSelect: false,
             onSelected: ids => select(ids[0]), onCreateEdit: add,
         })
     }

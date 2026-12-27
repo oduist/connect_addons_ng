@@ -5,6 +5,9 @@ import { Plugin } from "@html_editor/plugin";
 import { registry } from "@web/core/registry";
 
 class PhoneOption extends BaseOptionComponent {
+    // Restricted editors may not list the phone numbers.
+    static groups = ["website.group_website_designer"];
+
     setup() {
         super.setup();
         const orm = useService("orm");

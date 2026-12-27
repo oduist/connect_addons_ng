@@ -43,6 +43,7 @@ class HeartbeatPanel extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/heartbeat");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.data = await r.json();
             this.connected = true;
         } catch (_) {
@@ -64,6 +65,11 @@ class HeartbeatPanel extends LitElement {
             : html`<span class="pill bad">Odoo</span>`;
     }
 
+    _syncPill() {
+        if (!this.data || !this.data.last_sync_error) return "";
+        return html`<span class="pill bad" title=${this.data.last_sync_error}>Sync failed</span>`;
+    }
+
     _uptime() {
         if (!this.data || !this.data.uptime_seconds) return "—";
         let s = this.data.uptime_seconds;
@@ -73,9 +79,13 @@ class HeartbeatPanel extends LitElement {
     }
 
     render() {
+        if (this.data && !this.connected) {
+            return html`<span class="pill bad">Service unreachable</span>`;
+        }
         return html`
             ${this._eslPill()}
             ${this._odooPill()}
+            ${this._syncPill()}
             <span class="muted">uptime ${this._uptime()}</span>
         `;
     }

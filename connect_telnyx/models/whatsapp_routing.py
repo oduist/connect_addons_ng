@@ -90,7 +90,7 @@ class Sender(models.Model):
         account = settings.get_param('telnyx_account_sid')
         key = settings.get_param('telnyx_public_key')
         if (not connection or not account or not key or not self.calling_enabled or self.number_id
-                or not company.active or not version or version.company_id != company
+                or not version or version.company_id != company
                 or version.state != 'published' or version.flow_id != flow
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'
                 or not E164.fullmatch(self.number or '') or self._byon_has_did()):

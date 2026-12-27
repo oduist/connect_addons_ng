@@ -57,7 +57,7 @@ class TestNumberComments(TelnyxTestCommon):
 
     def send(self, thread, body='Request a status update'):
         args = thread['signature'], thread['when'], body
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'enter_registry_test_mode'):
             with self.enter_registry_test_mode():
                 return self.order.send_carrier_reply(*args)

@@ -107,7 +107,7 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
     def test_sync_two_live_domains_keeps_their_apps_and_phones(self):
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Second office app', 'code_type': 'model_method', 'model': 'connect.telnyx.domain',
-            'method': '_route_call', 'sid': 'office-app'})
+            'method': 'route_call', 'sid': 'office-app'})
         second = self.domain.with_context(no_telnyx_create=True).create({
             'friendly_name': 'Second office', 'subdomain': 'second-office',
             'application': app.id, 'sid': 'office-connection'})

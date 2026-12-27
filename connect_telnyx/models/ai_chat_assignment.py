@@ -193,7 +193,10 @@ class ChatAssignment(models.Model):
         result = []
         failed = False
         # Fetch the active list once per profile. No transcript is read here.
-        for profile, records in mine.sudo().grouped('profile_id').items():
+        profiles = {}
+        for record in mine.sudo():
+            profiles[record.profile_id] = profiles.get(record.profile_id, record) | record
+        for profile, records in profiles.items():
             if (profile.company_id not in self.env.companies or profile.state != 'active'
                     or not profile.assistant_id.active):
                 continue

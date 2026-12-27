@@ -49,6 +49,7 @@ class ParkingSlotTestCase(TransactionCase):
             'caller': '+48123456789',
             'called': '1001',
             'status': 'active',
+            'freeswitch_leg': True,
         })
 
     # ------------------------------------------------------------------
@@ -188,6 +189,31 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_uuid, 'current')
         self.Slot.on_parking_released(exten='701', uuid='current')
         self.assertFalse(self.slot_701.parked_uuid)
+
+    def test_retrieval_frees_slot(self):
+        for lot, expected in [
+                ('<extension uuid="parked">701</extension>', False),
+                ('<lots></lots>', 'agent')]:
+            self.slot_701.parked_uuid = 'parked'
+            with patch.object(type(self.env['connect.settings']), '_freeswitch_api', return_value=lot):
+                self.Slot.on_parking_entered(exten='701', uuid='agent')
+            self.assertEqual(self.slot_701.parked_uuid, expected)
+
+    def test_other_provider_call_cannot_be_parked(self):
+        self.assertTrue(self.call.fs_call)
+        self.channel.freeswitch_leg = False
+        self.assertFalse(self.call.fs_call)
+        with patch.object(type(self.env['connect.settings']), '_freeswitch_api') as fs_api:
+            with self.assertRaises(UserError):
+                self.call.action_fs_park()
+            fs_api.assert_not_called()
+
+    def test_cdr_marks_freeswitch_leg(self):
+        self.env['connect.call'].sudo()._process_cdr_locked({
+            'uuid': 'cdr-marked-leg', 'caller': '+48123', 'called': '1001',
+            'hangup_cause': 'NORMAL_CLEARING'})
+        channel = self.env['connect.channel'].search([('sid', '=', 'cdr-marked-leg')])
+        self.assertTrue(channel.freeswitch_leg)
 
     def test_webhook_released_idempotent_on_empty_slot(self):
         """Releasing an already-empty slot is safe."""

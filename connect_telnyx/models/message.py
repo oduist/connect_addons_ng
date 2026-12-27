@@ -693,6 +693,7 @@ class ConnectMessage(models.Model):
                             ('mailing_ref', '!=', False)]).write({'intent_key': False})
                         message._mark_campaign_failed()
                         message.telnyx_tracker_id.write({'notification_status': 'exception', 'failure_type': 'sms_server'})
+                    message.telnyx_tracker_id.mail_message_id._notify_message_notification_update()
                 if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.

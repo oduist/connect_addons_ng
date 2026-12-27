@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 DEBOUNCE_SECONDS = 1.0
 RECONCILE_INTERVAL = 300.0  # 5 minutes safety net
+STARTUP_RETRY_INTERVAL = 30.0  # until the first successful sync
 
 
 def _format_comment(record: dict) -> str:
@@ -69,10 +70,20 @@ def _split_by_family(rows: list) -> tuple[list, list]:
 
 def _sync_list(base_set: str, rows: list) -> tuple[int, int]:
     """Reconcile both family sets of a whitelist/blacklist pair."""
-    v4, v6 = _split_by_family(rows)
-    a4, r4 = ipset_manager.replace_contents(base_set, v4)
-    a6, r6 = ipset_manager.replace_contents(base_set + IPV6_SET_SUFFIX, v6)
-    return a4 + a6, r4 + r6
+    added = removed = 0
+    errors = []
+    for suffix, entries in zip(("", IPV6_SET_SUFFIX), _split_by_family(rows)):
+        try:
+            a, r = ipset_manager.replace_contents(base_set + suffix, entries)
+        except RuntimeError as exc:
+            # A refused entry must not stop the other family.
+            errors.append(str(exc))
+        else:
+            added += a
+            removed += r
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    return added, removed
 
 
 def _install_baseline(settings: ServiceSettings) -> None:
@@ -125,10 +136,15 @@ class Reconciler:
         self._event.set()
 
     def apply_baseline(self) -> None:
-        """Apply changes once. Retry a failed kernel update on the next sync."""
+        """Apply changes once. Retry a failed kernel update on the next sync.
+
+        Rules are also reinstalled when another tool flushed our hooks.
+        """
         enabled = self.settings.firewall_enabled
         desired = (enabled, self.settings.firewall_tcp_ports, self.settings.firewall_udp_ports)
-        if self._applied == desired:
+        if self._applied == desired and (
+            not enabled or iptables_manager.hooks_installed(*desired[1:])
+        ):
             return
         # If any command fails, the last known state may now be partial.
         # A retry must also work if the operator restores the old values.
@@ -148,7 +164,9 @@ class Reconciler:
             current = getattr(self.settings, key, None)
             # Odoo serializes a cleared Char field as false.
             if key in ("firewall_tcp_ports", "firewall_udp_ports"):
-                value = ",".join(port.strip() for port in str(value or "").split(","))
+                value = ",".join(
+                    port.strip() for port in str(value or "").split(",") if port.strip()
+                )
             elif isinstance(current, bool):
                 value = bool(value)
             elif isinstance(current, int):
@@ -156,6 +174,13 @@ class Reconciler:
                     value = int(value)
                 except (TypeError, ValueError):
                     continue
+                if key.endswith("_timeout"):
+                    # ipset treats 0 as "never expires" and refuses values
+                    # above its maximum, which would silently disable bans.
+                    if value <= 0:
+                        logger.warning("Ignoring %s=%s; keeping %s", key, value, current)
+                        continue
+                    value = min(value, ipset_manager.MAX_TIMEOUT)
             if value != current:
                 setattr(self.settings, key, value)
                 changed = True
@@ -168,31 +193,63 @@ class Reconciler:
             )
 
     async def _sync_once(self, scope: str) -> None:
+        baseline_error = None
         if scope in ("all", "settings"):
             cfg = await self.odoo.get("/config")
-            if isinstance(cfg, dict) and "firewall_enabled" in cfg:
-                was_enabled = self._applied and self._applied[0]
-                await self._apply_settings(cfg)
+            if not isinstance(cfg, dict) or "firewall_enabled" not in cfg:
+                # Accepting it would report a sync that applied no settings.
+                raise ValueError("Odoo returned no firewall settings")
+            was_enabled = self._applied and self._applied[0]
+            await self._apply_settings(cfg)
+            try:
                 self.apply_baseline()
-                if not was_enabled and self.settings.firewall_enabled:
-                    # Lists may have changed while filtering was disabled.
-                    scope = "all"
-        if not self.settings.firewall_enabled:
-            return
-        if scope in ("all", "whitelist"):
-            wl = await self.odoo.get("/whitelist") or []
-            added, removed = _sync_list(IPSET_WHITELIST, wl)
-            logger.info("whitelist sync: +%s -%s", added, removed)
-        if scope in ("all", "blacklist"):
-            bl = await self.odoo.get("/blacklist") or []
-            added, removed = _sync_list(IPSET_BLACKLIST, bl)
-            logger.info("blacklist sync: +%s -%s", added, removed)
+            except Exception as exc:
+                # A bad port list must not stop whitelist and blacklist
+                # updates. Re-raised below so the failure is reported.
+                logger.warning("Could not apply firewall rules: %s", exc)
+                baseline_error = exc
+            if not was_enabled and self.settings.firewall_enabled:
+                # Lists may have changed while filtering was disabled.
+                scope = "all"
+        if self.settings.firewall_enabled:
+            await self._sync_lists(scope)
+        if baseline_error is not None:
+            raise baseline_error
+
+    async def _get_list(self, path: str) -> list:
+        rows = await self.odoo.get(path)
+        if not isinstance(rows, list):
+            # Treating a malformed reply as empty would wipe the live set.
+            raise ValueError("Odoo returned no list for {}".format(path))
+        return rows
+
+    async def _sync_lists(self, scope: str) -> None:
+        errors = []
+        for name, base_set in (
+            ("whitelist", IPSET_WHITELIST), ("blacklist", IPSET_BLACKLIST),
+        ):
+            if scope not in ("all", name):
+                continue
+            rows = await self._get_list("/" + name)
+            try:
+                added, removed = _sync_list(base_set, rows)
+            except RuntimeError as exc:
+                # Still apply the other list; reported to the caller below.
+                errors.append(str(exc))
+            else:
+                logger.info("%s sync: +%s -%s", name, added, removed)
+        if errors:
+            raise RuntimeError("; ".join(errors))
 
     async def run(self) -> None:
         """Reconciler main loop — periodic + on-demand syncs."""
         while True:
             try:
-                await asyncio.wait_for(self._event.wait(), timeout=RECONCILE_INTERVAL)
+                interval = (
+                    STARTUP_RETRY_INTERVAL if self.last_sync_at is None
+                    else RECONCILE_INTERVAL
+                )
+                await asyncio.wait_for(self._event.wait(), timeout=interval)
                 scope = self._pending_scope
                 self._event.clear()
                 # Debounce bursts.
@@ -206,6 +263,9 @@ class Reconciler:
                         scope = "all"
                     self._event.clear()
             except asyncio.TimeoutError:
+                scope = "all"
+            if self.last_sync_at is None or self.last_sync_error:
+                # A narrow sync must not hide or delay an earlier failure.
                 scope = "all"
             try:
                 await self._sync_once(scope)

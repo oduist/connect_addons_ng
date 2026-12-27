@@ -558,7 +558,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                 draft = Form(wizard)
                 self.assertEqual(draft.capability, 'card')
                 self.assertTrue(draft.checked_at)
-                draft[field] = value
+                setattr(draft, field, value)
                 self.assertFalse(draft.capability)
                 self.assertFalse(draft.checked_at)
                 self.assertEqual(wizard.capability, 'card')

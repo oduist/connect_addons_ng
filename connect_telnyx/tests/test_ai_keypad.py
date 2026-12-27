@@ -22,7 +22,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         cls.settings.set_param('telnyx_verify_requests', True)
         cls.settings.set_param('telnyx_account_sid', 'account')
         cls.env['connect.telnyx.texml'].with_context(install_mode=True).create({
-            'name': 'Keypad invitation', 'model': 'connect.telnyx.number', 'method': '_route_call',
+            'name': 'Keypad invitation', 'model': 'connect.telnyx.number', 'method': 'route_call',
             'code_type': 'model_method', 'sid': 'keypad-app'})
         cls.employee = cls._create_web_phone_user('keypad-agent')
         cls._grant_group(cls.employee.user, 'connect.group_user')

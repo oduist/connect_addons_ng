@@ -179,7 +179,7 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.shared.notify_email = True
         self.assertIn('<Record', str(self.signed(self.ext)._render(self.payload)))
         self.assertEqual(self.call.telnyx_mailbox_id, self.shared)
-        callback = self.signed(self.call).on_telnyx_vm_recording_status
+        callback = self.signed(self.call)._on_telnyx_vm_recording_status
         for changes in ({'RecordingStatus': 'in-progress'}, {'RecordingSid': ''},
                         {'RecordingDuration': 'bad'}, {'RecordingDuration': '-1'},
                         {'RecordingSid': '../test'}, {'CallSid': 'missing'}):

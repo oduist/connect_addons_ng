@@ -349,7 +349,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         cid = self.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550144', 'friendly_name': 'Outbound'})
         self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
@@ -446,11 +446,11 @@ class TestTelnyxTransfer(TelnyxTestCommon):
     def test_guest_calls_are_bounded_masked_and_never_automatically_repeated(self):
         service, payload = self._host_controls()
         self.operator.telnyx_external_transfer = False
-        self.env.flush_all()
+        self.env['base'].flush()
         with self.assertRaises(AccessError):
             service.telnyx_conference_invite(payload, '+12025550188')
         self.operator.telnyx_external_transfer = True
-        self.env.flush_all()
+        self.env['base'].flush()
         for number in ['8250', '+1', self.parent.caller, self.parent.called, '+12025550144']:
             with self.assertRaises(UserError):
                 service.telnyx_conference_invite(payload, number)

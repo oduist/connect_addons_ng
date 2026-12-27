@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '15.0.1.6.29',
+    'version': '15.0.1.6.30',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -71,6 +71,7 @@
         'wizard/ai_call_wizard_views.xml',
         'data/texml.xml',
         'data/ir_cron.xml',
+        'data/properties.xml',
     ],
     'post_load': 'post_load',
     'assets': {

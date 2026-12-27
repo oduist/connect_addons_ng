@@ -49,7 +49,7 @@ class Assistant(models.Model):
         self.ensure_one()
         company = self.sales_company_id
         products = self.with_context(active_test=False).catalog_product_ids
-        if not company or not company.active or not 1 <= len(products) <= 200:
+        if not company or not 1 <= len(products) <= 200:
             raise ValidationError('Choose an active sales company and 1 to 200 public variants.')
         result = {}
         for variant in products:
@@ -69,7 +69,7 @@ class Assistant(models.Model):
             if rec.sales_company_id and not self.env.su and rec.sales_company_id not in self.env.companies:
                 raise AccessError('Select the sales company before configuring the assistant.')
             if rec.sudo().catalog_enabled or rec.sudo().order_status_enabled:
-                if not rec.sales_company_id or not rec.sales_company_id.active:
+                if not rec.sales_company_id:
                     raise ValidationError('Select an active sales company.')
                 if rec._redaction():
                     raise ValidationError('Disable sales tools before enabling recording redaction.')
@@ -119,7 +119,7 @@ class Assistant(models.Model):
         Channel = self.env['connect.channel'].sudo()
         settings = self.env['connect.settings'].sudo()
         if (not isinstance(sid, str) or not 1 <= len(sid) <= 512 or not self.active or not self.sid
-                or not self.sales_company_id or not self.sales_company_id.active or self._redaction()
+                or not self.sales_company_id or self._redaction()
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'):
             return Channel
         leg = Channel.search([('sid', '=', sid)], limit=2)

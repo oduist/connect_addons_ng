@@ -12,9 +12,12 @@
                 <attribute name="onchange_on_keydown">True</attribute>
             <attribute name="attrs">{'invisible': ['|', ('telnyx_can_attach', '=', False), ('composition_mode', '!=', 'numbers')]}</attribute>
             </xpath>
-            <!-- Other providers extend visibility and rely on the first three native body positions. -->
+            <!-- Other providers extend visibility and rely on the two native body positions. -->
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="attributes">
+                <attribute name="attrs">{'invisible': ['|', '|', ('telnyx_uploads', '!=', []), ('comment_single_recipient', '=', False), ('recipient_single_valid', '=', True)]}</attribute>
+            </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', ('telnyx_uploads', '!=', False), '&amp;', ('comment_single_recipient', '!=', False), ('recipient_single_valid', '=', False)]}</attribute>
+                <attribute name="attrs">{'invisible': ['|', ('telnyx_uploads', '!=', []), '&amp;', ('comment_single_recipient', '!=', False), ('recipient_single_valid', '=', False)]}</attribute>
             </xpath>
             <xpath expr="//field[@name='body']" position="before">
                 <field name="telnyx_can_attach" invisible="1"/>
@@ -41,13 +44,13 @@
                 <div class="alert alert-warning" role="alert" attrs="{'invisible': [('telnyx_mms_issue', '=', False)]}">
                     <field name="telnyx_mms_issue" nolabel="1" readonly="1"/>
                 </div>
-                <div class="text-muted mb-2" attrs="{'invisible': [('telnyx_uploads', '=', False)]}">
+                <div class="text-muted mb-2" attrs="{'invisible': [('telnyx_uploads', '=', [])]}">
                     One MMS with up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined.
                     Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
                 </div>
             </xpath>
             <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
-                <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', False)]}"/>
+                <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
             </xpath>
             <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
                 <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False), ('composition_mode', 'not in', ['comment', 'numbers']), ('recipient_single_valid', '=', False)]}</attribute>

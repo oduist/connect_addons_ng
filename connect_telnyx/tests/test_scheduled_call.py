@@ -672,7 +672,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             self.assertEqual(event.sender, self.caller.number)
             self.assertEqual(event.state, 'review')
         # Simulate a legacy conflict that predates the active route constraint.
-        with patch.object(type(numbers), 'search_count', return_value=0):
+        with patch('odoo.addons.connect.compat.search_count', return_value=0):
             numbers.create(dict(values, sid='ambiguous'))
         with self.assertRaises(UserError):
             self.Events.create(self.values).action_submit()

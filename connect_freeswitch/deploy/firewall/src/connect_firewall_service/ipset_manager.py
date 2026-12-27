@@ -26,6 +26,23 @@ _RE_LIST_ENTRY = re.compile(
 )
 
 
+# Limits of the ipset CLI: it refuses the whole command when exceeded.
+MAX_TIMEOUT = 2147483
+MAX_COMMENT_BYTES = 255
+
+
+def _clean_comment(comment: str) -> str:
+    """Make free text acceptable to ipset.
+
+    A double quote or an overlong comment makes ``ipset add`` fail. The
+    text includes the remote User-Agent, so without this a scanner could
+    avoid being banned by putting a quote in that header.
+    """
+    text = comment.replace('"', "'")
+    text = "".join(c if c.isprintable() else " " for c in text).strip()
+    return text.encode("utf-8", "ignore")[:MAX_COMMENT_BYTES].decode("utf-8", "ignore")
+
+
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     """Run an ipset command. Stderr is captured for the caller to inspect."""
     return subprocess.run(
@@ -64,6 +81,7 @@ def add_entry(
     args = ["ipset", "add", "-exist", name, entry]
     if timeout is not None:
         args.extend(["timeout", str(timeout)])
+    comment = _clean_comment(comment or "")
     if comment:
         args.extend(["comment", comment])
     res = _run(args)
@@ -90,12 +108,18 @@ def flush(name: str) -> None:
     _run(["ipset", "flush", name])
 
 
-def list_entries(name: str) -> list[dict]:
-    """Return current entries of the ipset as [{entry, timeout, comment}, ...]."""
+def list_entries(name: str, *, strict: bool = False) -> list[dict]:
+    """Return current entries of the ipset as [{entry, timeout, comment}, ...].
+
+    With ``strict`` an unreadable set raises ``RuntimeError`` instead of
+    looking empty.
+    """
     res = _run(["ipset", "list", name])
     if res.returncode != 0:
         if "does not exist" in res.stderr:
             return []
+        if strict:
+            raise RuntimeError("ipset list {} failed: {}".format(name, res.stderr.strip()))
         logger.warning("ipset list %s failed: %s", name, res.stderr.strip())
         return []
 
@@ -137,8 +161,12 @@ def replace_contents(
     Accepts either a flat iterable of IP/CIDR strings or an iterable of
     ``(entry, comment)`` tuples. Returns ``(added, removed)``.
 
-    When comments are supplied we always re-apply them (an ipset add with
-    ``-exist`` updates the comment for entries that already exist).
+    Changed comments are re-applied (an ipset add with ``-exist`` updates
+    the comment for entries that already exist). Unchanged entries need no
+    command, so a long list does not block the event loop on every sync.
+
+    Raises ``RuntimeError`` after processing every entry if ipset refused
+    any of them, so a partial list is not reported as a successful sync.
     """
     pairs: list[tuple[str, str]] = []
     for item in desired_entries:
@@ -149,20 +177,27 @@ def replace_contents(
             entry, comment = item, ""
         pairs.append((str(entry), str(comment or "")))
     desired_map = dict(pairs)
-    current = {e["entry"] for e in list_entries(name)}
-    desired_set = set(desired_map.keys())
-    to_add = desired_set - current
-    to_del = current - desired_set
-    for entry in to_add:
-        add_entry(name, entry, comment=desired_map.get(entry) or None)
-    for entry in desired_set & current:
+    # An unreadable set must not pass for an empty one: removed entries
+    # would stay active while the sync reports success.
+    current = {e["entry"]: e["comment"] for e in list_entries(name, strict=True)}
+    desired_set = set(desired_map)
+    to_add = desired_set - current.keys()
+    to_del = current.keys() - desired_set
+    failed = [
+        entry for entry in to_add
+        if not add_entry(name, entry, comment=desired_map.get(entry) or None)
+    ]
+    for entry in desired_set & current.keys():
         # Refresh comment for entries that survived — name/note in Odoo
         # may have changed.
         c = desired_map.get(entry)
-        if c:
+        if c and _clean_comment(c) != current[entry]:
             add_entry(name, entry, comment=c)
-    for entry in to_del:
-        del_entry(name, entry)
+    failed += [entry for entry in to_del if not del_entry(name, entry)]
+    if failed:
+        raise RuntimeError("{}: ipset refused {} entries: {}".format(
+            name, len(failed), ", ".join(sorted(failed)[:5]),
+        ))
     return len(to_add), len(to_del)
 
 

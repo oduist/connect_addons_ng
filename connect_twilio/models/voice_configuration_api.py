@@ -6,7 +6,7 @@ import time
 
 from odoo.exceptions import UserError, ValidationError
 
-from .twilio_api import JsonPayload, request, require_us1, revision
+from .twilio_api import JsonPayload, refused, request, require_us1, revision
 
 MODEL = 'connect.twilio.recording.configuration'
 ADMIN = 'connect.group_admin'
@@ -41,7 +41,10 @@ def fixed_request(client, method, url, *, params=None, body=None, version=None, 
     if expected == 204 and reply.status_code == expected:
         return True
     if reply.status_code == 412:
-        raise UserError('This configuration has changed in Twilio. Reload it before proceeding.')
+        error = UserError('This configuration has changed in Twilio. Reload it before proceeding.')
+        error.twilio_rejection = '412'
+        raise error
+    data = None
     try:
         data = json.loads(reply.text)
         if isinstance(data, dict):
@@ -51,7 +54,11 @@ def fixed_request(client, method, url, *, params=None, body=None, version=None, 
                 return None
     except (TypeError, ValueError):
         pass
-    raise UserError('Twilio did not confirm the requested resource (HTTP %s).' % reply.status_code)
+    error = UserError('Twilio did not confirm the requested resource (HTTP %s).' % reply.status_code)
+    if refused(reply.status_code):
+        code = str(data.get('code')) if isinstance(data, dict) else ''
+        error.twilio_rejection = code if code.isdecimal() else str(reply.status_code)
+    raise error
 
 
 def _redaction(row, account, expected_id):
@@ -184,7 +191,11 @@ def change_client_default(client, account, key):
             raise UserError('No confirmation of the Client default change.')
     else:
         fixed_request(client, 'DELETE', VOICE_URL + 'Client/Default', expected=204)
-    current = client_default(client, account)
+    try:
+        current = client_default(client, account)
+    except UserError:
+        # The change was accepted. A refused readback must not look like a refused change.
+        raise UserError('Check the current Client default on Twilio.') from None
     if (current or {}).get('id') != key:
         raise UserError('Check the current Client default on Twilio.')
     return current or {}

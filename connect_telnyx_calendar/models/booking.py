@@ -351,7 +351,7 @@ class Booking(models.Model):
         day = local(start, row.schedule_id._get_tz()).date()
         calendar_company = row.schedule_id.calendar_id.company_id
         # The assistant may have a different employee now. Check the original organizer.
-        if (not row.company_id.active or (calendar_company and calendar_company != row.company_id)
+        if ((calendar_company and calendar_company != row.company_id)
                 or not row.user_id.active or row.company_id not in row.user_id.company_ids
                 or not compat.search_count(row.env['connect.user'], [
                     ('user', '=', row.user_id.id), ('active', '=', True)], limit=1)
@@ -431,7 +431,7 @@ class Booking(models.Model):
     def _matches_service(self):
         assistant = self.assistant_id
         calendar_company = self.schedule_id.calendar_id.company_id
-        return (self.company_id.active and assistant.booking_company == self.company_id
+        return (assistant.booking_company == self.company_id
                 and (not calendar_company or calendar_company == self.company_id)
                 and assistant.booking_employee.active and assistant.booking_employee.user == self.user_id
                 and self.user_id.active and self.company_id in self.user_id.company_ids
@@ -583,16 +583,15 @@ class Booking(models.Model):
                         worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
                         worker.browse(claim[0])._submit_sms(claim[1], fields.Datetime.now())
 
-        if processed and self.env.context.get('ir_cron_progress_id'):
+        if processed:
             # The scheduler's original transaction cannot see committed worker progress.
             with self.env.registry.cursor() as cr:
                 worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
                 remaining = worker.search_count([
                     ('sms_state', '=', 'scheduled'), ('sms_due', '<=', fields.Datetime.now())])
-            if release.version_info[0] >= 19:
-                self.env['ir.cron']._commit_progress(processed, remaining=remaining)
-            else:
-                self.env['ir.cron']._notify_progress(done=processed, remaining=remaining)
+            if remaining:
+                # Cron jobs report no progress before Odoo 18. Request the next run directly.
+                self.env.ref('connect_telnyx_calendar.cron_telnyx_booking_sms').sudo()._trigger()
 
     @api.model
     def _delivery_event(self, data):

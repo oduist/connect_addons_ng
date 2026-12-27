@@ -1,8 +1,10 @@
+import re
 from io import BytesIO
 import time
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
+from lxml import etree
 from PIL import Image
 
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -76,12 +78,26 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                self.assertEqual([body.get('widget') for body in bodies[:3]], ['sms_widget'] * 3)
-                self.assertIn('telnyx_uploads', bodies[2].get('invisible', ''))
-                if twilio:
-                    for body in bodies[:3]:
-                        self.assertIn('twilio_use_rcs', body.get('invisible', ''))
-                self.assertEqual(sum(body.get('invisible') == 'not telnyx_uploads' for body in bodies), 1)
+                # Odoo has two native editors before 18.
+                self.assertEqual([body.get('widget') for body in bodies], ['sms_widget', 'sms_widget', 'text'])
+                for body in bodies[:2]:
+                    self.assertIn("('telnyx_uploads', '!=', [])", body.get('attrs', ''))
+                    self.assertIn('comment_single_recipient', body.get('attrs', ''))
+                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', [])]}")
+
+    def test_list_conditions_compare_with_an_empty_list(self):
+        # The web client reads an empty x2many as [], which never equals False in attrs.
+        views = self.env['ir.model.data'].search([
+            ('model', '=', 'ir.ui.view'), ('module', '=like', 'connect_telnyx%')]).mapped('res_id')
+        checked = 0
+        for view in self.env['ir.ui.view'].browse(views).filtered(lambda v: v.model in self.env):
+            columns = self.env[view.model]._fields
+            attrs = etree.fromstring(view.arch_db).xpath("//@attrs | //attribute[@name='attrs']/text()")
+            for name, value in re.findall(r"\('(\w+)', '!?=', (False|True|\[\])\)", ' '.join(attrs)):
+                if name in columns and columns[name].type in ('one2many', 'many2many'):
+                    checked += 1
+                    self.assertEqual(value, '[]', '%s: %s' % (view.xml_id, name))
+        self.assertGreater(checked, 5)
 
     def test_media_base_allows_https_root_and_keeps_path(self):
         for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):

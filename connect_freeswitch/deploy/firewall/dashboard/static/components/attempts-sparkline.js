@@ -29,6 +29,7 @@ class AttemptsSparkline extends LitElement {
     async _refresh() {
         try {
             const r = await fetch("/firewall/api/attempts-per-minute");
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
             this.buckets = await r.json();
         } catch (_) { /* ignore */ }
     }

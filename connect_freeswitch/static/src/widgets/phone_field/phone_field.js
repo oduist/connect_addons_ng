@@ -14,8 +14,23 @@ patch(PhoneField.prototype, {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record.model.config
-        const args = [this.props.record.data[this.props.name], resModel, resId]
+        // The request lasts until the user answers the callback. A second
+        // click would ring the devices again.
+        if (this.fsCalling) return
+        this.fsCalling = true
+        try {
+            return await this._fsOriginateCall()
+        } finally {
+            this.fsCalling = false
+        }
+    },
+
+    async _fsOriginateCall() {
+        const {record, name} = this.props
+        // An edited number reaches record.data only after its onchange.
+        await record.model.mutex.getUnlockedDef()
+        // Not model.config: in a contact dialog that is still the company form.
+        const args = [record.data[name], record.resModel, record.resId]
         const result = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
         if (result?.type) return this.action.doAction(result)
     },
