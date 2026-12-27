@@ -698,6 +698,13 @@ update the catalog in the same commit.
 
 ---
 
+## Odoo 15
+
+Odoo 15 treats every `application/json` body as JSON-RPC and rejects it on HTTP
+routes. The `post_load` hook passes POST requests to `/freeswitch/firewall/api/*`
+through as plain HTTP. The web client loads only terms whose catalog comment
+contains `openerp-web`, so web terms carry it next to `odoo-javascript`.
+
 ## Tests
 
 `test_routing_regressions.py` covers non-admin dialing, Verto login
@@ -706,7 +713,7 @@ Run the browser signaling tests locally with
 `node --test connect_freeswitch/tests/*.test.mjs`.
 
 `connect_freeswitch/tests/test_i18n.py` covers the i18n catalog: web and
-python code-translation bundles for de_DE/fr_CH/it_CH/ru_RU load and
+python code-translation bundles for de_DE/fr_CH/it_IT/ru_RU load and
 contain key softphone terms (proves po validity and base-lang fallback).
 
 `connect_freeswitch/tests/test_firewall.py` covers:
