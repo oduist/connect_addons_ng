@@ -11,8 +11,8 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged('post_install', '-at_install', 'connect_freeswitch')
 class TestSoftphoneI18n(TransactionCase):
-    # fr_CH / it_CH prove the base-language fallback (fr.po / it.po).
-    LANGS = ['de_DE', 'fr_CH', 'it_CH', 'ru_RU']
+    # fr_CH proves the base-language fallback (fr.po). Odoo 15 has no it_CH.
+    LANGS = ['de_DE', 'fr_CH', 'it_IT', 'ru_RU']
     EXPECTED = [
         'Ready', 'Incoming call', 'Enter number', 'Free',
         'No parking slots configured.', 'Show password',
