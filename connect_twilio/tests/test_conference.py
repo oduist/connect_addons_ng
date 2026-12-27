@@ -220,6 +220,13 @@ class TestConference(TwilioTestCommon):
         self.api.name = self.room.name
         return ElementTree.fromstring(xml).find('Dial/Conference')
 
+    def test_operator_without_a_phone_keeps_the_ordinary_route(self):
+        self.alice.write({'client_enabled': False, 'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message.'})
+        with self.assertLogs('odoo.addons.connect_twilio.models.number', 'WARNING'):
+            xml = self.number.with_user(self.webhook).route_call(self.inbound)
+        self.assertIsNotNone(ElementTree.fromstring(str(xml)).find('Record'))
+        self.assertFalse(self.rooms.search_count([('account_sid', '=', self.account)]))
+
     def _event(self, leg, event='participant-join', **extra):
         data = dict(AccountSid=self.account, FriendlyName=self.api.name, ConferenceSid=self.api.sid,
                     CallSid=leg.sid, ParticipantLabel=leg.twilio_label, StatusCallbackEvent=event)
