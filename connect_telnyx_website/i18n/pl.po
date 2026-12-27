@@ -278,6 +278,12 @@ msgstr "ID połączenia dla gości"
 #. module: connect_telnyx_website
 #. odoo-python
 #: code:addons/connect_telnyx_website/models/settings.py:0
+msgid "Guest connection created but not verified. Choose Verify connection."
+msgstr "Utworzono połączenie dla gości, ale go nie zweryfikowano. Wybierz Zweryfikuj połączenie."
+
+#. module: connect_telnyx_website
+#. odoo-python
+#: code:addons/connect_telnyx_website/models/settings.py:0
 msgid "Guest connection verified. Assign a website on the Telnyx number."
 msgstr "Zweryfikowano połączenie dla gości. Wybierz witrynę w ustawieniach numeru Telnyx."
 

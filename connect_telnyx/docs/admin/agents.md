@@ -243,7 +243,9 @@ Odoo returns the normalized BCP-47 code, language name, and localized initial
 greeting through the signed dynamic-variable webhook. Russian and Polish
 translations of the standard receptionist greeting ship with the module;
 other languages use the configured fallback greeting until their Odoo
-translation is installed.
+translation is installed. A greeting you edit is spoken unchanged to unknown
+callers in **Agent Language**. Matched contacts are addressed by their own
+name, without their company.
 
 For multilingual speech recognition, use `deepgram/nova-3` with
 **Transcription Language** set to `auto`; these are the defaults for new

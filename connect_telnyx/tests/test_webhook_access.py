@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
@@ -49,6 +50,14 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
         app = self.env.ref('connect_telnyx.texml_reject').with_user(self.user.user)
         with self.assertRaises(AccessError), self.env.cr.savepoint():
             app.write({'code_type': 'texpy', 'texpy': 'pass'})
+
+    def test_texml_template_escapes_webhook_values(self):
+        app = self.env.ref('connect_telnyx.texml_reject')
+        app.with_context(skip_telnyx_sync=True).texml = '<Response><Say>{{ CallerName }}</Say></Response>'
+        caller = '</Say><Dial>+15550009999</Dial><Say>A & B'
+        root = ElementTree.fromstring(app.render_texml(request={'CallerName': caller}))
+        self.assertEqual([verb.tag for verb in root], ['Say'])
+        self.assertEqual(root.findtext('Say'), caller)
 
     def test_shared_domain_application_is_rejected(self):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():

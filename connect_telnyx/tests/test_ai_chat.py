@@ -401,6 +401,22 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual([row['channel'] for row in model.list_assistant_chats()], ['WhatsApp'])
         self.assertFalse(model.with_user(staff).list_assistant_chats())
 
+    def test_assigned_chat_beyond_the_first_page_stays_in_my_chats(self):
+        alice = self._chat_employee('alice_busy_sender')
+        self._assign(alice)
+        newer = [dict(deepcopy(self.wa_chat), id='newer-%s' % i) for i in range(50)]
+
+        def paged(method, path, **kwargs):
+            if path != 'ai/conversations':
+                return self.carrier(method, path, **kwargs)
+            page = kwargs['params'].get('page[number]', 1)
+            return {'data': deepcopy(newer if page == 1 else [self.wa_chat])}
+
+        self.request.side_effect = paged
+        chats = self.env['connect.telnyx.ai.chat'].with_user(alice).list_assistant_chats()
+        self.assertEqual([chat['customer'] for chat in chats], [self.customer])
+        self.assertNotIn('conversation-a', {chat['id'] for chat in self.profile.list_assistant_chats()})
+
     def test_staff_only_sees_assigned_chats_and_cannot_change_grants(self):
         alice = self._chat_employee('alice_my_chats')
         bob = self._chat_employee('bob_my_chats')

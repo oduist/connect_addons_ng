@@ -612,6 +612,38 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET', 'DELETE'])
         self.assertEqual(self.event.state, 'draft')
 
+    def test_revoked_sms_retries_cancellation_after_failed_read(self):
+        from .common import receive_subscription
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
+        remote = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        self.provider.return_value = remote
+        self.submit(row)
+        receive_subscription(self.env)
+        self.provider.reset_mock()
+        self.provider.side_effect = ValidationError('Telnyx API returned HTTP 503')
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'pending')
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
+        self.provider.side_effect = [remote, {}]
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'canceled')
+
+    def test_revoked_sms_with_another_identity_requires_review(self):
+        from .common import receive_subscription
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        self.submit(row)
+        receive_subscription(self.env)
+        self.provider.reset_mock()
+        self.provider.return_value = dict(self.provider.return_value, telnyx_end_user_target='+12025550199')
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'review')
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
+
     def test_revoked_sms_ambiguous_dispatch_requires_review(self):
         from .common import receive_subscription
 
