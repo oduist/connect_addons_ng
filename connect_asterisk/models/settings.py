@@ -355,7 +355,8 @@ class Settings(models.Model):
         if res_model and res_id and res_model != "connect.call":
             obj = self.env[res_model].browse(int(res_id))
             if obj.exists() and hasattr(obj, "name") and obj.name:
-                callerid_name = "To: {}".format(obj.name)
+                # A line break is not valid in an AMI header.
+                callerid_name = "To: {}".format(" ".join(str(obj.name).split()))
         timeout = int(self.sudo().get_param("asterisk_originate_timeout") or 60)
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
