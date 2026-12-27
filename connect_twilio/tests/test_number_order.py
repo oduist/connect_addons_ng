@@ -234,6 +234,10 @@ class TestNumberOrder(TwilioTestCommon):
         with self.assertRaisesRegex(ValidationError, 'label'):
             address_label(self._order(label='A' * 64))
 
+    def test_invalid_form_text_is_not_reported_as_provider_data(self):
+        with self.assertRaisesRegex(ValidationError, 'printable characters'):
+            self._order(reference='R' * 256).action_review()
+
     def test_release_checks_local_and_provider_dependencies(self):
         self.api.seed(trunk_sid='TK' + uuid4().hex, emergency_status='Active',
                       sms_url='https://owner.example.org/hidden?token=sensitive')

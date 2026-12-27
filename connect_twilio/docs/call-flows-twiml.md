@@ -21,7 +21,7 @@ then routes to an extension based on the choice.
 | **Language** | BCP-47 language for the `<Say>` prompt (e.g. `en-US`). |
 | **Voice** | Twilio voice used to read the prompt. |
 | **Gather config** | Input type (DTMF/speech), number of digits, timeout, etc. |
-| **Choices** | One row per menu option: **digits**, target **extension**, optional **speech** phrase. The phrase matches anywhere in the recognized speech, ignoring case. |
+| **Choices** | One row per menu option: **digits**, target **extension**, optional **speech** phrase. The phrase matches anywhere in the recognized speech, ignoring case. If several phrases match, the longest one wins. |
 | **Ring Users** | Users to ring for a "reception"-style flow. |
 | **Record Calls** (`record_calls`) | Record the calls this flow delivers. |
 | **Voicemail** | Optional voicemail fallback. Used when nobody answers or none of the **Ring Users** has a SIP or browser phone enabled. The call ends after the recording. |

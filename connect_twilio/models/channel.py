@@ -229,7 +229,8 @@ class Channel(models.Model):
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
         call_sid, recording_ref = channel._twilio_active_recording(strict=True)
-        if not call_sid:
+        running = bool(call_sid)
+        if not running:
             call_sid = channel.sid
             recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
         if recording_ref == 'manual-off':
@@ -243,9 +244,18 @@ class Channel(models.Model):
         try:
             client = self.env['connect.settings'].sudo().get_client()
             ref = client.calls(call_sid).recordings(recording_ref)
-            row = api_request('stopping the recording', ref.update, status='stopped')
             expected = None if recording_ref == 'Twilio.CURRENT' else recording_ref
-            channel._check_twilio_recording(row, call_sid, expected)
+            # The other party can stop a shared recording first. Twilio then
+            # refuses this command and the phone would offer only Stop.
+            finished = False
+            if not running and valid_sid(recording_ref, 'RE'):
+                row = channel._check_twilio_recording(
+                    api_request('recording lookup', ref.fetch), call_sid, expected)
+                finished = row.status not in TWILIO_LIVE_RECORDING_STATUSES
+            if not finished:
+                row = api_request('stopping the recording', ref.update, status='stopped', allow_missing=not running)
+                if row is not None:
+                    channel._check_twilio_recording(row, call_sid, expected)
             if channel.call.sudo().twilio_paused_sid == recording_ref:
                 channel.call.sudo().twilio_paused_sid = False
             channel.sudo().write({

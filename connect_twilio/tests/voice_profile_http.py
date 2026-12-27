@@ -19,6 +19,7 @@ class VoiceHTTP:
         self.requests = []
         self.after_post = False
         self.after_delete = False
+        self.batch_error = None
         self.jobs = {}
         self.speech = []
         self.next_page = False
@@ -87,6 +88,10 @@ class VoiceHTTP:
 
     def _batch(self, path, method, body, params):
         if method == 'POST':
+            if self.batch_error:
+                status, code = self.batch_error
+                return response({'type': 'https://www.twilio.com/docs/errors/%s' % code, 'title': 'private',
+                                 'status': status, 'code': code}, status)
             job = 'voice_transcription_' + uuid4().hex[:26]
             value = dict(body, id=job, accountId=self.account, status='PENDING')
             self.jobs[job] = value

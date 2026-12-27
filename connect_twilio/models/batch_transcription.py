@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
+from twilio.base.exceptions import TwilioException
 
 from . import s3_utils
 from .batch_audio import CONVERSATION, JOB, TRANSCRIPTIONS, conversation_text, pages, transcript_text
@@ -178,15 +179,32 @@ class BatchRecording(models.Model):
             body = self._batch_external_audio(profile) if storage else {'inputSource': 'SOURCE_ID', 'sourceId': self.sid}
             media_ref = revision(body['mediaUrl']) if storage else False
             body['transcriptionConfigurationId'] = config
+            rejected = []
+
+            def create(**options):
+                try:
+                    return client.voice.v3.transcriptions.create_with_http_info(**options)
+                except TwilioException as exc:
+                    # Voice v3 reports errors as TwilioServiceException. A definite
+                    # rejection created no job. A conflict (409, 17534) means that
+                    # an earlier request with this key may have.
+                    status, code = getattr(exc, 'status', None) or 0, str(getattr(exc, 'code', None) or '')
+                    if 400 <= status < 500 and status not in (408, 409) and code != '17534':
+                        rejected.append(code if code.isdecimal() else str(status))
+                        return None
+                    raise
+
             try:
-                reply = request('batch transcription', client.voice.v3.transcriptions.create_with_http_info,
+                reply = request('batch transcription', create,
                                 create_v3_transcriptions_request=JsonPayload(body), idempotency_key=intent)
-                if reply.status_code != 202:
-                    raise UserError('Twilio did not confirm the job.')
-                return self._check_batch_data(reply.data.transcription, config, media_ref=media_ref)
+                if not rejected:
+                    if reply.status_code != 202:
+                        raise UserError('Twilio did not confirm the job.')
+                    return self._check_batch_data(reply.data.transcription, config, media_ref=media_ref)
             except UserError:
                 return {'twilio_batch_state': 'uncertain', 'twilio_batch_config': config,
                         'twilio_batch_media_ref': media_ref}
+            raise UserError('Twilio rejected the transcription (%s). No job was created.' % rejected[0])
 
         receipt = paid_request(self.env, 'VoiceBatch', self.id, intent, submit)
         self._apply_batch(receipt)

@@ -172,7 +172,8 @@ class LinkHTTP(ServiceSendHTTP):
             'callback_url': 'https://events.example.org/show?private=1',
             'continue_on_failure': False, 'disable_https': False,
         }
-        self.dns = {'domain_sid': DOMAIN, 'is_valid': True}
+        # The published API example omits domain_sid.
+        self.dns = {'is_valid': True, 'reason': ''}
         self.cert = {
             'domain_sid': DOMAIN, 'certificate_sid': CERT, 'domain_name': 'https://go.example.org',
             'date_expires': '2039-10-12T11:00:00Z', 'managed': False, 'requesting': False}

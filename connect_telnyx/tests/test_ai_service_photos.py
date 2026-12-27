@@ -265,6 +265,13 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
 
+    def test_blank_image_lines_do_not_offer_or_send_images(self):
+        self.profile.write({'service_image_caption': False, 'service_image_urls': ' \n'})
+        names = [tool.get('webhook', {}).get('name') for tool in self.assistant._tool_payload()]
+        self.assertIn('request_service_photos', names)
+        self.assertNotIn('send_service_images', names)
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'photos_disabled')
+
     def test_diagrams_cannot_claim_an_existing_delivery_receipt(self):
         sid = 'previous-images'
         self.provider['messages'] = {
