@@ -104,6 +104,7 @@ class Session extends EventEmitter {
         this._request = {from: {_uri: {_user: number}}, headers}
     }
     answer() { this.answers++ }
+    isInProgress() { return !this.answers && !this.ended }
     mute() {}
     sendDTMF(tones) { this.tones = (this.tones || "") + tones }
     terminate() {
@@ -191,6 +192,9 @@ test("a double click dials once and removes number formatting", async () => {
     assert.deepEqual(env.dialled, ["sip:+12025550144"])
     assert.equal(phone.dialNumber("john.doe"), "john.doe")
     assert.equal(phone.dialNumber("*43"), "*43")
+    assert.equal(phone.dialNumber("089/123 456"), "089123456")
+    assert.equal(phone.dialNumber("+44 (0)20 7946 0958"), "+442079460958")
+    assert.equal(phone.dialNumber("+39 (0)6 1234 5678"), "+390612345678")
 })
 
 test("a target JsSIP rejects closes the call screen", async () => {
@@ -268,6 +272,62 @@ test("a tab whose leg is cancelled late still declines a second call", async () 
     assert.equal(phone.state.inCall, true)
     env.receive("bcSipSession", {id: 2, action: "pop"})
     assert.equal(phone.state.inCall, false)
+})
+
+test("a ringing tab can answer again when the other answer falls through", async () => {
+    const {env, phone} = await mount()
+    const session = await env.incoming()
+    env.receive("bcAnswerCall", {id: 2, callerId: {}, isPartner: false})
+    assert.equal(phone.screen, "incall")
+    env.receive("bcSipSession", {id: 2, action: "pop"})
+    assert.equal(phone.screen, "incoming")
+    phone._onClickAcceptIncoming()
+    assert.equal(session.answers, 1)
+})
+
+test("a rejected target keeps a masked number masked in the warning", async () => {
+    const {env, phone} = await mount({config: {mask_call_number: true}})
+    phone.userAgent.call = () => { throw new TypeError("Invalid target") }
+    await phone.prepareCall({phone: "+12025550144"})
+    assert.equal(env.notices.length, 1)
+    assert.ok(!env.notices[0].includes("+12025550144"))
+    assert.ok(env.notices[0].includes("**"))
+})
+
+test("a pasted name opens the search instead of being dialled", async () => {
+    const {env, phone} = await mount()
+    phone.phoneInput.el.value = "John Smith"
+    phone._onInputPhoneNumber({data: "John Smith"})
+    phone._onEnterPhoneNumber({key: "Enter"})
+    await flush()
+    assert.equal(phone.screen, "contacts")
+    assert.deepEqual(env.dialled, [])
+})
+
+test("the end of a call takes the contact list out of forward mode", async () => {
+    const {env, phone} = await mount()
+    const events = []
+    phone.bus.trigger = (name, detail) => events.push([name, detail])
+    const session = await env.incoming()
+    phone._onClickAcceptIncoming()
+    phone._onClickForward()
+    session.emit("ended", {cause: "Terminated"})
+    await flush()
+    const [, mode] = events.filter(([name]) => name === "busContactSetState").at(-1)
+    assert.ok(!mode.isForward)
+})
+
+test("a pasted forward number is searched and used", () => {
+    const Contacts = runInNewContext(read("js/utils.js") + read("components/contacts/contacts.js") + "\nContacts", {
+        Component: class { constructor(props) { this.props = props } }, _t: (text) => text,
+    })
+    const sent = []
+    const list = new Contacts({bus: {trigger: (name, detail) => sent.push([name, detail])}, isForward: true})
+    list.state = {partners: [], users: []}
+    list.orm = {searchRead: async () => [], call: async () => []}
+    list._onInputContact({target: {value: "+12025550144"}})
+    list._onEnterContact({key: "Enter"})
+    assert.deepEqual(sent, [["busPhoneMakeForward", "12025550144"]])
 })
 
 test("a late ring request does not play over an answered call", async () => {
@@ -402,6 +462,37 @@ test("the phone does not share registry keys or a tab channel with other provide
     assert.deepEqual(keys, ["connect_asterisk_phone", "connect_asterisk.tray", "connect_asterisk.phone"])
     const {env} = await mount()
     assert.equal(env.channel, "connect_asterisk.phone")
+})
+
+test("a phone that cannot load its settings leaves the web client running", async () => {
+    const service = runInNewContext(read("js/core.js") + "\nphoneService", {
+        PhoneSysTray: {}, Phone: {}, EventBus: class {},
+        document: {location: {pathname: "/web"}}, console: {error() {}},
+        connectSession: {uid: 7},
+        registry: {category: () => ({add() {}})},
+    })
+    const calls = []
+    const orm = {call: async (model, method) => { calls.push(method); throw new Error("server error") }}
+    const user = {hasGroup: async () => true}
+    assert.equal(await service.start({}, {orm, user}), undefined)
+    assert.deepEqual(calls, ["asterisk_get_phone_settings"])
+})
+
+test("recent calls that fail to load do not take the phone down", async () => {
+    let start
+    const notices = []
+    const services = {
+        orm: {searchRead: async () => { throw new Error("offline") }},
+        notification: {add: (message) => notices.push(message)},
+    }
+    const Recents = runInNewContext(read("js/utils.js") + read("components/recents/recents.js") + "\nRecents", {
+        Component: class { constructor(props) { this.props = props } setup() {} },
+        connectSession: {uid: 7}, useService: (name) => services[name], useState: (value) => value,
+        onWillStart: (callback) => { start = callback }, onWillDestroy() {}, console: {error() {}},
+    })
+    new Recents({bus: {addEventListener() {}}}).setup()
+    await start()
+    assert.equal(notices.length, 1)
 })
 
 test("the recent list masks customer numbers and keeps redial and extensions intact", () => {
