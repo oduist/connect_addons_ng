@@ -251,6 +251,19 @@ class TestByoc(TwilioTestCommon):
         self.assertFalse(rec.directory)
         self.assertFalse(self.api.changes)
 
+    def test_unnamed_resources_can_be_listed_and_loaded(self):
+        policy, target, trunk = self.api.seed_trunk()
+        self.api.rows('Targets')[target]['friendly_name'] = None
+        for kind, collection, sid in (('policy', 'ConnectionPolicies', policy), ('trunk', 'ByocTrunks', trunk)):
+            self.api.rows(collection)[sid]['friendly_name'] = None
+            rec = self._draft(kind)
+            rec.action_list()
+            self.assertIn(sid, rec.directory)
+            rec.lookup = sid
+            rec.action_refresh()
+            self.assertEqual((rec.state, rec.name), ('linked', sid))
+        self.assertFalse(self.api.changes)
+
     def test_changed_target_invalidates_outbound_review(self):
         _, target, sid = self.api.seed_trunk()
         rec = self._draft('trunk', lookup=sid)

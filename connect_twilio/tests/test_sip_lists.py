@@ -227,3 +227,11 @@ class TestSipLists(TwilioTestCommon):
         self.assertEqual(self.rec.state, 'uncertain')
         self.assertEqual(len(self.rec.address_ids), 1)
         self.assertEqual(len(self.api.changes), 1)
+
+    def test_existing_entry_with_host_bits_can_be_removed(self):
+        self.api.rows[IP].update(ip_address='192.0.2.5')
+        self._link()
+        self.assertEqual(self.rec.address_ids.network, '192.0.2.0/28')
+        self._review('remove', address_id=self.rec.address_ids.id).action_apply()
+        self.assertEqual(self.rec.state, 'linked')
+        self.assertFalse(self.rec.address_ids)

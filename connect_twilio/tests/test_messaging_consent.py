@@ -21,11 +21,13 @@ NUMBER = fixture_number(49)
 
 class ConsentHTTP(ServiceSendHTTP):
     outcome = 'ok'
+    export_host = None
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
         if path not in ('/v1/Consents/Bulk', '/v1/Contacts/Bulk'):
             return super().__call__(method, url, **kwargs)
+        self.export_host = urlsplit(url).netloc
         body = kwargs['data']
         self.calls.append((method, path, body, {}))
         self.items = [json.loads(v) for v in body['Items']]
@@ -238,6 +240,8 @@ class TestMessagingConsent(ServiceCommon):
         self.assertEqual(pair[0].sync_error, 'Twilio error 30646')
         self.assertEqual(pair[1].sync_state, 'confirmed')
         self.assertEqual(self.api.changes[-1][1], '/v1/Consents/Bulk')
+        # Use the same global Accounts host as risk controls and quiet hours.
+        self.assertEqual(self.api.export_host, 'accounts.twilio.com')
         self.assertEqual({i['sender_id'] for i in self.api.items}, {PHONE, SERVICE})
         for item in self.api.items:
             self.assertEqual(item['source'], 'website')
