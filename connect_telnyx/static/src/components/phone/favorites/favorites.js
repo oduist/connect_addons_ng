@@ -44,8 +44,9 @@ export class Favorites extends Component {
         const partners = records.filter(record => record.partner).map(record => record.partner[0])
         if (partners.length) {
             // The display name also holds the parent company, and any name can contain a comma.
+            // The favorites stay usable with their display names if this read fails.
             const rows = await this.orm.searchRead("res.partner", [["id", "in", partners]], ["name"],
-                {context: {active_test: false}})
+                {context: {active_test: false}}).catch(() => [])
             const names = new Map(rows.map(row => [row.id, row.name]))
             for (const record of records) {
                 if (record.partner) record.partnerName = names.get(record.partner[0]) || record.partner[1]

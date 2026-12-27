@@ -7,12 +7,12 @@ import {performance} from 'node:perf_hooks'
 
 const bundle = readFileSync(new URL('../static/src/lib/telnyx-webrtc.js', import.meta.url), 'utf8')
 
-function loadPhone() {
+function loadPhone(mediaDevices) {
     // The test clock and transport are local. Never open a socket or request a microphone.
     const sandbox = {
         performance, crypto: webcrypto, setTimeout, clearTimeout, setInterval, clearInterval,
-        navigator: {userAgent: 'test'}, document: {getElementById: () => null},
-        HTMLMediaElement: class {}, console: {info() {}, debug() {}, log() {}, warn() {}, error() {}},
+        navigator: {userAgent: 'test', mediaDevices}, document: {getElementById: () => null},
+        HTMLMediaElement: class {}, DOMException, console: {info() {}, debug() {}, log() {}, warn() {}, error() {}},
     }
     runInNewContext(bundle, sandbox)
     return sandbox.TelnyxWebRTC
@@ -61,4 +61,30 @@ test('the bundled SDK publishes a replacement handle during Attach before media 
     assert.equal(replacement.options.remoteElement, line.audio.id)
     assert.equal(line.incoming, false)
     await replacement.hangup({}, false)
+})
+
+test('a replacement microphone that cannot be opened keeps the answered call', async () => {
+    const {replaceMicrophone} = await import('../static/src/components/phone/phone/lines.js')
+    const spare = {stop() {}, getSettings: () => ({deviceId: 'spare'})}
+    const media = {async getUserMedia({audio}) {
+        if (audio !== true) throw Object.assign(new Error('in use'), {name: 'NotReadableError'})
+        return {getAudioTracks: () => [spare], getTracks: () => [spare]}
+    }}
+    Object.defineProperty(navigator, 'mediaDevices', {configurable: true, value: media})
+    const {Call} = loadPhone(media)
+    const session = {
+        calls: {}, options: {enableCallReports: false}, mediaConstraints: {audio: false, video: false},
+        uuid: 'local', trackCallReportUpload() {},
+    }
+    const call = new Call(session, {id: 'answered', audio: false, video: false})
+    const track = {kind: 'audio', readyState: 'ended', getSettings: () => ({}), stop() {}}
+    call.options.localStream = {getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track]}
+    call.peer = {instance: {getSenders: () => [{track}]}, close() {}}
+    const hangups = []
+    call.hangup = async options => { hangups.push(options) }
+    assert.equal(await replaceMicrophone(call), false)
+    assert.deepEqual(hangups, [])
+    // The public method ends the call on the same failure.
+    await call.setAudioInDevice('spare')
+    assert.equal(hangups.length, 1)
 })
