@@ -250,6 +250,8 @@ Piper TTS prompt instantly interrupts speak and triggers the matching choice.
 Choices route through a dedicated extension (cf_call_&lt;id&gt;_&lt;digit&gt;) that
 clears the menu bindings, then bridges to the user or transfers to the
 chosen target.
+FreeSWITCH reads bind_digit_digit_timeout only when it creates the digit
+parser, so a menu drops the parser that an earlier menu left behind.
 
 Variables:
   callflow_id     - connect.freeswitch.callflow record ID
@@ -283,6 +285,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
     <action application="sleep" data="500"/>
+    <action application="clear_digit_action" data="all"/>
     <action application="set" data="bind_digit_digit_timeout={{ dmachine_timeout }}"/>
     {% for choice in choices %}
     <action application="bind_digit_action" data="cf_{{ callflow_id }},{{ choice.digits }},exec:execute_extension,cf_call_{{ callflow_id }}_{{ choice.digits }} XML default"/>
@@ -325,6 +328,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% endif %}
     <action application="sleep" data="500"/>
+    <action application="clear_digit_action" data="all"/>
     <action application="set" data="bind_digit_digit_timeout={{ dmachine_timeout }}"/>
     {% for choice in choices %}
     <action application="bind_digit_action" data="cf_{{ callflow_id }},{{ choice.digits }},exec:execute_extension,cf_call_{{ callflow_id }}_{{ choice.digits }} XML default"/>

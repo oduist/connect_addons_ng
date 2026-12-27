@@ -108,12 +108,18 @@ def flush(name: str) -> None:
     _run(["ipset", "flush", name])
 
 
-def list_entries(name: str) -> list[dict]:
-    """Return current entries of the ipset as [{entry, timeout, comment}, ...]."""
+def list_entries(name: str, *, strict: bool = False) -> list[dict]:
+    """Return current entries of the ipset as [{entry, timeout, comment}, ...].
+
+    With ``strict`` an unreadable set raises ``RuntimeError`` instead of
+    looking empty.
+    """
     res = _run(["ipset", "list", name])
     if res.returncode != 0:
         if "does not exist" in res.stderr:
             return []
+        if strict:
+            raise RuntimeError("ipset list {} failed: {}".format(name, res.stderr.strip()))
         logger.warning("ipset list %s failed: %s", name, res.stderr.strip())
         return []
 
@@ -155,8 +161,9 @@ def replace_contents(
     Accepts either a flat iterable of IP/CIDR strings or an iterable of
     ``(entry, comment)`` tuples. Returns ``(added, removed)``.
 
-    When comments are supplied we always re-apply them (an ipset add with
-    ``-exist`` updates the comment for entries that already exist).
+    Changed comments are re-applied (an ipset add with ``-exist`` updates
+    the comment for entries that already exist). Unchanged entries need no
+    command, so a long list does not block the event loop on every sync.
 
     Raises ``RuntimeError`` after processing every entry if ipset refused
     any of them, so a partial list is not reported as a successful sync.
@@ -170,19 +177,21 @@ def replace_contents(
             entry, comment = item, ""
         pairs.append((str(entry), str(comment or "")))
     desired_map = dict(pairs)
-    current = {e["entry"] for e in list_entries(name)}
-    desired_set = set(desired_map.keys())
-    to_add = desired_set - current
-    to_del = current - desired_set
+    # An unreadable set must not pass for an empty one: removed entries
+    # would stay active while the sync reports success.
+    current = {e["entry"]: e["comment"] for e in list_entries(name, strict=True)}
+    desired_set = set(desired_map)
+    to_add = desired_set - current.keys()
+    to_del = current.keys() - desired_set
     failed = [
         entry for entry in to_add
         if not add_entry(name, entry, comment=desired_map.get(entry) or None)
     ]
-    for entry in desired_set & current:
+    for entry in desired_set & current.keys():
         # Refresh comment for entries that survived — name/note in Odoo
         # may have changed.
         c = desired_map.get(entry)
-        if c:
+        if c and _clean_comment(c) != current[entry]:
             add_entry(name, entry, comment=c)
     failed += [entry for entry in to_del if not del_entry(name, entry)]
     if failed:

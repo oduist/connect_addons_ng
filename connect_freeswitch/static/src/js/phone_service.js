@@ -103,7 +103,7 @@ export const phoneService = {
                     bus.trigger("phoneStateChanged", { vertoState: state });
                 },
                 onCallStateChange: (state, data) => {
-                    if (state === "incoming") {
+                    if (state === "incoming" && !vertoClient.currentCall?.answering) {
                         // Caller ID updates repeat this state while ringing.
                         if (!ringing) {
                             bus.trigger("phoneToggle", { show: true });
