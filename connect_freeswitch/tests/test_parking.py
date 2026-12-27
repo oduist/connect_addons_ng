@@ -3,6 +3,7 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase
+from odoo.tools import convert_file
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_parking')
@@ -68,6 +69,13 @@ class ParkingSlotTestCase(TransactionCase):
         })
         found = self.slot_701.with_user(self.user)._find_remote_leg_uuid(self.call)
         self.assertEqual(found, 'uuid-remote-leg-xxx')
+
+    def test_upgrade_does_not_restore_a_deleted_slot(self):
+        """Its number may belong to an extension by now, which the slot would take over."""
+        # setUpClass deleted the defaults and created another slot 701.
+        convert_file(self.env.cr, 'connect_freeswitch', 'data/parking_slots.xml', {}, mode='update')
+        self.assertFalse(self.env['connect.freeswitch.parking.slot'].with_context(
+            active_test=False).search([('exten', '=', '706')]))
 
     def test_action_park_call_success(self):
         """Successful park writes slot state and calls freeswitch_api."""

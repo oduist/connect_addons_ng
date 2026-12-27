@@ -36,3 +36,12 @@ class TestHoldMusicConfig(TransactionCase):
         """The probe must not be stricter than mod_xml_curl."""
         with file_open("connect_freeswitch/deploy/docker-entrypoint.sh") as f:
             self.assertRegex(f.read(), r"until wget [^\n]*--no-check-certificate")
+
+    def test_inbound_fallback_never_reaches_internal_routing(self):
+        """A transfer to "default" could dial the called number back out."""
+        with file_open("connect_freeswitch/deploy/freeswitch/conf/"
+                       "dialplan/default.xml", "rb") as f:
+            public = etree.parse(f).find("context[@name='public']")
+        self.assertEqual(
+            [(node.get("application"), node.get("data")) for node in public.iter("action")],
+            [("respond", "503")])

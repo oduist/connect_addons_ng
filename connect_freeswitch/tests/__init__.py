@@ -1,4 +1,5 @@
 # Tests for connect_freeswitch module.
+from . import test_assets
 from . import test_callflow
 from . import test_cdr_direction
 from . import test_client_access
