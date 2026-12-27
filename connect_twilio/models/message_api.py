@@ -292,6 +292,9 @@ class MessageApi(models.Model):
                 raise UserError('Twilio did not confirm text redaction.')
             msg.twilio_redacted = True
         else:
+            # The download job can hold these files. A conflict after the
+            # remote deletion would repeat it and fail on the missing message.
+            msg.twilio_media_ids._lock_files()
             if not request('message deletion', ref.delete):
                 raise UserError('Twilio did not confirm deletion.')
             msg.twilio_deleted = True
