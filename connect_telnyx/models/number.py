@@ -77,8 +77,9 @@ class Number(models.Model):
     @api.model
     def _is_local_destination(self, phone):
         # Archiving in Odoo does not disconnect the number at the carrier.
+        # A confirmed release does, and another subscriber can receive it.
         return bool(self.sudo().with_context(active_test=False).search_count(
-            [('phone_number', '=', phone)], limit=1))
+            [('phone_number', '=', phone), ('released_at', '=', False)], limit=1))
 
     @api.constrains('phone_number', 'active')
     def _check_active_number(self):

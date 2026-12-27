@@ -287,6 +287,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'succeeded')
         self.assertFalse(self.number.active)
         self.assertTrue(self.number.released_at)
+        self.assertFalse(self.did._is_local_destination(self.phone))
         self.assertFalse(purchase.line_ids.reserved_phone)
         self.assertIn('<Reject', self.did.render_inbound({'To': self.phone}))
         with self.assertRaises(UserError):
@@ -466,6 +467,25 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'succeeded')
         self.assertFalse(self.number.active)
         self.assertEqual(len(self.deleted), 1)
+
+    def test_late_scheduled_caller_does_not_block_a_confirmed_release(self):
+        order = self.release()
+        self.assertTrue(order._claim())
+        self.lost = True
+        order._send_claimed()
+        self.assertEqual(order.state, 'review')
+        event = self._scheduled_sender()
+        event.caller_id.write({'is_default': False})
+        self.inventory = []
+        order.action_reconcile()
+        order._change(absence_checked=fields.Datetime.now() - timedelta(minutes=2))
+        event.caller_id.flush_recordset()
+        self.env.cr.execute('UPDATE connect_telnyx_outgoing_callerid SET sid=%s WHERE id=%s',
+                            [self.number.sid, event.caller_id.id])
+        event.caller_id.invalidate_recordset()
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(self.number.active or event.caller_id.active)
 
     def test_voice_activation_requires_a_working_destination(self):
         line = self.purchase().line_ids

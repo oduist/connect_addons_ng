@@ -14,16 +14,14 @@
                     <t t-foreach="state.favorites" t-as="favorite" t-key="favorite.id">
                         <t t-if="favorite.partner">
                             <t t-set="avatar" t-value="'/web/image?model=res.partner&amp;field=avatar_128&amp;id=' + favorite.partner[0]"/>
-                            <!--                            <t t-set="caller_id" t-value="favorite.partner[1]"/>-->
-                            <t t-set="caller_list" t-value="favorite.partner[1].split(',')"/>
-                            <t t-set="caller_id" t-value="caller_list[caller_list.length -1]"/>
+                            <t t-set="caller_id" t-value="favorite.partnerName"/>
                         </t>
                         <t t-elif="favorite.user">
                             <t t-set="avatar" t-value="'/web/image?model=res.users&amp;field=avatar_128&amp;id=' + favorite.user[0]"/>
                             <t t-set="caller_id" t-value="favorite.user[1]"/>
                         </t>
                         <t t-else="">
-                            <t t-set="avatar" t-value="'/connect/static/src/images/default_contact.jpg'"/>
+                            <t t-set="avatar" t-value="'/connect_telnyx/static/src/images/default_contact.jpg'"/>
                             <t t-set="caller_id" t-value="favorite.name"/>
                         </t>
                         <tr class="d-flex" t-on-click="() => this._onClickContactCall(favorite.phone_number)" t-attf-title="Call to {{favorite.phone_number}}">
