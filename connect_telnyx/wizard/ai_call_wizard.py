@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import re
 
+import phonenumbers
+
 from odoo import fields, models
 from odoo.exceptions import ValidationError
 
@@ -31,6 +33,16 @@ class TelnyxAICallWizard(models.TransientModel):
             )
         return connection_id
 
+    def _local_number(self, number):
+        """Read a number without + in the company country. Never guess another one."""
+        try:
+            parsed = phonenumbers.parse(number, self.env.company.country_id.code)
+        except phonenumbers.NumberParseException:
+            return number
+        if not phonenumbers.is_valid_number(parsed):
+            return number
+        return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+
     def action_call(self):
         self.ensure_one()
         self.check_access('write')
@@ -48,9 +60,9 @@ class TelnyxAICallWizard(models.TransientModel):
         # prefix such as (0) is not dialed internationally and stays invalid.
         number = re.sub(r'[\s.-]|\((?!0\))|(?<!\(0)\)', '', self.to_number)
         if not number.startswith('+'):
-            number = '+{}'.format(number)
+            number = self._local_number(number)
         if not E164.fullmatch(number):
-            raise ValidationError('Enter an international phone number including the country code.')
+            raise ValidationError('Enter an international phone number starting with + and the country code.')
         if self.partner:
             self.partner.check_access('read')
             if (not self.partner.active or self.partner.company_id and self.partner.company_id != self.env.company
