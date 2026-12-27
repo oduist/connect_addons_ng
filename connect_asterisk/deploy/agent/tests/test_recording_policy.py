@@ -64,6 +64,23 @@ def test_selective_bridged_policy(tmp_path):
         Snapshot(**spec)
 
 
+def test_transferred_caller_keeps_recording_and_provider_policy(tmp_path):
+    phone = dict(number='201', kind='user', peers=[dict(login='desk', transport='udp', password='pass')])
+    spec = dict(protocol=1, revision=5, record=True, destinations=[phone],
+                trunks=[dict(id=1, host='example.org'), dict(id=2, ingress=1, host='sip.example.org')],
+                routes=[dict(direction='in', trunk=2, target='201')])
+    generate(Snapshot(**spec), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    guard = ('ExecIf($["${MIXMONITOR_FILENAME}"=""]?'
+             'MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b))')
+    assert plan.count(guard) == plan.count('MixMonitor(') == 3
+    spec['trunks'][1]['recording'] = 'never'
+    generate(Snapshot(**spec), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert 'Set(PBX_DEVICE_RECORD=never)' in plan.split('[in-1]')[1]
+    assert 'Set(__PBX_FROM_RECORD=${PBX_DEVICE_RECORD})' in plan.split('[from-internal]')[1].split('[pbx]')[0]
+
+
 async def test_scoped_recording_stops_at_bridge_leave():
     async def events():
         for i in [1, 2, 3]:
