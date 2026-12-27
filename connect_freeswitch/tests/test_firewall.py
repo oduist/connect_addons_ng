@@ -499,5 +499,5 @@ class TestFirewallHttpAPI(HttpCase):
         response = self._post("heartbeat", json.dumps({"service_version": "1.2.8"}), token)
         self.assertEqual((response.status_code, response.json()), (200, {"ok": True}))
         response = self._post("event", json.dumps({
-            "event_type": "auth_failure", "ip": "192.0.2.44"}), token)
-        self.assertEqual(response.status_code, 200)
+            "event_type": "auth_fail", "ip": "192.0.2.44"}), token)
+        self.assertTrue(response.json()["ok"])

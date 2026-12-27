@@ -35,6 +35,7 @@ class TestPipecatAgent(TransactionCase):
         self.assertIn('MOD_AUDIO_BASIC_AUTH_PASSWORD=', xml)
         self.assertIn('application="park"', xml)
         self.assertIn('park_timeout=%s' % self.agent.max_duration, xml)
+        self.assertTrue(self.agent.generate_dialplan._api_private)
         self.assertIn('mono 16k pipecat {} true true 16000', xml)
 
     def test_health_failure_persists_status(self):
