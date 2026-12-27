@@ -319,7 +319,7 @@ class CallFlow(models.Model):
                     api_url, caller_id, uris,
                     f'telnyx/webhook/callflow/{self.id}/salesperson_action',
                     parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
-                    answerOnBridge=True, fromDisplayName=extension or None,
+                    answerOnBridge=True, extension=extension,
                 ))
                 debug(self, pretty_xml(str(response)))
                 return response
@@ -332,10 +332,11 @@ class CallFlow(models.Model):
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
     def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, capture_policy=None,
-                    parent=None, **attrs):
+                    parent=None, extension='', **attrs):
         route = self.record_calls if record_calls is None else record_calls
         attrs.update(self.env['connect.settings']._telnyx_dial_recording(route, policy=capture_policy, parent=parent))
-        dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
+        dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path),
+                    fromDisplayName=self.env['connect.user']._telnyx_display_name(extension), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
             dial.sip(uri, statusCallbackEvent='initiated answered completed', statusCallback=status_url)
@@ -399,7 +400,7 @@ class CallFlow(models.Model):
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
                 parent=call._telnyx_prepare_offer(request.get('CallSid'), uris),
-                fromDisplayName=extension or None,
+                extension=extension,
             ))
         else:
             if self.voicemail_enabled and self.mailbox_id:

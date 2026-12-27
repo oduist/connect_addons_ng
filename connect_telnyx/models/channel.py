@@ -171,7 +171,7 @@ class Channel(models.Model):
         caller = extension if consulting else parent.caller
         response.append(adapter._build_dial(
             api_url, caller or parent.caller, uris, action, timeout=timeout,
-            fromDisplayName=extension or None, record_calls=employee.record_calls, parent=parent))
+            extension=extension, record_calls=employee.record_calls, parent=parent))
         return response
 
     @api.model

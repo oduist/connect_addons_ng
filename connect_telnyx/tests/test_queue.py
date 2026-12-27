@@ -716,6 +716,6 @@ class TestTelnyxQueue(TelnyxTestCommon):
                    'Caller': self.outside._telnyx_credential_uri(self.outside.telnyx_client_username)}
         first = str(self.ext.render(request))
         dial = ET.fromstring(first).find('Dial')
-        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', '8770'))
+        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', 'Ext 8770'))
         self.assertTrue(dial.findtext('Sip').endswith('?X-From=8770'))
         self.assertEqual(str(self.ext.render(request)), first)

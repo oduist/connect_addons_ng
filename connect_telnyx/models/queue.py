@@ -517,7 +517,7 @@ class Queue(models.Model):
                 parent = self.env['connect.channel'].sudo().browse(step['parent'])
                 response.append(adapter._build_dial(
                     base, step['caller'], uris, path, timeout=step['seconds'],
-                    fromDisplayName=step.get('extension') or None,
+                    extension=step.get('extension', ''),
                     record_calls=self.record_calls or self.ring_group.record_calls,
                     parent=call._telnyx_prepare_offer(parent.sid, uris)))
                 return response

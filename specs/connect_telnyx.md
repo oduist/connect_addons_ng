@@ -1008,7 +1008,8 @@ to a web phone therefore carries the number to show in `X-From`. An extension
 is sent only for a colleague identified by a registered phone or by the
 employee's own click-to-call, never for a short public caller ID. The recipient
 of a consultation sees the consulting employee. SIP phones receive the
-extension in `fromDisplayName`.
+extension in `fromDisplayName`, as `Ext 501`. Telnyx replaces a name of digits only.
+Their number field still shows 10000000000.
 Templates XML-escape webhook values. Local template edits do not update the
 remote application. Neither does linking an extension. Authoring `texpy` or
 `model_method` applications requires `base.group_system` or superuser mode.

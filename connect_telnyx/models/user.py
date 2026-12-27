@@ -647,7 +647,7 @@ class User(models.Model):
                 request.get('CallSid'), uris, sequential=params.get('sequential', False)))
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
-            fromDisplayName=self._telnyx_caller_extension(request) or None,
+            fromDisplayName=self._telnyx_display_name(self._telnyx_caller_extension(request)),
             action=params.get('dial_action_url') or callback_url(
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
         for uri in uris:
@@ -1139,6 +1139,11 @@ class User(models.Model):
         if not extension and not re.fullmatch(r'\+[1-9][0-9]{1,14}', caller or ''):
             return []
         return [('X-From', extension or caller)]
+
+    @api.model
+    def _telnyx_display_name(self, extension):
+        # For SIP phones. Telnyx also replaces a name that contains digits only.
+        return 'Ext ' + extension if extension else None
 
     @api.model
     def _telnyx_caller_extension(self, request):

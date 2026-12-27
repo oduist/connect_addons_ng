@@ -226,5 +226,5 @@ class TestRingGroup(TelnyxTestCommon):
         self.env['connect.telnyx.exten'].create({'number': '8766', 'dst': f'connect.user,{self.other.id}'})
         request = dict(self.request, Caller=self.other._telnyx_credential_uri(self.other.telnyx_client_username))
         dial = ElementTree.fromstring(str(self.ext.render(request))).find('Dial')
-        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', '8766'))
+        self.assertEqual((dial.get('callerId'), dial.get('fromDisplayName')), ('+12025550158', 'Ext 8766'))
         self.assertTrue(dial.findtext('Sip').endswith('?X-From=8766'))

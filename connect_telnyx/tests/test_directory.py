@@ -217,7 +217,7 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertEqual(headers['X-From'], ['8297'])
         self.assertEqual(headers['X-CallerName'], [self.operator.name])
         dial = ElementTree.fromstring(self.peer.telnyx_render({'Caller': colleague}, {})).find('Dial')
-        self.assertEqual(dial.get('fromDisplayName'), '8297')
+        self.assertEqual(dial.get('fromDisplayName'), 'Ext 8297')
         self.assertEqual(self._headers(dial.findtext('Sip'))['X-From'], ['8297'])
         # Click-to-call renders the route before its call exists.
         inline = self.env['connect.call']._telnyx_inline_route(self.peer.telnyx_exten, False, '8297')
