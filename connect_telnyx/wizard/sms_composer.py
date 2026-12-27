@@ -230,6 +230,15 @@ class SendSMS(models.TransientModel):
             }
         return values
 
+    def _prepare_mass_sms(self, records, sms_record_values):
+        rows = super()._prepare_mass_sms(records, sms_record_values)
+        if (rows and self.env.context.get('telnyx_batch') is MASS_SMS
+                and self.env.context.get('telnyx_batch_notes')):
+            notes = records._message_log_batch(**self._prepare_mass_log_values(records, sms_record_values))
+            for row, note in zip(rows, notes):
+                row.mail_message_id = note
+        return rows
+
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super()._action_send_sms()
@@ -246,8 +255,9 @@ class SendSMS(models.TransientModel):
             batch = self.with_context(telnyx_batch=MASS_SMS)
             if comment_batch:
                 # Server actions pass res_ids and request a note even when mass_keep_log is off.
-                batch.mass_keep_log = True
-                return batch._action_send_sms_mass().mail_message_id
+                # Odoo logs mass notes without their SMS before 18, so _prepare_mass_sms links them.
+                batch.mass_keep_log = False
+                return batch.with_context(telnyx_batch_notes=True)._action_send_sms_mass().mail_message_id
             return super(SendSMS, batch)._action_send_sms()
         if self.composition_mode == 'numbers':
             # The shared keypad edits numbers, not the document recipient.

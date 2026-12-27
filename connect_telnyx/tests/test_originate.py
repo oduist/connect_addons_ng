@@ -202,7 +202,6 @@ class TestTelnyxOriginate(TelnyxTestCommon):
         tx = self.env['payment.transaction'].create({
             'partner_id': partner.id, 'amount': 12, 'currency_id': self.env.company.currency_id.id,
             'provider_id': self.env['payment.provider'].search([('company_id', '=', self.env.company.id)], limit=1).id,
-            'payment_method_id': self.env['payment.method'].with_context(active_test=False).search([], limit=1).id,
             'reference': 'telnyx-payment-test'})
         partner.country_id = self.env.ref('base.be')
         defaults = self.env['connect.telnyx.whatsapp_composer'].with_context(

@@ -786,6 +786,8 @@ class ConnectMessage(models.Model):
             message_data['telnyx_exclusions'] = 'check' if route.get('use_exclusion_list', True) else 'skip'
             message_data['telnyx_mailing_ref'] = self.env.context.get('telnyx_mailing')
             message_data['telnyx_queue_ref'] = self.env.context.get('telnyx_queue_ref')
+            message_data['telnyx_tracker_id'] = self.env['mail.notification'].sudo().search(
+                [('sms_id', '=', message_data['telnyx_queue_ref'])], limit=1).id
         elif isinstance(self.env.context.get('telnyx_retry'), models.BaseModel):
             message_data['telnyx_exclusions'] = self.env.context['telnyx_retry']._retry_exclusions()
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)

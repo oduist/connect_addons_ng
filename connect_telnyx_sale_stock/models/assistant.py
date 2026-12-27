@@ -81,13 +81,14 @@ class Assistant(models.Model):
 
     def _catalog_stock(self, product):
         result = super()._catalog_stock(product)
-        if not self._warehouse_eligible() or not product.is_storable:
+        if not self._warehouse_eligible() or product.type != 'product':
             return result
         # The Sales bridge already dropped all caller context, including location,
         # dates, owners and lots. Keep the approved company and this warehouse only.
         # A direct quant adjustment can leave the computed quantity in this
         # transaction's cache without a corresponding stock move.
-        product = product.with_context(warehouse_id=self.sales_warehouse_id.id)
+        # Before Odoo 18 stock reads the 'warehouse' context key, not 'warehouse_id'.
+        product = product.with_context(warehouse=self.sales_warehouse_id.id)
         product.invalidate_recordset(['free_qty'])
         available = product.free_qty
         if math.isfinite(available):

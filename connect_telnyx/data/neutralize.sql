@@ -3,7 +3,6 @@ UPDATE connect_settings
    SET telnyx_auto_sync = false, telnyx_allow_orders = false, telnyx_verify_requests = true,
        telnyx_allow_ports = false, telnyx_allow_reservations = false,
        telnyx_verify_profile = NULL, telnyx_verify_channels = 'sms',
-       telnyx_lookup_access = NULL, telnyx_lookup_cnam = NULL, telnyx_lookup_book = NULL,
        telnyx_monitor_account = false, telnyx_checked_at = NULL, telnyx_balance = NULL,
        telnyx_available_credit = NULL, telnyx_issue_types = NULL, telnyx_issues = NULL;
 -- Never process the source database's outstanding analysis jobs in a copy.
@@ -19,8 +18,14 @@ UPDATE connect_settings SET telnyx_voice_counts = NULL;
 UPDATE connect_channel
    SET telnyx_voice_session = NULL, telnyx_voice_receipt = NULL, telnyx_voice_until = NULL
  WHERE telnyx_voice_until IS NOT NULL;
-UPDATE connect_telnyx_outgoing_callerid
-   SET reputation_snapshot = NULL, reputation_request = NULL;
+-- Before Odoo 18 the company-dependent values are stored as properties.
+DELETE FROM ir_property
+ WHERE res_id IS NOT NULL AND fields_id IN (
+    SELECT id FROM ir_model_fields
+     WHERE (model = 'connect.settings'
+            AND name IN ('telnyx_lookup_access', 'telnyx_lookup_cnam', 'telnyx_lookup_book'))
+        OR (model = 'connect.telnyx.outgoing_callerid'
+            AND name IN ('reputation_snapshot', 'reputation_request')));
 UPDATE connect_channel
    SET telnyx_verify_hash = NULL, telnyx_verify_data = NULL, telnyx_verify_subject = NULL,
        telnyx_verify_sent = NULL, telnyx_verify_times = NULL

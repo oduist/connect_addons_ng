@@ -76,12 +76,12 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                self.assertEqual([body.get('widget') for body in bodies[:3]], ['sms_widget'] * 3)
-                self.assertIn('telnyx_uploads', bodies[2].get('invisible', ''))
-                if twilio:
-                    for body in bodies[:3]:
-                        self.assertIn('twilio_use_rcs', body.get('invisible', ''))
-                self.assertEqual(sum(body.get('invisible') == 'not telnyx_uploads' for body in bodies), 1)
+                # Odoo has two native editors before 18. The wrappers keep their own attrs.
+                self.assertEqual([body.get('widget') for body in bodies], ['sms_widget', 'sms_widget', 'text'])
+                for body in bodies[:2]:
+                    self.assertTrue(body.xpath("ancestor::div[contains(@attrs, 'telnyx_uploads')]"))
+                    self.assertIn('comment_single_recipient', body.get('attrs', ''))
+                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', False)]}")
 
     def test_media_base_allows_https_root_and_keeps_path(self):
         for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):
