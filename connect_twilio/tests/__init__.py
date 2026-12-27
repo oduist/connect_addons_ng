@@ -1,4 +1,5 @@
 # Tests for connect_twilio module.
+from . import test_assets
 from . import test_callflow
 from . import test_history_search
 from . import test_channel_exten_number
