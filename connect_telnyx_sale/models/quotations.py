@@ -113,6 +113,11 @@ class QuotationAssistant(models.Model):
                 extra.discard('confirmation')
         elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and order.has_access('write'):
             target = tools.email_normalize(order.partner_id.email or '')
+            # Empty optional arguments are placeholders, not a request to send.
+            if payload.get('request_code') in (None, False, ''):
+                extra.discard('request_code')
+            if payload.get('code') in (None, ''):
+                extra.discard('code')
             if not target or extra not in (set(), {'request_code'}, {'code'}):
                 return DENIED
         else:
