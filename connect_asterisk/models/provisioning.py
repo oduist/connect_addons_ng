@@ -190,17 +190,17 @@ class Provisioning(models.Model):
         self._expire()
         self._transition(state='approved', approved_by=self.env.uid, approved_at=fields.Datetime.now(),
                          revision_id=rev.id, physical_mac=self.detected_mac)
-        return dict(type='ir.actions.client', tag='reload')
+        return dict(type='ir.actions.client', tag='connect_asterisk.soft_reload')
 
     def action_revoke(self):
         self._check(PENDING)
         self._transition(state='revoked', token_digest=False)
-        return dict(type='ir.actions.client', tag='reload')
+        return dict(type='ir.actions.client', tag='connect_asterisk.soft_reload')
 
     def action_refresh(self):
         require_admin(self.env)
         self._expire()
-        return dict(type='ir.actions.client', tag='reload')
+        return dict(type='ir.actions.client', tag='connect_asterisk.soft_reload')
 
     @api.model
     def _expire(self):

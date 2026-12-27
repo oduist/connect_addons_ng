@@ -323,4 +323,4 @@ class Archive(models.Model):
             # Drop the bin_size lookup cached by the preflight check.
             rec.invalidate_recordset(['recording_attachment'])
         self.sudo().restored_at = fields.Datetime.now()
-        return dict(type='ir.actions.client', tag='reload')
+        return dict(type='ir.actions.client', tag='connect_asterisk.soft_reload')
