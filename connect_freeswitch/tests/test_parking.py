@@ -91,6 +91,8 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertEqual(self.slot_701.parked_uuid, 'uuid-remote-leg-xxx')
         self.assertEqual(self.slot_701.parked_call, self.call)
         self.assertEqual(result['params']['type'], 'success')
+        # Closing the action reloads the view, so the button state updates.
+        self.assertEqual(result['params']['next']['type'], 'ir.actions.act_window_close')
 
     def test_action_park_already_occupied(self):
         """Parking onto an occupied slot raises UserError."""
@@ -162,6 +164,13 @@ class ParkingSlotTestCase(TransactionCase):
         # Idempotency: fields should not have been overwritten with new values
         self.assertEqual(self.slot_701.parked_caller_number, '1')
         self.assertEqual(self.slot_701.parked_at, parked_at_first)
+
+    def test_webhook_entered_forgets_who_parked_before(self):
+        self.slot_701.write({'parked_uuid': 'stale', 'parked_by_user': self.env.user.id})
+        with patch.object(type(self.env['connect.settings']), 'freeswitch_api', return_value='<lots/>'):
+            self.Slot.on_parking_entered(exten='701', uuid='fs-uuid-new')
+        self.assertEqual(self.slot_701.parked_uuid, 'fs-uuid-new')
+        self.assertFalse(self.slot_701.parked_by_user)
 
     def test_webhook_entered_unknown_slot(self):
         """Webhook for non-existent slot returns False, doesn't error."""
