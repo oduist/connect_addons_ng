@@ -7,6 +7,8 @@ from jinja2.sandbox import SandboxedEnvironment
 from markupsafe import Markup
 from odoo import models, fields, api
 
+from .exten import plain_number
+
 logger = logging.getLogger(__name__)
 
 
@@ -171,7 +173,9 @@ class User(models.Model):
         bridge_number = self._bridge_address(bridge_number)
 
         recording_url = ''
-        if self.record_calls:
+        already_recording = self.env['connect.freeswitch.exten']._already_recording(params)
+        # A running recording keeps its own path, which Stop and voicemail need.
+        if self.record_calls and not already_recording:
             recording_url = self.env['connect.settings'].get_recording_webhook_url()
 
         fs_domain = self.env['connect.settings'].sudo().get_param('freeswitch_domain') or '${domain}'
@@ -191,7 +195,7 @@ class User(models.Model):
             'record_calls': self.record_calls,
             'recording_url': recording_url,
             'record_now': self.env['connect.freeswitch.exten']._record_now(params),
-            'already_recording': self.env['connect.freeswitch.exten']._already_recording(params),
+            'already_recording': already_recording,
             'fs_domain': fs_domain,
             'voicemail_enabled': bool(voicemail_recording_url),
             'voicemail_prompt': voicemail_prompt,
@@ -227,7 +231,7 @@ class User(models.Model):
             targets.append(self._get_verto_login())
         # Busy lamps watch the extension, not the device. A pattern has none.
         presence = ''
-        if re.fullmatch(r'[0-9A-Za-z*#+]+', number):
+        if plain_number(number):
             presence = '[presence_id={}@{}]'.format(number, fs_domain)
         return ['{}user/{}@{}'.format(presence, target, fs_domain)
                 for target in targets or [self._bridge_address()]]

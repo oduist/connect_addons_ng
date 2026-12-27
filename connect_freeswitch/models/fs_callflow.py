@@ -113,7 +113,8 @@ class CallFlow(models.Model):
 
         if self.gather_input and self.prompt_message and self.choices:
             return self._generate_ivr_dialplan(number, already_recording=already_recording)
-        elif self.ring_users:
+        elif self.ring_users or (self.fs_fifo_id and self.record_calls):
+            # Without users to ring, this starts the recording and queues the caller.
             return self._generate_ring_group_dialplan(
                 number, exten, record_now=Exten._record_now(params),
                 already_recording=already_recording)
@@ -278,7 +279,8 @@ class CallFlow(models.Model):
                                       already_recording=False):
         """Generate ring group dialplan bridging to multiple users."""
         recording_url = ''
-        if self.record_calls:
+        # A running recording keeps its own path, which Stop and voicemail need.
+        if self.record_calls and not already_recording:
             recording_url = self.env['connect.settings'].get_recording_webhook_url()
 
         fs_domain = self.env['connect.settings'].sudo().get_param('freeswitch_domain') or '${domain}'

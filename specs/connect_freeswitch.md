@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 18.0.2.2.14
+- **Version:** 18.0.2.2.16
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -163,7 +163,7 @@ Beyond firewall, the module contains:
 |---|---|
 | `connect.channel` (`_inherit`) | adds FreeSWITCH runtime softphone recording control handlers on the shared channel RPC surface. Verto active calls are controlled by live UUID because channel rows are created from CDR after hangup; ownership and state are read/written through FreeSWITCH channel variables. |
 | `connect.user` (`_inherit`) | adds `freeswitch_exten` / `freeswitch_exten_number` (registered in `_pbx_number_fields()`), `freeswitch_outgoing_callerid`, `freeswitch_endpoint_ids`, WebRTC fields and dial-string generation; `originate_provider` `selection_add` `'freeswitch'`; the user-bridge voicemail prompt is spoken by Piper with `voicemail_lang = connect.user.language` ([ADR-037](decisions/037-user-prompt-language-voice.md)) |
-| `connect.freeswitch.endpoint` (own model, ADR-031) | SIP endpoint management (formerly `connect.endpoint`). `auth_password` is auto-generated as a typeable passphrase (`models/passphrase.py`, `secrets`-based), `readonly` + `copy=False`, defaulted on create; `action_regenerate_auth_password()` issues a new one. Empty passwords on existing endpoints are backfilled non-destructively by `backfill_endpoint_passwords(env)` (post-migration). UI uses the `endpoint_password` OWL widget (mask + Show/Hide + Copy) — see ADR-022. The owner can change only `name`, `originate_ring` and `auto_answer_header`, and can regenerate the password; other fields need `connect.group_admin`. Active SIP logins are unique and cannot equal an extension of another user or endpoint, because the directory resolves logins first |
+| `connect.freeswitch.endpoint` (own model, ADR-031) | SIP endpoint management (formerly `connect.endpoint`). `auth_password` is auto-generated as a typeable passphrase (`models/passphrase.py`, `secrets`-based), `readonly` + `copy=False`, defaulted on create; `action_regenerate_auth_password()` issues a new one. Empty passwords on existing endpoints are backfilled non-destructively by `backfill_endpoint_passwords(env)` (post-migration). UI uses the `endpoint_password` OWL widget (mask + Show/Hide + Copy) — see ADR-022. The owner can change only `name`, `originate_ring` and `auto_answer_header`, and can regenerate the password; other fields need `connect.group_admin`. Active SIP logins are unique and cannot equal an extension of another user or endpoint, or the web phone login of a Connect user, because the directory resolves logins first |
 | `connect.freeswitch.exten` (own model, ADR-031) | extension routing (formerly `connect.exten`); dst Reference → `connect.user` / `connect.freeswitch.callflow` / `connect.freeswitch.endpoint` / `connect.fs_fifo`. An extension refuses a number another extension already carries, and refuses to be a second extension for a destination that already has one (`_check_number_available()` / `_check_destination_available()`); leaving a destination goes through `_stored_dst()`, and `_repair_dst_links()` (run once by the upgrade migration) restores back-links that builds before the `_set_dst` fix lost. All four are part of the duplicated block — see the `connect.twilio.exten` section of `specs/connect_twilio.md` for what each used to do silently. |
 | `connect.freeswitch.callflow` + `connect.freeswitch.callflow_choice` (own models, ADR-031) | IVR configuration and FreeSWITCH destinations (formerly `connect.callflow`); `_get_piper_language()` returns the BCP-47 code used as the Piper TTS model key (must match a `<model language="...">` entry in `piper_tts.conf.xml`) |
 | `connect.freeswitch.number` (own model, ADR-031) | DID assignment (formerly `connect.number`). Working schedule (issue #57, [ADR-153](decisions/153-working-schedule.md)): `schedule_enabled` + `schedule_id` (`connect.schedule`) switch the regular destination fields into the "available" route and add a `closed_destination`/`closed_user`/`closed_callflow`/`closed_fs_fifo_id` after-hours route; `generate_dialplan()` evaluates `schedule_id.get_status()` per call, and a public-holiday `prompt_message` is spoken via piper (`schedule_prompt_language`) before the after-hours transfer (see the `dialplan_inbound_did` template's `schedule_prompt`/`schedule_prompt_lang` vars; with no after-hours destination the call is hung up after the prompt instead of a 404) |
@@ -181,13 +181,15 @@ login for such a user. Handsets of an archived Connect user are not served, nor
 is the web phone of an archived Odoo user. A handset whose own extension equals
 its SIP login rings alone when that number is dialed.
 Outgoing routes refuse destinations with dialstring
-metacharacters, and voicemail prompts cannot carry `${...}` (ADR-140).
+metacharacters, and voicemail prompts and user names in the directory cannot
+carry `${...}` (ADR-140). `mod_xml_curl` also replaces `$${...}` globals, such as
+the webhook token, in every response.
 
 The Jinja environment escapes XML values. The controller passes already
 rendered gateway XML and explicitly escaped voicemail prompts as trusted
 fragments. Module updates refresh `default_content` while keeping edited
-`content`. The XML controller omits raw parameters and response bodies
-from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
+`content`. Saving `content` with a Jinja syntax error is refused. The XML
+controller omits raw parameters and response bodies from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
 
 Both regular and closed DID routes resolve each destination through its
 extension or the internal `fs_callflow_<id>` or `fs_fifo_<id>` handle.
@@ -198,7 +200,9 @@ timeout for the rest of the call. Every valid choice lands on
 `cf_call_<id>_<digits>`, which clears the menu key bindings before it bridges or
 transfers, because FreeSWITCH keeps bindings across a transfer. Queue and IVR recording
 starts with `record_session` after answer. A transfer carrying an active
-`odoo_recording_state` skips the duplicate start. User and ring group
+`odoo_recording_state` skips the duplicate start and keeps `odoo_recording_path`,
+which may name a manual segment. A flow that only leads to a queue applies its
+own **Record Calls** before the transfer. User and ring group
 recording also starts at once when the caller is already answered, because
 `execute_on_answer` no longer fires. An unanswered call clears that hook, or
 stops the running recording, before voicemail so the message is not stored twice.
@@ -226,6 +230,8 @@ or a pipe cannot appear in a bridge string, so its user is dialed by the
 `fs_user+<id>+` directory alias.
 
 Separators in a saved DID are removed, since the trunk sends bare digits.
+A DID puts the contact's name in the effective caller ID and in the caller
+profile, because `mod_fifo` shows queue agents the name from the profile.
 
 For click-to-call and queue endpoint members, the directory resolves each
 `fs_ep+<id>+` alias to the selected SIP endpoint alone. Internal destinations use the extension's XML
@@ -255,6 +261,10 @@ Two origination paths apply it independently:
 |---|---|---|
 | Click-to-call from Odoo | `models/call.py` → `originate_call()` | b-leg `origination_caller_id_number` ([ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
 | Desk phone / Verto → PSTN | `models/outgoing_route.py` → `generate_dialplan()` | `effective_caller_id_number` override in the `dialplan_outgoing_route` template, keyed off the `odoo_connect_user_id` channel variable (ADR-021, [ADR-027](decisions/027-outgoing-callerid-system-default-fallback.md)) |
+
+Both paths and the directory skip an extension that is a dial pattern. The
+handset's own extension or its login takes its place. Without a number, the
+trunk leg of click-to-call or of a web phone sends `anonymous`.
 
 Only the number is pushed outwards; the outbound caller-id **name** is
 blanked so the internal caller's name never reaches the PSTN ([ADR-139](decisions/139-freeswitch-blank-outbound-callerid-name.md)).
@@ -569,6 +579,9 @@ lives under `deploy/freeswitch/conf/` and is copied into the image as its
 immutable bootstrap; production must not bind mount a host directory over
 `/usr/local/freeswitch/etc/freeswitch` ([ADR-157](decisions/157-freeswitch-immutable-bootstrap-config.md)). Odoo supplies dynamic
 directory, dialplan, and configuration sections through `mod_xml_curl`.
+While Odoo does not answer, the bootstrap `public` context refuses inbound calls
+with 503. They must not be transferred to `default`, where an outgoing route
+could dial the called number back out.
 `docker-entrypoint.sh` runs sound-file download, TLS extraction from Traefik
 ACME, and substitutes `FS_ESL_PASSWORD` into `event_socket.conf.xml`. It then
 waits up to `ODOO_WAIT_SECS` (60) for Odoo, because FreeSWITCH loads the SIP
@@ -666,7 +679,8 @@ upload handler takes the same channel lock. Both refresh the snapshot after
 acquisition and commit or roll back before releasing the locks. The chain key
 is `odoo_chain_id`, else the parent leg's UUID, else the leg's own. Rejoining
 an orphan channel also moves its recordings and called users to the surviving
-call. Registration in the chatter waits until the legs have joined and happens
+call. A CDR that was already processed is ignored, because FreeSWITCH sends it
+again when the reply is late. Registration in the chatter waits until the legs have joined and happens
 once, on the parent CDR. Queue
 member legs name their caller in `fifo_bridge_uuid`. A leg with talk time is
 `completed` whatever its hangup cause. An unanswered leg that ended with a
