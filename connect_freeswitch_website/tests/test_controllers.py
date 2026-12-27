@@ -148,9 +148,14 @@ class TestScheduleEndpoints(HttpCase):
     def test_restricted_editor_gets_no_number_picker(self):
         for group, visible in (('website.group_website_designer', True),
                                ('website.group_website_restricted_editor', False)):
-            user = new_test_user(
-                self.env, login='options_%s' % visible, groups='base.group_user,' + group)
-            html = str(self.env['ir.qweb'].with_user(user)._render('website.snippet_options'))
+            login = 'options_%s' % visible
+            new_test_user(
+                self.env, login=login, password=login, groups='base.group_user,' + group)
+            self.authenticate(login, login)
+            # The website editor loads its options with this call.
+            html = self.make_jsonrpc_request('/web/dataset/call_kw', {
+                'model': 'ir.ui.view', 'method': 'render_public_asset',
+                'args': ['website.snippet_options', {}], 'kwargs': {}})
             for option in ('ConnectPhoneStatus', 'ConnectPhoneOpeningHours'):
                 self.assertEqual(option in html, visible)
 
