@@ -202,7 +202,10 @@ class Conversation(models.Model):
                     if not raw or len(raw) > MAX_BYTES:
                         raise ValidationError('Audio must be between 1 byte and 32 MiB.')
                     vals['audio'] = BinaryBytes(raw)
-        if phone and not meta.get('text_only') and not meta.get('sms') and (
+        # A recovered conversation can still be live. Completing its call now
+        # would close the ledger entry and reject the agent's remaining tool calls.
+        live = data.get('status') in ('initiated', 'in-progress')
+        if phone and not live and not meta.get('text_only') and not meta.get('sms') and (
                 kind != 'call_initiation_failure' or rec.status != 'done'):
             call = self.env['connect.call'].create_from_elevenlabs_inbound(
                 dict(data, metadata=meta, has_audio=bool(rec.has_audio or vals.get('has_audio'))))
