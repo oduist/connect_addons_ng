@@ -127,7 +127,8 @@ class Number(models.Model):
         `connect.telnyx.number.route_call` and dispatches by the dialled
         number (ADR-032).
         """
-        app = self.env['connect.telnyx.texml'].search(
+        # Employees cannot read the handler behind an application.
+        app = self.env['connect.telnyx.texml'].sudo().search(
             [
                 ('code_type', '=', 'model_method'),
                 ('model', '=', 'connect.telnyx.number'),
@@ -207,9 +208,10 @@ class Number(models.Model):
             )
 
     def _routes_to_router(self):
-        return (self.destination == 'texml' and self.texml.code_type == 'model_method'
-                and self.texml.model in ('connect.telnyx.number', 'connect.telnyx.domain')
-                and self.texml.method == 'route_call')
+        app = self.texml.sudo()
+        return (self.destination == 'texml' and app.code_type == 'model_method'
+                and app.model in ('connect.telnyx.number', 'connect.telnyx.domain')
+                and app.method == 'route_call')
 
     @api.constrains('destination', 'texml')
     def _check_router_destination(self):

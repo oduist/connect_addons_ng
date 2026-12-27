@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError
 from .inventory import _messaging_profile_id
 from .number_catalog import NUMBER, TYPES
 from .utils import has_errors
-from .number_order import INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
+from .number_order import CANCELLED, INTERNAL, LINE, ORDER, POLL, REF, _internal, _order_rows
 
 DID = 'connect.telnyx.number'
 CALLER = 'connect.telnyx.outgoing_callerid'
@@ -292,7 +292,7 @@ class OrderLifecycle(models.Model):
             child = response.get('data', response) if not has_errors(response) else None
             rows = _order_rows(child, self) if isinstance(child, dict) else None
             if (rows is None or child.get('id') != ref
-                    or child.get('status') not in (None, 'pending', 'success', 'failure')):
+                    or child.get('status') not in (None, 'pending', 'success', 'failure', CANCELLED)):
                 raise UserError('The linked order could not be verified.')
             outcomes = set()
             for phone, row in rows.items():
@@ -316,7 +316,7 @@ class OrderLifecycle(models.Model):
                 needs = child.get('requirements_met') is False or any(
                     r['status'] == 'pending' and r.get('requirements_met') is False for r in rows.values())
                 state = 'requirements' if needs else 'pending'
-            elif child.get('status') == 'failure' or 'failure' in outcomes:
+            elif child.get('status') in ('failure', CANCELLED) or 'failure' in outcomes:
                 state = 'failure'
             else:
                 state = 'success' if outcomes else 'pending'

@@ -196,6 +196,14 @@ class TestTelnyxOffers(TransactionCase):
             receipt.with_user(self.user).write({'telnyx_offer_answers': {}})
         self.assertFalse(self.lead.with_user(self.peer).telnyx_offers)
 
+    def test_unsaved_selection_previews_every_photo(self):
+        extra = self._variant()
+        wizard = self.env['connect.telnyx.rcs_composer'].new({
+            'telnyx_offer': True, 'product_id': self.product.id, 'body': 'For your next trip.',
+            'additional_product_ids': [(6, 0, extra.ids)]})
+        for product in (self.product, extra):
+            self.assertIn('/web/image/product.product/%d/image_128' % product.id, wizard.preview_cards)
+
     def test_single_text_fallback_for_the_whole_selection(self):
         extra = self._variant()
         for mode, flags in [('text', {'features': ['RICHCARD_STANDALONE']}),

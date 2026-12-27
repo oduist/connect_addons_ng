@@ -9,11 +9,14 @@ const invite = new URL(location.href).searchParams.get("tnx_window")
 export function startPhoneTabs(phone) {
     const s = phone.state
     const reset = () => {
+        // The tab with audio can close before it reports the end of its call.
+        if (s.remote) s.isDisplay = s.isDisplayLastState
         s.remote = null
         s.remoteElapsed = ""
         s.controlledBy = ""
         s.health.busy = false
         clearInterval(phone.peerClock)
+        phone.peerClock = null
         phone.bus.trigger("busTraySetState", {isDisplay: s.isDisplay, inCall: false})
         phone._health("connecting")
     }
@@ -91,8 +94,11 @@ export function startPhoneTabs(phone) {
                 if (input) input.value = ""
                 s.isContactList = false
             }
-            if (previous?.id !== line?.id || previous?.started !== line?.started) {
+            // A page restored from the back-forward cache keeps the call but not its clock.
+            if (previous?.id !== line?.id || previous?.started !== line?.started ||
+                (line?.started && !phone.peerClock)) {
                 clearInterval(phone.peerClock)
+                phone.peerClock = null
                 s.remoteElapsed = ""
                 if (line?.started) {
                     const tick = () => {

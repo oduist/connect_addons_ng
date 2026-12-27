@@ -51,6 +51,41 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
         with self.assertRaises(AccessError), self.env.cr.savepoint():
             app.write({'code_type': 'texpy', 'texpy': 'pass'})
 
+    def test_only_connect_admin_reads_the_application_handler(self):
+        app = self.env.ref('connect_telnyx.number_route_call')
+        handler = ['texpy', 'model', 'method']
+        self._grant_group(self.user.user, 'connect.group_user')
+        reader = app.with_user(self.user.user)
+        self.assertEqual(reader.read(['name', 'code_type'])[0]['code_type'], 'model_method')
+        self.assertFalse(set(handler) & set(reader.fields_get()))
+        for name in handler:
+            with self.assertRaises(AccessError):
+                reader.read([name])
+            with self.assertRaises(AccessError):
+                reader.search([(name, '!=', False)])
+        view = reader.get_view(self.env.ref('connect_telnyx.view_connect_texml_form').id, 'form')
+        self.assertNotIn('name="texpy"', view['arch'])
+        # Internal lookups still work for employees and webhooks.
+        numbers = self.env['connect.telnyx.number']
+        current = numbers.get_number_app(create_if_missing=False)
+        for user in (self.user.user, self.webhook_user):
+            self.assertEqual(numbers.with_user(user).get_number_app(create_if_missing=False), current)
+        self._grant_group(self.user.user, 'connect.group_admin')
+        self.assertEqual(reader.read(handler)[0]['method'], 'route_call')
+
+    def test_extension_change_does_not_update_the_remote_application(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        app = self.env.ref('connect_telnyx.texml_reject')
+        app.with_context(skip_telnyx_sync=True).sid = 'reject-app'
+        with patch.object(type(app), 'update_telnyx_app') as update, patch.object(
+                type(self.env['connect.settings']), 'get_telnyx_client'):
+            extension = self.env['connect.telnyx.exten'].create({
+                'number': '8399', 'dst': f'connect.telnyx.texml,{app.id}'})
+            self.assertEqual(app.exten, extension)
+            update.assert_not_called()
+            app.name = 'Decline'
+            update.assert_called_once()
+
     def test_texml_template_escapes_webhook_values(self):
         app = self.env.ref('connect_telnyx.texml_reject')
         app.with_context(skip_telnyx_sync=True).texml = '<Response><Say>{{ CallerName }}</Say></Response>'
