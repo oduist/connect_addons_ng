@@ -2,15 +2,17 @@
 from odoo.addons.connect import compat
 import base64
 import json
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from odoo import fields, release
+from odoo import fields, http, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.tools import mute_logger
 from .common import PatcherCase
 
 from ..models.utils import format_telnyx_debug_payload
@@ -103,6 +105,20 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
         self.assertNotIn(comment['comment'], str(order.event_ids.read()))
         self.assertFalse(order.next_check)
         self.assertEqual(order.state, 'succeeded')
+
+    def test_every_webhook_accepts_plain_json(self):
+        # Odoo 15 hands application/json to its JSON-RPC layer unless the
+        # request factory of this module takes the request first.
+        rules = [rule[0] for rule in http._generate_routing_rules(sorted(self.registry._init_modules), False)
+                 if rule[0].startswith('/telnyx/webhook/')]
+        self.assertGreater(len(rules), 20)
+        body = json.dumps({'data': {'event_type': 'test.unknown', 'payload': {}}})
+        for rule in rules:
+            path = re.sub(r'<int:[^>]+>', '1', re.sub(r'<string:[^>]+>', 'unknown', rule))
+            with self.subTest(path=path), mute_logger('odoo.http', 'odoo.addons.connect_telnyx'):
+                response = self._post_body(path, body, content_type='application/json')
+                self.assertNotIn('jsonrpc', response.text)
+                self.assertNotIn('<', path)
 
     def test_signed_form_webhook_is_accepted(self):
         response = self._post([
@@ -811,6 +827,9 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
 
         def event(name, **changes):
             params = dict(CallSid=leg.sid, CallStatus=name, ConversationId='voice-qa', DurationSec='1')
+            if name == 'conversation_ended':
+                # Telnyx always adds the dialogue to this event.
+                params['Messages'] = json.dumps([{'role': 'assistant', 'content': 'Hello'}])
             response = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(params, **changes)))
             self.assertEqual(response.status_code, 200)
             self.env.cache.invalidate()
@@ -835,6 +854,21 @@ class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
         self.assertFalse(call.has_error)
         self.assertEqual(call.sudo().telnyx_ai_ended_at, closed)
         self.assertEqual(lookup().json()['error'], 'voice_call_required')
+        # A message update that uses the call status address stays ignored.
+        call.telnyx_ai_conversation_id = False
+        event('in-progress', ConversationId='messages-only', Messages='[]')
+        self.assertFalse(call.telnyx_ai_conversation_id)
+
+    def test_failed_conversation_with_dialogue_reaches_the_call(self):
+        _agent, leg = self._live_tool()
+        leg.call.write({'telnyx_call_sid': leg.sid, 'telnyx_ai_conversation_id': 'voice-qa'})
+        self._post_body('/telnyx/webhook/callstatus', urlencode({
+            'CallSid': leg.sid, 'CallStatus': 'conversation_ended', 'ConversationId': 'voice-qa',
+            'Reason': 'greeting_error', 'DurationSec': '0', 'Messages': '[]', 'TransferStatus': ''}))
+        self.env['base'].flush()
+        self.env.cache.invalidate()
+        self.assertEqual(leg.call.error_code, 'greeting_error')
+        self.assertTrue(leg.call.sudo().telnyx_ai_ended_at)
 
     def test_keypad_decision_requires_signed_form_and_unique_digit(self):
         _agent, leg = self._live_tool()

@@ -1,31 +1,21 @@
 /** @odoo-module **/
 
 import dialogs from "web.view_dialogs";
+import rootWidget from "root.widget";
 
-const { onMounted, onWillUnmount } = owl.hooks;
+// The dialog service of Odoo 15 accepts Dialog subclasses only. Record forms and
+// selection lists are legacy dialogs, and one without a parent cannot load its views.
+export function openFormDialog({ title, resModel, resId, context, onRecordSaved }) {
+    return new dialogs.FormViewDialog(rootWidget, {
+        title, res_model: resModel, res_id: resId, context, disable_multiple_selection: true,
+        on_saved: record => onRecordSaved?.({ resId: record.res_id, data: record.data }),
+    }).open();
+}
 
-// Let Odoo 15 own form creation, record selection and access checks.
-class LegacyDialog extends owl.Component {
-    static template = owl.tags.xml`<span/>`;
-    setup() {
-        onMounted(() => {
-            const props = this.props;
-            this.dialog = new this.constructor.Dialog(null, {
-                title: props.title, res_model: props.resModel, res_id: props.resId,
-                domain: props.domain, context: props.context, disable_multiple_selection: !props.multiSelect,
-                no_create: props.noCreate,
-                on_selected: rows => props.onSelected(rows.map(row => row.id)),
-                on_saved: row => props.onRecordSaved({resId: row.res_id, data: row.data}),
-            });
-            this.dialog.on("closed", this, () => props.close());
-            this.dialog.open();
-        });
-        onWillUnmount(() => this.dialog?.destroy());
-    }
-}
-export class FormViewDialog extends LegacyDialog {
-    static Dialog = dialogs.FormViewDialog;
-}
-export class SelectCreateDialog extends LegacyDialog {
-    static Dialog = dialogs.SelectCreateDialog;
+export function openSelectDialog({ title, resModel, domain, context, multiSelect, noCreate, onSelected }) {
+    return new dialogs.SelectCreateDialog(rootWidget, {
+        title, res_model: resModel, domain, context, no_create: noCreate,
+        disable_multiple_selection: !multiSelect,
+        on_selected: records => onSelected(records.map(record => record.id)),
+    }).open();
 }

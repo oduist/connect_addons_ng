@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <!-- OWL 1 defines its helper for "this" in the handlers only with an object class. -->
     <t t-name="connect_telnyx.MyQueues" owl="1">
-        <main class="o_action o_telnyx_queues overflow-auto">
+        <main class="o_action o_telnyx_queues overflow-auto" t-att-class="{}">
             <div class="mx-auto p-3 p-md-4">
                 <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                     <div>
@@ -28,7 +29,7 @@
                             <span t-if="state.devices[key]" class="d-inline-flex align-items-center gap-2">
                                 <i t-attf-class="fa fa-circle {{state.devices[key] === 'online' ? 'text-success' : 'text-muted'}}"/>
                                 <span t-if="key === 'client'">Web</span><span t-else="">SIP</span>
-                                <span class="text-muted" t-out="label(state.devices[key])"/>
+                                <span class="text-muted" t-esc="label(state.devices[key])"/>
                             </span>
                         </t>
                         <span t-if="state.dnd" class="badge text-bg-warning">Do Not Disturb</span>
@@ -41,18 +42,18 @@
                             <div class="d-flex flex-wrap align-items-center gap-3">
                                 <div class="flex-grow-1">
                                     <h2 class="h4 mb-2">
-                                        <span t-out="q.name"/>
-                                        <small t-if="q.number" class="text-muted ms-2" t-out="q.number"/>
+                                        <span t-esc="q.name"/>
+                                        <small t-if="q.number" class="text-muted ms-2" t-esc="q.number"/>
                                     </h2>
                                     <div class="d-flex align-items-center gap-2 flex-wrap" role="status">
-                                        <strong t-attf-class="{{ q.state === 'ready' ? 'text-success' : q.state === 'paused' ? 'text-warning' : 'text-muted' }}" t-out="label(q.state)"/>
-                                        <span t-if="q.reason" class="text-break" t-out="q.reason"/>
-                                        <small t-if="q.since" class="text-muted" t-out="since(q.since)"/>
+                                        <strong t-attf-class="{{ q.state === 'ready' ? 'text-success' : q.state === 'paused' ? 'text-warning' : 'text-muted' }}" t-esc="label(q.state)"/>
+                                        <span t-if="q.reason" class="text-break" t-esc="q.reason"/>
+                                        <small t-if="q.since" class="text-muted" t-esc="since(q.since)"/>
                                     </div>
                                     <p t-if="q.admin_paused" class="text-warning mb-0 mt-2">Offers paused by an administrator.</p>
                                 </div>
                                 <div class="o_tnx_waiting">
-                                    <span class="fw-bold" t-out="q.waiting"/> / <span t-out="q.capacity"/>
+                                    <span class="fw-bold" t-esc="q.waiting"/> / <span t-esc="q.capacity"/>
                                     <span class="text-muted ms-1">waiting</span>
                                 </div>
                                 <div class="d-flex flex-wrap gap-2">
@@ -83,10 +84,10 @@
                             <details t-if="q.codes" class="mt-3 small">
                                 <summary class="text-muted">Phone codes</summary>
                                 <ul class="d-flex flex-wrap gap-3 list-unstyled mt-2 mb-0">
-                                    <li>Sign in <code>*71*<t t-out="q.number"/></code></li>
-                                    <li>Sign out <code>*72*<t t-out="q.number"/></code></li>
-                                    <li>Break <code>*73*<t t-out="q.number"/></code></li>
-                                    <li>Resume <code>*74*<t t-out="q.number"/></code></li>
+                                    <li>Sign in <code>*71*<t t-esc="q.number"/></code></li>
+                                    <li>Sign out <code>*72*<t t-esc="q.number"/></code></li>
+                                    <li>Break <code>*73*<t t-esc="q.number"/></code></li>
+                                    <li>Resume <code>*74*<t t-esc="q.number"/></code></li>
                                 </ul>
                             </details>
                         </article>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <!-- OWL 1 always needs one root node. -->
     <t t-name="connect_telnyx_website.CallWidget" owl="1">
         <div t-if="config || preview" class="o_tnx_call" t-att-style="style"
              t-att-class="{'is-inline': props.inline, 'is-left': config?.position === 'left', 'is-open': state.open}">
@@ -50,7 +51,7 @@
                 </t>
                 <t t-else="">
                     <form t-if="props.desk" t-on-submit.prevent="start" autocomplete="off">
-                        <label class="fw-semibold mb-2" for="desk-pin">Personal PIN</label>
+                        <label class="font-weight-bold mb-2" for="desk-pin">Personal PIN</label>
                         <input id="desk-pin" type="password" inputmode="numeric" pattern="[0-9]{8}"
                                required="required" maxlength="8" t-ref="pin" placeholder="8 digits"
                                class="form-control mb-3" autocomplete="off" dir="ltr"/>
@@ -80,5 +81,6 @@
                 <t t-else="">Call us</t>
             </button>
         </div>
+        <div t-else=""/>
     </t>
 </templates>

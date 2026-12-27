@@ -32,3 +32,14 @@ class TestInfobipExtensionDestination(InfobipTestCommon):
         self.assertFalse(line.dst_name)
         self.assertFalse(second.infobip_exten)
         self.assertEqual(line.name, '8397 <>')
+
+    def test_imported_employee_extensions_all_keep_their_destination(self):
+        employees = [self._create_connect_user(f'infobip_dst_import_{index}') for index in range(3)]
+        result = self.env['connect.infobip.exten'].load(['number', 'dst'], [
+            [f'839{index}', f'connect.user,{employee.id}'] for index, employee in enumerate(employees)])
+        self.assertFalse(result['messages'])
+        lines = self.env['connect.infobip.exten'].browse(result['ids'])
+        self.env['base'].flush()
+        self.env.cache.invalidate()
+        self.assertEqual([line.dst for line in lines], employees)
+        self.assertEqual([employee.infobip_exten for employee in employees], list(lines))

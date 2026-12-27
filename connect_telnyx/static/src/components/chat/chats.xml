@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="connect_telnyx.AssistantChats" owl="1">
         <div class="o_action o_tnx_chat_action">
-            <Layout display="{ controlPanel: {} }" className="'o_telnyx_chats'">
+            <div class="o_telnyx_chats">
                 <main class="o_tnx_chat_desk p-2 p-md-4">
                     <header class="d-flex align-items-center gap-3 mb-3">
                         <div class="me-auto">
@@ -27,7 +27,7 @@
                                     t-att-disabled="state.pending" t-on-click="() => this.open(row)">
                                 <span class="d-flex justify-content-between gap-2">
                                     <strong dir="ltr" t-esc="row.customer"/>
-                                    <small class="text-muted" t-esc="time.format(new Date(row.updated))"/>
+                                    <small class="text-muted" t-esc="clock(row.updated)"/>
                                 </span>
                                 <span class="d-flex align-items-center justify-content-between gap-2 mt-2">
                                     <span><i t-attf-class="fa me-2 {{ row.channel === 'WhatsApp' ? 'fa-whatsapp text-success' : 'fa-comment-o text-info' }}" aria-hidden="true"/><t t-esc="row.channel"/></span>
@@ -73,7 +73,7 @@
                                      t-attf-class="o_tnx_turn mb-3 {{ turn.role }}">
                                     <div class="small text-muted mb-1">
                                         <strong t-esc="roles[turn.role]"/>
-                                        <span class="ms-2" t-if="turn.at" t-esc="time.format(new Date(turn.at))"/>
+                                        <span class="ms-2" t-if="turn.at" t-esc="clock(turn.at)"/>
                                     </div>
                                     <p class="mb-0" dir="auto" t-esc="turn.text"/>
                                 </div>
@@ -109,7 +109,7 @@
                         </div>
                     </section>
                 </main>
-            </Layout>
+            </div>
         </div>
     </t>
 </templates>

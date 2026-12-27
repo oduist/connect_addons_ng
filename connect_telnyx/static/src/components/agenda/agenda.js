@@ -6,21 +6,23 @@ const { onWillUnmount } = owl.hooks;
 const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { Dialog } from "@web/core/dialog/dialog"
-import { FormViewDialog } from "@connect/utils/dialogs"
+import { openFormDialog } from "@connect/utils/dialogs"
 import { useService } from "@web/core/utils/hooks"
 import { debounce as useDebounced } from "@web/core/utils/timing"
 import { deserializeDate, formatDate } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
 
-export class ManualCall extends Component {
-    static template = "connect_telnyx.ManualCall"
-    static components = { Dialog }
+export class ManualCall extends Dialog {
+    static bodyTemplate = "connect_telnyx.ManualCall"
+    static renderFooter = false
+    static size = "modal-md"
     static props = {
         close: Function, number: {type: String, optional: true}, activity: {type: Object, optional: true},
         partnerId: {type: Number, optional: true}, saved: Function,
     }
 
     setup() {
+        super.setup()
         this.orm = useService("orm")
         this.title = _t("Log a call")
         this.state = useState({
@@ -54,7 +56,6 @@ export class ManualCall extends Component {
 
 export class CallAgenda extends Component {
     static template = "connect_telnyx.CallAgenda"
-    static props = {"*": true}
 
     setup() {
         this.orm = useService("orm")
@@ -163,8 +164,8 @@ export class CallAgenda extends Component {
                 row.id, row.revision, row.call.id,
             ])
             if (this.current?.id !== row.id || this.draft !== draft) return
-            this.dialog.add(FormViewDialog, {
-                resModel: model, context, title: _t("New task"), preventCreate: true,
+            openFormDialog({
+                resModel: model, context, title: _t("New task"),
                 onRecordSaved: record => {
                     draft.savedTask = {id: record.resId, model, callId: row.call.id}
                     this.notify.add(_t("Task saved."), {type: "success"})

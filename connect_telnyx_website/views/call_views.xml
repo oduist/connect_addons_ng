@@ -10,7 +10,8 @@
             </field>
             <field name="caller" position="after">
                 <field name="telnyx_website_visitor" invisible="1"/>
-                <field name="caller" id="website_caller" attrs="{'invisible': [('telnyx_website_visitor', '=', False)]}"/>
+                <!-- Odoo 15 applies the widget of the last copy of a field to all of them. -->
+                <field name="caller" id="website_caller" widget="phone" attrs="{'invisible': [('telnyx_website_visitor', '=', False)]}"/>
                 <field name="telnyx_website_id" options="{'no_open': True}" attrs="{'invisible': [('telnyx_website_id', '=', False)]}"/>
             </field>
         </field>

@@ -6,11 +6,10 @@ const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
-import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
+import { ConfirmationDialog } from "@connect_telnyx/js/dialogs"
 
 export class TelnyxSyncReview extends Component {
     static template = "connect_telnyx.SyncReview"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

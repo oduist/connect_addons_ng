@@ -3,7 +3,7 @@
 import {sprintf} from "@web/core/utils/strings"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines} from "./lines"
+import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines, replaceMicrophone} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
@@ -12,7 +12,7 @@ import {PhoneChecks} from "./checks"
 import {Participants} from "./participants"
 import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
 import {answerWithApproval, checkSupervision, isCoachInvite, forgetSupervision, respondToSupervision} from "./supervision"
-import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
+import {ConfirmationDialog} from "@connect_telnyx/js/dialogs"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
@@ -59,6 +59,9 @@ const TELNYX_CONNECTION_LOST_ERRORS = [
     46003, // AUTHENTICATION_REQUIRED
 ]
 
+// The SDK keeps an answered call when its microphone disappears.
+const TELNYX_MICROPHONE_ERRORS = [42001, 42002, 42003]
+
 export class Phone extends Component {
     static template = 'connect_telnyx.phone'
     static props = {
@@ -68,8 +71,29 @@ export class Phone extends Component {
 
     static components = {ConnectBrand, Calls, Contacts, Favorites}
 
-    constructor() {
-        super(...arguments)
+    get session() {
+        return this.lines.active
+    }
+
+    // SDK and peer updates can replace either party before Owl patches the buttons.
+    get guardLineAction() {
+        const active = this.session
+        const other = this.lines.other
+        const remote = this.state.remote
+        const {id, mode} = this.state.assistance || {}
+        return event => {
+            if (active !== this.session || other !== this.lines.other ||
+                id !== this.state.assistance?.id || mode !== this.state.assistance?.mode ||
+                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
+                event.preventDefault()
+                event.stopPropagation()
+            }
+        }
+    }
+
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         this.bus = this.props.bus
         this.token = this.props.token_data.token
         this.practice = Boolean(this.props.token_data.practice)
@@ -186,32 +210,10 @@ export class Phone extends Component {
         this.connectionRecovering = false
         // Closes the "connection lost" error once the phone is back.
         this.closeConnectionError = null
+        // OWL 1 has no .bind suffix for component props.
+        this.closeFromBrand = () => this._onClickClose()
         // Sticky errors on screen, by message: the same one is not stacked.
         this.shownErrors = new Map()
-    }
-
-    get session() {
-        return this.lines.active
-    }
-
-    // SDK and peer updates can replace either party before Owl patches the buttons.
-    get guardLineAction() {
-        const active = this.session
-        const other = this.lines.other
-        const remote = this.state.remote
-        const {id, mode} = this.state.assistance || {}
-        return event => {
-            if (active !== this.session || other !== this.lines.other ||
-                id !== this.state.assistance?.id || mode !== this.state.assistance?.mode ||
-                remote?.id !== this.state.remote?.id || remote?.otherId !== this.state.remote?.otherId) {
-                event.preventDefault()
-                event.stopPropagation()
-            }
-        }
-    }
-
-    setup() {
-        super.setup()
         this.orm = useService('orm')
         this.dialog = useService('dialog')
         this.choosingDevice = false
@@ -274,6 +276,8 @@ export class Phone extends Component {
                     !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
             this._syncTray()
+            // OWL 1 observes a state for its own component only.
+            this.bus.trigger('busPhonePatched')
             this.peers?.publish()
         })
         useExternalListener(window, "beforeunload", event => {
@@ -543,7 +547,7 @@ export class Phone extends Component {
         const displayed = this.state.isDisplay
         this.state.isDisplay = false
         this.dialog.add(PhoneChecks, {
-            health: this.state.health, practice: this.practice,
+            health: this.state.health, bus: this.bus, practice: this.practice,
             network: () => networkCheck(this),
             saveQuality: Boolean(this.props.token_data.saveQuality),
             micFilter: this.props.token_data.micFilter,
@@ -716,6 +720,16 @@ export class Phone extends Component {
             return self._health("error", _t("The browser could not start the phone. Check WebRTC support."))
         }
         const client = self.userAgent
+        // Leaving the page ended its calls. Resuming that session would report
+        // them as lost or answer a surviving one without any call controls.
+        client.clearReconnectToken()
+        client.on('telnyx.socket.close', () => {
+            // Telnyx can end the session without an error. The SDK stays offline then.
+            if (client !== self.userAgent || client.hasAutoReconnect()) return
+            self.sipRegistered = false
+            self._health(navigator.onLine ? "reconnecting" : "offline")
+            self._scheduleRecovery()
+        })
         client.on('telnyx.ready', () => {
             if (client !== self.userAgent) return
             self.sipRegistered = true
@@ -740,6 +754,13 @@ export class Phone extends Component {
         const code = error && error.code
         // Call failures carry the call id; connection failures do not.
         const isCallError = Boolean(envelope && envelope.callId)
+        const speaking = isCallError && this.lines.lines.get(envelope.callId)
+        // A failure to start the media carries `recoverable` and ends the call.
+        if (speaking?.accepted && envelope.recoverable === undefined && TELNYX_MICROPHONE_ERRORS.includes(code)) {
+            // The running replacement reports its own failure once.
+            if (!speaking.replacingMicrophone) this._replaceMicrophone(speaking, envelope)
+            return
+        }
         if (!isCallError && TELNYX_RECONNECTING_ERRORS.includes(code) && !error.fatal) {
             this.sipRegistered = false
             this._health(navigator.onLine ? "reconnecting" : "offline")
@@ -768,6 +789,16 @@ export class Phone extends Component {
                 console.error('Telnyx token refresh failed:', refreshError)
             })
         }
+    }
+
+    async _replaceMicrophone(line, envelope) {
+        line.replacingMicrophone = true
+        let replaced = false
+        try {
+            replaced = await replaceMicrophone(line.call)
+        } catch { /* No other microphone is available. */ }
+        line.replacingMicrophone = false
+        if (!replaced && !line.ended) this.notifyError(this.getTelnyxErrorMessage(envelope))
     }
 
     _recoverTelnyxConnection(envelope) {

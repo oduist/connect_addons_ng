@@ -34,10 +34,10 @@
                                 <div class="d-flex flex-column justify-content-center info-card">
                                     <div>
                                         <div class="card-identifier">
-                                            <t t-out="caller_id"/>
+                                            <t t-esc="caller_id"/>
                                         </div>
                                         <div t-if="!favorite.name">
-                                            <span class="icon-phone o_contact_phone"><t t-out="favorite.phone_number"/></span>
+                                            <span class="icon-phone o_contact_phone"><t t-esc="favorite.phone_number"/></span>
                                         </div>
                                     </div>
                                 </div>

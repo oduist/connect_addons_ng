@@ -1,31 +1,33 @@
 /** @odoo-module **/
 
-const { Component } = owl;
 const { useState } = owl.hooks;
 import { Dialog } from "@web/core/dialog/dialog";
 import { registry } from "@web/core/registry";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
 
-export class TelnyxAccountChange extends Component {
-    static template = "connect_telnyx.AccountChange";
-    static components = { Dialog };
+export class TelnyxAccountChange extends Dialog {
+    static bodyTemplate = "connect_telnyx.AccountChange";
+    static footerTemplate = "connect_telnyx.AccountChangeFooter";
+    static size = "modal-md";
     static props = { close: Function };
 
     setup() {
+        super.setup();
         this.orm = useService("orm");
         this.action = useService("action");
         this.state = useState({
             key: "", publicKey: "", preview: null, confirmed: false, busy: false,
             error: "", result: null,
         });
-        // Reading and then replacing the reactive dialogData.close in setup
-        // would make the dialog subscribe to (and recreate) itself.
-        this.env.dialogData.close = () => {
-            if (!this.state.busy) {
-                this.state.result ? this.finish() : this.props.close();
-            }
-        };
+        this.title = _t("Change Telnyx Account");
+    }
+
+    // The close button and the Escape key.
+    close() {
+        if (!this.state.busy) {
+            this.state.result ? this.finish() : this.props.close();
+        }
     }
 
     async submit() {

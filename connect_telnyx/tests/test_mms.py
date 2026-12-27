@@ -79,12 +79,32 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                # Odoo has two native editors before 18.
-                self.assertEqual([body.get('widget') for body in bodies], ['sms_widget', 'sms_widget', 'text'])
+                # Odoo has two native editors before 18. Twilio adds its own RCS and MMS
+                # editors. The wrappers keep the attrs of either provider.
+                self.assertEqual([body.get('widget') for body in bodies[:2]], ['sms_widget'] * 2)
                 for body in bodies[:2]:
-                    self.assertIn("('telnyx_uploads', '!=', [])", body.get('attrs', ''))
+                    self.assertTrue(body.xpath("ancestor::div[contains(@attrs, 'telnyx_uploads')]"))
                     self.assertIn('comment_single_recipient', body.get('attrs', ''))
-                self.assertEqual(bodies[2].get('attrs'), "{'invisible': [('telnyx_uploads', '=', [])]}")
+                self.assertEqual(sum(
+                    body.get('attrs') == "{'invisible': [('telnyx_uploads', '=', [])]}" for body in bodies), 1)
+
+    def test_repeated_fields_keep_the_widget_of_the_original(self):
+        # Odoo 15 applies the widget of the last copy of a field to all of them.
+        views = self.env['ir.ui.view'].search([('type', '=', 'form'), ('inherit_id', '!=', False)]).filtered(
+            lambda v: (v.xml_id or '').startswith('connect_telnyx') and v.model in self.env)
+        checked = 0
+        for view in views:
+            # Twilio adds plain editors to the same SMS form.
+            parent, own = view.inherit_id, etree.fromstring(view.arch_db)
+            original = {}
+            for field in etree.fromstring(parent.arch_db).xpath('//field[not(ancestor::field)]'):
+                original.setdefault(field.get('name'), field.get('widget'))
+            # Leave out the columns of embedded lists.
+            for field in own.xpath('//field[not(@position) and not(ancestor::field[not(@position)])]'):
+                if original.get(field.get('name')):
+                    checked += 1
+                    self.assertEqual(field.get('widget'), original[field.get('name')], (view.xml_id, field.get('name')))
+        self.assertGreaterEqual(checked, 3)
 
     def test_list_conditions_compare_with_an_empty_list(self):
         # The web client reads an empty x2many as [], which never equals False in attrs.

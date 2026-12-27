@@ -266,6 +266,18 @@ class Assistant(models.Model):
                 'start': local(row.start_at, row.schedule_id._get_tz()).isoformat()}
 
 
+class Number(models.Model):
+    _inherit = 'connect.telnyx.number'
+
+    def _check_unused(self, remote, account):
+        super()._check_unused(remote, account)
+        # Assistants in other companies or the archive also keep this link after the permanent release.
+        if compat.search_count(self.env['connect.telnyx.ai_assistant'].sudo().with_context(active_test=False), [
+                ('booking_sms_sender', '=', self.id)], limit=1):
+            raise UserError(translate(
+                'Choose another appointment reminder sender on the AI assistants before releasing this number.'))
+
+
 class AccountChange(models.Model):
     _inherit = 'connect.settings'
 

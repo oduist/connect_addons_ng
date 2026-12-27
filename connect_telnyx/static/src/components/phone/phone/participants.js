@@ -1,6 +1,5 @@
 /** @odoo-module **/
 
-const { Component } = owl;
 const { onMounted } = owl.hooks;
 const { onWillUnmount } = owl.hooks;
 const { useState } = owl.hooks;
@@ -8,12 +7,14 @@ import {Dialog} from "@web/core/dialog/dialog"
 import {_t} from "@web/core/l10n/translation"
 import {guestNumber} from "./hosted"
 
-export class Participants extends Component {
-    static template = "connect_telnyx.Participants"
-    static components = {Dialog}
+export class Participants extends Dialog {
+    static bodyTemplate = "connect_telnyx.Participants"
+    static footerTemplate = "connect_telnyx.ParticipantsFooter"
+    static size = "modal-md"
     static props = {close: Function, perform: Function}
 
     setup() {
+        super.setup()
         this.title = _t("Conference participants")
         this.state = useState({busy: false, roster: null, number: "", confirm: "", notice: "", error: ""})
         this.labels = {connected: _t("Connected"), connecting: _t("Calling"), completed: _t("Left"),

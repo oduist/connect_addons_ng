@@ -12,12 +12,12 @@
                 <attribute name="onchange_on_keydown">True</attribute>
             <attribute name="attrs">{'invisible': ['|', ('telnyx_can_attach', '=', False), ('composition_mode', '!=', 'numbers')]}</attribute>
             </xpath>
-            <!-- Other providers extend visibility and rely on the two native body positions. -->
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', '|', ('telnyx_uploads', '!=', []), ('comment_single_recipient', '=', False), ('recipient_single_valid', '=', True)]}</attribute>
+            <!-- Wrap the native widgets to preserve their attrs when several providers are installed. -->
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[1]" position="replace">
+                <div attrs="{'invisible': [('telnyx_uploads', '!=', [])]}">$0</div>
             </xpath>
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', ('telnyx_uploads', '!=', []), '&amp;', ('comment_single_recipient', '!=', False), ('recipient_single_valid', '=', False)]}</attribute>
+            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="replace">
+                <div attrs="{'invisible': [('telnyx_uploads', '!=', [])]}">$0</div>
             </xpath>
             <xpath expr="//field[@name='body']" position="before">
                 <field name="telnyx_can_attach" invisible="1"/>
@@ -49,11 +49,12 @@
                     Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
                 </div>
             </xpath>
-            <xpath expr="(//field[@name='body'][@widget='sms_widget'])[2]" position="after">
-                <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
+            <xpath expr="//field[@name='mass_keep_log']" position="before">
+                <!-- Odoo 15 applies the widget and placeholder of the last copy of a field to all of them. -->
+                <field name="body" widget="sms_widget" placeholder="Write a message..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
             </xpath>
-            <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
-                <attribute name="attrs">{'invisible': ['|', '|', '|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False), ('composition_mode', 'not in', ['comment', 'numbers']), ('recipient_single_valid', '=', False)]}</attribute>
+            <xpath expr="//button[@name='action_send_sms'][1]" position="replace">
+                <div class="d-inline-block" attrs="{'invisible': ['|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False)]}">$0</div>
             </xpath>
         </field>
     </record>

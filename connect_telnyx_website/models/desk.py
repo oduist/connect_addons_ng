@@ -48,7 +48,7 @@ class Employee(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': translate('Sales Desk PIN · shown once'),
             'message': pin, 'type': 'success', 'sticky': True,
-            'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
+            'next': {'type': 'ir.actions.act_window_close'},
         }}
 
     def action_revoke_desk_pin(self):

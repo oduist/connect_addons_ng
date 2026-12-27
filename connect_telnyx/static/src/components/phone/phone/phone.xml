@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
+    <!-- OWL 1 defines its helper for "this" in the handlers only with an object class. -->
     <t t-name="connect_telnyx.supervision_notice" owl="1">
         <t t-set="help" t-value="state.assistance"/>
-        <div t-if="help" class="o_tnx_waiting" role="status">
+        <div t-if="help" class="o_tnx_waiting" t-att-class="{}" role="status">
             <div class="d-flex align-items-center gap-2">
                 <i class="fa fa-headphones text-primary" aria-hidden="true"/>
-                <strong class="text-truncate" t-out="help.host ? help.employee : help.supervisor"/>
+                <strong class="text-truncate" t-esc="help.host ? help.employee : help.supervisor"/>
                 <span t-if="help.mode === 'monitor'">Listen</span>
                 <span t-elif="help.mode === 'whisper'">Coach</span>
                 <span t-else="">Join</span>
@@ -46,20 +47,23 @@
                 <t t-else="">
                     <small class="text-muted">Both sides · Newest first</small>
                     <p t-foreach="state.briefing.lines" t-as="text" t-key="text_index"
-                       t-attf-class="mb-2 {{ text_first ? 'fw-bold' : '' }}" dir="auto" t-out="text"/>
+                       t-attf-class="mb-2 {{ text_first ? 'fw-bold' : '' }}" dir="auto" t-esc="text"/>
                 </t>
             </section>
         </div>
     </t>
 
     <t t-name="connect_telnyx.phone" owl="1">
-        <!-- TelnyxRTC attaches the remote audio stream to this element. -->
+      <div>
+        <!-- OWL 1 needs one root node. TelnyxRTC attaches the remote audio streams to these elements. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
+        <!-- OWL 1 reads a method when the event fires. Keep the guard of the rendered buttons. -->
+        <t t-set="guard" t-value="guardLineAction"/>
         <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone o_tnx_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
              t-att-data-role="state.health.role" t-ref="phone-root"
-             t-on-click.capture="guardLineAction" t-on-keydown.capture="guardLineAction"
-             t-on-keyup.capture="guardLineAction">
+             t-on-click.capture="(ev) => guard(ev)" t-on-keydown.capture="(ev) => guard(ev)"
+             t-on-keyup.capture="(ev) => guard(ev)">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
                 <div class="o_header_content">
@@ -73,11 +77,11 @@
                             t-att-data-status="state.health.status" t-on-click="_checks">
                         <i class="fa fa-circle" aria-hidden="true"/>
                         <span t-if="state.health.audio?.mos and state.health.status === 'ready' and !state.isHeld">
-                            MOS <t t-out="state.health.audio.mos"/>
+                            MOS <t t-esc="state.health.audio.mos"/>
                         </span>
                         <span t-else="" t-esc="state.health.label"/>
                     </button>
-                    <ConnectBrand t-if="state.isDisplay and !state.inCall and !state.inIncoming and !state.remote and !state.isDialingPanel" variant="'phone'" onNavigate.bind="_onClickClose"/>
+                    <ConnectBrand t-if="state.isDisplay and !state.inCall and !state.inIncoming and !state.remote and !state.isDialingPanel" variant="'phone'" onNavigate="closeFromBrand"/>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
                         <i class="fa fa-window-restore" aria-hidden="true"/>
@@ -175,9 +179,9 @@
                 <div class="d-flex align-items-center gap-2">
                     <i t-if="state.otherLine.recording" class="fa fa-circle text-danger" aria-label="Recording"/>
                     <i t-else="" class="fa fa-phone" aria-hidden="true"/>
-                    <span class="text-truncate fw-bold" t-out="state.otherLine.number"/>
+                    <span class="text-truncate fw-bold" t-esc="state.otherLine.number"/>
                     <span class="ms-auto" t-if="state.otherLine.waiting">Incoming</span>
-                    <span class="ms-auto text-nowrap" t-else="">On hold · <t t-out="state.otherLine.elapsed"/></span>
+                    <span class="ms-auto text-nowrap" t-else="">On hold · <t t-esc="state.otherLine.elapsed"/></span>
                 </div>
                 <div class="d-flex gap-2 mt-2">
                     <button class="btn btn-primary btn-sm flex-grow-1" t-on-click="_switchLine"
@@ -219,8 +223,8 @@
                 <button t-foreach="state.choices" t-as="choice" t-key="choice.id"
                         class="btn btn-link btn-sm d-flex gap-2 w-100 px-0" t-att-disabled="state.switchPending"
                         t-on-click="() => this._dialSecond(choice.exten_number)">
-                    <span class="text-truncate" t-out="choice.name"/>
-                    <span class="ms-auto" t-out="choice.exten_number"/>
+                    <span class="text-truncate" t-esc="choice.name"/>
+                    <span class="ms-auto" t-esc="choice.exten_number"/>
                 </button>
             </div>
             <!--Keypad-->
@@ -308,7 +312,7 @@
                         <div t-foreach="state.briefing.lines" t-as="turn" t-key="turn_index" class="mb-2">
                             <strong class="small text-primary" t-if="turn.role === 'user'">Caller</strong>
                             <strong class="small text-muted" t-else="">Assistant</strong>
-                            <div t-out="turn.text" dir="auto"/>
+                            <div t-esc="turn.text" dir="auto"/>
                         </div>
                     </section>
                 </div>
@@ -316,16 +320,16 @@
                     <t t-if="state.isPartner">
                         <div class="o_partner_link" t-on-click="() => this._openPartner(state.callerId.partnerId)">
                             <img alt="Avatar" class="o_partner_avatar" t-if="state.callerId.partnerId" t-att-src="state.callerId.partnerIconUrl"/>
-                            <span class="o_partner_name o_tnx_caller"><t t-out="state.callerId.partnerName"/></span>
-                            <span class="o_partner_name"><i t-if="state.isWhatsapp" class="fa fa-whatsapp custom-whatsapp"/><t t-out="state.callerId.phoneNumber"/></span>
-                            <span class="o_tnx_timer"><t t-out="state.callDurationTime"/></span>
+                            <span class="o_partner_name o_tnx_caller"><t t-esc="state.callerId.partnerName"/></span>
+                            <span class="o_partner_name"><i t-if="state.isWhatsapp" class="fa fa-whatsapp custom-whatsapp"/><t t-esc="state.callerId.phoneNumber"/></span>
+                            <span class="o_tnx_timer"><t t-esc="state.callDurationTime"/></span>
                         </div>
                     </t>
                     <t t-else="">
                         <img t-if="state.callerId.partnerId" alt="Avatar" class="o_partner_avatar" t-att-src="state.callerId.partnerIconUrl"/>
-                        <span t-if="state.callerId.partnerId" class="o_partner_name o_tnx_caller"><t t-out="state.callerId.partnerName"/></span>
-                        <span class="o_partner_name"><t t-out="state.callerId.phoneNumber"/></span>
-                        <span class="o_tnx_timer"><t t-out="state.callDurationTime"/></span>
+                        <span t-if="state.callerId.partnerId" class="o_partner_name o_tnx_caller"><t t-esc="state.callerId.partnerName"/></span>
+                        <span class="o_partner_name"><t t-esc="state.callerId.phoneNumber"/></span>
+                        <span class="o_tnx_timer"><t t-esc="state.callDurationTime"/></span>
                         <div t-if="!state.callerId.partnerId" class="text-center" title="Customer">
                             <button class="btn p-3 border rounded-circle" t-on-click="_createPartner">
                                 <i aria-label="Customer" class="fa fa-fw fa-lg fa-user-plus"/>
@@ -340,12 +344,12 @@
                     <div t-if="state.xTransferPartner" class="o_partner_link" t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">
                         <span class="o_partner_name"><i class="fa fa-arrow-down"/></span>
                         <img alt="Avatar" class="o_partner_avatar" t-if="state.xTransferPartner.partnerId" t-att-src="state.xTransferPartner.partnerIconUrl"/>
-                        <span class="o_partner_name"><t t-out="state.xTransferPartner.partnerName"/></span>
-                        <span class="o_partner_name"><t t-out="state.xTransferPartner.phoneNumber"/></span>
+                        <span class="o_partner_name"><t t-esc="state.xTransferPartner.partnerName"/></span>
+                        <span class="o_partner_name"><t t-esc="state.xTransferPartner.phoneNumber"/></span>
                     </div>
                     <div t-if="state.xTransferInfo" class="o_partner_link">
                         <span class="o_partner_name"><i class="fa fa-arrow-down"/></span>
-                        <span class="o_partner_name"><t t-out="state.xTransferInfo"/></span>
+                        <span class="o_partner_name"><t t-esc="state.xTransferInfo"/></span>
                     </div>
                 </div>
             </div>
@@ -422,6 +426,7 @@
                     </button>
                 </div>
             </div>
+        </div>
       </div>
     </t>
 
@@ -439,6 +444,7 @@
         </div>
     </t>
 
+    <!-- OWL 1 defines its helper for "this" in the handlers only with an object class. -->
     <t t-name="connect_telnyx.capture" owl="1">
         <t t-set="remote" t-value="state.remote"/>
         <t t-set="capture" t-value="remote ? remote.capture : state.capture"/>
@@ -446,7 +452,7 @@
         <t t-set="held" t-value="remote ? remote.held : state.isHeld"/>
         <t t-set="control" t-value="remote ? remote.mine : !state.controlledBy"/>
         <div t-if="capture and capture.state !== 'waiting' and (capture.state !== 'off' or (capture.supported and control))"
-             class="o_tnx_capture d-flex align-items-center justify-content-center gap-2 my-1"
+             t-att-class="{}" class="o_tnx_capture d-flex align-items-center justify-content-center gap-2 my-1"
              role="status" t-att-data-state="capture.state">
             <button t-if="capture.supported and control and capture.state === 'off'"
                     class="btn btn-sm btn-outline-secondary" t-att-disabled="blocked or held"

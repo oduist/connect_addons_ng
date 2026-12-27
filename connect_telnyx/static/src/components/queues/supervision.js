@@ -14,7 +14,6 @@ const SIGNAL = "connect_telnyx.supervision"
 
 export class Supervision extends Component {
     static template = "connect_telnyx.Supervision"
-    static props = {"*": true}
 
     setup() {
         this.orm = useService("orm")
@@ -72,8 +71,9 @@ export class Supervision extends Component {
             }
         } catch (error) {
             if (this.closed) return
-            s.error = error.data?.message || _t("Could not check supervision. Refresh before requesting assistance.")
             s.board = null
+            if (command === null && this.requestFailed) return
+            s.error = error.data?.message || _t("Could not check supervision. Refresh before requesting assistance.")
             this.requestFailed = Boolean(command)
         } finally {
             if (!this.closed) {

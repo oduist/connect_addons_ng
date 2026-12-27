@@ -549,6 +549,18 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(self.assistant.booking_sms_sender, sender)
         self.assertEqual(settings.telnyx_account_sid, 'original')
 
+    def test_reminder_sender_must_be_replaced_before_number_release(self):
+        number = self._sms_enabled()
+        self.assistant.with_context(skip_telnyx_ai_sync=True).active = False
+        with patch('odoo.addons.connect_telnyx.models.number_lifecycle._messaging_route',
+                   return_value=(False, False)):
+            number.action_pause_inbound()
+            remote = {'id': number.sid, 'phone_number': number.phone_number, 'deletion_lock_enabled': False}
+            with self.assertRaisesRegex(UserError, 'reminder sender'):
+                number._check_unused(remote, 'account')
+            self.assistant.with_context(skip_telnyx_ai_sync=True).write({'booking_sms_sender': False})
+            number._check_unused(remote, 'account')
+
     def test_account_reset_detaches_unused_calendar_sender_locally(self):
         sender = self._sms_enabled()
         self.assistant.with_context(skip_telnyx_ai_sync=True).active = False

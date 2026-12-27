@@ -36,6 +36,8 @@ RETURN_MESSAGE = (
     'must say that the person is unavailable and offer to take a message. Do not disclose why.'
 )
 FAILED_MESSAGE = 'Sorry, I could not connect your call. Goodbye!'
+# A timeout (408) or a repeated command (409) says nothing about the first attempt.
+REFUSED = re.compile(r'returned HTTP 4(?!0[89])\d\d\b')
 
 
 def _gpt_live(model):
@@ -417,7 +419,12 @@ class Call(models.Model):
             self.env['connect.settings']._telnyx_api_request(
                 'POST', self._keypad_path() + '/Calls/' + quote(data['root'], safe=''),
                 payload={'Texml': str(texml)}, idempotency_key=self._keypad_command('join'), timeout=4)
-        except UserError:
+        except UserError as exc:
+            if REFUSED.search(str(exc)):
+                # The caller is still with the assistant, which can take a message.
+                _logger.warning('Telnyx refused the keypad transfer for call %s', self.id)
+                self._finish_keypad('unavailable', notify=True, release=True)
+                return
             # The provider may already have applied this command. A signed
             # second join or a participant check can still confirm the bridge.
             _logger.warning('Awaiting confirmation of keypad transfer for call %s', self.id)

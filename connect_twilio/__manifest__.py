@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '15.0.2.53.8',
+    'version': '15.0.2.53.9',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

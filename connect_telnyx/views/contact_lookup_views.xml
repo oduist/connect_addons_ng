@@ -17,7 +17,8 @@
                     <field name="connect_matches_mobile" invisible="1"/>
                     <group>
                         <group string="Phone" attrs="{'invisible': [('phone', '=', False)]}">
-                            <field name="phone" readonly="1" nolabel="1" colspan="2"/>
+                            <!-- Odoo 15 applies the widget of the last copy of a field to all of them. -->
+                            <field name="phone" widget="phone" readonly="1" nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_check_phone" string="Check phone" icon="fa-search" class="btn-primary" confirm="Share this phone number with Telnyx for a paid carrier check?" attrs="{'invisible': [('telnyx_can_check_phone', '=', False)]}"/>
                             <field name="telnyx_phone_check" nolabel="1" colspan="2" class="fw-semibold" attrs="{'invisible': [('telnyx_phone_check', '=', False)]}"/>
                             <field name="telnyx_phone_advice" decoration-danger="telnyx_phone_sms_blocked" nolabel="1" colspan="2" attrs="{'invisible': [('telnyx_phone_advice', '=', False)]}"/>
@@ -25,7 +26,7 @@
                             <field name="telnyx_phone_name_note" nolabel="1" colspan="2" class="text-muted" attrs="{'invisible': [('telnyx_phone_name_note', '=', False)]}"/>
                         </group>
                         <group string="Mobile" attrs="{'invisible': ['|', ('mobile', '=', False), ('connect_matches_mobile', '=', True)]}">
-                            <field name="mobile" readonly="1" nolabel="1" colspan="2"/>
+                            <field name="mobile" widget="phone" readonly="1" nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_check_mobile" string="Check mobile" icon="fa-search" class="btn-primary" confirm="Share this mobile number with Telnyx for a paid carrier check?" attrs="{'invisible': [('telnyx_can_check_mobile', '=', False)]}"/>
                             <field name="telnyx_mobile_check" nolabel="1" colspan="2" class="fw-semibold" attrs="{'invisible': [('telnyx_mobile_check', '=', False)]}"/>
                             <field name="telnyx_mobile_advice" decoration-danger="telnyx_mobile_sms_blocked" nolabel="1" colspan="2" attrs="{'invisible': [('telnyx_mobile_advice', '=', False)]}"/>

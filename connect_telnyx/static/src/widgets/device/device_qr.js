@@ -67,7 +67,7 @@ class DeviceQR extends Component {
                 clearInterval(countdown)
                 clearInterval(refresh)
             }
-        }, () => [this.props.record.resId, this.props.record.data.state, this.props.record.data.expires_at?.ts])
+        }, () => [this.props.record.resId, this.props.record.data.state, this.props.record.data.expires_at?.valueOf()])
     }
 }
 registerField("telnyx_device_qr", {component: DeviceQR, supportedTypes: ["char"]})

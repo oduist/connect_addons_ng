@@ -19,6 +19,7 @@ from odoo.addons.connect_telnyx.models.utils import callback_url, has_errors
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
 VISITOR = 'Website visitor'
+CONVERSATION_EVENTS = ('conversation_created', 'conversation_ended', 'analyzed')
 SID = re.compile(r'[A-Za-z0-9._+/:=-]{1,256}')
 GUEST_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 SIP_USER = re.compile(r'[A-Za-z0-9_.-]{1,128}')
@@ -272,7 +273,8 @@ class GuestSession(models.Model):
                 or not SID.fullmatch(sid) or form.get('ParentCallSid') or form.get('DialCallSid')
                 or form.get('Direction', 'outbound-api') != 'outbound-api'
                 or not re.fullmatch(r'[0-9]{1,8}', form.get('CallDuration') or '0')
-                or form.get('CallStatus') not in ('initiated', 'ringing', 'in-progress', *CALL_END_STATUSES)):
+                or form.get('CallStatus') not in ('initiated', 'ringing', 'in-progress', *CALL_END_STATUSES)
+                and not (progress and form.get('CallStatus') in CONVERSATION_EVENTS)):
             return HANGUP
         guest = self.search([('sid', '=', sid), ('started', '=', True)], limit=2)
         if len(guest) != 1:
@@ -288,6 +290,14 @@ class GuestSession(models.Model):
             return HANGUP
         existing = calls._telnyx_call_for_sid(sid)
         if existing != guest.call_id:
+            return HANGUP
+        if form['CallStatus'] in CONVERSATION_EVENTS:
+            # Telnyx reports the assistant on the status URL of the live call.
+            # Leave out the dialogue and the temporary SIP address.
+            if existing:
+                calls._on_telnyx_call_status({
+                    key: form[key] for key in ('CallSid', 'CallStatus', 'ConversationId', 'Reason',
+                                               'TtsProvider', 'TtsModelId', 'TtsVoiceId') if key in form})
             return HANGUP
         calls = calls.with_context(allowed_company_ids=[guest.company_id.id],
                                    default_telnyx_website_id=guest.website_id.id)

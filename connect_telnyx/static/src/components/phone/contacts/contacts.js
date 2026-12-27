@@ -24,8 +24,9 @@ export class Contacts extends Component {
         contactSearch: {type: String, optional: true},
     }
 
-    constructor() {
-        super(...arguments)
+    setup() {
+        super.setup()
+        // OWL 1 calls setup() from the Component constructor, so keep everything here.
         const {bus, isTransfer = false, isForward = false, isContact = false, contactSearch = 'all'} = this.props
         this.bus = bus
         this.isTransfer = isTransfer
@@ -34,10 +35,6 @@ export class Contacts extends Component {
         this.contactSearch = contactSearch
         this.searchQuery = ''
         this.users = []
-    }
-
-    setup(props) {
-        super.setup()
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService('notification')

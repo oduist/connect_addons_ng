@@ -1,23 +1,24 @@
 /** @odoo-module **/
 
-const { Component } = owl;
 import { onDestroyed as onWillDestroy } from "@web/core/utils/hooks";
 const { useState } = owl.hooks;
-import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
+import { ConfirmationDialog } from "@connect_telnyx/js/dialogs"
 import { ManualCall } from "@connect_telnyx/components/agenda/agenda"
 import { Dialog } from "@web/core/dialog/dialog"
-import { SelectCreateDialog } from "@connect/utils/dialogs"
+import { openSelectDialog } from "@connect/utils/dialogs"
 import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
 import { beginCheck } from "./verification"
 
-export class NumberCard extends Component {
-    static template = "connect_telnyx.NumberCard"
-    static components = { Dialog }
+export class NumberCard extends Dialog {
+    static bodyTemplate = "connect_telnyx.NumberCard"
+    static renderFooter = false
+    static size = "modal-md"
     static props = { close: Function, card: Object, call: Function, busy: Boolean }
 
     setup() {
+        super.setup()
         this.orm = useService("orm")
         this.action = useService("action")
         this.dialog = useService("dialog")
@@ -65,7 +66,7 @@ export class NumberCard extends Component {
         if (this.state.card.verifyDocuments && !create) {
             if (this.state.check || this.state.working) return
             const selection = await this.orm.call("connect.user", "telnyx_verification_selection", [id, doc.key])
-            this.dialog.add(SelectCreateDialog, {
+            openSelectDialog({
                 title: doc.label, resModel: selection.model, domain: selection.domain,
                 multiSelect: false, noCreate: true,
                 onSelected: ([target]) => this.confirmCheck(id, doc, target),
@@ -74,7 +75,7 @@ export class NumberCard extends Component {
         }
         const action = await this.orm.call("connect.user", "telnyx_contact_action", [id, doc.key, create])
         if (action.domain) {
-            this.dialog.add(SelectCreateDialog, {
+            openSelectDialog({
                 title: doc.label, resModel: action.model, domain: action.domain, context: {active_test: true},
                 multiSelect: false, noCreate: true,
                 onSelected: ([key]) => { this.open(action.model, key) },

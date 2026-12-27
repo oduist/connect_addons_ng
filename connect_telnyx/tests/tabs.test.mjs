@@ -108,6 +108,7 @@ test('move only an idle registration into the explicitly opened phone window', a
     assert.equal(a.openWindow(), false)
     a.handler.state.line = null
     assert.equal(a.openWindow(), true)
+    assert.match(browser.url, /^\/web\?tnx_window=/)
     const other = tab('a', 'unknown')
     await tick()
     assert.equal(other.owner, false)

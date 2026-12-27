@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '15.0.1.6.37',
+    'version': '15.0.1.6.39',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -83,7 +83,7 @@
             'connect_telnyx/static/src/components/flow/*.xml',
             'connect_telnyx/static/src/components/inventory/*.xml',
             'connect_telnyx/static/src/components/dashboard/*.xml',
-            'connect_telnyx/static/src/widgets/voice_field/*.xml',
+            'connect_telnyx/static/src/js/dialogs.xml',
             'connect_telnyx/static/src/account_change/*.xml',
         ],
         'web.assets_backend': [
@@ -100,6 +100,8 @@
             'connect_telnyx/static/src/components/flow/*.js',
             'connect_telnyx/static/src/components/inventory/*.js',
             'connect_telnyx/static/src/components/dashboard/*.js',
+            'connect_telnyx/static/src/scss/bootstrap5.scss',
+            'connect_telnyx/static/src/js/dialogs.js',
             'connect_telnyx/static/src/js/main.js',
             'connect_telnyx/static/src/js/utils.js',
             'connect_telnyx/static/src/widgets/voice_field/*.js',

@@ -11,9 +11,8 @@ const { useState } = owl.hooks;
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
-import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
-import { FormViewDialog } from "@connect/utils/dialogs"
-import { SelectCreateDialog } from "@connect/utils/dialogs"
+import { ConfirmationDialog } from "@connect_telnyx/js/dialogs"
+import { openFormDialog, openSelectDialog } from "@connect/utils/dialogs"
 import { useSetupAction } from "@web/webclient/actions/action_hook"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { arrange, connector, HEAD, newNode, ports, removeNode, ROW, WIDTH } from "./layout"
@@ -24,7 +23,6 @@ const clamp = (n, min, max) => Math.min(Math.max(min, n), max)
 
 export class FlowDesigner extends Component {
     static template = "connect_telnyx.FlowDesigner"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")
@@ -83,13 +81,19 @@ export class FlowDesigner extends Component {
         useExternalListener(window, "pointerup", () => this.finishDrag())
         useExternalListener(window, "pointercancel", () => this.finishDrag())
         useSetupAction({
-            beforeLeave: () => !this.state.dirty || this.confirm(_t("Leave without saving this draft?"), _t("Leave")),
-            beforeUnload: ev => {
-                if (this.state.dirty) {
-                    ev.preventDefault()
-                    ev.returnValue = ""
+            beforeLeave: async () => {
+                if (this.state.dirty && !(await this.confirm(_t("Leave without saving this draft?"), _t("Leave")))) {
+                    // Odoo 15 ignores a returned false. Only a pending answer keeps this page open.
+                    await new Promise(() => {})
                 }
             },
+        })
+        // The action hook of Odoo 15 has no beforeUnload.
+        useExternalListener(window, "beforeunload", ev => {
+            if (this.state.dirty) {
+                ev.preventDefault()
+                ev.returnValue = ""
+            }
         })
     }
 
@@ -445,13 +449,13 @@ export class FlowDesigner extends Component {
             target.ref = id
             this.state.labels[target.id] = rec.display_name
         }
-        const add = () => this.dialog.add(FormViewDialog, {
+        const add = () => openFormDialog({
             resModel, title: sprintf(_t("Create %s"), this.title(node)), onRecordSaved: rec => select(rec.resId),
         })
         if (create) add()
-        else this.dialog.add(SelectCreateDialog, {
+        else openSelectDialog({
             resModel, title: sprintf(_t("Choose %s"), this.title(node)), multiSelect: false,
-            onSelected: ids => select(ids[0]), onCreateEdit: add,
+            onSelected: ids => select(ids[0]),
         })
     }
     clearResource() {

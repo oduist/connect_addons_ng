@@ -12,7 +12,6 @@ import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 
 export class MyQueues extends Component {
     static template = "connect_telnyx.MyQueues"
-    static props = { "*": true }
 
     setup() {
         this.orm = useService("orm")

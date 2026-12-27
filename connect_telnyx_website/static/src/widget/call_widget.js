@@ -179,17 +179,31 @@ class CallPreview extends CallWidget {
     static preview = true;
 }
 
+// Odoo 15 loads the templates of a page only for its old widgets.
+let templates;
+function loadTemplates() {
+    templates ||= fetch("/connect_telnyx_website/static/src/widget/call_widget.xml", { cache: "no-cache" })
+        .then((response) => response.text())
+        .then((xml) => owl.Component.env.qweb.addTemplates(xml.replace(/ owl="1"/g, "")));
+    return templates;
+}
+
 // The 15.0 website starts publicWidget instances on pages and snippet drops.
 publicWidget.registry.ConnectCallWidget = publicWidget.Widget.extend({
     selector: 'owl-component[name="connect_telnyx_website.CallWidget"]',
     disabledInEditableMode: false,
-    xmlDependencies: ["/connect_telnyx_website/static/src/widget/call_widget.xml"],
     async start() {
         await this._super(...arguments);
         const ComponentClass = this.editableMode ? CallPreview : CallWidget;
         const props = JSON.parse(this.el.getAttribute("props") || "{}");
-        this.component = new ComponentClass(null, props);
-        await this.component.mount(this.el);
+        try {
+            await loadTemplates();
+            this.component = new ComponentClass(null, props);
+            await this.component.mount(this.el);
+        } catch (error) {
+            // A failed widget must not stop the other scripts of the page.
+            console.error(error);
+        }
     },
     destroy() {
         this.component?.destroy();
