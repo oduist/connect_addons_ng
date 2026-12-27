@@ -26,6 +26,10 @@ must match. REGISTER and INVITE must share exactly one credential list.
 Connect links matching enabled employees by username without changing
 passwords. Resolve inconsistent mappings in Twilio first.
 
+A domain from an older Connect release has an **SD** identifier but no
+confirmed account. Click **Link existing domain** once after the upgrade, before
+switching to another Twilio account or reviewing SIP access.
+
 For a new domain, configure verified callbacks and enable **Allow routing
 changes in Twilio** under **Settings → Routing**. Use **Create in Twilio**
 to create the domain, a credential list and two mappings. No employee or

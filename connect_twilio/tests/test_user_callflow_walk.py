@@ -5,6 +5,8 @@ Click-to-call renders the dialplan before the channel exists, so the walk
 has to survive a render without a ledger call without ringing the same
 device twice.
 """
+from lxml import etree
+
 from odoo.tests import tagged
 
 from .common import TwilioTestCommon
@@ -112,6 +114,33 @@ class TestUserCallflowWalk(TwilioTestCommon):
         done = self.env['connect.twilio.user_callflow_call'].search(
             [('call', '=', call.id)])
         self.assertIn(self.client_flow, done.mapped('callflow'))
+
+    def test_voicemail_recording_returns_to_the_walk(self):
+        """The finishing key must not reach the IVR that led to voicemail."""
+        user = self._create_connect_user('walk_voicemail', voicemail_enabled=True, voicemail_prompt='Leave a message.')
+        flow = self.env['connect.twilio.user_callflow'].search([('user', '=', user.id)])
+        path = '/twilio/webhook/connect.user/call_action/%s' % user.id
+        record = etree.fromstring(user.render().encode()).find('Record')
+        self.assertIn('%s?done_callflows=%s#' % (path, flow.id), record.get('action'))
+
+        call = self.env['connect.call'].create({})
+        channel = self.env['connect.channel'].create({'sid': 'CAwalkvoicemail', 'call': call.id})
+        data = {'CallSid': channel.sid, 'CallStatus': 'in-progress'}
+        record = etree.fromstring(user.render(data).encode()).find('Record')
+        self.assertIn(path + '#', record.get('action'))
+        finished = user.on_call_action(user.id, dict(data, Digits='#', RecordingDuration='4'))
+        self.assertIn('<Hangup', finished)
+        self.assertNotIn('<Record', finished)
+
+    def test_caller_without_a_name_is_labelled(self):
+        company = self.env['res.partner'].create({'name': 'Walk Company', 'is_company': True})
+        address = self.env['res.partner'].create({'parent_id': company.id, 'type': 'invoice'})
+        call = self.env['connect.call'].create({'partner': address.id})
+        channel = self.env['connect.channel'].create({'sid': 'CAwalknameless', 'call': call.id})
+        client = etree.fromstring(self.pbx_user.render(
+            {'CallSid': channel.sid, 'Caller': '+12025550128'}).encode()).find('Dial/Client')
+        names = [row.get('value') for row in client.findall('Parameter') if row.get('name') == 'CallerName']
+        self.assertEqual(names, [address.display_name])
 
     def test_username_completes_a_phone_enabled_during_installation(self):
         user = self._create_connect_user('walk_upgraded', voicemail_enabled=False)
