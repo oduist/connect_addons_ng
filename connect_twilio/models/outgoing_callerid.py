@@ -171,6 +171,14 @@ class OutgoingCallerID(models.Model):
                 vals['status'] = 'not validated'
         return super().create(vals_list)
 
+    def write(self, vals):
+        # Twilio verified the SID for this exact number. Another number would
+        # keep the validated status and have every outgoing call rejected.
+        if any(key in vals and rec.sid and rec[key] != vals[key]
+               for rec in self for key in ('number', 'callerid_type')):
+            raise ValidationError('Create a separate caller ID for another number or type.')
+        return super().write(vals)
+
     @api.constrains('friendly_name')
     def _change_number_friendly_name(self):
         if self.env.context.get('skip_twilio_sync'):
