@@ -40,6 +40,7 @@ class TestTelnyxDelivery(TelnyxTestCommon):
                 'code': 75000, 'details': 'private response text'}},
             {'id': 'end', 'leg_id': LEG, 'name': 'session.stopped'}]
         self.pages = 1
+        self.error_page = None
         mock = patch.object(type(self.env['connect.settings']), '_telnyx_api_request', side_effect=self.carrier)
         mock.start()
         self.addCleanup(mock.stop)
@@ -61,8 +62,11 @@ class TestTelnyxDelivery(TelnyxTestCommon):
         self.assertEqual(path, 'call_events')
         self.assertEqual(params['filter[leg_id]'], LEG)
         page = params['page[number]']
-        return {'data': self.events[page - 1::self.pages], 'meta': {
+        result = {'data': self.events[page - 1::self.pages], 'meta': {
             'total_pages': self.pages, 'total_results': len(self.events), 'page_number': page}}
+        if page == self.error_page:
+            result['errors'] = [{'code': 'incomplete'}]
+        return result
 
     def check(self):
         return self.call.with_user(self.admin).action_check_telnyx_delivery()
@@ -125,6 +129,18 @@ class TestTelnyxDelivery(TelnyxTestCommon):
             self.check()
         self.assertEqual(self.call.telnyx_delivery_code, '75000')
         self.assertEqual(self.call.telnyx_delivery_state, 'failed')
+
+    def test_error_on_any_event_page_preserves_delivery_and_direction(self):
+        self.pages = 2
+        self.call.telnyx_delivery_state = 'late'
+        for page in (1, 2):
+            self.error_page = page
+            with self.subTest(page=page), self.assertRaises(UserError):
+                self.check()
+            self.assertEqual(self.call.telnyx_delivery_state, 'late')
+            self.assertFalse(self.call.telnyx_delivery_checked)
+            self.assertEqual(self.call.direction, 'outgoing')
+            self.assertFalse(self.root.technical_direction)
 
     def test_unrelated_parties_never_reclassify_an_outbound_leg(self):
         self.events = [self.instruction('ok', False), self.events[-1]]

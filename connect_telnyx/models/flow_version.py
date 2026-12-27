@@ -84,6 +84,11 @@ class FlowVersion(models.Model):
             dest = target._stored_dst()
             if not dest or dest == flow or not dest.has_access('read'):
                 return False
+            if dest._name == 'connect.telnyx.callflow':
+                version = dest.sudo().published_version_id
+                if version and not (len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph)):
+                    # The call is already pinned to this graph, including its signed callbacks.
+                    return False
             if dest._name == 'connect.telnyx.mailbox' and dest.company_id != company:
                 return False
             if dest._name == 'connect.user' and company not in dest.user.company_ids:
@@ -91,15 +96,32 @@ class FlowVersion(models.Model):
         return target
 
     def _outgoing(self, number):
-        if not E164.fullmatch(number or '') or self.env['connect.telnyx.number'].sudo().search_count(
-                [('phone_number', '=', number)], limit=1):
+        if not E164.fullmatch(number or '') or self.env['connect.telnyx.number']._is_local_destination(number):
             return False
         cid = self.env['connect.telnyx.outgoing_callerid'].search([('is_default', '=', True)], limit=1)
         return cid.number if cid and cid.number != number else False
 
+    def _routes_to_queue(self, destination):
+        # Follow group exits too, including groups reached via extensions.
+        pending, visited = [destination], set()
+        while pending:
+            target = pending.pop()
+            if not target:
+                continue
+            if target._name == RESOURCES['queue']:
+                return True
+            if target._name != RESOURCES['group'] or target.id in visited:
+                continue
+            visited.add(target.id)
+            exits = target.fallback_exten
+            if target.schedule_id:
+                exits |= target.closed_exten
+            pending.extend(ext._stored_dst() for ext in exits)
+        return False
+
     def _validate_document(self, flow, graph, layout):
         check_shape(graph, layout)
-        issues = graph_errors(graph)
+        issues, queue_extensions = [], set()
         for node in graph:
             kind = node['type']
             if kind in RESOURCES and (kind != 'menu' or node.get('ref')):
@@ -107,6 +129,9 @@ class FlowVersion(models.Model):
                 if not resource:
                     issues.append({'node': node['id'], 'message': 'Choose an available resource in this company.'})
                     continue
+                if kind in ('group', 'extension') and self._routes_to_queue(
+                        resource._stored_dst() if kind == 'extension' else resource):
+                    queue_extensions.add(node['id'])
             if kind in ('contact', 'number'):
                 number = resource.phone_sanitized if kind == 'contact' else node.get('number')
                 if not self._outgoing(number):
@@ -115,7 +140,7 @@ class FlowVersion(models.Model):
         if any(n['type'] not in ('start', 'form') for n in graph) and not self.env[
                 'connect.settings'].sudo().get_param('telnyx_verify_requests'):
             issues.append({'node': 'start', 'message': 'Enable Telnyx signature verification before publishing.'})
-        return issues
+        return graph_errors(graph, queue_extensions) + issues
 
 
 class FlowDesigner(models.Model):

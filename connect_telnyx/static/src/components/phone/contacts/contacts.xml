@@ -4,7 +4,7 @@
     <t t-name="connect_telnyx.contacts" owl="1">
         <div>
             <div t-attf-class="{{ this.state.isContactMode ? '' : 'o_hide' }} o_phone_number_content">
-                <input aria-label="Search contacts" class="o_phone_number_input" t-att-placeholder="this.isForward ? 'Employee name or extension' : 'Enter name or number'" t-ref="this.contactInput" t-on-keyup="this._onSearchContact" autocomplete="off"/>
+                <input aria-label="Search contacts" class="o_phone_number_input" t-att-placeholder="this.isForward ? 'Employee name or extension' : 'Enter name or number'" t-ref="this.contactInput" t-on-input="this._onSearchContact" t-on-keydown="this._onSearchContact" autocomplete="off"/>
                 <button aria-label="Clear" class="fa fa-times-circle o_phone_number_back" title="Clear" t-on-click="this._onClickClearSearchContact"/>
             </div>
             <div class="o_dial_contact_list">

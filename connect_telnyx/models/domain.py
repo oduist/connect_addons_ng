@@ -4,11 +4,11 @@ import logging
 import random
 import re
 import string
-from urllib.parse import urljoin
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import ValidationError
+from .utils import callback_url
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
@@ -136,6 +136,9 @@ class Domain(models.Model):
     def create_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        # A linked phone would reject the new connection ID after the remote POST.
+        users = self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', '=', self.id)])
+        users._check_linked_telnyx_devices()
         username, password = self._generate_connection_credentials(self.subdomain)
         create_params = {
             'connection_name': self.friendly_name,
@@ -153,7 +156,7 @@ class Domain(models.Model):
         connection = client.credential_connections.create(**create_params)
         if self.sid and self.sid != connection.data.id:
             # A replacement connection cannot use the old account's credentials.
-            for user in self.env['connect.user'].search([('telnyx_domain', '=', self.id)]):
+            for user in users:
                 user._clear_telnyx_credentials(('sip', 'client'))
         self.write(
             {
@@ -233,7 +236,7 @@ class Domain(models.Model):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
-        users = self.env['connect.user'].search([('telnyx_domain', 'in', self.ids)])
+        users = self.env['connect.user'].with_context(active_test=False).search([('telnyx_domain', 'in', self.ids)])
         users._check_linked_telnyx_devices()
         if any(user.telnyx_sip_enabled or user.telnyx_client_enabled for user in users):
             raise ValidationError('Disable the Telnyx phones on this domain first.')
@@ -245,47 +248,46 @@ class Domain(models.Model):
         self.env['connect.settings']._telnyx_check_binding()
         client = self.env["connect.settings"].get_telnyx_client()
         for rec in self:
+            # A missing application says nothing about the credential connection.
             try:
-                # Detach the subdomain from the routing app, then remove
-                # the credential connection (its telephony credentials are
-                # removed by Telnyx together with the connection).
                 rec._set_app_subdomain(client, subdomain='')
-                if rec.sid:
-                    client.credential_connections.delete(rec.sid)
-                debug(self, "Domain removed.")
             except Exception as e:
-                if "not found" in str(e).lower() or '404' in str(e):
-                    # Domain was removed from Telnyx, remove here.
-                    pass
-                else:
-                    raise ValidationError(format_connect_response(e))
+                if getattr(e, 'status_code', None) != 404:
+                    raise ValidationError(format_connect_response(e)) from e
+            if rec.sid:
+                try:
+                    client.credential_connections.delete(rec.sid)
+                except Exception as e:
+                    if getattr(e, 'status_code', None) != 404:
+                        raise ValidationError(format_connect_response(e)) from e
+            debug(self, "Domain removed.")
         return super().unlink()
 
     @api.private
     def update_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
+        update_params = {
+            'connection_name': self.friendly_name,
+            'sip_uri_calling_preference': 'internal',
+        }
+        outbound = self._connection_outbound_params()
+        if outbound:
+            update_params['outbound'] = outbound
         try:
-            update_params = {
-                'connection_name': self.friendly_name,
-                'sip_uri_calling_preference': 'internal',
-            }
-            outbound = self._connection_outbound_params()
-            if outbound:
-                update_params['outbound'] = outbound
             client.credential_connections.update(self.sid, **update_params)
-            self._set_app_subdomain(client)
-            debug(self, "Domain {} updated".format(self.friendly_name))
         except Exception as e:
-            if "not found" in str(e).lower() or '404' in str(e):
-                logger.warning(
-                    "Telnyx domain %s not found, creating.", self.friendly_name
-                )
-                self.create_domain(client)
-            elif "already exists" in str(e) or "must be unique" in str(e):
-                raise ValidationError("This subdomain is already used in Telnyx!")
-            else:
+            if getattr(e, 'status_code', None) != 404:
                 raise
+            logger.warning("Telnyx domain %s not found, creating.", self.friendly_name)
+            return self.create_domain(client)
+        try:
+            self._set_app_subdomain(client)
+        except Exception as e:
+            if "already exists" in str(e) or "must be unique" in str(e):
+                raise ValidationError("This subdomain is already used in Telnyx!") from e
+            raise ValidationError(format_connect_response(e)) from e
+        debug(self, "Domain {} updated".format(self.friendly_name))
 
     def write(self, vals):
         if 'sid' in vals:
@@ -357,6 +359,10 @@ class Domain(models.Model):
             odoo_domain = self.search([("sid", "=", sid)])
             if odoo_domain:
                 odoo_domain.update_telnyx_domain(client)
+                # A previous sync may have created the connection but failed
+                # to issue one of its phones. A 404 replacement already did this.
+                if odoo_domain.sid == sid:
+                    odoo_domain._create_user_credentials_for_domain(client)
 
     @api.model
     @api.private
@@ -380,8 +386,12 @@ class Domain(models.Model):
             # still attached to this domain application, so an inbound
             # PSTN leg lands here. Route it as a number call instead of
             # treating the dialled DID as an outgoing destination.
-            number = self.env["connect.telnyx.number"].sudo().search(
-                [("phone_number", "=", found_num)], limit=1)
+            # A paused DID can be archived while an E.164 extension remains.
+            # Let the number router enforce the pause before extension fallback.
+            number = self.env["connect.telnyx.number"].sudo().with_context(active_test=False).search([
+                ("phone_number", "=", found_num), "|", ("active", "=", True),
+                ("inbound_paused", "=", True),
+            ], limit=1)
             if number:
                 return self.env["connect.telnyx.number"].sudo().render_inbound(
                     request, params=params)
@@ -408,15 +418,8 @@ class Domain(models.Model):
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])
-            # Handle case of extension number is defined as E1.64 (with +).
-            matching_extensions = all_extensions.filtered(
-                lambda x: re.match(
-                    r"^{}$".format(
-                        "\\" + x.number if x.number.startswith("+") else x.number
-                    ),
-                    found_num,
-                )
-            )
+            # Old invalid patterns must not interrupt unrelated external calls.
+            matching_extensions = all_extensions.filtered(lambda line: line._matches_number(found_num))
             if len(matching_extensions) > 1:
                 logger.error(
                     "Multiple extensions %s found for number %s",
@@ -460,11 +463,16 @@ class Domain(models.Model):
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
-        status_url = urljoin(api_url, "telnyx/webhook/callstatus")
+        status_url = callback_url(api_url, "telnyx/webhook/callstatus")
         settings = self.env['connect.settings']
         call_duration_limit = int(settings.get_param('call_duration_limit'))
+        sid = request.get('CallSid')
+        parent = self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=1) if sid else None
+        if parent and parent.telnyx_capture_policy == 'legacy':
+            # The employee's route preference can change before a retry.
+            parent.telnyx_capture_policy = 'mandatory' if user.record_calls else 'off'
         dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,
-                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer'))
+                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer', parent=parent))
         dial.number(
             number,
             statusCallback=status_url,

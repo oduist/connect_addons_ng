@@ -11,6 +11,7 @@ if release.version_info[0] >= 19:
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
+from .utils import has_errors
 
 
 _logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ class ScheduledCall(models.Model):
                                required=True, default='phone_call')
     to_number = fields.Char('Recipient', required=True)
     text = fields.Text('SMS body')
+    permission_at = fields.Datetime(readonly=True, copy=False)
     permission_confirmed = fields.Boolean('Recipient agreed to this outreach', copy=False)
     scheduled_at = fields.Datetime('Send at', required=True, index=True)
     retries = fields.Integer('Additional call attempts', default=0)
@@ -126,6 +128,7 @@ class ScheduledCall(models.Model):
             if set(vals) - CONFIG - LOCAL:
                 raise AccessError('Provider event data cannot be set manually.')
             clean.append(dict(vals, state='draft', request_key=uuid.uuid4().hex,
+                              permission_at=fields.Datetime.now() if vals.get('permission_confirmed') else False,
                               budget_amount=0.0, budget_month=False,
                               event_sid=False, assistant_sid=False, sender=False, prior_sid=False,
                               sms_profile_sid=False, sms_revoked=False,
@@ -144,6 +147,8 @@ class ScheduledCall(models.Model):
             raise UserError('Prepare a new time before changing a submitted event.')
         if (CONFIG - {'name', 'scheduled_at', 'permission_confirmed'}).intersection(vals):
             vals = dict(vals, permission_confirmed=vals.get('permission_confirmed', False))
+        if 'permission_confirmed' in vals:
+            vals = dict(vals, permission_at=fields.Datetime.now() if vals['permission_confirmed'] else False)
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -216,6 +221,8 @@ class ScheduledCall(models.Model):
                     or self.search_count([('id', '!=', self.id), ('call_ids', 'in', [call.id])], limit=1)):
                 raise ValidationError('The attempt conflicts with an existing call.')
             updates = {}
+            if call.started_at != attempted_at:
+                updates['started_at'] = attempted_at
             if not call.telnyx_attempt_at:
                 updates['telnyx_attempt_at'] = attempted_at
             if conversation and not call.telnyx_ai_conversation_id:
@@ -237,10 +244,12 @@ class ScheduledCall(models.Model):
             common, direction='outgoing', routing_company_id=self.company_id.id, telnyx_logged=True,
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
             telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at,
-            telnyx_attempt_at=attempted_at))
-        self.env['connect.channel'].create(dict(
+            telnyx_attempt_at=attempted_at, started_at=attempted_at))
+        channel = self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))
+        # A scheduled attempt may never receive a TeXML completion callback.
+        call._mark_cost(channel)
         return call.id
 
     def _attempts(self, attempts):
@@ -346,11 +355,13 @@ class ScheduledCall(models.Model):
             raise ValidationError('Confirm permission and choose a future date and time.')
         if not self.assistant_id.active:
             raise ValidationError('Choose an active assistant.')
-        if not E164.fullmatch(self.caller_id.number or ''):
-            raise ValidationError('Choose a valid outgoing number.')
-        number = self.env['connect.telnyx.number'].search(
-            [('phone_number', '=', self.caller_id.number)], limit=2)
-        if len(number) > 1 or (number and (number.is_ignored or number.released_at or number._release_pending())):
+        self.assistant_id._check_outbound_assistant(self.company_id)
+        if not self.caller_id.active or not E164.fullmatch(self.caller_id.number or ''):
+            raise ValidationError('Choose a valid active outgoing number.')
+        inventory = self.env['connect.telnyx.number'].with_context(active_test=False).search(
+            [('phone_number', '=', self.caller_id.number)])
+        number = inventory.filtered('active')
+        if inventory and (len(number) != 1 or number.is_ignored or number.released_at or number._release_pending()):
             raise ValidationError('Choose an unambiguous active outgoing number.')
         if number.routing_company_id and number.routing_company_id != self.company_id:
             raise ValidationError('This outgoing number belongs to another company.')
@@ -472,16 +483,23 @@ class ScheduledCall(models.Model):
             raise UserError('Telnyx reported a different retry policy. Cancel this event instead of moving it.')
         if move and (row.attempt_count or current.get('call_attempts') or current.get('retry_count')):
             raise UserError('A retry cannot be moved to a new event. Cancel remaining attempts instead.')
+        same_time = row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
+        if move and not same_time:
+            raise UserError('The scheduled time changed in Telnyx. Check the event before canceling it.')
         row._store_remote(current, cancel=not move)
         try:
-            row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
+            result = row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
+            if (has_errors(result) or ('data' in result and not isinstance(result['data'], dict))
+                    or any(item.get('status', 'canceled') not in ('canceled', 'cancelled', 'deleted')
+                           or any(item.get(key, row.event_sid) != row.event_sid for key in ('scheduled_event_id', 'id'))
+                           for item in (result, result.get('data', {})))):
+                return row._review(cancel=True)
         except UserError:
             return row._review(cancel=True)
         vals = {'state': 'canceled', 'next_attempt_at': False}
         unattempted = (not row.retry_conflict and not row.attempt_count
                        and not current.get('call_attempts') and not current.get('retry_count')
-                       and row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
-                       and row.scheduled_at > fields.Datetime.now())
+                       and same_time and row.scheduled_at > fields.Datetime.now())
         if unattempted:
             vals.update(budget_month=False, budget_amount=0.0)
         if move and unattempted:
@@ -499,16 +517,24 @@ class ScheduledCall(models.Model):
         return self._cancel_event(True)
 
     @api.model
-    def _revoke_sms(self, event):
+    def _revoke_sms(self, event, *, late=False):
+        # The sender may have moved from the ordinary profile since submission.
+        # Disconnecting AI replies does not release either phone number.
+        dedicated = self.env['connect.telnyx.ai.messaging'].sudo().search([
+            ('profile_sid', '=', event.profile_sid)])
+        senders = set(dedicated.mapped('whatsapp_id.number') + dedicated.mapped('mms_number_id.phone_number'))
         rows = self.sudo().search([
             ('channel', '=', 'sms_chat'), ('to_number', '=', event.recipient),
             ('state', 'in', ('pending', 'review', 'draft')), ('sms_revoked', '=', False),
-            '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False)])
+            '|', '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False),
+            ('sender', 'in', list(senders))])
         for row in rows:
+            if late and (row.permission_at or row.create_date) > event.occurred_at:
+                continue
             profile = row.sms_profile_sid or event._profile_for(row.sender or row.caller_id.number)
-            if profile == event.profile_sid:
+            if profile == event.profile_sid or row.sender in senders:
                 super(ScheduledCall, row).write({
-                    'permission_confirmed': False, 'sms_revoked': row.state != 'draft'})
+                    'permission_confirmed': False, 'permission_at': False, 'sms_revoked': row.state != 'draft'})
 
     @api.model
     def _cancel_revoked_sms(self, limit):

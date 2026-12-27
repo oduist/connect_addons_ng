@@ -12,7 +12,8 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
-from odoo.addons.connect_telnyx.models.message import matches_text_receipt, text_target
+from odoo.addons.connect_telnyx.models.utils import has_errors
+from odoo.addons.connect_telnyx.models.message import FAILED_STATUSES, matches_text_receipt, text_target
 
 
 BOOKING = 'connect.telnyx.booking'
@@ -61,6 +62,17 @@ def service_time(env, dt, tz):
     return label
 
 
+def window_boundary(instant, tz):
+    """Clamp a nonexistent working-hour boundary to the end of the clock gap."""
+    wall = instant.replace(tzinfo=None)
+    candidate = utc(instant)
+    # Special opening hours have minute precision. Keep valid repeated times intact.
+    while local(candidate, tz).replace(tzinfo=None) != wall:
+        wall += timedelta(minutes=1)
+        candidate = utc(tz.localize(wall))
+    return candidate
+
+
 def free_times(env, schedule, user, minutes, day, exclude=None):
     """Use UTC for interval arithmetic, with the schedule's local date as the search key."""
     tz = schedule._get_tz()
@@ -71,7 +83,9 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     windows = []
     for row in schedule.sudo().get_day_data(day, 2):
         for start, stop in row['windows']:
-            start, stop = utc(start), utc(stop)
+            start, stop = window_boundary(start, tz), window_boundary(stop, tz)
+            if start >= stop:
+                continue
             if windows and windows[-1][1] + timedelta(microseconds=1) >= start:
                 windows[-1][1] = max(stop, windows[-1][1])
             else:
@@ -89,6 +103,11 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     meetings = env['calendar.event'].sudo().search(domain)
     busy = []
     for event in meetings:
+        # Calendar keeps declined invitees in partner_ids. The organizer still owns the slot.
+        if event.user_id != user and any(
+                attendee.partner_id == user.partner_id and attendee.state == 'declined'
+                for attendee in event.attendee_ids):
+            continue
         if event.allday:
             busy.append((
                 utc(tz.localize(datetime.combine(event.start_date, time.min))),
@@ -173,11 +192,13 @@ class Booking(models.Model):
     ], string='SMS reminder', default='off', required=True, readonly=True, index=True, copy=False)
     sms_due = fields.Datetime('Send at', readonly=True, copy=False, index=True)
     sms_for_start = fields.Datetime('Appointment time in SMS', readonly=True, copy=False)
+    sms_planned_at = fields.Datetime(readonly=True, copy=False)
     sms_source = fields.Selection([('caller', 'Caller confirmed'), ('admin', 'Recorded by administrator')],
                                   string='SMS permission', readonly=True, copy=False)
     sms_sender = fields.Char('Reminder number', readonly=True, copy=False, groups=ADMIN)
     sms_profile = fields.Char('Messaging profile', readonly=True, copy=False, groups=ADMIN)
     sms_minutes = fields.Integer(readonly=True, copy=False, groups=ADMIN)
+    sms_revoked = fields.Boolean(readonly=True, copy=False, groups='base.group_no_one')
     sms_token = fields.Char(readonly=True, copy=False, groups='base.group_no_one')
     sms_sid = fields.Char('Message ID', readonly=True, copy=False, groups=ADMIN, index=True)
 
@@ -218,11 +239,12 @@ class Booking(models.Model):
                     '%s (UTC%s)' % (dt.strftime('%Y-%m-%d %H:%M'), dt.isoformat(timespec='minutes')[-6:])
                     for dt in (begin, end))
 
-    @api.model
-    def _calendar(self, user):
+    def _calendar(self):
+        self.ensure_one()
         # The organizer is the only attendee. Do not copy contact details to calendar invites.
-        return self.env['calendar.event'].with_user(user).sudo().with_context(
-            {}, telnyx_booking_sync=SYNC, dont_notify=True, skip_attendee_notification=True,
+        return self.env['calendar.event'].with_user(self.user_id).sudo().with_context(
+            {}, allowed_company_ids=[self.company_id.id], telnyx_booking_sync=SYNC,
+            dont_notify=True, skip_attendee_notification=True,
             mail_create_nosubscribe=True, tracking_disable=True, no_mail_to_attendees=True)
 
     @api.model
@@ -262,7 +284,7 @@ class Booking(models.Model):
                 with self.env.cr.savepoint():
                     self._lock_staff_time(user)
                     row = super().create([values])
-                    meeting = self._calendar(user).create({
+                    meeting = row._calendar().create({
                         'name': 'Customer appointment', 'start': start, 'stop': stop,
                         'user_id': user.id, 'privacy': 'private', 'show_as': 'busy',
                         'partner_ids': [(6, 0, [user.partner_id.id])], 'alarm_ids': [(5, 0, 0)],
@@ -276,6 +298,10 @@ class Booking(models.Model):
     def write(self, vals):
         if set(vals) - {'note', 'proposed_at'}:
             raise AccessError('Use the booking actions to move or cancel a reservation.')
+        if vals.get('proposed_at'):
+            for booking in self.sorted('id'):
+                if booking._lock_booking().start_at <= fields.Datetime.now():
+                    raise ValidationError('Choose a new time before the appointment begins.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -301,6 +327,9 @@ class Booking(models.Model):
 
     def _change_time(self, at=None):
         row = self._lock_booking()
+        if not at and 'telnyx_proposed_at' in self.env.context:
+            if fields.Datetime.to_string(row.proposed_at) != self.env.context['telnyx_proposed_at']:
+                raise ValidationError('The proposed time changed. Reload and confirm the new time.')
         start = at or row.proposed_at
         if not start or row.start_at <= fields.Datetime.now():
             raise ValidationError('Choose a new time before the appointment begins.')
@@ -309,15 +338,20 @@ class Booking(models.Model):
                 self.proposed_at = False
             return True
         day = local(start, row.schedule_id._get_tz()).date()
-        if (not row.user_id.active or row.company_id not in row.user_id.company_ids or
-                start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
+        calendar_company = row.schedule_id.calendar_id.company_id
+        # The assistant may have a different employee now. Check the original organizer.
+        if (not row.company_id.active or (calendar_company and calendar_company != row.company_id)
+                or not row.user_id.active or row.company_id not in row.user_id.company_ids
+                or not row.env['connect.user'].search_count([
+                    ('user', '=', row.user_id.id), ('active', '=', True)], limit=1)
+                or start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
             raise ValidationError(CONFLICT)
         stop = start + timedelta(minutes=row.minutes)
         try:
             with self.env.cr.savepoint():
                 self._lock_staff_time(row.user_id)
                 super(Booking, row).write({'start_at': start, 'stop_at': stop, 'proposed_at': False})
-                row._calendar(row.user_id).browse(row.event_id.id).write({'start': start, 'stop': stop})
+                row._calendar().browse(row.event_id.id).write({'start': start, 'stop': stop})
                 row._move_sms(start)
         except ExclusionViolation as exc:
             raise ValidationError(CONFLICT) from exc
@@ -351,7 +385,7 @@ class Booking(models.Model):
         if row.start_at <= fields.Datetime.now():
             raise UserError('This appointment has already started.')
         with self.env.cr.savepoint():
-            row._calendar(row.user_id).browse(row.event_id.id).write({'active': False})
+            row._calendar().browse(row.event_id.id).write({'active': False})
             row._withdraw_sms()
             super(Booking, row).write({
                 'state': 'canceled', 'proposed_at': False, 'cancel_call_id': call.id if call else False})
@@ -371,7 +405,7 @@ class Booking(models.Model):
         profile = assistant._sms_profile()
         minutes = assistant.booking_sms_minutes
         due = self.start_at - timedelta(minutes=minutes)
-        values = {'sms_source': source, 'sms_for_start': self.start_at,
+        values = {'sms_source': source, 'sms_planned_at': fields.Datetime.now(), 'sms_for_start': self.start_at,
                   'sms_sender': assistant.booking_sms_sender.phone_number,
                   'sms_profile': profile, 'sms_minutes': minutes}
         if (not profile or not self._matches_service() or not 15 <= minutes <= 10080
@@ -385,7 +419,10 @@ class Booking(models.Model):
 
     def _matches_service(self):
         assistant = self.assistant_id
-        return (assistant.booking_company == self.company_id and assistant.booking_employee.user == self.user_id
+        calendar_company = self.schedule_id.calendar_id.company_id
+        return (self.company_id.active and assistant.booking_company == self.company_id
+                and (not calendar_company or calendar_company == self.company_id)
+                and assistant.booking_employee.active and assistant.booking_employee.user == self.user_id
                 and self.user_id.active and self.company_id in self.user_id.company_ids
                 and assistant.booking_schedule == self.schedule_id and assistant.booking_minutes == self.minutes)
 
@@ -407,16 +444,26 @@ class Booking(models.Model):
 
     def _withdraw_sms(self):
         active = self.filtered(lambda rec: rec.sms_state == 'scheduled' or (
-            rec.sms_state == 'review' and rec.sms_token))
+            rec.sms_state == 'review' and rec._pending_sms()))
+        # An interrupted dispatch remains uncertain. Retain a STOP even when
+        # a later START has already superseded it in the consent ledger.
+        uncertain = (self - active).filtered(lambda rec: rec.sms_state == 'review')
+        if uncertain:
+            super(Booking, uncertain.sudo()).write({'sms_revoked': True})
         if active:
             super(Booking, active).write({'sms_state': 'canceled', 'sms_due': False, 'sms_token': False})
 
+    def _pending_sms(self):
+        # Legacy tokens might already have been sent before a transaction rollback.
+        return (self.sudo().sms_token or '').startswith('pending:')
+
     def _move_sms(self, start):
-        if self.sms_state == 'scheduled':
+        if self.sms_state == 'scheduled' or (self.sms_state == 'review' and self._pending_sms()):
             due = start - timedelta(minutes=self.sms_minutes)
             future = due > fields.Datetime.now()
-            super().write({'sms_due': due if future else False, 'sms_for_start': start,
-                           'sms_state': 'scheduled' if future else 'missed'})
+            super(Booking, self.sudo()).write({'sms_token': False, 'sms_due': due if future else False,
+                                              'sms_for_start': start,
+                                              'sms_state': 'scheduled' if future else 'missed'})
 
     def _sms_check(self, now):
         """Revalidate both the appointment and the original sender before dispatch."""
@@ -450,7 +497,8 @@ class Booking(models.Model):
         row.invalidate_recordset()
         reason = row._sms_check(now)
         token = secrets.token_hex(16) if not reason else False
-        super(Booking, row).write({'sms_state': reason or 'review', 'sms_token': token})
+        super(Booking, row).write({'sms_state': reason or 'review', 'sms_revoked': False,
+                                   'sms_token': 'pending:' + token if token else False})
         return row.id, token
 
     def _sms_text(self):
@@ -459,19 +507,28 @@ class Booking(models.Model):
         return ('%s appointment on %s (%s, UTC%s). Reply STOP to opt out.'
                 % (company, when.strftime('%Y-%m-%d at %H:%M'), when.tzinfo.zone, when.strftime('%z')))
 
-    def _send_claimed_sms(self, token, now):
+    def _lock_sms_review(self):
         self.ensure_one()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_telnyx_booking WHERE id=%s FOR UPDATE', [self.id])
         if not self.env.cr.fetchone():
             return
         self.invalidate_recordset()
-        if not token or self.sms_state != 'review' or token != self.sms_token:
+        return self.sms_state == 'review'
+
+    def _begin_sms_dispatch(self, token):
+        if not token or not self._lock_sms_review() or self.sms_token != 'pending:' + token:
+            return False
+        # Commit this transition in the worker before any provider I/O.
+        super().write({'sms_token': False})
+        return True
+
+    def _submit_sms(self, token, now):
+        if not token or not self._lock_sms_review() or self.sms_token:
             return
-        reason = self._sms_check(now)
-        # Disarm the claim even when the response cannot be interpreted.
-        super().write({'sms_token': False, 'sms_state': reason or 'review'})
+        reason = 'canceled' if self.sudo().sms_revoked else self._sms_check(now)
         if reason:
+            super().write({'sms_state': reason})
             return
         settings = self.env['connect.settings'].sudo().with_company(self.company_id)
         try:
@@ -483,8 +540,11 @@ class Booking(models.Model):
         except UserError:
             return
         item = result.get('data') if isinstance(result, dict) else None
-        if (isinstance(item, dict) and not item.get('errors') and isinstance(item.get('id'), str)
+        if (isinstance(item, dict) and not has_errors(result)
+                and isinstance(item.get('id'), str)
                 and IDENTIFIER.fullmatch(item['id'])
+                and not self.env['connect.message'].sudo().search_count([('message_sid', '=', item['id'])], limit=1)
+                and not self.sudo().search_count([('sms_sid', '=', item['id'])], limit=1)
                 and matches_text_receipt(item, 'SMS', self.sms_sender, self.phone, self.sms_profile)):
             super().write({'sms_sid': item['id'], 'sms_state': 'submitted'})
 
@@ -494,6 +554,7 @@ class Booking(models.Model):
             return
         if self.env['connect.settings'].sudo()._telnyx_binding_state() != 'ready':
             return
+        processed = 0
         for _i in range(limit):
             # A committed review state prevents a second worker or retry from sending twice.
             with self.env.registry.cursor() as cr:
@@ -501,10 +562,26 @@ class Booking(models.Model):
                 claim = worker._claim_sms(fields.Datetime.now())
             if not claim:
                 break
+            processed += 1
             if claim[1]:
                 with self.env.registry.cursor() as cr:
                     worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
-                    worker.browse(claim[0])._send_claimed_sms(claim[1], fields.Datetime.now())
+                    ready = worker.browse(claim[0])._begin_sms_dispatch(claim[1])
+                if ready:
+                    with self.env.registry.cursor() as cr:
+                        worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
+                        worker.browse(claim[0])._submit_sms(claim[1], fields.Datetime.now())
+
+        if processed and self.env.context.get('ir_cron_progress_id'):
+            # The scheduler's original transaction cannot see committed worker progress.
+            with self.env.registry.cursor() as cr:
+                worker = api.Environment(cr, SUPERUSER_ID, {})[BOOKING]
+                remaining = worker.search_count([
+                    ('sms_state', '=', 'scheduled'), ('sms_due', '<=', fields.Datetime.now())])
+            if release.version_info[0] >= 19:
+                self.env['ir.cron']._commit_progress(processed, remaining=remaining)
+            else:
+                self.env['ir.cron']._notify_progress(done=processed, remaining=remaining)
 
     @api.model
     def _delivery_event(self, data):
@@ -519,9 +596,14 @@ class Booking(models.Model):
         if (rows.sms_state not in ('submitted', 'unconfirmed') or not matches_text_receipt(
                 payload, 'SMS', rows.sms_sender, rows.phone, rows.sms_profile, delivery=True)):
             return True
-        status = text_target(payload).get('status')
-        if status in ('delivered', 'delivery_failed', 'sending_failed'):
-            super(Booking, rows).write({'sms_state': 'delivered' if status == 'delivered' else 'failed'})
+        target = text_target(payload)
+        status = target.get('status')
+        if status in FAILED_STATUSES:
+            super(Booking, rows).write({'sms_state': 'failed'})
+        elif has_errors(payload) or has_errors(target):
+            return True
+        elif status == 'delivered':
+            super(Booking, rows).write({'sms_state': 'delivered'})
         elif status == 'delivery_unconfirmed' and rows.sms_state == 'submitted':
             super(Booking, rows).write({'sms_state': 'unconfirmed'})
         return True
@@ -533,23 +615,45 @@ class SmsProfile(models.Model):
     def _check_strict(self):
         super()._check_strict()
         if self.env[BOOKING].sudo().search_count([
-                ('sms_state', 'in', ('scheduled', 'review')), ('sms_profile', '=', self.profile_sid)], limit=1):
+                ('sms_state', 'in', ('scheduled', 'review', 'unconfirmed')),
+                ('sms_profile', '=', self.profile_sid)], limit=1):
             raise UserError('Resolve appointment reminders before masking incoming webhooks.')
 
 
 class SmsConsent(models.Model):
     _inherit = 'connect.telnyx.sms.consent'
 
+    @api.model
+    def _has_pending_sms(self, recipient, profile):
+        return super()._has_pending_sms(recipient, profile) or bool(self.env[BOOKING].sudo().search_count([
+            ('sms_profile', '=', profile), ('phone', '=', recipient),
+            ('sms_state', 'in', ('scheduled', 'review'))], limit=1))
+
     def _stop_sending(self):
         super()._stop_sending()
-        self.env[BOOKING].sudo().search([
+        self._pending_reminders()._withdraw_sms()
+
+    def _late_stop(self):
+        super()._late_stop()
+        self._pending_reminders().filtered(
+            lambda row: (row.sms_planned_at or row.create_date) <= self.occurred_at)._withdraw_sms()
+
+    def _pending_reminders(self):
+        return self.env[BOOKING].sudo().search([
             ('sms_profile', '=', self.profile_sid), ('phone', '=', self.recipient),
             ('sms_state', 'in', ('scheduled', 'review')),
-        ])._withdraw_sms()
+        ])
 
 
 class Message(models.Model):
     _inherit = 'connect.message'
+
+    @api.model
+    def _pending_delivery_target(self, sid):
+        rows = self.env[BOOKING].sudo().search([('sms_sid', '=', sid)], limit=2)
+        if len(rows) == 1:
+            return rows.phone, False
+        return super()._pending_delivery_target(sid)
 
     @api.model
     def _telnyx_receive(self, event):

@@ -42,9 +42,16 @@ export function mobileDialer() {
     return window.matchMedia("(max-width: 767px), (pointer: coarse)").matches
 }
 
-export function chooseCallingDevice(dialog, phone, methods) {
+export async function chooseCallingDevice(dialog, phone, methods, orm) {
     const number = String(phone).replace(/[\s().-]/g, "")
-    const native = mobileDialer() && /^\+?[0-9]{6,15}$/.test(number) ? "tel:" + number : ""
+    let native = ""
+    if (mobileDialer() && /^\+?[0-9]{6,15}$/.test(number)) {
+        // Bare digits can name a PBX route even when they look like a full
+        // mobile number. Never give those extensions to the cellular dialer.
+        if (number.startsWith("+") || await orm.call("connect.user", "telnyx_mobile_dial_allowed", [number])) {
+            native = "tel:" + number
+        }
+    }
     return new Promise(resolve => {
         dialog.add(CallingDevice, {phone: String(phone), methods, native, selected: resolve}, {
             onClose: () => resolve(null),

@@ -154,6 +154,19 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
             rec.action_telnyx_request_analysis()
         self.get_client.assert_not_called()
 
+    def test_public_transcript_retains_the_callback_key_after_cleanup(self):
+        self.settings.write({'telnyx_private_analysis': False, 'delete_recording_after_transcription': True})
+        params = {'CallSid': self.channel.sid, 'RecordingSid': 'public-replay', 'RecordingDuration': '8'}
+        self.rec._on_telnyx_recording_status(params)
+        domain = [('telnyx_recording_id', '=', 'public-replay')]
+        rec = self.rec.search(domain)
+        rec.update_transcript({'transcript': self.words})
+        self.rec._on_telnyx_recording_status(params)
+        self.assertEqual(self.rec.search(domain), rec)
+        self.assertTrue(rec.telnyx_media_purged)
+        self.assertFalse(rec.media_url or rec.transcription_pending)
+        self.assertIn(self.words, self.call.transcript)
+
     def test_purged_callback_cannot_reattach_media(self):
         self.settings.write({'telnyx_private_analysis': True, 'delete_recording_after_transcription': True})
         params = {'CallSid': self.channel.sid, 'RecordingSid': 'private-replay', 'RecordingDuration': '7'}

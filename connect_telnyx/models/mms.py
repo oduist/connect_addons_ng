@@ -3,7 +3,7 @@ import base64
 import logging
 import time
 from io import BytesIO
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from PIL import Image, ImageOps
@@ -13,10 +13,12 @@ from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .utils import has_errors
+from .utils import callback_url
 from .ai_results import IDENTIFIER
 from .ai_service_photos import MAX_BYTES, MAX_FILES, IMAGE_FORMATS, image_url
 from .flow_graph import E164
-from .message import POOL_PENDING, masked, matches_text_receipt
+from .message import POOL_PENDING, masked, matches_text_receipt, text_target
 
 
 _log = logging.getLogger(__name__)
@@ -169,7 +171,7 @@ class Message(models.Model):
         return tools.hmac(self.env, 'connect.telnyx.mms', (self.id, index, self.telnyx_mms_until))
 
     def _mms_urls(self, base):
-        return [urljoin(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
+        return [callback_url(base, 'telnyx/media/mms/%s/%s?sig=%s' % (self.id, i, self._mms_signature(i)))
                 for i in range(1, self.num_media + 1)]
 
     @api.model
@@ -276,6 +278,9 @@ class Message(models.Model):
         if (row.sender_user.id != self.env.uid or row.status != 'unconfirmed' or row.message_sid
                 or row.telnyx_mms_until <= int(time.time()) or row.telnyx_mms_state not in ('temporary', 'saved')):
             return
+        if (row.to_number != (masked(recipient) if row.telnyx_masked else recipient)
+                or (not row.telnyx_masked and (row.body or '') != (text or ''))):
+            raise UserError(CHECK)
         profile, current = self._mms_route(recipient, row.from_number, row.telnyx_pooled)
         if (current != base or profile.profile_sid != row.telnyx_sms_profile_sid
                 or profile._private() != row.telnyx_masked):
@@ -288,10 +293,11 @@ class Message(models.Model):
             'POST', 'messages/number_pool' if row.telnyx_pooled else 'messages', payload=data,
             idempotency_key=tools.hmac(row.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
         item = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
+        if (not isinstance(item, dict) or has_errors(result) or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])):
             raise UserError(CHECK)
-        values = {'message_sid': item['id'], 'status': 'queued'}
+        row._check_new_receipt(item['id'])
+        values = {'message_sid': item['id'], 'status': text_target(item).get('status', 'queued')}
         sender = row.from_number
         if row.telnyx_pooled and 'from' in item:
             origin = item['from']

@@ -52,14 +52,19 @@ class Call(models.Model):
     telnyx_agenda_ref = fields.Integer(index='btree_not_null', copy=False, readonly=True, groups=ADMIN)
 
     def _assign_originate_origin(self):
-        super()._assign_originate_origin()
-        for call in self.sudo():
-            if call.telnyx_agenda_ref or call.direction != 'outgoing':
+        # A number can be dialled from multiple documents before the first
+        # callback arrives. Only other transports need the per-user fallback.
+        pinned = self.sudo().filtered(lambda call: call.channels.filtered(
+            lambda leg: leg._telnyx_api_origin()))
+        super(Call, self - pinned)._assign_originate_origin()
+        for call in pinned:
+            if call.origin_model or call.direction != 'outgoing':
                 continue
             parent = call.channels.filtered('telnyx_agenda_source')[:1]
             source = parent.telnyx_agenda_source
             if (not source or source.get('user') != call.caller_user.id
-                    or source.get('model') not in SOURCE_FIELDS or source['model'] not in self.env):
+                    or source.get('model') not in self.env
+                    or source['activity'] and source['model'] not in SOURCE_FIELDS):
                 continue
             document = self.env[source['model']].with_user(call.caller_user).browse(source['id']).exists()
             if document and document.has_access('read'):
@@ -101,7 +106,9 @@ class Agenda(models.Model):
                 break
         if number:
             try:
-                country = partner.country_id.code or self.env.company.country_id.code
+                region = self._telnyx_document_country(obj, number)
+                country = region.code if region else False
+                country = country or partner.country_id.code or self.env.company.country_id.code
                 number = self._telnyx_normal_number(number, country or None)
             except ValidationError:
                 number = ''
@@ -147,11 +154,30 @@ class Agenda(models.Model):
             # This private integer survives the normal deletion of the activity.
             candidates = self.env['connect.call'].sudo().search([
                 ('telnyx_agenda_ref', 'in', activities.ids),
-                '|', ('caller_user', '=', self.env.uid), ('answered_user', '=', self.env.uid),
+                # An unanswered incoming manual entry has no answering user.
+                '|', '|', ('caller_user', '=', self.env.uid), ('answered_user', '=', self.env.uid),
+                '&', ('telnyx_manual', '=', True), ('create_uid', '=', self.env.uid),
             ], order='id desc')
             accessible = self.env['connect.call'].search([('id', 'in', candidates.ids)], order='id desc')
             for call in accessible:
-                key = call.sudo().telnyx_agenda_ref
+                # An activity can survive a change of customer or phone. A
+                # callback's channel already knows the party before the call
+                # has been matched to a partner by the provider.
+                partner = call.partner
+                if call.sudo().origin_model == 'connect.telnyx.callback':
+                    # The request identifies the caller by number alone, even
+                    # if the provider subsequently matched a contact.
+                    partner = self.env['res.partner']
+                elif not call.telnyx_manual:
+                    parent = call.sudo().channels.filtered('telnyx_agenda_source')[:1]
+                    source = parent.telnyx_agenda_source or {}
+                    if 'partner' in source and not source['partner']:
+                        # A lead with no contact may later match a customer
+                        # in the call ledger. Its activity was number-only.
+                        partner = self.env['res.partner']
+                    elif not partner:
+                        partner = parent.partner
+                key = (call.sudo().telnyx_agenda_ref, partner.id, call._get_contact_number())
                 result.setdefault(key, call)
         return result
 
@@ -167,8 +193,8 @@ class Agenda(models.Model):
 
     @api.model
     def telnyx_agenda_task(self, key, revision, call_id):
-        _, row, _, partner, _ = self._agenda_current(key, revision)
-        call = self._agenda_recent(row).get(row.id)
+        _, row, _, partner, number = self._agenda_current(key, revision)
+        call = self._agenda_recent(row).get((row.id, partner.id, number))
         if type(call_id) is not int or not call or call.id != call_id:
             raise AccessError(UNAVAILABLE)
         action = self._agenda_task_action(call, partner)
@@ -230,7 +256,7 @@ class Agenda(models.Model):
         recent = self._agenda_recent(activities.browse([row['id'] for row in rows]))
         allowed = self._agenda_followups(rows)
         for row in rows:
-            call = recent.get(row['id'])
+            call = recent.get((row['id'], row['partner_id'], row['number']))
             row['call'] = {
                 'id': call.id, 'status': call.status, 'duration': call.duration_human,
                 'summary': tools.html2plaintext(call.summary or '').strip()[:5000],
@@ -238,7 +264,12 @@ class Agenda(models.Model):
             partner = self.env['res.partner'].browse(row['partner_id'])
             row['can_create_task'] = bool(self._agenda_task_action(call, partner))
             row['can_follow'] = (row['model'], row['res_id']) in allowed
-        return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': self.telnyx_call_methods(True)}
+        try:
+            methods = self.telnyx_call_methods(True)
+        except UserError:
+            # Missing provider selection disables calls, not activity management.
+            methods = []
+        return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': methods}
 
     @api.model
     def telnyx_agenda_reschedule(self, key, revision, deadline):
@@ -286,7 +317,7 @@ class Agenda(models.Model):
         document = partner
         if activity_id:
             _, row, document, partner, expected = self._agenda_current(activity_id, revision)
-            if expected != number or self._agenda_recent(row):
+            if expected != number or (row.id, partner.id, number) in self._agenda_recent(row):
                 raise UserError('Use the call already linked to this activity or check the source number.')
             # Serialize two simultaneous attempts to log the same call.
             self.env.cr.execute('UPDATE mail_activity SET write_date = write_date WHERE id = %s', [row.id])

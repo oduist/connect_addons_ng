@@ -66,7 +66,10 @@ class RecordingAnalysis(models.Model):
                     'telnyx_private_analysis')
                 call = self.env['connect.call'].sudo().browse(vals.get('call') or [])
                 scope = call._redaction_scope()
-                if not scope and vals.get('source') != 'telnyx-ai':
+                leg = self.env['connect.channel'].sudo().browse(vals.get('channel') or [])
+                if leg.telnyx_capture_policy == 'user' and not call.telnyx_ai_redaction:
+                    scope = (leg.telnyx_capture_scopes or {}).get(vals.get('telnyx_recording_id'), scope)
+                if not scope and not leg.telnyx_capture_policy and vals.get('source') != 'telnyx-ai':
                     scope = self.env['connect.settings']._redaction()
                 if scope:
                     vals = dict(vals, transcript=False, summary=False, transcription_pending=False,
@@ -175,9 +178,11 @@ class RecordingAnalysis(models.Model):
         return super().transcribe_recording(openai_api_key, summary_prompt)
 
     def _remove_processed_audio(self):
-        if not self.telnyx_analysis_restricted:
+        if not self.telnyx_analysis_restricted and not self.sudo().telnyx_callback_key:
             return super()._remove_processed_audio()
-        # The record itself holds the only copy of this private analysis.
+        # Retain the callback key even for public transcripts. Otherwise a
+        # completed retry recreates the audio and can bill for another analysis.
+        self._sync_analysis_to_call()
         self.with_context(telnyx_analysis_internal=INTERNAL).write({
             'media_url': False, 'recording_attachment': False,
             'recording_filename': False, 'telnyx_media_purged': True,

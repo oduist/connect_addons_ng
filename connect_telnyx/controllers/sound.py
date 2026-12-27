@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import time
 
@@ -20,7 +21,11 @@ class SoundController(Controller):
         if (not sound or not sound.checksum or sound.extension != extension
                 or not hmac.compare_digest(sound._signature(int(expires)), media_sig)):
             return request.not_found()
-        return request.make_response(sound.audio.content, headers=[
+        # A missing or damaged filestore entry can leave the stored checksum intact.
+        audio = sound.audio.content if sound.audio else b''
+        if not audio or hashlib.sha256(audio).hexdigest() != sound.checksum:
+            return request.not_found()
+        return request.make_response(audio, headers=[
             ('Content-Type', 'audio/wav' if extension == 'wav' else 'audio/mpeg'),
             ('Cache-Control', 'private, no-store'),
             ('X-Content-Type-Options', 'nosniff'),

@@ -48,12 +48,17 @@ class Assistant(models.Model):
         number = self.booking_sms_sender
         settings = self.env['connect.settings'].sudo()
         profile = settings.get_param('telnyx_messaging_profile_id')
+        current = self.env['connect.telnyx.sms.profile']._current()
+        if current and current.snapshot and (not current.enabled or not any(
+                item['number'] == number.phone_number and item['company'] == self.booking_company.id
+                for item in current.snapshot.get('attached', []))):
+            return False
         if (not self.active or not self.booking_enabled or not number or not number.active
                 or number.is_ignored or number.released_at or number._release_pending()
                 or number.routing_company_id != self.booking_company
                 or not E164.fullmatch(number.phone_number or '') or not profile
                 or not settings.get_param('telnyx_verify_requests')
-                or self.env['connect.telnyx.sms.profile']._current()._blocked_automation()
+                or current._blocked_automation()
                 or number.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
                 or self.env['connect.telnyx.number'].sudo().search_count([
                     ('phone_number', '=', number.phone_number)], limit=2) != 1):
@@ -67,9 +72,14 @@ class Assistant(models.Model):
     def _booking_config(self):
         self.ensure_one()
         user, company, schedule = self.booking_employee.user, self.booking_company, self.booking_schedule
+        if self._redaction():
+            raise ValidationError('Disable appointments before enabling recording redaction.')
+        if self.receptionist_mode == 'employee':
+            raise ValidationError('Disable appointments before using an employee assistant.')
         if not self.booking_enabled:
             raise ValidationError('This assistant does not accept appointments.')
-        if (not user or not user.active or user.share or not company or company not in user.company_ids
+        if (not self.booking_employee.active or not user or not user.active or user.share
+                or not company or not company.active or company not in user.company_ids
                 or not (user.has_group('connect.group_user') or user.has_group(ADMIN))
                 or not schedule or (schedule.calendar_id.company_id and schedule.calendar_id.company_id != company)):
             raise ValidationError('Choose an active staff member and an availability schedule in the same company.')
@@ -77,7 +87,7 @@ class Assistant(models.Model):
             raise ValidationError('Use a multiple of 15 minutes between 15 and 180.')
         return user, schedule, company, self.booking_minutes
 
-    @api.constrains(*sorted(OPTIONS))
+    @api.constrains('recording_redaction', 'receptionist_mode', *sorted(OPTIONS))
     def _check_booking_config(self):
         for rec in self.sudo().filtered('booking_enabled'):
             rec._booking_config()
@@ -95,6 +105,12 @@ class Assistant(models.Model):
         if self.sudo().booking_enabled:
             data['odoo_now_utc'] = fields.Datetime.now().isoformat() + 'Z'
         return data
+
+    def _remote_payload(self):
+        # Also guard assistants configured before the constraint was introduced.
+        if self.sudo().booking_enabled:
+            self.sudo()._booking_config()
+        return super()._remote_payload()
 
     def _effective_instructions(self):
         instructions = super()._effective_instructions()
@@ -153,11 +169,14 @@ class Assistant(models.Model):
         assistant = self.sudo()
         if not assistant.active or not assistant.booking_enabled or not isinstance(payload, dict):
             return {'ok': False, 'error': 'booking_unavailable'}
-        call = self.env['connect.call'].sudo()._telnyx_call_for_sid(call_control_id)
+        call = assistant._voice_tool_call(call_control_id)
         company = assistant.booking_company
         if (not call or call.direction != 'incoming' or call.telnyx_ai_assistant != assistant
                 or call._telnyx_route_company() != company or not E164.fullmatch(call.caller or '')
-                or call.status in ('completed', 'failed', 'no-answer', 'busy', 'canceled')):
+                or (call.telnyx_call_sid and call.telnyx_call_sid != call_control_id)
+                or call.answered_user
+                or call.channels.filtered(lambda child: child.parent_channel and child.status == 'in-progress')
+                or not call._telnyx_ai_line_active()):
             return {'ok': False, 'error': 'call_not_found'}
         try:
             with self.env.cr.savepoint():
@@ -169,8 +188,14 @@ class Assistant(models.Model):
             return {'ok': False, 'error': 'booking_unavailable'}
 
     def _handle_booking(self, action, data, call):
-        user, schedule, company, minutes = self._booking_config()
-        tz = schedule._get_tz()
+        if action == 'cancel_appointment':
+            # Releasing an existing reservation does not require an available organizer.
+            company = self.booking_company
+            if not company or not company.active:
+                return {'ok': False, 'error': 'booking_unavailable'}
+        else:
+            user, schedule, company, minutes = self._booking_config()
+            tz = schedule._get_tz()
         bookings = self.env[BOOKING]
         if action == 'find_booking_slots':
             day = date.fromisoformat(data.get('date', ''))
@@ -200,7 +225,8 @@ class Assistant(models.Model):
                 return {'ok': False, 'error': 'service_required'}
             row = bookings.search([('source_call_id', '=', call.id)], limit=1)
             if row:
-                if row.state != 'booked' or row.start_at != start or row.name != service.strip():
+                if (row.assistant_id != self or row.company_id != company or row.phone != call.caller
+                        or row.state != 'booked' or row.start_at != start or row.name != service.strip()):
                     return {'ok': False, 'error': 'already_requested'}
             else:
                 row = bookings.create({
@@ -234,3 +260,32 @@ class Assistant(models.Model):
         return {'ok': True, 'reference': row.reference, 'state': row.state,
                 'sms_reminder': row.sms_state,
                 'start': local(row.start_at, row.schedule_id._get_tz()).isoformat()}
+
+
+class AccountChange(models.Model):
+    _inherit = 'connect.settings'
+
+    def _check_telnyx_booking_history(self):
+        # Account reset removes all assistants across companies, including archived ones.
+        if self.env[BOOKING].sudo().search_count([], limit=1):
+            raise ValidationError(self.env._(
+                'Appointment history requires the original Telnyx assistants. '
+                'Account switching is unavailable in this database.'))
+
+    def _telnyx_account_preview(self, key, public):
+        result = super()._telnyx_account_preview(key, public)
+        if result[0]['switching']:
+            self._check_telnyx_booking_history()
+        return result
+
+    def _telnyx_reset_bindings(self):
+        self.ensure_one()
+        self._check_telnyx_booking_history()
+        # Numbers go before assistants. Disable booking on these retiring assistants
+        # so an obsolete staff assignment cannot prevent clearing the sender.
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(
+            active_test=False, skip_telnyx_ai_sync=True, skip_telnyx_sync=True)
+        assistants.search([('booking_sms_sender', '!=', False)]).write({
+            'booking_enabled': False, 'booking_sms_sender': False,
+        })
+        return super()._telnyx_reset_bindings()

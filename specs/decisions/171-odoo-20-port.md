@@ -70,7 +70,9 @@ the Owl 3 form with no cross-version shims:
   template inheritances were replaced by extending the new
   `PhoneField.actionButtons` getter (the standard Call button is routed
   through `connect.settings.originate_call`; Twilio/Infobip/Telnyx append
-  their WhatsApp buttons). The old `phone_field.xml` files are kept empty
+  their WhatsApp buttons). Telnyx installs a `PhoneField` subclass as the
+  `phone` field component, so its device choice stays above the other
+  providers' patches in any load order. The old `phone_field.xml` files are kept empty
   so manifests stay aligned.
 
 ## Consequences
