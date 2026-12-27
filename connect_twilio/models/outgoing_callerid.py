@@ -117,7 +117,8 @@ class OutgoingCallerID(models.Model):
                          status_callback=status_url, friendly_name=self.friendly_name, phone_number=self.number)
         if result.account_sid != account_sid(self.env) or result.phone_number != self.number:
             raise ValidationError('Twilio did not confirm the requested caller ID.')
-        self.write({'validation_code': result.validation_code, 'twilio_account_sid': result.account_sid})
+        self.write({'status': 'not validated', 'validation_code': result.validation_code,
+                    'twilio_account_sid': result.account_sid})
         return True
 
     @api.model
