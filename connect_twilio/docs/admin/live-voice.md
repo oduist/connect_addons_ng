@@ -53,8 +53,10 @@ of the call and, for an answering agent, a check of the associated
 leg. Twilio can impose additional limits on active tracks.
 
 Open **Twilio → Live voice → Sessions** to review states or stop an
-active session. If the start is unconfirmed, check Twilio and stop by
-the reserved name before attempting another start. Do not retry a
+active session. **Failed** means that nothing is running. Check the
+profile and Twilio's error log before another start. If the start is unconfirmed, check Twilio and stop by
+the reserved name before attempting another start. If Twilio does not show
+the session, you can close it two minutes after the start. Do not retry a
 provider request by hand. A provider failure leaves the voice call in
 place. Stop live processing explicitly before a handoff or a sensitive
 part of the conversation.

@@ -28,7 +28,8 @@ Reads work with external writes disabled. For any mutation require a
 separate switch, an explicit review of fees and impact, an expiring
 operator-specific preview and a fresh comparison of remote state. Verify
 returned scope, account and identifiers. Keep an unconfirmed submission
-blocked until administrative reconciliation. A carrier acceptance response
+blocked until administrative reconciliation. A definite 4xx refusal (except
+404, 408 and 409) submitted nothing. Show its code and keep the draft. A carrier acceptance response
 does not by itself authorize a send or change local routing.
 
 ## References
