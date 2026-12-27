@@ -3,6 +3,8 @@ from datetime import timedelta
 import time
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
@@ -100,3 +102,12 @@ class TestDiagnostics(TransactionCase):
         self.report()
         self.assertEqual(self.health.search([('kind', '=', 'agent')]).mapped('alert'),
                          ['recovery', 'loss', False])
+
+    def test_charts_use_intervals_the_web_client_accepts(self):
+        # The web client raises an error on any other interval.
+        accepted = {'year', 'quarter', 'month', 'week', 'day'}
+        views = self.env['ir.ui.view'].search([('type', '=', 'graph'), ('model', '=like', 'connect.asterisk.%')])
+        self.assertTrue(views)
+        for view in views:
+            for node in etree.fromstring(view.arch).iterfind('.//field[@interval]'):
+                self.assertIn(node.get('interval'), accepted, view.name)
