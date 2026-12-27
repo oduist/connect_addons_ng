@@ -7,7 +7,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
-    paid_request, read_pages, region, reload_form, request, revision, valid_sid, verified_callbacks,
+    paid_request, read_pages, region, rejection, reload_form, request, revision, valid_sid,
+    verified_callbacks,
 )
 
 PREFIX = 'twilio_sip_review'
@@ -288,7 +289,10 @@ class Domain(models.Model):
             raise UserError('SIP mappings or list members changed. Review access again.')
         try:
             paid_request(self.env, 'SipDomainAccess', digest, plan.op, plan.submit)
-        except UserError:
+        except UserError as exc:
+            if rejection(exc):
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             # Even a timed-out POST may have been accepted. Never repeat the write.
             pass
         try:

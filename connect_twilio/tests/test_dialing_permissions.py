@@ -20,6 +20,7 @@ class PermissionsHTTP:
         self.posts = []
         self.timeout = False
         self.ignore = False
+        self.reject = None
 
     def _page(self, url, rows, params):
         first = not params.get('PageToken')
@@ -38,6 +39,8 @@ class PermissionsHTTP:
             return response({'dialing_permissions_inheritance': self.inherit}, 202 if method == 'POST' else 200)
         if path == '/v1/DialingPermissions/BulkCountryUpdates':
             changes = json.loads(data['UpdateRequest'])
+            if self.reject:
+                return response({'code': 20001, 'message': 'secret'}, self.reject)
             if not self.ignore:
                 for row in changes:
                     self.rows[row['iso_code']].update(row)
@@ -175,6 +178,14 @@ class TestDialingPermissions(TwilioTestCommon):
             self.assertFalse(self.settings.twilio_dp_pending)
             self.assertIn('Different remote' if ignore else 'Verified in Twilio', self.settings.twilio_dp_result)
         self.assertEqual(len(self.api.posts), 2)
+
+    def test_rejected_change_is_not_pending(self):
+        review = self._review(low='off')
+        self.api.reject = 400
+        with self.assertRaisesRegex(UserError, 'rejected the change .20001.'):
+            review.action_twilio_dialing_apply()
+        self.assertFalse(self.settings.twilio_dp_pending)
+        self.assertEqual(self.settings.twilio_dp_low, 'off')
 
     def test_reject_unknown_duplicate_or_missing_destinations(self):
         for codes in ('', 'GB GB', 'GB*', 'GB,ZZ'):
