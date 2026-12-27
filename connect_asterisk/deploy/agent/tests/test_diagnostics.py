@@ -119,3 +119,17 @@ def test_provider_boot_grace_is_bounded_and_ends_on_success(monkeypatch, tmp_pat
     monkeypatch.setattr(pbx, 'peers', lambda *args: [{'state': 'registered'}])
     assert state.observe_peers('', '') == [{'state': 'registered'}]
     assert state.warming_until == 0
+
+
+def test_call_log_burst_resumes_after_a_full_batch(tmp_path):
+    from connect_asterisk_agent.trace import CallLogs
+    path = tmp_path / 'oduist'
+    logs = CallLogs(path)
+    logs.link({'Value': '[C-00000001]', 'Uniqueid': '123.0'})
+    path.write_text(''.join(f'[Dec 22 19:01:02] NOTICE[1][C-00000001] app_dial.c:{n} test: x\n'
+                            for n in range(150)) + '[Dec 22 19:01:03] NOTICE[1][C-0000')
+    assert [row['Line'] for row in logs.read()] == [str(n) for n in range(100)]
+    assert [row['Line'] for row in logs.read()] == [str(n) for n in range(100, 150)]
+    with path.open('a') as stream:
+        stream.write('0001] app_dial.c:150 test: x\n')
+    assert [row['Line'] for row in logs.read()] == ['150']

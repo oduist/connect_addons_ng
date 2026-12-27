@@ -122,6 +122,7 @@ def test_restart_recovers_stable_config_and_rotates_local_ami(managed_home):
     settings = SimpleNamespace()
     pbx.bootstrap(settings)
     assert (managed_home / 'current').resolve() == managed_home / 'initial'
+    assert not staged.exists()
     assert settings.ami_password not in original
     assert settings.ami_password in (pbx.RUN / 'manager-local.conf').read_text()
     assert 'tlsenable=yes' in (pbx.RUN / 'http-local.conf').read_text()
