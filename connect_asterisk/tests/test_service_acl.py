@@ -163,11 +163,11 @@ class TestServiceAccess(TransactionCase):
         with tempfile.TemporaryDirectory() as home, patch.object(
                 service_acl, 'CACHE', Path(home) / 'access.json'), patch.object(
                 service_acl, 'install') as install:
-            for damaged in ('', '[]', '{"id": "x"}'):
+            for damaged, error in (('', ValueError), ('[]', TypeError), ('{"id": "x"}', KeyError)):
                 service_acl.CACHE.write_text(damaged)
                 install.reset_mock()
                 worker = service_acl.Access()
-                with self.assertRaises((ValueError, KeyError, TypeError)):
+                with self.assertRaises(error):
                     worker.restore()
                 self.assertTrue(worker.report()['error'])
                 confirmed = {'id': 'a' * 32, 'rules': {'ws': '192.0.2.5/32'}}
