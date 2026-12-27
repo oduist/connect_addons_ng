@@ -56,15 +56,18 @@ class TestTwilioSmsComposer(TwilioTestCommon):
             wizard.action_send_sms()
         send.assert_not_called()
 
-    def test_view_modifiers_compare_lists_with_lists(self):
-        """The client evaluates an empty x2many as [], which never equals False."""
+    def test_view_modifiers_do_not_compare_lists_or_numbers_with_false(self):
+        """The client compares strictly. Neither [] nor 0 equals False there."""
         data = self.env['ir.model.data'].search([('module', '=', 'connect_twilio'), ('model', '=', 'ir.ui.view')])
-        lists = {name for model in self.env.values() for name, field in model._fields.items()
-                 if field.type in ('one2many', 'many2many') and field._module == 'connect_twilio'} | {'recording_ids'}
-        self.assertIn('twilio_upload_ids', lists)
+        typed = {name for model in self.env.values() for name, field in model._fields.items()
+                 if field.type in ('one2many', 'many2many', 'integer', 'float')
+                 and field._module == 'connect_twilio'} | {'recording_ids', 'num_media'}
+        # The client evaluates the ID of a new record as False.
+        typed.discard('id')
+        self.assertIn('twilio_upload_ids', typed)
         for view in self.env['ir.ui.view'].with_context(active_test=False).browse(data.mapped('res_id')):
             compared = re.findall(r"\('(\w+)', '!?=', (?:False|True)\)", view.arch_db)
-            self.assertFalse(lists.intersection(compared), view.name)
+            self.assertFalse(typed.intersection(compared), view.name)
 
     def test_retry_uses_the_original_sender_and_cannot_switch_an_identified_receipt(self):
         receipt = self.messages.create({'from_number': self.number.phone_number, 'status': 'failed',

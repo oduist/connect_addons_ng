@@ -13,7 +13,7 @@ from .usage_records import category_code, scalar
 
 RECUR = [('daily', 'Daily'), ('monthly', 'Monthly'), ('yearly', 'Yearly'), ('alltime', 'Once')]
 MEASURES = [('price', 'Price'), ('usage', 'Usage'), ('count', 'Count')]
-OPS = {'create': 'Create threshold', 'update': 'Update label and callback', 'delete': 'Remove threshold'}
+OPS = {'create': 'Create threshold', 'update': 'Update label', 'delete': 'Remove threshold'}
 MISMATCH = 'Check the account and original usage threshold in Twilio.'
 
 

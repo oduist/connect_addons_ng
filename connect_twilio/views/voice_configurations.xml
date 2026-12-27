@@ -53,7 +53,7 @@
                             <field name="account_sid"/>
                             <field name="region"/>
                             <field name="remote_id" attrs="{'invisible': [('remote_id', '=', False)]}"/>
-                            <field name="remote_version" attrs="{'invisible': [('remote_version', '=', False)]}"/>
+                            <field name="remote_version" attrs="{'invisible': [('remote_version', 'in', [False, 0])]}"/>
                             <field name="remote_checked" attrs="{'invisible': [('remote_checked', '=', False)]}"/>
                             <field name="current_default" attrs="{'invisible': [('kind', '!=', 'Client')]}"/>
                         </group>
