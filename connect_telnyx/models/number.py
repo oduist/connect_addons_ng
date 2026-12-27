@@ -182,7 +182,7 @@ class Number(models.Model):
             )
         except Exception as e:
             logger.exception('Number Update Exception:')
-            raise ValidationError(format_connect_response(str(e)))
+            raise ValidationError(format_connect_response(e))
         if name_only:
             return
         # A reviewed sync can change messaging only on eligible numbers.
@@ -204,7 +204,7 @@ class Number(models.Model):
             debug(
                 self,
                 'Number {} was not attached to the messaging profile: {}'.format(
-                    self.phone_number, format_connect_response(str(e))),
+                    self.phone_number, format_connect_response(e)),
                 level='warning',
             )
 

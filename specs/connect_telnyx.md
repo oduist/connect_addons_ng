@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 18.0.1.6.39
+- **Version:** 18.0.1.6.40
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
@@ -1000,7 +1000,19 @@ Adds `RCS` to `mail.message.message_type` and
 
 TeXML templates and user voicemail prompts render in Jinja2's sandbox. Voicemail
 prompts can read record fields, but not call ORM methods or reach the
-environment.
+environment. Saving a prompt checks its syntax and refuses record methods.
+With several providers installed, this applies only to employees with a Telnyx
+phone or extension.
+Prompts stored earlier stay unchanged, and a broken one records after the tone.
+
+Telnyx replaces an extension in the SIP caller ID with 10000000000. Every Dial
+to a web phone therefore carries the number to show in `X-From`. An extension
+is sent only for a colleague identified by a registered phone or by the
+employee's own click-to-call, never for a short public caller ID. The recipient
+of a consultation sees the customer's number on the web phone, which stays
+valid after the transfer. SIP phones receive the
+extension in `fromDisplayName`, as `Ext 501`. Telnyx replaces a name of digits only.
+Their number field still shows 10000000000.
 Templates XML-escape webhook values. Local template edits do not update the
 remote application. Neither does linking an extension. Authoring `texpy` or
 `model_method` applications requires `base.group_system` or superuser mode.
