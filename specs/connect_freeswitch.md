@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect FreeSWITCH
 - **Technical:** `connect_freeswitch`
-- **Version:** 18.0.2.2.10
+- **Version:** 18.0.2.2.11
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -188,7 +188,10 @@ from logs and `connect.debug`. XML-RPC logs omit arguments and responses.
 
 Both regular and closed DID routes resolve each destination through its
 extension or the internal `fs_callflow_<id>` or `fs_fifo_<id>` handle.
-An invalid IVR choice returns to the same target. Every valid choice lands on
+An invalid IVR choice returns to the same target. A menu waits 1.5 seconds for
+the next digit when its digit count or a choice is longer than one key. It drops
+the digit parser of an earlier menu first, because FreeSWITCH keeps that parser's
+timeout for the rest of the call. Every valid choice lands on
 `cf_call_<id>_<digits>`, which clears the menu key bindings before it bridges or
 transfers, because FreeSWITCH keeps bindings across a transfer. Queue and IVR recording
 starts with `record_session` after answer. A transfer carrying an active
@@ -378,6 +381,8 @@ reattached calls it does not own. A login rejected with a stale password is
 repeated when the rotated credentials arrive. Otherwise the phone fetches new
 credentials and retries every 30 seconds, because FreeSWITCH keeps the socket
 open. A login without any answer closes the socket so the phone reconnects.
+The heartbeat reconnects only when an echo stays unanswered, because browsers
+slow down the timers of hidden tabs and elapsed time alone proves nothing.
 A connection lost again during recovery keeps the call for the next login.
 A lost connection stops an incoming call that is still ringing. Hidden tabs delay auto-answer so
 the visible tab takes a click-to-call leg. Reconnecting continues at 30-second
@@ -541,7 +546,9 @@ immutable bootstrap; production must not bind mount a host directory over
 `/usr/local/freeswitch/etc/freeswitch` ([ADR-157](decisions/157-freeswitch-immutable-bootstrap-config.md)). Odoo supplies dynamic
 directory, dialplan, and configuration sections through `mod_xml_curl`.
 `docker-entrypoint.sh` runs sound-file download, TLS extraction from Traefik
-ACME, and substitutes `FS_ESL_PASSWORD` into `event_socket.conf.xml`. ESL
+ACME, and substitutes `FS_ESL_PASSWORD` into `event_socket.conf.xml`. It then
+waits up to `ODOO_WAIT_SECS` (60) for Odoo, because FreeSWITCH loads the SIP
+profile, ACLs and XML-RPC settings only at startup. ESL
 listens only on `127.0.0.1:8021`. The baked-in fallback password is
 `ConnectNGESLPassword` (project-specific, not the FreeSWITCH default
 `ClueCon`), and the image healthcheck uses the runtime environment value when
@@ -601,6 +608,11 @@ Since version 1.2.5 only the first unanswered challenge adds an IP to
 `expire_short`; later ones renew `expire_long` alone, so the pass ends as
 ADR-014 intends. Manual unban also clears `expire_long`. A list entry that
 ipset refuses fails the sync after the remaining entries are applied.
+
+Since version 1.2.6 a sync rewrites only list entries whose comment changed.
+An unreadable set or a malformed `/config` reply fails the sync, and the
+dashboard shows the last sync error. A refused ban is reported to Odoo at most
+once a minute.
 
 The original six-table / iptables design is captured in
 **`specs/decisions/014-freeswitch-firewall-service.md`**; the shift
