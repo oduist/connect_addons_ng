@@ -88,7 +88,52 @@ TELNYX_PROVIDER_LABELS = {
 }
 
 
+def _carrier_texts(item):
+    """Flatten the JSON:API, FastAPI and plain error shapes of the Telnyx API."""
+    if isinstance(item, (list, tuple)):
+        for value in item:
+            yield from _carrier_texts(value)
+    elif isinstance(item, dict):
+        text = next((item[key] for key in ('detail', 'message', 'msg', 'title', 'error') if item.get(key)), None)
+        if text is None:
+            for key, value in item.items():
+                for line in _carrier_texts(value):
+                    yield '{}: {}'.format(key, line)
+            return
+        source = item.get('source')
+        place = source.get('pointer') if isinstance(source, dict) else None
+        if not place and isinstance(item.get('loc'), list):
+            place = '.'.join(map(str, item['loc']))
+        notes = ', '.join(str(note) for note in (item.get('code'), place) if note and note != '/')
+        title = item.get('title')
+        for line in _carrier_texts(text):
+            # Callers recognize some errors by the title, which the detail can omit.
+            if isinstance(title, str) and title.casefold() not in line.casefold():
+                line = '{}: {}'.format(title, line)
+            yield '{} ({})'.format(line, notes) if notes else line
+    elif item not in (None, ''):
+        yield str(item).strip()
+
+
+def carrier_detail(errors, secret=None):
+    """Readable carrier errors, without credentials and phone numbers."""
+    text = '; '.join(dict.fromkeys(line for line in _carrier_texts(errors) if line))
+    if secret:
+        text = text.replace(secret, '***')
+    text = re.sub(r'\bKEY[0-9A-Za-z_-]{8,}|\bBearer\s+\S+', '***', text)
+    # A provider ID can hold more digits than any phone number.
+    text = re.sub(r'(?<![\w-])(?:\+[0-9](?:[ ().-]{0,2}[0-9]){6,14}|[0-9]{10,15})(?![\w-])', '***', text)
+    return text[:500]
+
+
 def format_connect_response(text):
+    body = getattr(text, 'body', None)
+    if isinstance(body, dict):
+        # The SDK prints the whole response body as a Python dictionary.
+        detail = carrier_detail(
+            body.get('errors') or body.get('detail') or body.get('message') or body.get('error'))
+        if detail:
+            return 'Telnyx API returned HTTP {}: {}'.format(getattr(text, 'status_code', None) or 'error', detail)
     if not isinstance(text, str):
         text = str(text)
     symbol_pattern = re.compile(r"(\x08.)|\x08")
@@ -572,6 +617,7 @@ class Settings(models.Model):
                 ) if isinstance(body, dict) else None
             except ValueError:
                 detail = None
+            detail = carrier_detail(detail, api_key)
             raise ValidationError(
                 "Telnyx API returned HTTP {}{}".format(
                     response.status_code,
@@ -670,7 +716,7 @@ class Settings(models.Model):
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
                         # The notification renders its message as trusted HTML.
-                        "{} sync failed: {}".format(title, escape(str(e))),
+                        "{} sync failed: {}".format(title, escape(format_connect_response(e))),
                         title="Sync Warning", warning=True, sticky=True)
             if not self._check_telnyx_outbound_destinations():
                 warnings.append("Outbound destinations")

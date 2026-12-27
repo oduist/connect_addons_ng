@@ -96,7 +96,7 @@
                 </div>
             </xpath>
             <button name="action_send_rcs" position="attributes">
-                <attribute name="invisible">telnyx_offer and (not offer_consent or capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback))</attribute>
+                <attribute name="invisible">document_issue or telnyx_offer and (not offer_consent or capability not in ['card', 'carousel', 'text', 'sms'] or (capability == 'sms' and not sms_fallback))</attribute>
             </button>
         </field>
     </record>

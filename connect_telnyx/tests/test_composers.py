@@ -812,3 +812,19 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self.assertEqual(note.author_id, self.employee.partner_id)
         self.assertIn('&lt;i&gt;ready&lt;/i&gt;', str(note.body))
         self.assertIn(f'id={receipt.id}&amp;model=connect.message', str(note.body))
+
+    def test_composers_explain_missing_edit_access_before_sending(self):
+        reader = self._create_connect_user('tnx_reader', message_provider='telnyx').user
+        self._grant_group(reader, 'connect.group_user')
+        for user, allowed in ((reader, False), (self.employee, True)):
+            for channel in ('whatsapp', 'rcs'):
+                wizard = self._composer(channel).with_user(user)
+                self.assertEqual(not wizard.document_issue, allowed)
+            sms = self.env['sms.composer'].with_user(user).create({
+                'composition_mode': 'comment', 'res_model': 'res.partner', 'res_id': self.contact.id, 'body': 'Hi'})
+            self.assertEqual(not sms.telnyx_document_issue, allowed)
+        self.assertIn('cannot edit', wizard.with_user(reader).document_issue or '')
+        # A message to a bare number has no document.
+        keypad = self.env['sms.composer'].with_user(reader).create({
+            'composition_mode': 'numbers', 'numbers': self.contact.phone, 'body': 'Hi'})
+        self.assertFalse(keypad.telnyx_document_issue)

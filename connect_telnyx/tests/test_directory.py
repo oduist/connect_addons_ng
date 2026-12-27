@@ -1,4 +1,7 @@
 from datetime import timedelta
+from unittest.mock import patch
+from urllib.parse import parse_qs
+from xml.etree import ElementTree
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
@@ -13,7 +16,7 @@ class TestTelnyxDirectory(TelnyxTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.operator = cls._create_web_phone_user('directory_operator')
+        cls.operator = cls._create_web_phone_user('directory_operator', message_provider='telnyx')
         cls.peer = cls._create_web_phone_user('directory_peer')
         cls.peer.user.name = 'Camille Test'
         cls._grant_group(cls.operator.user, 'connect.group_user')
@@ -148,7 +151,14 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         ])
         result = self.directory.telnyx_number_card(self.number)
         self.assertEqual(result['partner']['id'], self.contact.id)
-        self.assertTrue(result['mail'])
+        # Both actions post in the chatter, which needs edit access to the contact.
+        self.assertFalse(result['mail'] or result['sms'])
+        # Other providers save the message without the employee's access to the contact.
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value='other'):
+            self.assertTrue(self.directory.telnyx_number_card(self.number)['sms'])
+        self._grant_group(self.operator.user, 'base.group_partner_manager')
+        editable = self.directory.telnyx_number_card(self.number)
+        self.assertTrue(editable['mail'] and editable['sms'])
         self.assertEqual([row['id'] for row in result['recent']], [own.id])
         self.env['ir.rule'].create({
             'name': 'Restrict one contact',
@@ -195,6 +205,41 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         uri = self.operator._telnyx_client_uri({'Caller': '1001'}, {})
         self.assertNotIn('X-Partner', uri)
         self.assertNotIn('X-CallerName', uri)
+
+    def test_customer_button_follows_contact_rights(self):
+        self.assertNotIn('createContacts', self.directory.telnyx_phone_context())
+        self._grant_group(self.operator.user, 'base.group_partner_manager')
+        self.assertTrue(self.directory.telnyx_phone_context()['createContacts'])
+
+    def _headers(self, uri):
+        return parse_qs(uri.partition('?')[2])
+
+    def test_web_phone_receives_the_extension_of_a_colleague(self):
+        self.env['connect.telnyx.exten'].create({'number': '8297', 'dst': f'connect.user,{self.operator.id}'})
+        colleague = self.operator._telnyx_credential_uri(self.operator.telnyx_client_username)
+        headers = self._headers(self.peer._telnyx_client_uri({'Caller': colleague}, {}))
+        self.assertEqual(headers['X-From'], ['8297'])
+        self.assertEqual(headers['X-CallerName'], [self.operator.name])
+        dial = ElementTree.fromstring(self.peer.telnyx_render({'Caller': colleague}, {})).find('Dial')
+        self.assertEqual(dial.get('fromDisplayName'), 'Ext 8297')
+        self.assertEqual(self._headers(dial.findtext('Sip'))['X-From'], ['8297'])
+        # Click-to-call renders the route before its call exists.
+        inline = self.env['connect.call']._telnyx_inline_route(self.peer.telnyx_exten, False, '8297')
+        self.assertIn('X-From=8297', str(inline))
+        # A later step of the same call reports the caller ID replaced by Telnyx.
+        call = self.env['connect.call'].create({'caller': '8297', 'direction': 'internal'})
+        self.env['connect.channel'].create({
+            'sid': 'directory-api', 'call': call.id, 'caller_pbx_user': self.operator.id,
+            'technical_direction': 'outbound-api'})
+        later = self.peer._telnyx_client_uri({'CallSid': 'directory-api', 'From': '10000000000'}, {})
+        self.assertEqual(self._headers(later)['X-From'], ['8297'])
+
+    def test_public_caller_id_cannot_pose_as_a_colleague(self):
+        self.env['connect.telnyx.exten'].create({'number': '8297', 'dst': f'connect.user,{self.operator.id}'})
+        self.assertNotIn('X-From', self.peer._telnyx_client_uri({'From': '8297'}, {}))
+        self.assertNotIn('X-From', self.peer._telnyx_client_uri({'From': 'sip:8297@example.test'}, {}))
+        headers = self._headers(self.peer._telnyx_client_uri({'From': self.number}, {}))
+        self.assertEqual(headers['X-From'], [self.number])
 
     def test_non_operator_and_blank_query(self):
         self.assertFalse(self.directory.telnyx_directory('*72*2688')['users'])

@@ -49,7 +49,7 @@ routes.
 
 Select **Number details** next to a number or during a call. A contact name
 in search opens the same card. You can open a recent conversation, open
-or create a contact, and prepare email or SMS where available. Review the
+or create a contact, and prepare email or SMS where your access allows it. Review the
 recipient and sender before sending. The card only shows the calls and
 contacts you can access. If an incoming call arrives while the card is
 loading, the phone keeps the answer buttons visible. Close an open card

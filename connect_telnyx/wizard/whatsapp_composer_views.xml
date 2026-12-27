@@ -5,8 +5,17 @@
         <field name="model">connect.telnyx.whatsapp_composer</field>
         <field name="arch" type="xml">
             <form string="Send WhatsApp Message via Telnyx">
+                <field name="document_issue" invisible="1"/>
+                <field name="choose_sender" invisible="1" force_save="1"/>
+                <div class="alert alert-danger" role="alert" invisible="not document_issue">
+                    <field name="document_issue" nolabel="1" readonly="1"/>
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="not choose_sender or whatsapp_sender_id">
+                    The WhatsApp number that received this message is unavailable or reserved for an AI assistant. Choose
+                    another sender, or ask a Connect administrator to take over the conversation.
+                </div>
                 <group>
-                    <field name="whatsapp_sender_id"/>
+                    <field name="whatsapp_sender_id" options="{'no_create': True}"/>
                     <field name="phone" widget="phone"/>
                     <field name="template_id"/>
                     <field name="template_variables" invisible="not template_id"/>
@@ -15,7 +24,8 @@
                     <field name="res_id" invisible="1"/>
                 </group>
                 <footer>
-                    <button name="action_send_whatsapp" string="Send" type="object" class="btn-primary"/>
+                    <button name="action_send_whatsapp" string="Send" type="object" class="btn-primary"
+                            invisible="document_issue"/>
                     <button string="Cancel" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
