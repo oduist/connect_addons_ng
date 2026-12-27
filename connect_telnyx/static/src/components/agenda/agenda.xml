@@ -137,7 +137,7 @@
                         <div class="d-flex gap-2 align-items-center flex-wrap my-3">
                             <label for="tnx_due_date" class="me-1">Due date</label>
                             <input type="date" id="tnx_due_date" class="form-control w-auto" t-att-value="edit.date" t-on-input="ev => edit.date = ev.target.value"/>
-                            <button class="btn btn-secondary" t-att-disabled="this.state.pending or !edit.date or row.date === edit.date"
+                            <button class="btn btn-secondary" t-att-disabled="this.state.pending or this.state.loading or !edit.date or row.date === edit.date"
                                     t-on-click="() => this.change('reschedule', row)">Reschedule</button>
                         </div>
                         <form class="border-top pt-3" t-on-submit.prevent="() => this.change('finish', row)">

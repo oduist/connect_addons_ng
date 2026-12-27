@@ -1165,6 +1165,42 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         self.assertEqual((row.from_number, row.to_number, row.body), (phone, self.wa.number, 'Order ready?'))
         self.wa._check_conversation_window(phone)
 
+    def test_native_whatsapp_reads_button_replies_and_captions(self):
+        from ..models.message import whatsapp_inbound
+
+        for body, text in (
+                ({'type': 'button', 'button': {'text': 'Confirm', 'payload': 'yes'}}, 'Confirm'),
+                ({'type': 'interactive', 'interactive': {
+                    'type': 'button_reply', 'button_reply': {'id': '1', 'title': 'Tomorrow'}}}, 'Tomorrow'),
+                ({'type': 'interactive', 'interactive': {
+                    'type': 'list_reply', 'list_reply': {'id': '2', 'title': 'Morning'}}}, 'Morning'),
+                ({'type': 'image', 'image': {'id': 'x', 'caption': 'Broken pump'}}, 'Broken pump'),
+                ({'type': 'location', 'location': {'latitude': 1}}, None),
+                ({'type': ['image']}, None), ({}, None)):
+            with self.subTest(body=body):
+                self.assertEqual(whatsapp_inbound({'type': 'WHATSAPP', 'body': body}).get('text'), text)
+
+    def test_inbound_chat_files_and_suggestions_reach_the_ledger(self):
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        phone = '+12025550145'
+        photo = 'https://media.example.com/photo.jpg'
+        whatsapp = {'type': 'WHATSAPP', 'to': self.wa.number}
+        rcs = {'type': 'RCS', 'from': {'phone_number': phone}, 'to': [{'agent_id': self.rcs.agent_id}]}
+        for index, (values, body, expected) in enumerate((
+                (whatsapp, {'type': 'image', 'from': phone, 'image': {
+                    'url': photo, 'mime_type': 'image/jpeg', 'caption': 'Broken pump'}},
+                 ('Broken pump', photo, 'image/jpeg', 1)),
+                (rcs, {'user_file': {'payload': {'file_uri': photo, 'mime_type': 'image/jpeg'}}},
+                 (False, photo, 'image/jpeg', 1)),
+                (rcs, {'suggestion_response': {'postback_data': 'yes', 'text': 'Confirm'}},
+                 ('Confirm', False, False, 0)))):
+            sid = 'chat-content-%s' % index
+            with self.subTest(body=body):
+                messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': dict(
+                    values, id=sid, body=body)}})
+                row = messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
+                self.assertEqual((row.body, row.media_url, row.media_content_type, row.num_media), expected)
+
     def test_native_whatsapp_body_id_threads_once_on_a_shared_sms_number(self):
         from telnyx.types.messaging_inbound_message_payload import MessagingInboundMessagePayload
 
