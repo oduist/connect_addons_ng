@@ -151,8 +151,9 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         ])
         result = self.directory.telnyx_number_card(self.number)
         self.assertEqual(result['partner']['id'], self.contact.id)
-        # Both actions post in the chatter, which needs edit access to the contact.
-        self.assertFalse(result['mail'] or result['sms'])
+        # Odoo 20 lets employees email from a contact they can only read. SMS still needs edit access.
+        self.assertTrue(result['mail'])
+        self.assertFalse(result['sms'])
         # Other providers save the message without the employee's access to the contact.
         with patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value='other'):
             self.assertTrue(self.directory.telnyx_number_card(self.number)['sms'])
