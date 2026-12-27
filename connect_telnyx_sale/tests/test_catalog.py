@@ -19,6 +19,23 @@ class TestTelnyxCatalog(SalesCase):
         self.product.list_price = 0
         self.assertFalse(self.lookup()['ok'])
 
+    def test_number_reassignment_uses_default_catalog_language(self):
+        for code in ('fr_FR', 'de_DE'):
+            self.env['res.lang']._activate_lang(code)
+        self.assistant.language_mode = 'contact'
+        original = self.env['res.partner'].create({
+            'name': 'Original caller', 'phone': self.leg.caller, 'lang': 'fr_FR'})
+        self.call.partner = original
+        self.assertEqual(self.lookup()['language'], 'fr_FR')
+        original.phone = False
+        default = self.lookup()
+        self.assertEqual(default['language'], 'en_US')
+        replacement = self.env['res.partner'].create({
+            'name': 'New number owner', 'phone': self.leg.caller, 'lang': 'de_DE'})
+        self.assertEqual(self.assistant._strict_partner_match(self.leg.caller, self.env.company), (replacement, 1))
+        self.assertEqual(self.lookup(), default)
+        self.assertEqual(self.call.partner, original)
+
     def test_public_variant_price_includes_attribute_extra(self):
         attribute = self.env['product.attribute'].create({'name': 'Cover'})
         values = self.env['product.attribute.value'].create([
@@ -75,6 +92,7 @@ class TestTelnyxCatalog(SalesCase):
                 (self.call, 'caller', '+12025550101'), (self.call, 'telnyx_logged', False),
                 (self.call, 'direction', 'outgoing'), (self.call, 'routing_company_id', False),
                 (self.call, 'telnyx_ai_assistant', False), (self.call, 'answered_user', self.env.user.id),
+                (self.call, 'caller_user', self.env.user.id),
                 (self.call, 'status', 'completed'), (self.assistant, 'active', False),
                 (self.settings, 'telnyx_verify_requests', False)):
             with self.subTest(field=attr):

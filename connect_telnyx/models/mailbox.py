@@ -11,6 +11,7 @@ from odoo.exceptions import AccessError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
+from .utils import callback_url
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import VoiceResponse
 
@@ -136,16 +137,15 @@ class Mailbox(models.Model):
             response.say(self.greeting)
         base = self.env['connect.settings'].sudo().get_param('api_url')
         response.record(maxLength=self.max_seconds, finishOnKey='#', playBeep=True,
-                        action=urljoin(base, 'telnyx/webhook/callaction'), method='POST',
-                        **self.env['connect.settings']._record_attributes(),
-                        recordingStatusCallback=urljoin(base, 'telnyx/webhook/vm_recordingstatus'),
+                        action=callback_url(base, 'telnyx/webhook/callaction'), method='POST',
+                        **self.env['connect.settings']._record_attributes(request.get('CallSid')),
+                        recordingStatusCallback=callback_url(base, 'telnyx/webhook/vm_recordingstatus'),
                         recordingStatusCallbackMethod='POST')
         response.hangup()
 
     def _accept_recording(self, call, params):
         self.ensure_one()
         if (call.telnyx_mailbox_id != self or call._telnyx_route_company() != self.company_id
-                or call.telnyx_mailbox_received
                 or params.get('RecordingStatus', 'completed') != 'completed'
                 or not re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', params.get('RecordingSid') or '')):
             return
@@ -156,6 +156,14 @@ class Mailbox(models.Model):
         if duration < 0 or duration > 14400:
             return
         messages = self.env['connect.telnyx.voicemail'].sudo()
+        if call.telnyx_mailbox_received:
+            if duration:
+                message = messages.search([
+                    ('mailbox_id', '=', self.id), ('call_id', '=', call.id),
+                    ('recording_id', '=', params['RecordingSid'])], limit=1)
+                if message and not message.duration:
+                    message.duration = duration
+            return
         values = {'mailbox_id': self.id, 'call_id': call.id, 'caller': call.caller,
                   'recording_id': params['RecordingSid'], 'duration': duration}
         try:

@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
@@ -35,6 +36,28 @@ class TestTelnyxRecording(TelnyxTestCommon):
             'call_type': 'phone',
         })
 
+    def test_recording_import_prefers_control_id_and_falls_back_to_leg_and_wav(self):
+        resource = SimpleNamespace(
+            id='carrier-recording', call_control_id=self.channel.sid, call_leg_id='other-leg',
+            duration_millis=12999, source='Dial', status='completed',
+            download_urls=SimpleNamespace(mp3='https://example.test/a.mp3', wav='https://example.test/a.wav'))
+        prepare = self.env['connect.recording'].telnyx_prepare_data
+        values = prepare(resource)
+        self.assertEqual(values['telnyx_recording_id'], resource.id)
+        self.assertEqual(values['media_url'], resource.download_urls.mp3)
+        self.assertEqual(values['duration'], 12)
+        self.assertEqual(values['call'], self.call.id)
+        self.assertEqual(values['channel'], self.channel.id)
+        resource.call_control_id = None
+        resource.call_leg_id = self.channel.sid
+        resource.download_urls.mp3 = None
+        fallback = prepare(resource)
+        self.assertEqual(fallback['call_sid'], self.channel.sid)
+        self.assertEqual(fallback['media_url'], resource.download_urls.wav)
+        unknown = prepare(SimpleNamespace(id='unlinked', call_leg_id='unknown-leg'))
+        self.assertFalse({'call', 'call_sid', 'channel'}.intersection(unknown))
+        self.assertFalse(unknown['media_url'])
+
     def test_unlinked_recording_keeps_core_permissions(self):
         user = self._create_connect_user('telnyx_recording_reader').user
         self._grant_group(user, 'connect.group_user')
@@ -60,6 +83,41 @@ class TestTelnyxRecording(TelnyxTestCommon):
             payload['nested']['recording_url'],
             'https://example.test/signed',
         )
+
+    def test_inbound_first_status_conflict_retries_and_keeps_one_recording(self):
+        from odoo import release
+        from odoo.tools.misc import mute_logger
+
+        if release.version_info[0] < 19:
+            self.skipTest('Requires the Odoo 19 retry signal')
+        from odoo.exceptions import ConcurrencyError
+
+        event = {'CallSid': 'v3:inbound-retry', 'Direction': 'inbound', 'CallStatus': 'in-progress',
+                 'From': '+12025550123', 'To': '+12025550124'}
+        calls = self.env['connect.call']
+        channels = self.env['connect.channel']
+        call_id = calls._on_telnyx_call_status(event)
+        domain = [('sid', '=', event['CallSid'])]
+        leg = channels.search(domain).ensure_one()
+        self.assertEqual(leg.telnyx_api_sid, event['CallSid'])
+        self.assertFalse(leg._telnyx_api_origin())
+        # Reproduce the second request's stale snapshot. Exercise the real
+        # unique constraint and Odoo retry signal without committing test data.
+        search = type(channels).search
+
+        def stale_snapshot(model, args, *pos, **kwargs):
+            return model.browse() if args == domain else search(model, args, *pos, **kwargs)
+
+        with mute_logger('odoo.sql_db'), self.assertRaises(ConcurrencyError), patch.object(
+                type(channels), 'search', autospec=True, side_effect=stale_snapshot):
+            calls._on_telnyx_call_status(event)
+        self.assertEqual(calls._on_telnyx_call_status(event), call_id)
+        self.assertEqual(channels.search(domain), leg)
+        self.assertEqual(calls.search([('telnyx_call_sid', '=', leg.sid)]).ids, [call_id])
+        receipt = {'CallSid': leg.sid, 'RecordingSid': 'inbound-file', 'RecordingStatus': 'completed'}
+        for _ in range(2):
+            self.env['connect.recording']._on_telnyx_recording_status(receipt)
+        self.assertEqual(leg.call.recording_ids.ensure_one().channel, leg)
 
     def test_recording_keeps_webhook_call_and_channel_links(self):
         webhook_url = (
@@ -102,6 +160,80 @@ class TestTelnyxRecording(TelnyxTestCommon):
         self.assertIn('"RecordingUrl": "{}"'.format(REDACTED),
                       debug_record.message)
         self.assertNotIn('X-Amz-Signature', debug_record.message)
+
+    def test_click_to_call_recording_or_dial_before_parent_status(self):
+        agent = self._create_web_phone_user('early_recording')
+        self.settings.set_param('telnyx_fetch_call_prices', False)
+        calls = self.env['connect.call']
+        recordings = self.env['connect.recording']
+        for first in ('recording', 'child'):
+            with self.subTest(first=first):
+                root = self.env['connect.channel'].create({
+                    'sid': 'v3:early-' + first, 'technical_direction': 'outbound-api',
+                    'caller_user': agent.user.id, 'caller_pbx_user': agent.id,
+                    'telnyx_capture_policy': 'mandatory', 'telnyx_origin_company_id': self.env.company.id,
+                    'caller': self.call.caller, 'called': self.call.called,
+                })
+                receipt = {'CallSid': root.sid, 'RecordingSid': 'rec-' + first,
+                           'RecordingStatus': 'completed', 'RecordingDuration': '12'}
+                child = {'CallSid': root.sid + '-dial', 'ParentCallSid': root.sid,
+                         'CallStatus': 'completed', 'Direction': 'outbound-dial',
+                         'From': root.caller, 'To': root.called, 'CallDuration': '10'}
+                with patch.object(type(calls), 'register_call') as register, \
+                        patch.object(type(recordings), '_queue_telnyx_archive') as archive:
+                    recordings._on_telnyx_recording_status(dict(receipt, RecordingStatus='in-progress'))
+                    self.assertFalse(root.call)
+                    if first == 'child':
+                        calls._on_telnyx_call_status(child)
+                        self.assertEqual(root.call.status, 'completed')
+                    recordings._on_telnyx_recording_status(receipt)
+                    call = root.call
+                    self.assertTrue(call)
+                    self.assertEqual(call.caller_user, agent.user)
+                    self.assertEqual(call.routing_company_id, self.env.company)
+                    self.assertEqual(call.telnyx_call_sid, root.sid)
+                    self.assertFalse(root.status)
+                    self.assertFalse(call.duration)
+                    if first == 'recording':
+                        self.assertFalse(call.status)
+                        calls._on_telnyx_call_status(child)
+                    recordings._on_telnyx_recording_status(receipt)
+                    register.assert_not_called()
+                    parent = {'CallSid': root.sid, 'CallStatus': 'completed', 'CallDuration': '14'}
+                    self.assertEqual(calls._on_telnyx_call_status(parent), call.id)
+                    self.assertEqual(calls._on_telnyx_call_status(child), call.id)
+                    recordings._on_telnyx_recording_status(receipt)
+                    register.assert_called_once()
+                    archive.assert_called_once()
+                self.assertEqual(len(call.channels), 2)
+                self.assertEqual(call.duration, 14)
+                self.assertEqual(len(call.recording_ids), 1)
+                self.assertEqual(call.recording_ids.channel, root)
+                self.assertEqual(call.recording_ids.duration, 12)
+
+    def test_completed_retry_fills_missing_duration_without_restarting_capture(self):
+        recordings = self.env['connect.recording']
+        event = {'CallSid': self.channel.sid, 'RecordingSid': 'retry-duration', 'RecordingStatus': 'completed'}
+        recordings._on_telnyx_recording_status(event)
+        rec = recordings.search([('telnyx_callback_key', '=', event['RecordingSid'])])
+        self.assertEqual(rec.duration, 0)
+        with patch.object(type(self.channel), '_telnyx_recording_event') as capture:
+            for seconds in ('17', '0', '8'):
+                recordings._on_telnyx_recording_status(dict(event, RecordingDuration=seconds))
+                self.assertEqual(rec.duration, 17)
+            capture.assert_not_called()
+
+    def test_voicemail_retries_preserve_duration_only_for_same_recording(self):
+        event = {'CallSid': self.channel.sid, 'RecordingSid': 'vm-first', 'RecordingStatus': 'completed'}
+        deliver = self.call.on_telnyx_vm_recording_status
+        deliver(dict(event, RecordingDuration='17'))
+        for retry in (event, dict(event, RecordingDuration='0')):
+            deliver(retry)
+            self.assertEqual(self.call.voicemail_duration, 17)
+        deliver(dict(event, RecordingSid='vm-second'))
+        self.assertEqual(self.call.voicemail_duration, 0)
+        deliver(dict(event, RecordingSid='vm-second', RecordingDuration='9'))
+        self.assertEqual(self.call.voicemail_duration, 9)
 
     def test_call_status_debug_redacts_recording_url(self):
         signed_url = (
@@ -205,6 +337,18 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         api.assert_called_once_with(
             self.settings, 'GET', 'recordings/{}'.format(
                 recording.telnyx_recording_id))
+
+    def test_download_rejects_another_recording_or_unconfirmed_link(self):
+        recording = self._recording()
+        valid = {'id': recording.telnyx_recording_id, 'download_urls': {'mp3': self.FRESH_URL}}
+        for response in ({'data': dict(valid, id='other')}, {'data': dict(valid, errors=['failed'])},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'error': 'failed'})},
+                         {'data': dict(valid, download_urls={'mp3': self.FRESH_URL, 'errors': ['failed']})},
+                         {'data': valid, 'error': 'refused'}):
+            with self._patch_api(return_value=response):
+                self.assertFalse(recording._get_media_download_url())
+        with self._patch_api(return_value={'data': valid}):
+            self.assertEqual(recording._get_media_download_url(), self.FRESH_URL)
 
     def test_download_falls_back_to_stored_link_on_api_error(self):
         recording = self._recording()

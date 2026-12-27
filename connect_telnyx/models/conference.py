@@ -6,6 +6,9 @@ from urllib.parse import quote
 from odoo import api, models, tools
 from odoo.exceptions import AccessError, UserError
 
+from .utils import has_errors
+from .consultation import complete_participants
+
 
 LEG = re.compile(r'[a-zA-Z0-9_:=+-]{1,512}')
 GUESTS = 4
@@ -40,7 +43,7 @@ class HostedConference(models.Model):
             quote(account, safe=''), quote(self.telnyx_conference_sid, safe=''))
 
     def _conference_member(self, member):
-        return bool(isinstance(member, dict) and member.get('conference_sid') == self.telnyx_conference_sid
+        return bool(not has_errors(member) and member.get('conference_sid') == self.telnyx_conference_sid
                     and member.get('account_sid') == self.env['connect.settings'].get_param('telnyx_account_sid')
                     and isinstance(member.get('call_sid'), str) and LEG.fullmatch(member['call_sid'])
                     and member.get('status') in ('connected', 'connecting', 'completed'))
@@ -51,8 +54,8 @@ class HostedConference(models.Model):
             result = settings._telnyx_api_request('GET', self._participant_path(), timeout=5)
         except UserError:
             raise UserError('Could not verify the conference. Refresh participants.') from None
-        members = result.get('participants') if isinstance(result, dict) else None
-        if not isinstance(members, list) or result.get('next_page_uri') or len(members) > GUESTS + 2:
+        members = complete_participants(result)
+        if members is None or len(members) > GUESTS + 2:
             raise UserError('The conference participant list is incomplete.')
         parties = {}
         for member in members:
@@ -103,8 +106,8 @@ class HostedConference(models.Model):
             member = parties.get(keys.get(key), {})
             status = member.get('status', 'absent' if key in keys else 'unconfirmed')
             rows.append({'key': key, 'suffix': suffix, 'status': status, 'muted': member.get('muted', False)})
-        unknown = sum(1 for sid, party in parties.items()
-                      if sid not in keys.values() and party['status'] != 'completed')
+        # Like mute and invite, require every provider SID to be accounted for.
+        unknown = len(set(parties) - set(keys.values()))
         return {'participants': rows, 'unidentified': unknown,
                 'canInvite': bool(source.called_pbx_user.telnyx_external_transfer and not unknown
                                   and len(guests) < GUESTS and not any(not g.get('sid') for g in guests))}

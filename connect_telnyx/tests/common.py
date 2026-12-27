@@ -1,9 +1,17 @@
 # -*- coding: utf-8 -*-
+from types import SimpleNamespace
+
 from odoo import release
 from odoo.tests import TransactionCase, new_test_user
 
 
 class TelnyxTestCommon(TransactionCase):
+
+    @staticmethod
+    def _create_application(friendly_name, **kwargs):
+        # The provider issues a distinct ID for each stock route during a full sync.
+        sid = 'restored-app' if friendly_name == 'Number Calls' else 'app-' + friendly_name.lower().replace(' ', '-')
+        return SimpleNamespace(data=SimpleNamespace(id=sid))
 
     @classmethod
     def setUpClass(cls):

@@ -1,5 +1,26 @@
 # AI tools and workflows
 
+If an employee does not answer a transfer and the caller continues with
+the assistant, knowledge search, the handoff briefing and photo intake
+remain available on the original call. A failed transfer alone does
+not end the conversation.
+
+Once an employee answers an incoming transfer, Odoo blocks late assistant
+actions even if the conversation end notification has yet to arrive.
+This also applies when the transfer has completed and Odoo cannot match
+the answering phone to an employee.
+For Helpdesk, a ticket found by phone must agree with the known contact
+and linked ticket before Odoo adds a note. Photo matching accepts spaces,
+parentheses and hyphens in the ticket's international phone number.
+
+Before archiving an assistant, update the numbers and extensions that
+route calls to it. A direct call to an archived assistant ends immediately.
+Fallback routes skip the archived assistant. Its conversations disappear
+from **My Chats** without affecting assignments for other assistants.
+For an assistant with a messaging profile, archiving and restoring are
+local operations. They retain assignments and publish no new version to
+Telnyx. Check routing in Mission Control separately.
+
 ## Book appointments during a call
 
 With Calendar installed, **AI Assistants → Appointments** lets an
@@ -115,7 +136,9 @@ represent the same service. This option can add provider charges.
    Messages → Assistant Messaging**. Choose the routing company, profile,
    senders and the idle time after which a new chat starts. Sync retains
    linked senders if Telnyx omits them and disables missing RCS agents.
-   Review checks that your WhatsApp business account still owns the number. For MMS choose a
+   Review checks that your WhatsApp business account still owns the number.
+   If Telnyx reports a sender error, resolve it before sending, even if the
+   phone number and account still match. For MMS choose a
    number routed to this company and verify image support on your model.
 3. **Review profile** reads Telnyx. Check the version and every sender. The
    assistant must allow conversation history without PII redaction. If your
@@ -137,6 +160,8 @@ For an image during a call, have the customer send a photo to the configured
 MMS number from the calling phone. Telnyx supplies the image to the voice
 model. Confirm the issue verbally before recording it in the request. Text
 chat alone does not grant access to caller records or Odoo voice tools.
+Delayed chat requests to a previous assistant receive no personal greeting,
+transfer list or caller memory after you reassign the profile.
 
 ### Service photos and public instructions
 
@@ -152,7 +177,14 @@ to the number they called. Put only the eight-digit request code in the
 text. Send up to ten JPEG, PNG or WebP images within ten minutes during
 the call. The total limit is 5 MiB. Keep sensitive documents out of photos.
 On this dedicated endpoint, Odoo skips unmatched MMS and private results.
+If you disconnect the profile, a reply with a valid code from the same
+caller to the same number stays out of the ordinary inbox. Changing
+profiles stops pending downloads. Allow ten minutes for outstanding
+requests to finish before upgrading. Older requests lack the profile ID
+needed for download. Let their codes expire before requesting new photos.
 A background job validates and stores the complete set on the original call.
+The photos belong to the messaging profile's company. Copies on a Helpdesk
+ticket belong to the ticket's company.
 Links must come from `media.telnyx.com`. An unsupported or unavailable image
 rejects the set. The stored copies follow Odoo attachment access on the
 call. Include these files and any copies on tickets in your retention plan.
@@ -164,6 +196,9 @@ before activation. The assistant can send this set once per call after the
 customer agrees. Carrier MMS charges apply.
 
 ### Start WhatsApp with the assistant
+
+Changing the customer number, sender or profile clears the permission
+checkbox. Confirm permission again for the selected combination.
 
 From a connected profile choose **Start WhatsApp**. Enter the customer's
 international phone number and a short instruction containing the values
@@ -193,8 +228,9 @@ Open **Active chats** on a connected messaging profile and choose a customer.
 Use **Refresh** for new messages. **Take over chat** pauses AI for this
 customer. When **AI paused** appears, write the reply and choose **Send reply**.
 After checking the history, clear any unsent draft and select **Return to AI**.
-The screen shows up to 30 recent text messages. Closing the page does not
-resume the assistant.
+The screen shows up to 30 recent text messages. For long chats, Odoo can
+request up to three pages to locate the latest messages. Closing the page
+does not resume the assistant.
 
 Select **Assign chat** and choose an active Connect user in the profile’s
 company. The list includes supervisors who inherit Connect User access.

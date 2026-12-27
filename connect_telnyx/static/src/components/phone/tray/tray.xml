@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-
-    <div t-name="connect_telnyx.menu" owl="1">
-        <button type="button" t-attf-class="o-dropdown dropdown-toggle dropdown toggle-phone {{state.inCall ? 'busy' : 'available'}}" aria-expanded="false" title="Toggle Connect Phone" t-on-click="_onClick">
-            <i aria-label="Toggle Phone" class="fa fa-lg icon-call" role="img"/>
+    <div t-name="connect_telnyx.menu" owl="1" class="o_tnx_phone_tray">
+        <button type="button" t-attf-class="toggle-phone {{state.inCall ? 'busy' : 'available'}}"
+                aria-label="Toggle Connect Phone" title="Toggle Connect Phone" t-on-click="_onClick">
+            <i aria-hidden="true" class="icon-call"/>
         </button>
-
-        <button t-if="!state.isDisplay and state.inCall" class="hang-up-popup" title="HangUp" t-on-click="_onClickHangUp">
-            <i aria-label="HangUp" class="icon-call_end reject-call"/>
+        <button t-if="!state.isDisplay and state.inCall" type="button" class="hang-up-popup"
+                aria-label="Hang up" title="Hang up" t-on-click="_onClickHangUp">
+            <i aria-hidden="true" class="icon-call_end"/>
         </button>
     </div>
-
 </templates>

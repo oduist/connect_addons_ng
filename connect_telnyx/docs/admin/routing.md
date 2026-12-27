@@ -174,6 +174,9 @@ Allow HTTPS GET on the Odoo API host under `/telnyx/media/sound/`.
 Telnyx receives a signed link valid for 15 minutes. Keep the public
 endpoint accessible without an interactive login. Avoid logging URL query
 strings at the proxy. Remove references before deleting a sound or playlist.
+If a fresh link returns 404, check that the original file is still available
+in the Odoo filestore. Odoo also returns 404 if the file no longer matches
+the checksum saved with the sound.
 
 ## Limit IVR attempts
 
@@ -238,6 +241,12 @@ Use an international destination outside this account's DID list.
    existing calendar or **Create** to open its Odoo form. Select **Open**
    on the node, then add an **IVR menu**. Configure the prompt, choices
    and attempts. For speech, enter one distinct phrase per key.
+   The menu treats “Support” and “support!” as the same choice. Capitalization
+   and a final period, question mark or exclamation mark do not distinguish keys.
+   Changing a key moves its route to the new key. If the new key already
+   leads elsewhere, choose a free key instead. Removing a duplicate keeps
+   the route on the remaining key. Wait for a draft to finish saving before
+   removing a node.
 3. Click an exit, then click the destination card or add a new node.
    The **Connections** lists do the same thing. Connect the menu choice
    to a **Queue**. Route its **Timeout** exit to a shared **Mailbox**.
@@ -251,3 +260,43 @@ Use an international destination outside this account's DID list.
 5. **Save draft**, check the diagram and select **Publish**. Confirm the
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
+
+In preview, digits in a mixed menu simulate keypad input. Enter
+`speech:2` to test someone saying “2”. An extension that routes to a
+queue counts toward the limit of one queue per path. Dial a queue,
+mailbox or interactive diagram directly from a registered phone.
+
+## Check extension routes
+
+Choose a valid pattern or an exact extension. Duplicating a numeric extension
+reserves the next free number with no destination. A published diagram cannot
+enter another published diagram through an extension. Dial queues,
+mailboxes and interactive call flows directly from the phone so the
+carrier has assigned a call ID. The silence mailbox
+is selected only when the caller actually stays silent.
+
+## Number assignments
+
+Renaming a number with Auto Sync enabled leaves its messaging assignment
+unchanged. Order setup checks both messaging profiles for assistant
+ownership before a transfer.
+
+Queue retries keep the recording policy from the original call.
+Speech choices match whole words. If a parallel call ends before the
+winning phone is known, its missed-call notification can be delayed
+while Odoo waits for the final result.
+
+Choose a distinct name for each TeXML application. A copied call flow has independent menu choices and needs its own extension. A personal ring sequence keeps the recording policy that applied at the start of the call.
+
+## Changes during calls
+
+Change one employee at a time when disabling or replacing synchronized
+phones. Disabling a device preserves earlier attempts on live calls.
+Repeated routing events can recover the same fallback while the parent is
+active. A missed queue call leaves one note on the contact.
+
+Ring groups skip the employee who dialed the group. When publishing
+a flow, check group fallbacks and closed-hours routes too. An exit
+from a queue cannot lead into another queue through a group.
+If Web is disabled during sequential dialing, the next available
+device can still answer.

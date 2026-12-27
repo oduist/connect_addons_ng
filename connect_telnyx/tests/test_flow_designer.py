@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from ..models.flow_graph import DEFAULT_GRAPH
+from ..models.flow_router import menu_port
 from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 from .test_sound import wav_data
@@ -74,6 +75,16 @@ class TestTelnyxDesigner(TelnyxTestCommon):
 
     def box(self):
         return {'id': 'box', 'type': 'mailbox', 'ref': self.shared.id, 'exits': {}}
+
+    def test_extension_cannot_enter_another_pinned_graph(self):
+        self.publish(route(self.menu(), self.box(), END))
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8340', 'dst': f'connect.telnyx.callflow,{self.flow.id}'})
+        self.flow = self.env['connect.telnyx.callflow'].create({'name': 'Another'})
+        graph = route({'id': 'ext', 'type': 'extension', 'ref': ext.id, 'exits': {}})
+        state = self.flow.designer_save(graph, {}, self.flow.designer_revision)
+        with self.assertRaises(ValidationError):
+            self.flow.designer_publish(state['revision'])
 
     def test_form_round_trip_has_identical_texml(self):
         original = str(self.flow.render())
@@ -182,6 +193,21 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                 self.assertEqual(result['issues'], [])
                 self.assertEqual([item['node'] for item in result['path']], expected)
 
+    def test_spoken_choice_uses_same_punctuation_rules_at_publication_and_dispatch(self):
+        menu = self.menu(choices=[{'key': '1', 'speech': 'Support!'}])
+        graph = route(menu, self.box(), END)
+        preview = self.flow.designer_preview(graph, {}, {'menu': 'support'})
+        self.assertEqual(preview['path'][-1]['node'], 'box')
+        self.publish(graph)
+        call, request, _xml = self.enter()
+        result = self.signed(call)._flow_step(call.telnyx_flow_cursor['token'],
+                                              dict(request, SpeechResult='Support.'))
+        self.assertIn('<Record', str(result))
+        legacy = self.menu(choices=[{'key': '1', 'speech': 'Support!'}, {'key': '2', 'speech': 'support'}])
+        legacy['exits']['key:2'] = 'end'
+        self.assertEqual(menu_port(legacy, {'SpeechResult': 'Support.'}), 'key:2')
+        self.assertIn('different phrase', str(self.flow.designer_validate(route(legacy, self.box(), END), {})))
+
     def test_published_schedule_preserves_the_first_closed_gate(self):
         self.publish(route(
             {'id': 'first', 'type': 'schedule', 'ref': self.hours.id,
@@ -243,6 +269,76 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
         self.assertIn('<Hangup', self.enter('unsigned')[2])
 
+    def test_queue_extension_cannot_follow_a_queue(self):
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8350', 'dst': f'connect.telnyx.queue,{self.queue.id}'})
+        dst = {'id': 'box', 'type': 'extension', 'ref': ext.id, 'exits': {}}
+        self.assertFalse(self.flow.designer_validate(route(dst), {}))
+        for port in ('overflow', 'timeout'):
+            exits = dict(timeout='end', overflow='end')
+            exits[port] = 'menu'
+            graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id, 'exits': exits},
+                          self.menu(), dst, END)
+            self.assertIn('only one queue', str(self.flow.designer_validate(graph, {})))
+
+    def test_group_cannot_forward_queue_exit_to_another_queue(self):
+        other = self.env['connect.telnyx.queue'].create({
+            'name': 'After sales', 'direct_agents': [(4, self.employee.id)]})
+        self.group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8350', 'dst': f'connect.telnyx.queue,{other.id}'})
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8351', 'dst': f'connect.telnyx.ring_group,{self.group.id}'})
+        for kind, resource in [('group', self.group), ('extension', ext)]:
+            dst = {'id': 'box', 'type': kind, 'ref': resource.id, 'exits': {}}
+            self.assertFalse(self.flow.designer_validate(route(dst), {}))
+            for port in ('overflow', 'timeout'):
+                exits = dict(timeout='end', overflow='end')
+                exits[port] = 'box'
+                graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id, 'exits': exits}, dst, END)
+                self.assertIn('only one queue', str(self.flow.designer_validate(graph, {})))
+
+    def test_preview_separates_digit_and_spoken_number(self):
+        choices = [{'key': '1', 'speech': '2'}, {'key': '2', 'speech': 'help'}]
+        for order in (choices, choices[::-1]):
+            menu = self.menu(choices=order)
+            menu['exits']['key:2'] = 'end'
+            for value, target in [('2', 'end'), ('speech:2', 'box')]:
+                result = self.flow.designer_preview(route(menu, self.box(), END), {}, {'menu': value})
+                self.assertEqual(result['path'][-1]['node'], target)
+
+    def test_mailbox_and_graph_need_live_call_sid(self):
+        self.publish(route(self.menu(), self.box(), END))
+        for number, dest in [('8351', self.shared), ('8352', self.flow)]:
+            self.env['connect.telnyx.exten'].create({'number': number, 'dst': f'{dest._name},{dest.id}'})
+            with self.assertRaisesRegex(ValidationError, 'directly'):
+                self.settings._originate_telnyx(number, None, None, self.employee.user, {})
+
+    def test_sequential_group_requires_direct_dial_before_origination(self):
+        other = self._create_web_phone_user('designer_second')
+        self.group.write({'strategy': 'ordered', 'members': [(0, 0, {'employee': other.id})]})
+        self.env['connect.telnyx.exten'].create({'number': '8353', 'dst': f'{self.group._name},{self.group.id}'})
+        with patch.object(type(self.settings), '_telnyx_api_request') as send:
+            with self.assertRaisesRegex(ValidationError, 'directly'):
+                self.settings._originate_telnyx('8353', None, None, self.employee.user, {})
+            send.assert_not_called()
+
+    def test_queue_exit_replays_the_same_prompt_until_caller_advances(self):
+        self.publish(route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
+                            'exits': {'timeout': 'menu', 'overflow': 'menu'}}, self.menu(), self.box(), END))
+        call, params, _ = self.enter()
+        other, request, overflow = self.enter('overflow-call')
+        self.assertIn('<Redirect', overflow)
+        self.assertEqual(str(self.signed(self.flow).render(request)), overflow)
+        call.telnyx_queue_deadline = fields.Datetime.now() - timedelta(seconds=1)
+        action = self.signed(self.queue).on_call_action
+        timeout = str(action(self.queue.id, dict(params, step='0')))
+        self.assertIn('<Redirect', timeout)
+        cursor = call.telnyx_flow_cursor
+        self.assertEqual(str(action(self.queue.id, dict(params, step='0'))), timeout)
+        self.assertEqual(call.telnyx_flow_cursor, cursor)
+        self.signed(call)._flow_step(cursor['token'], dict(params, Digits='1'))
+        self.assertIn('<Hangup', str(action(self.queue.id, dict(params, step='0'))))
+
     def test_queue_uses_graph_exits_and_keeps_standalone_settings(self):
         graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
                        'exits': {'timeout': 'box', 'overflow': 'end'}}, self.box(), END)
@@ -260,6 +356,19 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertFalse(self.queue.timeout_exten)
         self.assertFalse(other.telnyx_mailbox_id)
 
+    def test_external_destination_preserves_recording_policy(self):
+        caller_ids = self.env['connect.telnyx.outgoing_callerid']
+        caller_ids.search([('is_default', '=', True)]).write({'is_default': False})
+        caller_ids.create({'number': '+12025550149', 'friendly_name': 'PBX', 'is_default': True})
+        version = self.publish(route({'id': 'dest', 'type': 'number', 'number': '+12025550155', 'exits': {}}))
+        parent = self.env['connect.channel'].create({'sid': 'policy-parent', 'caller': '+12025550129'})
+        for initial, changed in [('mandatory', 'off'), ('off', 'mandatory')]:
+            parent.telnyx_capture_policy = initial
+            self.settings.set_param('telnyx_recording_policy', changed)
+            xml = version._dial_number('+12025550155', parent)
+            self.assertEqual(bool(ElementTree.fromstring(str(xml)).find('Dial').get('record')),
+                             initial == 'mandatory')
+
     def test_number_and_contact_require_caller_id_and_recheck_live_target(self):
         target = '+12025550155'
         caller_ids = self.env['connect.telnyx.outgoing_callerid']
@@ -273,6 +382,9 @@ class TestTelnyxDesigner(TelnyxTestCommon):
             self.publish(route(dict(node, id='dest', exits={})))
             xml = self.enter('external-%d' % i)[2]
             self.assertEqual(ElementTree.fromstring(xml).findtext('Dial/Number'), target)
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': target, 'active': False})
+        self.assertIn('<Hangup', self.enter('archived-did')[2])
         contact.phone = False
         self.assertIn('<Hangup', self.enter('removed')[2])
         self.assertIn('international', str(self.flow.designer_validate(

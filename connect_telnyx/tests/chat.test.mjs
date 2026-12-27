@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {chatRequest, forgetConversation, mayReply, selectConversation} from '../static/src/components/chat/session.js'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+import {chatRequest, forgetConversation, mayReply, sameRoute, selectConversation} from '../static/src/components/chat/session.js'
 
 const selected = {
     id: 'one', channel: 'WhatsApp', sender: '+12025550060',
@@ -73,3 +75,35 @@ test('revoking an open assignment clears the transcript, draft and stale status'
     assert.equal(state.notice, '')
     assert.ok(!mayReply(state))
 })
+
+for (const removed of [1, 2]) {
+    test('revocation during My Chats refresh drops only the revoked draft, removed = ' + removed, async () => {
+        const source = readFileSync(new URL('../static/src/components/chat/chats.js', import.meta.url), 'utf8')
+        let revoke
+        const bus = {subscribe: (_, callback) => { revoke = callback }}
+        const AssistantChats = runInNewContext(source.replace(/^import .*$/gm, '').replace('export class', 'class') +
+            '\nAssistantChats', {
+            Component: class {}, Layout: {}, registry: {category: () => ({add() {}})},
+            useService: () => bus, useState: state => state, useRef() {}, useEffect() {}, document: {},
+            onMounted() {}, onWillDestroy() {}, useExternalListener() {}, _t: text => text,
+            chatRequest, forgetConversation, mayReply, sameRoute, selectConversation,
+        })
+        const view = new AssistantChats()
+        view.props = {action: {}}
+        view.setup()
+        const chat = {...selected, id: 1}
+        const rows = [chat, {...selected, id: 2}]
+        Object.assign(view.state, fixture(), {chat, rows})
+        let lists = 0
+        view.orm = {call: async (_, method) => method === 'list_assistant_chats' ?
+            (++lists === 1 ? rows : rows.filter(row => row.id !== removed)) : {...chat, revision: 'new'}}
+        const loading = view.refresh()
+        revoke({id: removed, removed: true})
+        await loading
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(view.state.rows.some(row => row.id === removed), false)
+        assert.equal(view.state.chat?.revision, removed === 1 ? undefined : 'new')
+        assert.equal(view.state.draft, removed === 1 ? '' : 'Friday works')
+        assert.equal(view.ready, removed !== 1)
+    })
+}

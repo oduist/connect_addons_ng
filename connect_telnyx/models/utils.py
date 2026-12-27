@@ -1,5 +1,11 @@
 import json
 
+from odoo import release
+if release.version_info[0] >= 19:
+    from odoo.tools.urls import urljoin
+else:
+    from urllib.parse import urljoin
+
 from odoo.addons.connect.models.res_partner import format_number
 
 
@@ -14,6 +20,32 @@ PAY_FIELDS = frozenset({
 REGISTRATION_BUDGET = 0.8
 # Highest priority first when multiple devices report different outcomes.
 DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
+
+
+def callback_url(base, path):
+    # Treat the entire deployment prefix as a directory, also on Odoo 18.
+    return urljoin((base or '').rstrip('/') + '/', path.lstrip('/'))
+
+
+def has_errors(response):
+    if not isinstance(response, dict):
+        return True
+    return any(isinstance(item, dict) and (item.get('errors') or item.get('error'))
+               for item in (response, response.get('data')))
+
+
+def complete_page(response, items):
+    """Accept unpaginated lists and a single complete page of results."""
+    if not isinstance(response, dict) or 'meta' not in response:
+        return True
+    meta = response['meta']
+    if not isinstance(meta, dict):
+        return False
+    page = meta.get('page_number', 1)
+    pages = meta.get('total_pages', 1)
+    total = meta.get('total_results', len(items))
+    return (all(type(v) is int for v in (page, pages, total)) and page == 1
+            and (pages == 1 or pages == 0 and not items) and total == len(items))
 
 
 def dial_outcome(request):
@@ -45,7 +77,8 @@ def redact_telnyx_debug_payload(payload):
                 char for char in str(key).lower() if char.isalnum()
             )
             if normalized_key in ('recordingurl', 'digits', 'dtmf', 'pin', 'phonepin',
-                                   'base64result', 'base64messagehistory',
+                                   'base64result', 'base64messagehistory', 'messagehistory', 'messages',
+                                   'speechresult', 'unstablespeechresult', 'transcript', 'transcriptiontext',
                                    'sipheaderxrtccallid', 'sipheaderxrtcsessid', 'sipheaderxconnectvoice',
                                    'deepfakeresult', 'deepfakescore', 'deepfakeconsistency', 'deepfakeerror'):
                 redacted[key] = REDACTED

@@ -50,6 +50,14 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
                     dict(self.facts, extra=True), '{"topic":"x","topic":"y"}', {}, ['invalid']]:
             self.assertFalse(parse_intake(raw))
 
+    def test_failed_assignment_does_not_cache_an_incomplete_intake_group(self):
+        self.settings.set_param('telnyx_intake_group_id', False)
+        responses = [{'data': {'id': 'new-group'}}, {}, {'errors': ['not assigned']}]
+        with patch.object(Settings, '_telnyx_api_request', side_effect=responses):
+            with self.assertRaises(ValidationError):
+                self.assistant._ensure_intake_group()
+        self.assertFalse(self.settings.get_param('telnyx_intake_group_id'))
+
     def test_separate_group_reuses_existing_summary(self):
         self.assertEqual(self.assistant._remote_payload()['insight_settings']['insight_group_id'], 'facts-group')
         self.settings.set_param('telnyx_intake_group_id', False)
@@ -156,6 +164,20 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_ai_end_reason, 'timeout')
         self.assertFalse(self.call.with_user(self.peer).has_access('read'))
 
+    def test_background_report_waits_for_matching_conversation_version(self):
+        remote = dict(self.conversation, metadata=dict(self.conversation['metadata'], assistant_version_id='v1'))
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': self.quality}):
+            self.assertFalse(self.call._telnyx_read_quality(remote))
+        self.assertFalse(self.call.telnyx_quality_at)
+        self.assertFalse(self.call.telnyx_ai_version)
+        # Allow the next scheduled attempt to run.
+        self.call.sudo().telnyx_quality_attempt = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': dict(
+                self.quality, assistant_version_id='v1')}):
+            self.assertTrue(self.call._telnyx_read_quality(remote))
+        self.assertTrue(self.call.telnyx_quality_at)
+        self.assertEqual(self.call.telnyx_ai_version, 'v1')
+
     def test_historical_report_needs_unique_finished_call_and_matching_version(self):
         self.call.telnyx_logged = True
         meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])
@@ -190,6 +212,40 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
                 self.call.with_user(admin).action_telnyx_load_quality()
             self.assertNotIn('private provider details', str(error.exception))
         self.assertFalse(self.call.telnyx_quality_at)
+
+    def test_quality_error_envelope_never_publishes_metrics(self):
+        self.call.telnyx_logged = True
+        meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])
+        for nested in (False, True):
+            for key in ('error', 'errors'):
+                self.call.sudo().telnyx_quality_attempt = False
+                response = {'data': dict(self.quality)}
+                (response['data'] if nested else response)[key] = ['unavailable']
+                with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                        dict(self.conversation, metadata=meta), response, response]) as request:
+                    with self.assertRaises(UserError):
+                        self.call.action_telnyx_load_quality()
+                    self.assertFalse(self.call._telnyx_read_quality())
+                    self.assertEqual(request.call_count, 3)
+                self.assertFalse(self.call.telnyx_quality_at)
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                dict(self.conversation, metadata=meta), {'data': self.quality}]):
+            self.call.action_telnyx_load_quality()
+        self.assertTrue(self.call.telnyx_quality_at)
+
+    def test_live_call_and_version_only_result_do_not_finalize_quality(self):
+        partial = {k: self.quality[k] for k in ('conversation_id', 'assistant_id', 'assistant_version_id')}
+        with patch.object(Settings, '_telnyx_api_request', return_value=partial) as api:
+            self.call.status = 'in-progress'
+            self.assertFalse(self.call._telnyx_read_quality())
+            api.assert_not_called()
+            self.call.status = 'completed'
+            self.assertFalse(self.call._telnyx_read_quality())
+            api.assert_called_once()
+        self.assertFalse(self.call.telnyx_quality_at)
+        self.assertTrue(self.call.telnyx_quality_attempt)
+        result = quality_values(dict(partial, task_success=False), 'qa-conv', self.assistant.sid)
+        self.assertEqual(result['telnyx_ai_task'], 'failure')
 
     def test_quality_unavailable_and_invalid_records(self):
         for changes in [{'assistant_id': 'other'}, {'conversation_id': 'other'}, {'error_count': -1},
