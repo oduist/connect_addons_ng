@@ -2981,7 +2981,7 @@ messaging webhooks without changing destination permissions.
 
 Server actions with a list of records use the Odoo SMS queue and keep one note per recipient. Persist the native tracker on batch receipts and relay signed final outcomes once. Bind AI WhatsApp starts to their sending profile. Only reviewed changes may reassign messaging on rename or order setup.
 
-Use browser storage events to keep the active ringtone and desktop alerts in sync. Keep native tel links for staff without Connect. In Odoo 19 expose a reply flag for incoming Connect posts without including numbers in the mail store.
+Use browser storage events to keep the active ringtone and desktop alerts in sync. Keep native tel links for staff without Connect. Expose a reply flag for incoming Connect posts without including numbers in the mail store.
 
 ## Synchronization and web phone checks
 
@@ -3062,7 +3062,7 @@ so native SMS Marketing Retry can re-evaluate the recipient.
 
 ## Callback and receipt reconciliation
 
-- The Odoo cursor retains the accepted call SID and a digest of the request across RPC transaction retries. The position resets on rollback. Changed requests require reconciliation. A nullable unique Telnyx API SID serializes the first status and originate response. Only matching outbound legs can be joined.
+- The Odoo cursor retains the accepted call SID and a digest of the request across RPC transaction retries. The position resets on rollback. On Odoo 20 the receipt moves to the cursor through a prerollback hook, because re-arming a postrollback hook makes the rollback recurse. Changed requests require reconciliation. A nullable unique Telnyx API SID serializes the first status and originate response. Only matching outbound legs can be joined.
 - SMS Marketing restores the campaign employee for system-created rows. A late or recovered STOP revokes previously confirmed assistant texts. Chat notifications use native SMS trackers and the actual recipient. Message IDs must identify a single receipt.
 - Missed queue calls register once. Archived device routes preserve outcomes. Repeated events can recover the last eligible fallback. Routes requiring a live parent use direct dialing. Browser callbacks use a separate second line. Only resolved extensions may exceed 15 digits.
 - Account checks, number mappings, recording IDs, voice destinations and monitoring reports reject contradictory carrier responses. Conference reconciliation includes both durations. Unknown participant IDs disable controls.
