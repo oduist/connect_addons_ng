@@ -52,7 +52,7 @@ class TestSofiaConfig(HttpCase):
     def _create_gateway(self, **vals):
         gw = self.Gateway.create(dict(
             {"name": "gw-sofia", "proxy": "sip.example.com"}, **vals))
-        self.env.flush_all()
+        self.env['base'].flush()
         return gw
 
     # ------------------------------------------------------------------
@@ -87,7 +87,7 @@ class TestSofiaConfig(HttpCase):
     def test_inactive_gateway_not_injected(self):
         gw = self._create_gateway(name="gw-archived", proxy="sip.old.example")
         gw.active = False
-        self.env.flush_all()
+        self.env['base'].flush()
         body = self._fetch_sofia_conf()
         # Profile still served, gateway gone.
         self.assertIn('<profile name="external"', body)

@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import new_test_user, tagged
+from odoo.tests import Form, new_test_user, tagged
 
 from ..controllers.freeswitch_xml import FreeSwitchXMLController
 from ..models.call import Call
@@ -313,6 +313,18 @@ class TestRoutingRegressions(FsTestCommon):
             self.env, login='fs_ep_admin', groups='base.group_user,connect.group_admin')
         endpoint.with_user(admin).write({'connect_user_id': colleague.id, 'auth_user': 'fs_ep_moved'})
         self.assertEqual(endpoint.connect_user_id, colleague)
+
+    def test_admin_can_edit_login_and_owner_in_the_form(self):
+        colleague = self._create_connect_user('fs_form_colleague')
+        admin = new_test_user(
+            self.env, login='fs_form_admin', groups='base.group_user,connect.group_admin')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Form', 'auth_user': 'fs_form_old'})
+        with Form(endpoint.with_user(admin)) as form:
+            form.connect_user_id = colleague
+            form.auth_user = 'fs_form_new'
+        self.assertEqual(endpoint.connect_user_id, colleague)
+        self.assertEqual(endpoint.auth_user, 'fs_form_new')
 
     def test_sip_login_cannot_capture_an_extension(self):
         owner, colleague = [self._create_connect_user(login) for login in ('fs_cap_a', 'fs_cap_b')]
