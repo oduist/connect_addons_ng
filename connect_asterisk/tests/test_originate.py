@@ -104,7 +104,8 @@ class TestOriginate(AsteriskTestCommon):
 
     def test_managed_originate_preserves_dial_string_and_requires_remote_answer(self):
         self._activate_phone()
-        for raw, exact in [('+1 555 123-4567', '+15551234567'), ('00 (1555) 100', '001555100')]:
+        for raw, exact in [('+1 555 123-4567', '+15551234567'), ('00 (1555) 100', '001555100'),
+                           ('01.23.45/67.89', '0123456789')]:
             mock = self._originate(number=raw)
             action = mock.call_args.kwargs['json']['action']
             self.assertEqual(action['Exten'], exact)
@@ -231,6 +232,12 @@ class TestOriginate(AsteriskTestCommon):
         # Success responses are ignored.
         self.assertFalse(self.Channel._on_ami_originate_response_failure(
             self._ami_event('OriginateResponse', 'x', Response='Success')))
+
+    def test_record_name_stays_on_one_header_line(self):
+        self.partner.name = 'Two\r\nlines'
+        mock = self._originate(res_model='res.partner', res_id=self.partner.id)
+        self.assertEqual(mock.call_args.kwargs['json']['action']['CallerID'],
+                         'To: Two lines <15551234567>')
 
     def test_originate_without_pbx_user_raises(self):
         user = self.env['res.users'].create({
