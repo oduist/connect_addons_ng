@@ -10,3 +10,4 @@ pyOpenSSL>=26.5.1
 livekit-api
 elevenlabs
 boto3
+voiceml
