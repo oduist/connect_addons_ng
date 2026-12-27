@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,8 @@ class ServiceSettings(BaseSettings):
     # /freeswitch/firewall/api/* controllers and is also accepted on
     # /firewall/sync coming from Odoo. Must match
     # connect.settings.firewall_service_token. The service fails fast
-    # at boot if unset.
-    agent_token: str
+    # at boot if unset or empty.
+    agent_token: str = Field(min_length=1)
 
     # --- FreeSWITCH ESL -----------------------------------------------
     fs_esl_host: str = "127.0.0.1"

@@ -459,6 +459,8 @@ class FirewallAgent(models.Model):
         returned — the service must already know it (the very same
         token authenticated this request).
         """
+        # Settings are read with sudo() below, so check the caller here.
+        self.browse().check_access("read")
         settings = self.env["connect.settings"].sudo()
         keys = [
             "firewall_enabled",

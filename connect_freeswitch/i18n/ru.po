@@ -62,6 +62,12 @@ msgstr "Гудки..."
 #. module: connect_freeswitch
 #. odoo-javascript
 #: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+msgid "The call could not be connected. Check your microphone and the phone status."
+msgstr "Не удалось установить соединение. Проверьте микрофон и состояние телефона."
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
 msgid "Incoming call"
 msgstr "Входящий звонок"
 

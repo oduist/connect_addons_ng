@@ -58,7 +58,7 @@ services:
 | `FS_ESL_PASSWORD` | `ConnectNGESLPassword` | Password for FreeSWITCH ESL. Set the same value on `fs` and `firewall`. |
 | `FIREWALL_AGENT_TOKEN` | *(unset)* | Shared secret for Odoo ↔ firewall service calls. Must match Firewall Service Token in Odoo settings. |
 | `FIREWALL_DASHBOARD_PASSWORD` | *(unset)* | Basic-auth password for the firewall dashboard. |
-| `SOUND_RATES` | `8000:16000` | Supported audio sample rates. |
+| `SOUND_RATES` | `8000:16000` | Sample rates of the downloaded sounds. Keep `16000`: its hold music also serves calls at other rates. |
 | `SOUND_TYPES` | `music:en-us-callie` | Prompt voices and hold music. |
 
 ### Webhook Token Pairing
@@ -533,6 +533,10 @@ If you hear silence, check that UDP ports 16000-17000 are open in your firewall.
 ### Hold Music Test
 
 Dial **9664** to hear hold music. This tests one-way audio from FreeSWITCH to the client.
+
+With `oduist/freeswitch` 2.2.6 and older, web phone and other Opus callers get
+no hold music and leave queues at once unless `SOUND_RATES` includes `48000`.
+Add `48000` or update the image.
 
 ## NAT Handling
 

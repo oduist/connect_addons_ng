@@ -30,7 +30,8 @@ so an incoming call rings in all of them until you answer in one. Declining
 stops the ringing in that tab only. Click-to-call opens in the tab you are
 using. If the
 connection drops during a call, the phone reconnects and resumes it.
-Reloading the page ends the call.
+Reloading the page ends the call. If the phone shows **Error**, it tries
+to sign in again every 30 seconds.
 
 The minus button hides either tab without ending your call. The phone
 follows the Odoo colour scheme.
