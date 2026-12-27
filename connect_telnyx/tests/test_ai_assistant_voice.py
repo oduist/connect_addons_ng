@@ -293,7 +293,7 @@ class TestTelnyxAssistantVoice(TelnyxTestCommon):
 
         payload = assistant._remote_payload()
 
-        self.assertNotIn('language_boost', payload['voice_settings'])
+        self.assertIsNone(payload['voice_settings']['language_boost'])
 
     def test_filters_fall_back_when_the_catalog_drops_a_language(self):
         assistant = self._create_assistant(voice='AWS.Polly.Ola-Neural')

@@ -30,9 +30,9 @@ class TeXMLApp(models.Model):
         required=True, default='texml')
     texml = fields.Text(required=True, string='TeXML',
         default=pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hello</Say></Response>'))
-    texpy = fields.Text('TeXPy')
-    model = fields.Char()
-    method = fields.Char()
+    texpy = fields.Text('TeXPy', groups='connect.group_admin')
+    model = fields.Char(groups='connect.group_admin')
+    method = fields.Char(groups='connect.group_admin')
     voice_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
@@ -122,8 +122,9 @@ class TeXMLApp(models.Model):
         self._check_executable_author(vals)
         res = super().write(vals)
         # Telnyx stores only the callback URLs. TeXPy rewrites `texml` on every
-        # rendered call, which must not wait for a carrier update.
-        if not set(vals) - {'texml', 'texpy', 'description'}:
+        # rendered call, which must not wait for a carrier update. Nor does
+        # an extension change anything at the carrier.
+        if not set(vals) - {'texml', 'texpy', 'description', 'exten'}:
             return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res

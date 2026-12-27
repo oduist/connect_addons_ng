@@ -610,6 +610,26 @@ test('the shared Call link is only added when the other form extension is absent
     assert.equal(widget.telnyxShortcuts.whatsapp, true)
 })
 
+test('the form link leaves an Asterisk web phone call to its provider', async () => {
+    const calls = []
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session, status: () => 'mounted', formPhoneField: {component: class {
+            _onClickCallButton() { calls.push('asterisk') }
+        }},
+        patch(target, props) {
+            Object.setPrototypeOf(props, Object.create(null, Object.getOwnPropertyDescriptors(target)))
+            Object.defineProperties(target, Object.getOwnPropertyDescriptors(props))
+        },
+    })
+    const widget = Object.create(field)
+    widget._callTelnyxField = async () => calls.push('server')
+    for (const services of [{connect_asterisk_phone: {}}, {connect_asterisk_phone: null}, {}]) {
+        widget.env = {services}
+        await widget._onClickCallButton({preventDefault() {}})
+    }
+    assert.deepEqual(calls, ['asterisk', 'server', 'server'])
+})
+
 test('the assistant call wizard has only the assistant-specific call action', () => {
     const arch = readFileSync(new URL('../wizard/ai_call_wizard_views.xml', import.meta.url), 'utf8')
     const target = arch.match(/<field\b[^>]*name="to_number"[^>]*>/)?.[0]
@@ -1433,4 +1453,18 @@ test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
     assert.equal(widget.telnyxShortcuts.call, true)
     widget.props.record.save = () => assert.fail('transient origin')
     await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+})
+
+test('typed DTMF follows the entered character instead of the released key', () => {
+    const p = phone()
+    const sent = []
+    p.state.inCall = true
+    p.sendDTMF = key => sent.push(key)
+    const target = {value: '20255#'}
+    p._onPhoneInput({data: '#', target})
+    p._onEnterPhoneNumber({key: '3', target})
+    assert.deepEqual(sent, ['#'])
+    assert.equal(target.value, '')
+    p._onPhoneInput({data: null, target: {value: '4111'}})
+    assert.deepEqual(sent, ['#'])
 })
