@@ -221,7 +221,8 @@ Each PBX user needs at least one endpoint to make and receive calls.
 | **WebRTC Enabled** | Enable browser-based Verto calling. |
 
 Each active endpoint needs its own **Auth User**. It can equal the extension of
-the same user, but not the extension of someone else. Users can rename their own
+the same user, but not the extension of someone else or the web phone login of a
+user (the login name followed by the user ID, such as `admin2`). Users can rename their own
 endpoints, change the click-to-call options and regenerate the password. Other
 changes require a Connect administrator.
 
@@ -432,7 +433,7 @@ loads the integration modules and binds internal services securely. Key files:
 | `autoload_configs/http_cache.conf.xml` | HTTP file interface for recording uploads. |
 | `autoload_configs/piper_tts.conf.xml` | Piper TTS settings and voice models. |
 | `sip_profiles/internal.xml` | Internal SIP profile (ports, codecs, WebSocket). |
-| `dialplan/default.xml` | Fallback dialplan (echo test, hold music test). |
+| `dialplan/default.xml` | Fallback dialplan (echo test, hold music test). Inbound trunk calls are refused with 503 while Odoo does not answer (images newer than 2.2.6). |
 | `directory/default.xml` | User directory (delegates to Odoo via XML cURL). |
 
 ## Routing and recording
