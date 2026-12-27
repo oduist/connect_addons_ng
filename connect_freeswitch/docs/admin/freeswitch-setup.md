@@ -239,7 +239,7 @@ A gateway connects FreeSWITCH to an external SIP provider for making/receiving c
 | **Password** | Trunk authentication password. |
 | **Realm** | SIP realm (optional, defaults to proxy). |
 | **From Domain** | Custom From header domain (optional). |
-| **Register** | Enable SIP registration with the provider. |
+| **Register** | Enable SIP registration with the provider. Requires **Username** and **Password**. Disable it for IP-authenticated trunks. |
 | **Caller ID in From** | Include caller ID number in the SIP From header. |
 | **Expire Seconds** | Registration expiry (default: 3600). |
 | **Retry Seconds** | Registration retry interval (default: 30). |
