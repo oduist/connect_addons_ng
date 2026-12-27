@@ -21,10 +21,13 @@ case "$1" in
     backup)
         # Refuse to overwrite any existing archive.
         set -C
+        : > "$2"
+        set +C
+        # Remove a truncated archive so it cannot pass for a backup.
         compose run --rm --no-deps -T pbx sh -eu -c '
             test -L /var/lib/connect-asterisk/stable
             exec tar -czf - -C / var/lib/connect-asterisk var/spool/asterisk
-        ' > "$2"
+        ' > "$2" || { rm -f "$2"; echo "Backup failed." >&2; exit 1; }
         ;;
     restore)
         # Restore only to fresh volumes, using the unprivileged PBX account.
