@@ -13,8 +13,9 @@ network_mode: host
 cap_add:
   - NET_ADMIN
 
-# Required: copy these from Odoo (Configuration → General Settings →
-# Firewall). Do NOT commit the actual values — they are per-installation.
+# Required. Odoo masks the stored token (Connect → FreeSWITCH →
+# Configuration → Settings → Firewall); read it as described in ../AGENTS.md.
+# Do NOT commit the actual values — they are per-installation.
 environment:
   # --- Odoo control plane -------------------------------------------------
   ODOO_URL: ${ODOO_URL}                           # e.g. https://pbx.example.com
