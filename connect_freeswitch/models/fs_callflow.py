@@ -2,6 +2,7 @@ import logging
 import re
 from markupsafe import escape
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,10 @@ class CallFlow(models.Model):
         # wait inside FreeSWITCH dmachine) and the invalid-input regex length.
         # For single-digit IVRs we shrink the timeout to ~100ms so a press
         # fires almost instantly instead of the 1500ms dmachine default.
-        gather_digits = max(int(self.gather_digits or 1), 1)
+        # A choice longer than gather_digits needs the wait too, or its second
+        # digit always comes too late.
+        gather_digits = max(
+            [self.gather_digits or 1, 1] + [len(choice['digits']) for choice in choices])
         dmachine_timeout = 100 if gather_digits == 1 else 1500
 
         invalid_msg = (self.invalid_input_message or '').strip()
@@ -362,3 +366,13 @@ class CallflowChoice(models.Model):
     callflow = fields.Many2one('connect.freeswitch.callflow', required=True, ondelete='cascade')
     choice_digits = fields.Char(required=True)
     exten = fields.Many2one('connect.freeswitch.exten', ondelete='restrict', required=True)
+
+    @api.constrains('choice_digits')
+    def _check_choice_digits(self):
+        # bind_digit_action splits its arguments on commas, and
+        # execute_extension splits its destination on spaces.
+        for rec in self:
+            if re.search(r'[,\s]', rec.choice_digits or ''):
+                raise ValidationError(
+                    "Menu choice '{}' cannot contain commas or spaces. "
+                    'Add a separate choice for each key.'.format(rec.choice_digits))

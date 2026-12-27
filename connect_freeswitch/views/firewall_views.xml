@@ -37,6 +37,19 @@
         </field>
     </record>
 
+    <record id="view_firewall_whitelist_search" model="ir.ui.view">
+        <field name="name">connect.firewall.whitelist.search</field>
+        <field name="model">connect.firewall.whitelist</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="ip_or_cidr"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_firewall_whitelist" model="ir.actions.act_window">
         <field name="name">Firewall Whitelist</field>
         <field name="res_model">connect.firewall.whitelist</field>
@@ -80,6 +93,19 @@
                     </group>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <record id="view_firewall_blacklist_search" model="ir.ui.view">
+        <field name="name">connect.firewall.blacklist.search</field>
+        <field name="model">connect.firewall.blacklist</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="ip_or_cidr"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
         </field>
     </record>
 

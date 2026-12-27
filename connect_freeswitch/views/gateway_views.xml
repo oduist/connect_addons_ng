@@ -48,6 +48,19 @@
         </field>
     </record>
 
+    <record id="view_freeswitch_gateway_search" model="ir.ui.view">
+        <field name="name">connect.freeswitch.gateway.search</field>
+        <field name="model">connect.freeswitch.gateway</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="proxy"/>
+                <separator/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
     <record id="action_freeswitch_gateway" model="ir.actions.act_window">
         <field name="name">SIP Gateways</field>
         <field name="res_model">connect.freeswitch.gateway</field>
