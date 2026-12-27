@@ -137,6 +137,24 @@ class TestTelnyxComposers(TelnyxTestCommon):
             self.template.create_in_telnyx()
         self.api.assert_called_once()
 
+    def test_template_examples_are_text_and_complete(self):
+        self.api.return_value = {'data': {'id': 'telnyx-template'}}
+        for values in ('{"1": "Sam"}', '{"1": "Sam", "2": null}', '{"1": "Sam", "2": " "}'):
+            self.template.variables = values
+            with self.assertRaisesRegex(ValidationError, 'sample value'):
+                self.template.create_in_telnyx()
+        self.api.assert_not_called()
+        self.template.variables = '{"1": "Sam", "2": 42}'
+        self.template.create_in_telnyx()
+        component = self.api.call_args.kwargs['payload']['components'][0]
+        self.assertEqual(component['example'], {'body_text': [['Sam', '42']]})
+
+    def test_composer_shows_placeholders_without_defaults(self):
+        self.template.variables = '{"1": "Sam"}'
+        composer = self._composer('whatsapp', template_id=self.template.id)
+        composer._onchange_template()
+        self.assertEqual(json.loads(composer.template_variables), {'1': 'Sam', '2': ''})
+
     def test_invalid_or_rejected_template_stays_local(self):
         for vals in ({'variables': 'not JSON'}, {'name': 'Invalid name'}):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
@@ -368,6 +386,23 @@ class TestTelnyxComposers(TelnyxTestCommon):
         row.send()
         self.assertEqual(row.state, 'error')
         self.sdk.messages.send.assert_not_called()
+
+    def test_unexpected_error_for_one_recipient_keeps_other_batch_results(self):
+        self._batch().action_send_sms()
+        rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
+        failed = rows[-1:]
+
+        def submit(row):
+            if row == failed:
+                raise RuntimeError(row.number)
+            return 'sent'
+
+        with patch.object(type(rows), '_send_telnyx_batch_item', autospec=True, side_effect=submit), \
+                self.assertLogs('odoo.addons.connect_telnyx.models.sms_batch', 'ERROR') as logs:
+            rows.send()
+        self.assertEqual(failed.state, 'error')
+        self.assertFalse((rows - failed).exists())
+        self.assertNotIn(failed.number, '\n'.join(logs.output))
 
     def test_fresh_consent_check_between_batch_recipients(self):
         self._batch().action_send_sms()

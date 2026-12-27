@@ -370,6 +370,12 @@ class TestTelnyxMessagingProfile(MessagingCase):
             self.assistant._update_remote()
         self.assertEqual(len(self.writes), 2)
 
+    def test_draft_profile_does_not_block_the_first_push(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).sid = False
+        self.request.reset_mock()
+        self.assistant._before_assistant_sync()
+        self.request.assert_not_called()
+
     def test_employee_cannot_change_configuration(self):
         user = self._create_connect_user('no_chat_config').user
         self._grant_group(user, 'connect.group_user')

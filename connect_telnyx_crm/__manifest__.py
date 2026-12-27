@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM Telnyx Bridge',
-    'version': '16.0.1.1.7',
+    'version': '16.0.1.1.8',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

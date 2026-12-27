@@ -41,9 +41,11 @@ class ConsultUser(models.Model):
         if (not employee.telnyx_external_transfer or len(query) < 2
                 or not has_access(self.env['res.partner'], 'read')):
             return []
+        # Stored numbers have no spaces or punctuation.
+        digits = re.sub(r'[\s().-]', '', query) or query
         contacts = self.env['res.partner'].search([
             ('phone_sanitized', '!=', False), '|',
-            ('name', 'ilike', query), ('phone_sanitized', 'ilike', query)], limit=6)
+            ('name', 'ilike', query), ('phone_sanitized', 'ilike', digits)], limit=6)
         return contacts.read(['name', 'phone_sanitized'])
 
     telnyx_external_transfer = fields.Boolean(
@@ -259,6 +261,11 @@ class ConsultChannel(models.Model):
                 or parent.status in CALL_END_STATUSES or parent.parent_channel
                 or parent.call == source.call or parent.call.telnyx_consult_source):
             return hangup.to_xml()
+        if not parent.called:
+            # The code was hidden from an earlier status event, which left the call without a destination.
+            parent.write({'called': number, 'to': number})
+        if not parent.call.called:
+            parent.call.called = parent.called_number
         source.telnyx_consult_parent = parent
         source.call.telnyx_consultation_id = parent.call
         parent.call.write({'telnyx_consult_source': source.call.id,

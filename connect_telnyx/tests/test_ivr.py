@@ -45,6 +45,11 @@ class TestTelnyxIVR(TelnyxTestCommon):
         self.flow.invalid_exten = self.ext
         self.assertEqual(self.gather(Digits='5').findtext('Say'), 'Destination')
 
+    def test_blank_spoken_choice_never_matches(self):
+        self.flow.choices.speech = ' '
+        self.assertEqual(self.gather(SpeechResult='billing, please.').findtext('Say'),
+                         self.flow.invalid_input_message)
+
     def test_speech_matches_words_instead_of_inside_another_department(self):
         prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Credit test', 'code_type': 'texml', 'texml': '<Response><Say>Credit team</Say></Response>'})
@@ -83,6 +88,56 @@ class TestTelnyxIVR(TelnyxTestCommon):
         self.assertEqual([x.tag for x in self.gather(Digits='1', **request)], ['Hangup'])
         xml = self.flow.on_call_action(self.flow.id, dict(request, DialCallStatus='no-answer'))
         self.assertEqual([x.tag for x in ElementTree.fromstring(str(xml))], ['Hangup'])
+
+    def test_voicemail_ends_after_one_message(self):
+        self.flow.write({'gather_input': False, 'voicemail_enabled': True,
+                         'voicemail_prompt': 'Leave a message'})
+        for xml in (self.flow.render(), self.flow.on_call_action(
+                self.flow.id, {'CallStatus': 'in-progress', 'DialCallStatus': 'no-answer'})):
+            record = ElementTree.fromstring(str(xml)).find('Record')
+            self.assertTrue(record.get('action').endswith('/telnyx/webhook/callaction'))
+            self.assertEqual(record.get('method'), 'POST')
+
+    def test_missing_caller_uses_default_number(self):
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550158', 'friendly_name': 'Office', 'is_default': True})
+        employee = self._create_web_phone_user('ivr_missing_caller')
+        self.flow.write({'gather_input': False, 'ring_users': [(4, employee.id)]})
+        dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
+        self.assertEqual(dial.get('callerId'), '+12025550158')
+
+    def test_menu_plays_without_a_default_caller_id(self):
+        self.env['connect.telnyx.outgoing_callerid'].search([]).write({'is_default': False})
+        employee = self._create_web_phone_user('ivr_no_default')
+        self.flow.write({'silence_action': 'continue', 'ring_users': [(4, employee.id)]})
+        xml = ElementTree.fromstring(str(self.flow.render(request={'Caller': 'sip:office@sip.telnyx.com'})))
+        self.assertIsNotNone(xml.find('Gather'))
+        self.assertIn('default number', xml.findtext('Say'))
+        self.assertIsNone(xml.find('Dial'))
+
+    def test_pound_key_is_a_menu_choice(self):
+        gather = ElementTree.fromstring(str(self.flow.render())).find('Gather')
+        self.assertIsNone(gather.get('finishOnKey'))
+        self.flow.choices.choice_digits = '#'
+        gather = ElementTree.fromstring(str(self.flow.render())).find('Gather')
+        self.assertEqual(gather.get('finishOnKey'), '')
+        self.assertEqual(self.gather(Digits='#').findtext('Say'), 'Destination')
+
+    def test_ring_users_report_the_offer(self):
+        employee = self._create_web_phone_user('ivr_initiated')
+        self.flow.write({'gather_input': False, 'ring_users': [(4, employee.id)]})
+        phone = ElementTree.fromstring(str(self.flow.render({'From': '+12025550101'}))).find('Dial/Sip')
+        self.assertEqual(phone.get('statusCallbackEvent'), 'initiated answered completed')
+
+    def test_menu_without_a_prompt_still_collects_choices(self):
+        self.flow.prompt_message = False
+        for xml in (self.flow.render(), self.flow.gather_action(self.flow.id, {'Digits': '9'})):
+            gather = ElementTree.fromstring(str(xml)).find('Gather')
+            self.assertIsNotNone(gather)
+            self.assertFalse(list(gather))
+        self.assertEqual(self.gather(Digits='1').findtext('Say'), 'Destination')
+        self.flow.choices.unlink()
+        self.assertIsNone(ElementTree.fromstring(str(self.flow.render())).find('Gather'))
 
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})

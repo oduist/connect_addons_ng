@@ -65,7 +65,7 @@ class Sender(models.Model):
         if changed:
             for row in self.sudo().filtered('byon_stamp'):
                 if any(row[key].id != vals[key] if key in ('number_id', 'byon_flow_id')
-                       else row[key] != vals[key] for key in changed):
+                       else row[key] != (vals[key] or False) for key in changed):
                     row._pause_byon()
         return super().write(vals)
 
