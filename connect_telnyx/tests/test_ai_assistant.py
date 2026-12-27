@@ -145,6 +145,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(payload['voice_settings'], {
             'voice': self.assistant.voice,
             'voice_speed': 1.0,
+            'language_boost': None,
             'expressive_mode': False,
         })
         self.assertEqual(payload['dynamic_variables_webhook_timeout_ms'], 5000)
@@ -162,6 +163,40 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             'language_boost': 'auto',
             'expressive_mode': True,
         })
+
+    def test_published_model_and_voice_can_change_but_not_clear(self):
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=True)
+        assistant.model = 'openai/gpt-4o'
+        for name in ('model', 'voice', 'transcription_model'):
+            for value in (False, '', ' '):
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(
+                        ValidationError, 'published assistant'):
+                    assistant.write({name: value})
+        assistant.write({'model': 'openai/gpt-4.1', 'voice': 'Telnyx.Ultra.callie'})
+        self.assertEqual(assistant.model, 'openai/gpt-4.1')
+
+        # A setting that was never published can stay empty on save.
+        other = self.Assistant.create({'name': 'Provider defaults', 'sid': 'assistant-defaults'})
+        other.write({'model': False, 'name': 'Renamed'})
+        # Mirroring the remote record and detaching it replace the ID as well.
+        assistant.write({'sid': False, 'model': False, 'voice': False})
+        self.assertFalse(assistant.model or assistant.voice)
+
+        draft = assistant.copy()
+        self.assertFalse(draft.sid)
+        draft.write({'model': 'openai/gpt-4o', 'voice': 'Telnyx.Ultra.callie'})
+        draft.write({'model': False, 'voice': False, 'transcription_model': False})
+        payload = draft._remote_payload()
+        self.assertNotIn('model', payload)
+        self.assertNotIn('voice_settings', payload)
+
+    def test_cleared_language_hints_are_reset_in_telnyx(self):
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=True)
+        assistant.write({'language_boost': 'Polish', 'transcription_language': 'pl'})
+        assistant.write({'language_boost': False, 'transcription_language': False})
+        payload = assistant._remote_payload()
+        self.assertIsNone(payload['voice_settings']['language_boost'])
+        self.assertEqual(payload['transcription'], {'model': 'deepgram/nova-3', 'language': None})
 
     def test_remote_values_read_voice_controls(self):
         values = self.Assistant._remote_values({
@@ -388,6 +423,10 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertTrue(values['protect_greeting'])
         self.assertEqual(values['start_speaking_wait_secs'], 0.1)
         self.assertEqual(values['endpointing_no_punctuation_secs'], 0.1)
+        missing = self.Assistant._remote_values({'id': 'assistant-remote', 'name': 'Remote Agent'})
+        self.assertEqual(missing['endpointing_punctuation_secs'], 0.3)
+        self.assertEqual(missing['endpointing_no_punctuation_secs'], 1.0)
+        self.assertEqual(missing['endpointing_number_secs'], 0.6)
 
     def test_caller_silence_timeout_is_published(self):
         payload = self.assistant._remote_payload()
@@ -806,6 +845,15 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(result['call_id'], call.id)
         self.assertTrue(call.message_ids.filtered(
             lambda message: 'Pricing request' in (message.body or '')))
+        body = call.message_ids.filtered(lambda message: 'Pricing request' in (message.body or '')).body
+        self.assertIn('<strong>Pricing request</strong>', body)
+        self.assertNotIn('&lt;strong', body)
+        self.assistant._execute_tool('register_call_request', {
+            'title': 'Injected <b>title</b>', 'summary': 'Plain summary.',
+        }, call_control_id='v3:request-call')
+        injected = call.message_ids.filtered(lambda message: 'Plain summary.' in (message.body or '')).body
+        self.assertIn('&lt;b&gt;title', injected)
+        self.assertNotIn('<b>title', injected)
 
     def test_answered_dial_blocks_voice_tools_before_conversation_end(self):
         call = self.env['connect.call'].create({
@@ -857,6 +905,24 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertFalse(result['found'])
         self.assertTrue(result['ambiguous'])
         self.assertEqual(result['match_count'], 2)
+
+    def test_outgoing_call_keeps_the_selected_contact_on_a_shared_number(self):
+        company = self.env.company
+        selected, other = self.env['res.partner'].create([
+            {'name': name, 'phone': '+12025550166'} for name in ('Selected Buyer', 'Colleague')])
+        call = self.env['connect.call'].create({
+            'caller': '+12025550167', 'called': '+12025550166', 'direction': 'outgoing',
+            'status': 'in-progress', 'routing_company_id': company.id, 'partner': selected.id})
+        match = self.assistant._call_partner_match
+        self.assertEqual(match(call.called, call), (selected, 1, False))
+        # An inbound caller on a shared number remains unidentified.
+        call.direction = 'incoming'
+        self.assertEqual(match(call.called, call)[:2], (self.env['res.partner'], 2))
+        # A contact that no longer owns the number is not a match.
+        call.direction = 'outgoing'
+        selected.phone = '+12025550168'
+        self.assertEqual(match(call.called, call), (self.env['res.partner'], 0, True))
+        self.assertTrue(other.exists())
 
     def test_personal_transfer_uses_registered_web_phone(self):
         manager = self._create_web_phone_user('ai_manager')
@@ -1055,6 +1121,24 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(len(recordings), 1)
         self.assertIn('USER: I need help.', recordings.transcript)
         self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-test')
+
+    def test_archived_assistant_keeps_its_earlier_calls(self):
+        calls = self.env['connect.call']
+        call = calls.create({'caller': '+15550003333', 'called': '+15550004444', 'status': 'in-progress',
+                             'direction': 'incoming'})
+        self.env['connect.channel'].create({
+            'sid': 'v3:archived', 'call': call.id, 'status': 'in-progress', 'technical_direction': 'inbound'})
+        self.assistant.active = False
+        self.assertEqual(calls._telnyx_link_ai_conversation({
+            'assistant_id': self.assistant.sid, 'call_control_id': 'v3:archived',
+            'conversation_id': 'archived-chat'}), call)
+        self.assertEqual(call.telnyx_ai_assistant, self.assistant)
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}):
+            # Some provider responses omit the assistant ID.
+            for metadata in ({'assistant_id': self.assistant.sid}, {}):
+                self.assertTrue(calls._telnyx_sync_ai_conversation({
+                    'id': 'archived-chat', 'metadata': dict(metadata, call_control_id='v3:archived')}))
+                self.assertEqual(call.telnyx_ai_assistant, self.assistant)
 
     def test_insight_webhook_resolves_conversation_from_call_control_id(self):
         call = self.env['connect.call'].create({

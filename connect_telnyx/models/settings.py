@@ -548,10 +548,11 @@ class Settings(models.Model):
                 timeout=timeout,
                 allow_redirects=False,
             )
-        except requests.RequestException as exc:
+        except (requests.RequestException, ValueError) as exc:
+            # The original text can quote the Authorization header or phone numbers in the URL.
             raise ValidationError(
-                "Telnyx API request failed: {}".format(exc)
-            ) from exc
+                "Telnyx API request failed: {}".format(type(exc).__name__)
+            ) from None
         if 300 <= response.status_code < 400:
             raise ValidationError("Unexpected redirect from the Telnyx API.")
         if allow_missing and method.upper() == 'GET' and response.status_code == 404:
@@ -676,7 +677,8 @@ class Settings(models.Model):
         except Exception as e:
             status = getattr(e, 'status_code', None)
             text = str(e)
-            if status == 401 or 'Authentication failed' in text or '401' in text:
+            # Error text can quote IDs and phone numbers with the same digits.
+            if status == 401 or status is None and ('Authentication failed' in text or '401' in text):
                 raise ValidationError(
                     'Error authenticating requests to the Telnyx API! '
                     'Check your API key!'
@@ -929,7 +931,10 @@ class Settings(models.Model):
                     self.sudo().set_param('telnyx_messaging_profile_id', profile_id)
                 return profile_id
             except Exception as e:
-                if reviewed or ('not found' not in str(e).lower() and '404' not in str(e)):
+                status = getattr(e, 'status_code', None)
+                # Without a status only the text is left. Otherwise it can quote an ID containing 404.
+                if reviewed or status not in (None, 404) or (
+                        status is None and 'not found' not in str(e).lower() and '404' not in str(e)):
                     raise
                 debug(self, 'Messaging profile {} not found, recreating.'.format(
                     profile_id))
@@ -1302,7 +1307,7 @@ class Settings(models.Model):
         changed_fields = {}
         for field_name in TELNYX_PROTECTED_FIELDS:
             if field_name in vals:
-                secret = vals[field_name] or ""
+                secret = (vals[field_name] or "").strip()
                 if secret and not secret.strip("*"):
                     continue
                 changed_fields[field_name.replace("display_", "")] = secret or False

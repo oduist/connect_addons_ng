@@ -13,6 +13,8 @@ from odoo.tests import tagged
 from odoo.tools.binary import BinaryBytes
 from odoo.tests.common import HttpCase, TransactionCase
 
+from odoo.addons.connect.system_parameters import set_system_param
+
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_webhook_token')
 class WebhookTokenHttpCase(HttpCase):
@@ -124,6 +126,15 @@ class WebhookTokenHttpCase(HttpCase):
             data=b'')
         # Authorized but empty body -> validation 400, not 401.
         self.assertEqual(resp.status_code, 400)
+
+    def test_uploads_ignore_the_general_upload_limit(self):
+        set_system_param(self.env, 'web.max_file_upload_size', '4')
+        for kind in ('recording', 'voicemail'):
+            resp = self.opener.put(
+                '%s/freeswitch/webhook/%s/%s/long-call.wav' % (
+                    self.base_url(), kind, self._token()),
+                data=b'RIFFxxxx')
+            self.assertEqual(resp.status_code, 200)
 
     # ------------------------------------------------------------------
     # /freeswitch/webhook/voicemail/<token>/<filename>

@@ -6,6 +6,7 @@ from . import test_exten
 from . import test_firewall
 from . import test_fs_fifo_routing
 from . import test_gateway_profile
+from . import test_hold_music_config
 from . import test_i18n
 from . import test_inbound_did
 from . import test_outgoing_callerid
@@ -21,3 +22,4 @@ from . import test_webhook_token
 from . import test_xmlrpc_tls
 from . import test_routing_regressions
 from . import test_exten_destination
+from . import test_view_migration

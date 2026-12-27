@@ -340,7 +340,7 @@ class CallFlow(models.Model):
         dial = Dial(callerId=caller_id, action=callback_url(api_url, action_path), **attrs)
         status_url = callback_url(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:
-            dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
+            dial.sip(uri, statusCallbackEvent='initiated answered completed', statusCallback=status_url)
         return dial
 
     def _render_standard_flow(self, request, invalid_input=False, attempt=1, silence=False):
@@ -354,7 +354,8 @@ class CallFlow(models.Model):
         elif self.intro_playlist:
             self.intro_playlist._play(response)
         has_prompt = self.prompt_sound or self.prompt_message
-        if has_prompt and self.gather_input:
+        # An intro playlist can be the only greeting of a menu.
+        if self.gather_input and (has_prompt or self.choices):
             gather = Gather(
                 action=f'{self.gather_action_url}?attempt={attempt}',
                 method='POST',
@@ -363,8 +364,11 @@ class CallFlow(models.Model):
                 input=self.gather_input_type,
                 language=self.language,
                 hints=self._get_gather_hints(),
+                # The default terminator would discard the # key instead of selecting it.
+                finishOnKey='' if any('#' in (c.choice_digits or '') for c in self.choices) else None,
             )
-            self.get_prompt_message(gather)
+            if has_prompt:
+                self.get_prompt_message(gather)
             response.append(gather)
             # A fallback may bind the call to a mailbox. Wait for actual silence.
             routing = request.get('CallSid') or self.env.context.get('telnyx_inline_dial')

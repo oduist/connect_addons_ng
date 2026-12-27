@@ -76,7 +76,8 @@ carrier state. Keep the existing order reference and check Mission Control
 before taking any further action. A partial result shows the status of
 each individual number. A number missing from the response keeps its
 previous status and lock. Wait for an explicit result before ordering
-it again. After 72 checks on an unresolved order, Odoo
+it again. A number order canceled or deleted at Telnyx is shown as failed
+and its undelivered numbers can be ordered again. After 72 checks on an unresolved order, Odoo
 shows a warning and stops polling. Use **Resume status checks** to start a
 new series of read-only checks. You can still check an order manually.
 

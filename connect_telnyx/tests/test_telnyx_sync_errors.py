@@ -83,6 +83,13 @@ class TestTelnyxSyncErrors(TransactionCase):
                 self.Settings.telnyx_sync()
         self.assertIn('API key', str(cm.exception))
 
+    def test_known_status_is_not_replaced_by_digits_in_the_text(self):
+        with patch.object(Settings, '_ensure_telnyx_messaging_profile',
+                          side_effect=_telnyx_error('Error code: 422 for +14015550100', 422)):
+            with self.assertRaises(Exception) as cm:
+                self.Settings.telnyx_sync()
+        self.assertNotIsInstance(cm.exception, ValidationError)
+
     def test_unrelated_error_is_reraised_unchanged(self):
         with patch.object(Settings, '_ensure_telnyx_messaging_profile',
                           side_effect=_telnyx_error('boom')):

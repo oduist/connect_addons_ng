@@ -267,6 +267,7 @@ export class Phone extends Component {
             if (this.state.briefing?.live && (!this.canShowCaptions ||
                     !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
+            this._syncTray()
             this.peers?.publish()
         })
         useListener(window, "beforeunload", event => {
@@ -373,6 +374,7 @@ export class Phone extends Component {
         clearTimeout(this.registrationTimer)
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
+        this.peerClock = null
         this.mini.close()
         this._closeAlert()
         this.peers?.close()
@@ -385,6 +387,12 @@ export class Phone extends Component {
         this._disconnect(this.session)
         Promise.resolve(client?.disconnect()).catch(() => {})
         this.token = null
+    }
+
+    // The mini phone and dialogs hide the panel without a tray event of their own.
+    _syncTray() {
+        const {isDisplay, inCall, remote} = this.state
+        this.bus.trigger('busTraySetState', {isDisplay, inCall: Boolean(inCall || remote)})
     }
 
     _busPhoneToggleDisplay() {
@@ -488,6 +496,9 @@ export class Phone extends Component {
             if (!phone || this.session || this.state.remote || this.state.switchPending || this.state.handoff ||
                 phoneNumber !== this.state.phoneNumber || country !== this.state.country) return
             props = {...props, phone}
+        } else if (isDialNumber(digits)) {
+            // A stored number can contain spaces or brackets, which break the SIP address.
+            props = {...props, phone: digits}
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
@@ -1710,6 +1721,14 @@ export class Phone extends Component {
         this._updateQuery()
     }
 
+    _onPhoneInput(ev) {
+        if (!this.state.inCall) return this._updateQuery()
+        // Send the typed character. A keyup event reports "3" when Shift is released
+        // before "#", and mobile keyboards often report no key at all.
+        for (const key of ev.data || '') this.sendDTMF(key)
+        ev.target.value = ''
+    }
+
     _updateQuery() {
         if (this.state.inCall) return
         const number = this.state.phoneNumber = this.phoneInput().value
@@ -1733,11 +1752,7 @@ export class Phone extends Component {
 
 
     _onEnterPhoneNumber(ev) {
-        if (this.state.inCall) {
-            ev.target.value = ''
-            if (this.session) this.sendDTMF(ev.key)
-            return
-        }
+        if (this.state.inCall) return
         if (this.state.phoneNumber !== ev.target.value) this._updateQuery()
         if (ev.key === "Enter") return this._onClickMakeCall()
     }

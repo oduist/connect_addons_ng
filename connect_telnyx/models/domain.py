@@ -198,7 +198,15 @@ class Domain(models.Model):
                 "connection_username": username,
             }
         )
-        self._set_app_subdomain(client)
+        try:
+            self._set_app_subdomain(client)
+        except Exception:
+            # Odoo rolls back and forgets the new connection.
+            try:
+                client.credential_connections.delete(connection.data.id)
+            except Exception:
+                logger.exception('Cannot remove unused Telnyx connection %s', connection.data.id)
+            raise
         debug(self, "Domain {} was created".format(self.friendly_name))
 
         # Create telephony credentials for existing users in this domain

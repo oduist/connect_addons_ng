@@ -106,6 +106,30 @@ class TestTelnyxIVR(TelnyxTestCommon):
         dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
         self.assertEqual(dial.get('callerId'), '+12025550158')
 
+    def test_pound_key_is_a_menu_choice(self):
+        gather = ElementTree.fromstring(str(self.flow.render())).find('Gather')
+        self.assertIsNone(gather.get('finishOnKey'))
+        self.flow.choices.choice_digits = '#'
+        gather = ElementTree.fromstring(str(self.flow.render())).find('Gather')
+        self.assertEqual(gather.get('finishOnKey'), '')
+        self.assertEqual(self.gather(Digits='#').findtext('Say'), 'Destination')
+
+    def test_ring_users_report_the_offer(self):
+        employee = self._create_web_phone_user('ivr_initiated')
+        self.flow.write({'gather_input': False, 'ring_users': [(4, employee.id)]})
+        phone = ElementTree.fromstring(str(self.flow.render({'From': '+12025550101'}))).find('Dial/Sip')
+        self.assertEqual(phone.get('statusCallbackEvent'), 'initiated answered completed')
+
+    def test_menu_without_a_prompt_still_collects_choices(self):
+        self.flow.prompt_message = False
+        for xml in (self.flow.render(), self.flow.gather_action(self.flow.id, {'Digits': '9'})):
+            gather = ElementTree.fromstring(str(xml)).find('Gather')
+            self.assertIsNotNone(gather)
+            self.assertFalse(list(gather))
+        self.assertEqual(self.gather(Digits='1').findtext('Say'), 'Destination')
+        self.flow.choices.unlink()
+        self.assertIsNone(ElementTree.fromstring(str(self.flow.render())).find('Gather'))
+
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
         for status in ('completed', 'canceled'):

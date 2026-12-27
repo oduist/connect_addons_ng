@@ -104,7 +104,8 @@ class Offer(models.TransientModel):
                     or not math.isfinite(product.lst_price) or product.lst_price < 0):
                 raise ValidationError('Use public names of up to 200 characters and valid catalog prices.')
             price = '%.*f %s' % (currency.decimal_places, currency.round(product.lst_price), currency.name)
-            items.append({'id': product.id, 'title': title, 'price': price})
+            # Unsaved many2many rows carry a NewId, which is not a valid image URL.
+            items.append({'id': product._origin.id, 'title': title, 'price': price})
         return items[:1] + sorted(items[1:], key=lambda item: (item['title'].casefold(), item['id']))
 
     def _offer_text(self, items):

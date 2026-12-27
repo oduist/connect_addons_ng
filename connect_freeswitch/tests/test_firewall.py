@@ -48,6 +48,13 @@ class TestFirewallModels(TransactionCase):
         with self.assertRaises(ValidationError):
             self.Whitelist.create({"name": "dup", "ip_or_cidr": "5.5.5.5"})
 
+    def test_duplicates_within_one_batch_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.Blacklist.create([
+                {"name": "a", "ip_or_cidr": "5.5.5.8"},
+                {"name": "b", "ip_or_cidr": "5.5.5.8/32"},
+            ])
+
     def test_unarchive_duplicate_rejected(self):
         old = self.Whitelist.create(
             {"name": "old", "ip_or_cidr": "5.5.5.6", "active": False}
@@ -55,6 +62,15 @@ class TestFirewallModels(TransactionCase):
         self.Whitelist.create({"name": "new", "ip_or_cidr": "5.5.5.6"})
         with self.assertRaises(ValidationError):
             old.active = True
+
+    def test_archived_entry_never_blocks_a_new_one(self):
+        self.Whitelist.create(
+            {"name": "old", "ip_or_cidr": "5.5.5.7", "active": False}
+        )
+        rec = self.Whitelist.with_context(active_test=False).create(
+            {"name": "new", "ip_or_cidr": "5.5.5.7"}
+        )
+        self.assertTrue(rec.id)
 
     def test_entries_ipset_cannot_store_rejected(self):
         for value in ("0.0.0.0/0", "::/0", "fe80::1%eth0"):
@@ -251,6 +267,7 @@ class TestFirewallAgentAPI(TransactionCase):
         user = new_test_user(self.env, "fw_plain_user", groups="base.group_user")
         agent = self.Agent.with_user(user)
         for call in (
+            agent.fetch_config,
             agent.fetch_whitelist,
             agent.fetch_blacklist,
             lambda: agent.report_event({"event_type": "auto_ban"}),

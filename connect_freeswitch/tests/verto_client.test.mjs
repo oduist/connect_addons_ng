@@ -127,6 +127,77 @@ test("a reconnect answers the server's attach offer and keeps the call", async (
     assert.equal(client.callState, "active");
 });
 
+test("a second connection loss during recovery keeps the call", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const open of [false, true]) {
+        const client = phone();
+        client.ws = { readyState: open ? WebSocket.OPEN : 3 };
+        client.currentCall = { callId: "live" };
+        client._setCallState("active");
+        client._answerOffer = async () => { throw new Error("Connection closed"); };
+        await client._handleAttach({ callID: "live", sdp: "offer" });
+        assert.equal(client.getCallId(), open ? "" : "live");
+        assert.equal(client.callState, open ? "idle" : "active");
+    }
+});
+
+test("slow timers of a hidden tab do not drop a healthy connection", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+    for (const answered of [true, false]) {
+        const client = phone();
+        // Browsers fire the timers of a hidden tab once a minute.
+        client.heartbeatInterval = 60000;
+        let closed = 0;
+        client.ws = { close() { closed++; client._stopHeartbeat(); } };
+        client._startHeartbeat();
+        client.heartbeatInterval = 25000;
+        for (let tick = 0; tick < 3; tick++) {
+            t.mock.timers.tick(60000);
+            if (answered) client._handleMessage({ id: -1, result: {} });
+        }
+        client._stopHeartbeat();
+        assert.equal(closed, answered ? 0 : 1);
+    }
+});
+
+test("muting while a recovered call reopens the microphone is kept", async () => {
+    const client = phone();
+    const stream = () => {
+        const track = { enabled: true, stop() {} };
+        return { getTracks: () => [track], getAudioTracks: () => [track] };
+    };
+    client.localStream = stream();
+    client.currentCall = { callId: "live" };
+    client._setCallState("active");
+    client._createPeerConnection = () => ({
+        iceGatheringState: "complete",
+        localDescription: { sdp: "local" },
+        addTrack() {},
+        async createAnswer() {},
+        async setLocalDescription() {},
+        async setRemoteDescription() {},
+    });
+    let open;
+    client._getMediaStream = () => new Promise(resolve => { open = resolve; });
+    const attaching = client._handleAttach({ callID: "live", sdp: "offer" });
+    assert.equal(client.toggleMute(), true);
+    const reopened = stream();
+    open(reopened);
+    await attaching;
+    assert.equal(client.localStream, reopened);
+    assert.equal(client.isMuted(), true);
+});
+
+test("answering is reported before the media is ready", async () => {
+    const client = phone();
+    const seen = [];
+    client.onCallStateChange = state => seen.push([state, Boolean(client.currentCall?.answering)]);
+    client._answerOffer = async () => {};
+    await client._handleInvite({ callID: "in" });
+    await client.answer();
+    assert.deepEqual(seen, [["incoming", false], ["incoming", true]]);
+});
+
 test("a call that ended while offline is cleared, a newer call is kept", async () => {
     for (const replaced of [false, true]) {
         const client = phone();
@@ -229,4 +300,77 @@ test("reconnecting continues after a long outage", () => {
     assert.equal(client.state, "reconnecting");
     assert.ok(client.reconnectTimer);
     client._clearReconnectTimer();
+});
+
+test("a rejected login is retried with refreshed credentials", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const unavailable of [false, true]) {
+        const client = new VertoClient({
+            login: "agent7",
+            password: "old",
+            refreshCredentials: async () => {
+                if (unavailable) throw new Error("Odoo is restarting");
+                return { login: "agent7", password: "new" };
+            },
+        });
+        client.ws = { readyState: WebSocket.OPEN };
+        client.maxReconnectDelay = 1;
+        client._startHeartbeat = () => {};
+        const passwords = [];
+        client._sendRpc = async (method, { passwd }) => {
+            passwords.push(passwd);
+            if (passwords.length === 1) throw new Error("rejected");
+        };
+        await assert.rejects(client._startSession());
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.deepEqual(passwords, ["old", unavailable ? "old" : "new"]);
+        assert.equal(client.state, "registered");
+        assert.equal(client.loginRetryTimer, null);
+    }
+});
+
+test("a login without an answer closes the socket to reconnect", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    const client = new VertoClient({ login: "agent7", password: "secret" });
+    let closed = 0;
+    client.ws = { readyState: WebSocket.OPEN, close() { closed++; } };
+    client._sendRpc = async () => {
+        throw Object.assign(new Error("Request timeout"), { timeout: true });
+    };
+    await assert.rejects(client._startSession());
+    assert.equal(closed, 1);
+    assert.equal(client.loginRetryTimer, null);
+});
+
+test("a lost connection stops an incoming call but keeps an active one", async () => {
+    const saved = globalThis.WebSocket;
+    globalThis.WebSocket = class { static OPEN = 1; };
+    try {
+        for (const state of ["incoming", "active"]) {
+            const client = new VertoClient({});
+            const connecting = assert.rejects(client.connect());
+            client.currentCall = { callId: "live" };
+            client._setCallState(state);
+            client.ws.onclose({ code: 1006 });
+            client._clearReconnectTimer();
+            await connecting;
+            assert.equal(client.callState, state === "active" ? "active" : "idle");
+        }
+    } finally {
+        globalThis.WebSocket = saved;
+    }
+});
+
+test("dialing does not replace a call that is being auto-answered", async () => {
+    const client = phone();
+    client.currentCall = { callId: "in", answering: true };
+    await assert.rejects(client.call("123"));
+    assert.equal(client.getCallId(), "in");
+});
+
+test("TURN servers without credentials do not break the ICE configuration", () => {
+    const stun = { urls: "stun:stun.example.com" };
+    const relay = { urls: "turn:turn.example.com", username: "u", credential: "c" };
+    const client = new VertoClient({ iceServers: [stun, { urls: "turn:turn.example.com" }, relay] });
+    assert.deepEqual(client.iceServers, [stun, relay]);
 });

@@ -2,7 +2,7 @@
 
 import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
-import {setFocus, shownNumber} from "@connect_asterisk/js/utils"
+import {cleanDialled, setFocus, shownNumber} from "@connect_asterisk/js/utils"
 import {Component, onWillStart, proxy, signal, t, useProps} from "@odoo/owl"
 
 const searching = {
@@ -71,12 +71,13 @@ export class Contacts extends Component {
         this.searchPartner()
     }
 
-    _onSearchContact(ev) {
-        if (ev.key === "Enter") {
-            this._contactCall()
-        } else {
-            this._contactSearchQuery({searchQuery: ev.target.value})
-        }
+    /** Pasted and dropped text arrives without a key event. */
+    _onInputContact(ev) {
+        this._contactSearchQuery({searchQuery: ev.target.value})
+    }
+
+    _onEnterContact(ev) {
+        if (ev.key === "Enter") this._contactCall()
     }
 
     _onClickClearSearchContact(ev) {
@@ -92,6 +93,7 @@ export class Contacts extends Component {
     }
 
     _contactCall() {
+        const typed = cleanDialled(this.searchQuery)
         let phoneNumber
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
@@ -100,8 +102,8 @@ export class Contacts extends Component {
             } else {
                 phoneNumber = this.state.users[0].exten_number
             }
-        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(this.searchQuery)) {
-            phoneNumber = this.searchQuery
+        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(typed)) {
+            phoneNumber = typed
         }
 
         this._onClickContact(phoneNumber)

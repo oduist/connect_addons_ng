@@ -37,8 +37,9 @@ uploads from the managed PBX only. Existing audio stays in Odoo.
    attachment stays available. At expiry an unverified upload stays
    **Failed** with its original attachment and automatic retries stop.
    Review that audio against your retention policy. Disabling storage
-   pauses transfers and cleanup. Existing
-   archived audio still needs working credentials for playback.
+   pauses new transfers. Expired and deleted recordings are still removed
+   from the bucket, and archived audio still needs working credentials
+   for playback.
 
 The job tracks the exact uploaded version. Manage other versions, partial
 uploads and backup copies through the storage provider's retention rules.

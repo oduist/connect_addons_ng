@@ -3,6 +3,7 @@ from datetime import timedelta
 from io import BytesIO
 import re
 import secrets
+import struct
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
@@ -136,7 +137,7 @@ class Assistant(models.Model):
                 if webhook.get('name') == 'upsert_helpdesk_ticket':
                     webhook['body_parameters']['properties']['attach_service_photos'] = {
                         'type': 'boolean', 'description': 'Only after the caller agrees to attach the saved photos.'}
-        if profile.service_image_urls:
+        if profile._service_images():
             tools_list.append(self._webhook_tool(
                 'send_service_images',
                 'Send this approved image set once by MMS after explicit caller consent: %s'
@@ -161,7 +162,7 @@ class Assistant(models.Model):
         profile = self._messaging_profile()
         if tool_name == 'request_service_photos' and profile.keep_service_photos:
             return call._issue_photo_request(profile)
-        if tool_name == 'send_service_images' and profile.service_image_urls:
+        if tool_name == 'send_service_images' and profile._service_images():
             return call._send_telnyx_diagrams(profile)
         return {'ok': False, 'error': 'photos_disabled'}
 
@@ -388,7 +389,7 @@ class Call(models.Model):
                     contents.append(fetch_photo(item))
                     if sum(map(len, contents)) > MAX_BYTES:
                         raise ValueError('Service photos exceed the storage limit.')
-            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            except (OSError, ValueError, SyntaxError, EOFError, struct.error, Image.DecompressionBombError):
                 # Signed media links can include temporary credentials. Never log them.
                 pass
             else:

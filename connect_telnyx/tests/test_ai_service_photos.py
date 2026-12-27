@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+import struct
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -199,6 +200,17 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(self.call.telnyx_service_photos)
         self.assertFalse(self.call.telnyx_photo_job)
 
+    def test_corrupt_photo_fails_without_stopping_the_queue(self):
+        for error in (EOFError('truncated'), struct.error('bad metadata')):
+            self.call.write({'telnyx_photo_status': False, 'telnyx_photo_request': False})
+            self.offer()
+            self.payload['id'] = 'corrupt-' + type(error).__name__
+            self.signed._receive_telnyx_photos(self.payload)
+            with patch('odoo.addons.connect_telnyx.models.ai_service_photos.fetch_photo', side_effect=error):
+                self.call._process_telnyx_photos()
+            self.assertEqual(self.call.telnyx_photo_status, 'failed')
+            self.assertFalse(self.call.telnyx_photo_job)
+
     def test_attachment_rejection_rolls_back_only_the_failed_job(self):
         self.offer()
         self.signed._receive_telnyx_photos(self.payload)
@@ -252,6 +264,13 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['from'], self.call.called)
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
+
+    def test_blank_image_lines_do_not_offer_or_send_images(self):
+        self.profile.write({'service_image_caption': False, 'service_image_urls': ' \n'})
+        names = [tool.get('webhook', {}).get('name') for tool in self.assistant._tool_payload()]
+        self.assertIn('request_service_photos', names)
+        self.assertNotIn('send_service_images', names)
+        self.assertEqual(self.invoke('send_service_images', confirmed=True)['error'], 'photos_disabled')
 
     def test_diagrams_cannot_claim_an_existing_delivery_receipt(self):
         sid = 'previous-images'

@@ -610,6 +610,22 @@ test('the form keeps one Call button and names the Telnyx WhatsApp button', () =
     }
 })
 
+test('the form link leaves an Asterisk web phone call to its provider', async () => {
+    const calls = []
+    const phoneField = {}
+    class PhoneField {
+        _onClickCallButton() { calls.push('asterisk') }
+    }
+    component('../widgets/phone_field/phone_field', 'phoneField', {PhoneField, phoneField, session, status: () => 'mounted'})
+    const widget = new phoneField.component()
+    widget._callTelnyxField = async () => calls.push('server')
+    for (const services of [{connect_asterisk_phone: {}}, {connect_asterisk_phone: null}, {}]) {
+        widget.env = {services}
+        await widget._onClickCallButton({preventDefault() {}})
+    }
+    assert.deepEqual(calls, ['asterisk', 'server', 'server'])
+})
+
 test('the assistant call wizard has only the assistant-specific call action', () => {
     const arch = readFileSync(new URL('../wizard/ai_call_wizard_views.xml', import.meta.url), 'utf8')
     const target = arch.match(/<field\b[^>]*name="to_number"[^>]*>/)?.[0]
@@ -1434,4 +1450,84 @@ test('RCS reply does not offer a nested WhatsApp shortcut', async () => {
     assert.equal(widget.telnyxShortcuts.call, true)
     widget.props.record.save = () => assert.fail('transient origin')
     await widget._onClickTelnyxWhatsappMessageButton({preventDefault() {}})
+})
+
+test('typed DTMF follows the entered character instead of the released key', () => {
+    const p = phone()
+    const sent = []
+    p.state.inCall = true
+    p.sendDTMF = key => sent.push(key)
+    const target = {value: '20255#'}
+    p._onPhoneInput({data: '#', target})
+    p._onEnterPhoneNumber({key: '3', target})
+    assert.deepEqual(sent, ['#'])
+    assert.equal(target.value, '')
+    p._onPhoneInput({data: null, target: {value: '4111'}})
+    assert.deepEqual(sent, ['#'])
+})
+
+test('a saved number with separators reaches the SDK as a valid address', async () => {
+    for (const [number, expected] of [['+1 (202) 555-0144', '+12025550144'], ['12-34', '1234'], ['*98*12', '*98*12']]) {
+        const p = phone()
+        const dialed = []
+        p.makeCall = ({phone}) => dialed.push(phone)
+        await p.prepareCall({phone: number})
+        assert.deepEqual(dialed, [expected])
+    }
+})
+
+test('the tray offers hangup while the mini phone or a dialog hides the panel', () => {
+    const p = phone()
+    const events = []
+    p.bus = {trigger: (name, detail) => events.push([name, detail.isDisplay, detail.inCall])}
+    Object.assign(p.state, {isDisplay: false, inCall: true})
+    p._syncTray()
+    Object.assign(p.state, {isDisplay: true, inCall: false, remote: {}})
+    p._syncTray()
+    p.state.remote = null
+    p._syncTray()
+    assert.deepEqual(events, [
+        ['busTraySetState', false, true], ['busTraySetState', true, true], ['busTraySetState', true, false],
+    ])
+})
+
+test('a call during the microphone prompt replaces the instruction to speak', async () => {
+    const tracks = [{stop() { this.stopped = true }}]
+    const window = {AudioContext: true}
+    const Checks = component('phone/phone/checks', 'PhoneChecks', {
+        window, Dialog: {}, microphoneConstraints, clearInterval,
+        AudioContext: class { async resume() {} async close() {} },
+        navigator: {mediaDevices: {async getUserMedia() {
+            checks.health.busy = true
+            return {getTracks: () => tracks}
+        }}},
+    })
+    const checks = Object.assign(Object.create(Checks.prototype), {health: {}, state: {}, props: {}})
+    await checks.testMicrophone()
+    assert.ok(tracks[0].stopped)
+    assert.equal(checks.state.checking, false)
+    assert.equal(checks.state.message, 'Microphone check stopped for a call.')
+})
+
+test('images used by the phone templates exist in this module', () => {
+    const favorites = readFileSync(
+        new URL('../static/src/components/phone/favorites/favorites.xml', import.meta.url), 'utf8')
+    const [, path] = favorites.match(/'\/connect_telnyx\/([^']+\.jpg)'/)
+    assert.ok(readFileSync(new URL('../' + path, import.meta.url)).length)
+})
+
+test('favorites show the own name of a contact, including names with a comma', async () => {
+    const Favorites = component('phone/favorites/favorites', 'Favorites', {user: {userId: 1}})
+    const favorites = Object.assign(Object.create(Favorites.prototype), {state: {}, orm: {
+        async searchRead(model) {
+            if (model === 'res.partner') return [{id: 1, name: 'Acme, Inc.'}, {id: 2, name: 'Bob'}, {id: 3, name: false}]
+            return [
+                {id: 1, partner: [1, 'Acme, Inc.']}, {id: 2, partner: [2, 'Acme, Inc., Bob']},
+                {id: 3, partner: [3, 'Acme, Inc., Invoice']}, {id: 4, partner: false, name: '+12025550144'},
+            ]
+        },
+    }})
+    await favorites.getFavorites()
+    assert.deepEqual(favorites.state.favorites.map(row => row.partnerName),
+        ['Acme, Inc.', 'Bob', 'Acme, Inc., Invoice', undefined])
 })

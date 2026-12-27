@@ -95,11 +95,15 @@ export const phoneService = {
                 callerName: config.callerName,
                 callerNumber: config.callerNumber,
                 iceServers: config.iceServers,
+                refreshCredentials: async () => {
+                    const fresh = await orm.call("connect.settings", "get_webrtc_config", []);
+                    return fresh.enabled ? { login: fresh.login, password: fresh.password } : null;
+                },
                 onStateChange: (state) => {
                     bus.trigger("phoneStateChanged", { vertoState: state });
                 },
                 onCallStateChange: (state, data) => {
-                    if (state === "incoming") {
+                    if (state === "incoming" && !vertoClient.currentCall?.answering) {
                         // Caller ID updates repeat this state while ringing.
                         if (!ringing) {
                             bus.trigger("phoneToggle", { show: true });

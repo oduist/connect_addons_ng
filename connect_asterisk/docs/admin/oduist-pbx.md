@@ -254,7 +254,9 @@ on the same SIP or RTP ports needs a dedicated server.
    Without a matching rule the call is rejected.
 7. Open **Status and Publication → Oduist PBX**. Set **Phone codes** and
    **Call parking** here. Use distinct codes, starting with * or #, that
-   do not prefix each other or the echo test `*43`. Parking reserves the
+   do not prefix each other or the echo test `*43`. The consultation abort
+   code cannot start with `*2`, `*3` or `*4`, which Asterisk uses to complete,
+   merge or swap the calls. Parking reserves the
    chosen extension plus the next 1–100 numbers. Set a return time of
    5–3600 seconds. A call rings back if nobody retrieves it in time.
    Under **Extensions**, assign each employee a pickup group from 0 to 63
@@ -297,9 +299,11 @@ free space, at 1,000 pending events or on a failed publication. Set
 `RECORDING_DELETE_AFTER_UPLOAD=true` to remove local copies immediately
 after successful upload. Alternatively set `RECORDING_RETENTION_DAYS` to
 a number from 1 to 3650. The hourly cleanup targets only unchanged files
-acknowledged since enabling retention. Zero retains them indefinitely.
+acknowledged since enabling retention, plus empty files from unanswered
+calls. Zero retains them indefinitely.
 This setting does not delete Odoo attachments. Voice messages are deleted
-locally after upload and have separate permissions.
+locally after upload and have separate permissions. A message for a
+deleted Odoo user is discarded, and Odoo logs a warning.
 
 Before restarting the service, wait for **Live Calls** to empty. Stop the
 container normally and allow at least ten seconds for shutdown. The agent

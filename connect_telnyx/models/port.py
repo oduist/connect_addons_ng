@@ -269,7 +269,8 @@ class Port(models.Model):
             'confirmed_at': _instant(activation.get('foc_datetime_actual')),
             'issues': _issues(status.get('details') or []), 'requirements_met': data.get('requirements_met') is True,
             'missing': sum(1 for r in requirements if r.get('required') is not False and (
-                r.get('missing') is True or r.get('requirement_status') in ('declined', 'rejected'))),
+                r.get('missing') is True or r.get('requirement_status') in (
+                    'requirement-info-exception', 'declined', 'rejected'))),
             'loa_ref': docs['loa'], 'invoice_ref': docs['invoice'],
             'fingerprint': hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest(),
         }

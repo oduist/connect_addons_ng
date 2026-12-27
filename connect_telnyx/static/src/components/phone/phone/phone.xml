@@ -236,7 +236,7 @@
                         </option>
                     </select>
                     <input class="o_phone_number_input" type="tel" t-att-aria-label="this.state.inCall ? 'DTMF' : 'Name or number'" t-ref="this.phoneInput" t-on-keyup="this._onEnterPhoneNumber"
-                           t-on-input="this._updateQuery" t-att-placeholder="this.state.inCall ? 'Enter DTMF digits' : 'Enter name or number'" autocomplete="off" maxlength="60"/>
+                           t-on-input="this._onPhoneInput" t-att-placeholder="this.state.inCall ? 'Enter DTMF digits' : 'Enter name or number'" autocomplete="off" maxlength="60"/>
                     <button class="btn btn-link px-1" title="Number details" aria-label="Number details"
                             t-if="!this.state.inCall and this.state.phoneNumber and this.showDigits and !this.state.phoneNumber.startsWith('*')"
                             t-on-click="() => this._showNumberCard(this.state.phoneNumber, false, this.state.country)">

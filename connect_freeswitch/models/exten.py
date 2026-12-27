@@ -282,11 +282,24 @@ class Exten(models.Model):
             params or {}).get('Caller-Destination-Number')
         if dialed and dialed != self.number:
             try:
-                if re.match('^{}$'.format(self.number), dialed):
+                if re.fullmatch(self.number, dialed):
                     return dialed
             except re.error:
                 pass
         return self.number
+
+    @api.model
+    def _already_recording(self, params):
+        """Whether an earlier step left a recording running.
+
+        A ring group only sets the answer hook, which fires when a fallback
+        queue answers the caller.
+        """
+        params = params or {}
+        state = params.get('variable_odoo_recording_state')
+        if state:
+            return state == 'on'
+        return 'record_session' in (params.get('variable_execute_on_answer') or '')
 
     @api.model
     def _record_now(self, params):
@@ -295,9 +308,8 @@ class Exten(models.Model):
         execute_on_answer never fires for a caller an IVR, a queue or a
         schedule prompt has already answered.
         """
-        params = params or {}
-        return (params.get('Answer-State') == 'answered'
-                and params.get('variable_odoo_recording_state') != 'on')
+        return ((params or {}).get('Answer-State') == 'answered'
+                and not self._already_recording(params))
 
     @api.private
     def generate_dialplan(self, params):

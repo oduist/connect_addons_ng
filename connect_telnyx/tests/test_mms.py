@@ -113,6 +113,11 @@ class TestTelnyxMms(TelnyxTestCommon):
             self.assertEqual((clean.format, clean.size), ('JPEG', (8, 8)))
             self.assertGreater(clean.getpixel((4, 4))[0], 200)
 
+    def test_reencoding_does_not_inflate_a_photo_past_the_limit(self):
+        photo = BytesIO()
+        Image.effect_noise((600, 600), 80).convert('RGB').save(photo, format='JPEG', quality=75)
+        self.assertLessEqual(len(normalize(photo.getvalue(), 'image/jpeg')), len(photo.getvalue()))
+
     def test_still_webp_is_accepted_and_animation_is_rejected(self):
         photo, still, animated = Image.new('RGB', (8, 8), 'red'), BytesIO(), BytesIO()
         photo.save(still, format='WEBP')
@@ -166,6 +171,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         with self.assertRaisesRegex(UserError, 'already used'):
             second._submit_mms(phone, second.body, base)
         self.assertEqual(second.status, 'unconfirmed')
+        self.assertIn('Delivery unconfirmed', second.status_display)
         self.assertFalse(second.message_sid)
         self.assertEqual(first.message_sid, 'test-mms-submitted')
 

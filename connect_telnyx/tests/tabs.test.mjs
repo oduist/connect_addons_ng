@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
 import {PhoneTabs} from '../static/src/components/phone/phone/tabs.js'
 
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
@@ -157,4 +159,31 @@ test('pending dial during disconnect cannot strand the audio lock', async t => {
     assert.equal(popup.owner, true)
     assert.equal(popup.handler.registrations, 1)
     assert.equal(a.ownerId, popup.id)
+})
+
+test('a peer restores its panel when the audio tab closes and its clock after a page restore', t => {
+    const source = readFileSync(new URL('../static/src/components/phone/phone/tab_controls.js', import.meta.url), 'utf8')
+    let handler
+    const clocks = []
+    const start = runInNewContext(source.replace(/^import .*$/gm, '').replace('export function', 'function') + '\nstartPhoneTabs', {
+        URL, Date, location: {href: 'https://odoo.example/odoo'}, _t: text => text,
+        setInterval: tick => clocks.push(tick), clearInterval() {},
+        PhoneTabs: class { constructor(scope, h) { this.id = 'peer'; handler = h } start() {} },
+    })
+    const phone = {
+        state: {health: {}, remote: null, isDisplay: false}, props: {token_data: {scope: 'a'}},
+        bus: {trigger() {}}, phoneInput: () => null, _health() {},
+    }
+    start(phone)
+    const snapshot = {status: 'ready', line: {id: 'call', started: Date.now() - 5000}}
+    handler.received(snapshot)
+    handler.received(snapshot)
+    assert.equal(clocks.length, 1)
+    assert.equal(phone.state.isDisplay, true)
+    phone.peerClock = null
+    handler.received(snapshot)
+    assert.equal(clocks.length, 2)
+    handler.lost()
+    assert.equal(phone.state.remote, null)
+    assert.equal(phone.state.isDisplay, false)
 })

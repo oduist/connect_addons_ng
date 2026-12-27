@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import requests
+
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -231,6 +233,21 @@ class TestTelnyxInventory(TelnyxTestCommon):
                           return_value={'data': {'organization_id': 'other-account'}}):
             with self.assertRaises(UserError):
                 self.settings.telnyx_review_sync()
+
+    def test_transport_errors_never_quote_the_key_or_a_number(self):
+        for error in (requests.exceptions.InvalidHeader('Bearer private-key'),
+                      requests.exceptions.ConnectionError('/v2/phone_numbers?number=private-key'),
+                      ValueError('Bearer private-key')):
+            with patch('requests.request', side_effect=error), self.assertRaises(UserError) as failure:
+                self.settings._telnyx_api_request('GET', 'balance')
+            self.assertNotIn('private-key', str(failure.exception))
+            self.assertIn(type(error).__name__, str(failure.exception))
+
+    def test_saved_key_drops_pasted_whitespace(self):
+        form = self.settings.search([], limit=1)
+        form.write({'display_telnyx_api_key': ' new-key\n'})
+        self.assertEqual(form.telnyx_api_key, 'new-key')
+        self.assertEqual(form.display_telnyx_api_key, '*' * 7)
 
     def test_copy_and_neutralization_block_mutations(self):
         self.assertEqual(self.settings._telnyx_binding_state(), 'ready')
