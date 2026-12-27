@@ -79,10 +79,11 @@ class TestTelnyxMms(TelnyxTestCommon):
             with self.subTest(priority=priority):
                 telnyx.priority = priority
                 bodies = form._get_combined_arch().xpath("//field[@name='body']")
-                # Odoo has two native editors before 18. Twilio adds its own RCS and MMS editors.
+                # Odoo has two native editors before 18. Twilio adds its own RCS and MMS
+                # editors. The wrappers keep the attrs of either provider.
                 self.assertEqual([body.get('widget') for body in bodies[:2]], ['sms_widget'] * 2)
                 for body in bodies[:2]:
-                    self.assertIn("('telnyx_uploads', '!=', [])", body.get('attrs', ''))
+                    self.assertTrue(body.xpath("ancestor::div[contains(@attrs, 'telnyx_uploads')]"))
                     self.assertIn('comment_single_recipient', body.get('attrs', ''))
                 self.assertEqual(sum(
                     body.get('attrs') == "{'invisible': [('telnyx_uploads', '=', [])]}" for body in bodies), 1)
