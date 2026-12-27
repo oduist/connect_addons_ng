@@ -539,7 +539,8 @@ aligned with the `connect_twilio` phone widget (already core-wired):
 - `components/{contacts,favorites,tray}/` — core-model-wired
   (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`).
   During a call with the panel hidden, the tray shows a hang-up button below
-  the phone icon. Its styles are scoped to `.o_ast_tray`, because other
+  the phone icon. The wrapper is also a `.dropdown`, which gives the phone
+  icon the look of other Odoo 15 systray items. Its styles are scoped to `.o_ast_tray`, because other
   providers ship `.connect-tray`;
 - `components/recents/` — searchable history grouped by day, backed by
   `connect.call.get_widget_calls`, with redial, call details and favourites;

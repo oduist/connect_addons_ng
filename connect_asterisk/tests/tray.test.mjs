@@ -60,6 +60,9 @@ test("the tray button hangs up the call and disappears", () => {
 
 test("the tray styles apply to the wrapper the template renders", () => {
     const wrapper = template.match(/t-name="connect_asterisk\.menu"[^>]*class="([^"]*)"/)[1]
-    assert.ok(styles.startsWith(`.${wrapper} {`))
-    assert.notEqual(wrapper, "connect-tray")
+    const classes = wrapper.split(" ")
+    assert.ok(styles.startsWith(`.${classes[0]} {`))
+    assert.ok(!classes.includes("connect-tray"))
+    // Odoo 15 removes the browser's button look only inside `.dropdown`.
+    assert.ok(classes.includes("dropdown"))
 })
