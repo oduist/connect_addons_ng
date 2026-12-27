@@ -94,6 +94,13 @@ class TestUserCallerId(TwilioTestCommon):
 
         self.assertEqual(caller_id, self.number)
 
+    def test_next_device_of_a_click_to_call_shows_the_bare_extension(self):
+        self.env['connect.twilio.exten'].create({
+            'number': self.number, 'dst': 'connect.user,{}'.format(self.pbx_user.id)})
+        dialplan = self._render_client('+' + self.number)
+        self.assertIn('callerId="{}"'.format(self.number), dialplan)
+        self.assertIn('<Parameter name="From" value="{}"'.format(self.number), dialplan)
+
     def test_unknown_caller_is_passed_through(self):
         caller_id = self.env['connect.user']._get_caller_id(
             {'Caller': '+19789814066'}, {})
