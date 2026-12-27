@@ -1538,6 +1538,11 @@ export class Phone extends Component {
                     {title: 'Connect', type: 'warning'})
                 return
             }
+            if (!dialNumber(this.state.phoneNumber.trim())) {
+                // Separators alone, such as "-", name no contact and no number.
+                this.notification.add('Enter a number to call.', {title: 'Connect', type: 'warning'})
+                return
+            }
             // Checked before the field is cleared, so the number is not lost.
             if (this._refuseUnavailableDial()) return
             this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
