@@ -57,3 +57,22 @@ class TestCoaching(TransactionCase):
         with self.assertRaises(UserError):
             self.channel.copilot_start('freeswitch', LEG, True)
         self.assertEqual(self.service.call_args.args[1:], ('DELETE', KEY))
+
+    def test_change_during_reservation_never_starts_media(self):
+        def reserve(settings, method, **kwargs):
+            self.variables['bridge_uuid'] = '17c9dafe-a1d4-4412-b9b4-c9ff927bc274'
+            return {'key': KEY, 'ticket': 'd' * 43}
+
+        self.service.side_effect = lambda *a, **kw: reserve(*a, **kw) if kw else None
+        with self.assertRaises(AccessError):
+            self.channel.copilot_start('freeswitch', LEG, True)
+        self.assertFalse(any(' start ' in c.args[1] for c in self.fs.call_args_list))
+
+    def test_stop_after_revocation_and_control_failure(self):
+        handle = self.channel.copilot_start('freeswitch', LEG, True)
+        self.settings.copilot_enabled = False
+        self.service.side_effect = UserError('unreachable')
+        self.fs.side_effect = None
+        self.fs.return_value = False
+        self.assertFalse(self.channel.copilot_session('freeswitch', LEG, handle, stop=True))
+        self.fs.assert_called_with('uuid_audio_fork', LEG + ' stop copilot_' + KEY)

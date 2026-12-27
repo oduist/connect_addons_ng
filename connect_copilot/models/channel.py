@@ -25,6 +25,8 @@ class Channel(models.Model):
 
     @api.model
     def _copilot_request(self, settings, method, key='', payload=None):
+        if not settings.copilot_origin or not settings.copilot_token:
+            raise UserError(OFFLINE)
         try:
             response = httpx.request(
                 method, settings.copilot_origin + '/sessions' + ('/' + key if key else ''),
@@ -68,6 +70,9 @@ class Channel(models.Model):
             raise UserError(OFFLINE)
         url = 'wss://' + settings.copilot_origin[8:] + '/media/' + key + '/' + ticket
         try:
+            # Recheck after reserving the service, before copying any audio.
+            if self._copilot_peer(provider, leg) != peer:
+                raise AccessError(DENIED)
             self._copilot_fork(provider, leg, key, url)
         except Exception:
             self._copilot_close(settings, provider, leg, key)
@@ -80,9 +85,10 @@ class Channel(models.Model):
         try:
             self._copilot_request(settings, 'DELETE', key)
         except UserError:
-            # The sidecar also closes media on lease expiry.
-            pass
+            # If both controls fail, wait for the lease instead of claiming success.
+            return self._copilot_fork(provider, leg, key)
         self._copilot_fork(provider, leg, key)
+        return True
 
     @api.model
     def copilot_session(self, provider, leg, handle, stop=False):
@@ -95,8 +101,7 @@ class Channel(models.Model):
             raise AccessError(DENIED)
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         if stop:
-            self._copilot_close(settings, provider, leg, key)
-            return True
+            return self._copilot_close(settings, provider, leg, key)
         try:
             settings = self._copilot_settings()
             peer = self._copilot_peer(provider, leg)

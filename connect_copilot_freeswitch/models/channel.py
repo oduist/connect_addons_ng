@@ -36,8 +36,10 @@ class Channel(models.Model):
         name = 'copilot_' + key
         args = f'{leg} start {url} stereo 16k {name} {{}} false false 16000' if url else f'{leg} stop {name}'
         result = self.env['connect.settings'].sudo().freeswitch_api('uuid_audio_fork', args)
-        if url and not (result or '').startswith('+OK'):
+        success = (result or '').startswith('+OK')
+        if url and not success:
             raise UserError('FreeSWITCH could not start the live audio stream.')
+        return success
 
 
 class Settings(models.Model):

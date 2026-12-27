@@ -3,7 +3,8 @@
     z-index: 1040;
     inset-inline-end: 1.25rem;
     bottom: 1.25rem;
-    width: min(22rem, calc(100vw - 2.5rem));
+    width: 22rem;
+    max-width: calc(100vw - 2.5rem);
     padding: 1rem;
     background-color: var(--o-view-background-color, var(--body-bg, white));
     border: 1px solid var(--border-color);

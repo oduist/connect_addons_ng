@@ -7,7 +7,10 @@
                 <button t-if="state.active" class="btn btn-sm btn-outline-danger" t-on-click="stop">Stop</button>
                 <button t-else="" class="btn btn-sm btn-primary" t-on-click="confirm" t-att-disabled="state.busy">Start</button>
             </div>
-            <div t-if="state.error" role="alert" class="mt-2 text-danger">
+            <div t-if="state.uncertain" role="alert" class="mt-2 text-danger">
+                Stop could not be confirmed. Wait at least 10 seconds before continuing.
+            </div>
+            <div t-elif="state.error" role="alert" class="mt-2 text-danger">
                 Copilot unavailable. Check your connection and active call.
             </div>
             <t t-if="state.active">

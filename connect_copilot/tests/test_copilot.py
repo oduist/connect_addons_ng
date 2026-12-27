@@ -10,6 +10,7 @@ class TestCopilot(TransactionCase):
         self.employee = new_test_user(self.env, login='coach_test', groups='base.group_user,connect.group_user')
         self.channel = self.env['connect.channel'].with_user(self.employee)
         self.settings = self.env['connect.settings'].search([], limit=1)
+        self.settings.write({'copilot_enabled': False, 'copilot_users': [(5, 0, 0)]})
 
     def test_denied_by_default_and_no_provider_fallback(self):
         with self.assertRaises(AccessError):

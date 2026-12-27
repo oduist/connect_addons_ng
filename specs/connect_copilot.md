@@ -14,13 +14,13 @@ main component follows the active browser leg across Odoo navigation.
 connect.channel.copilot_start requires explicit consent, Connect User,
 current company and allowlist membership. The FreeSWITCH adapter checks
 a canonical UUID, enabled employee and the live verto_user and bridge_uuid
-via XML-RPC. A random session key names a dedicated one-way stereo 16 kHz
+via XML-RPC before and after the service reservation. A random session key names a dedicated one-way stereo 16 kHz
 uuid_audio_fork on the employee leg. Read audio is the employee and write
 audio the peer. Neither provider credentials nor media tickets enter the UI.
 
 copilot_session validates the signed handle bound to user, company, provider
 and leg. Snapshot reads also verify eligibility and peer. Stop remains
-possible after revocation. A failed poll, hangup or peer change clears the
+possible after revocation. A stop unconfirmed by both endpoints returns false. A failed poll, hangup or peer change clears the
 panel. Monitoring uses 1.2 second polling, so stop explicitly before a
 transfer. Loss of the browser can leave audio flowing until lease expiry.
 

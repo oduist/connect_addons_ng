@@ -27,10 +27,16 @@ class Settings(models.Model):
     @api.constrains('copilot_enabled', 'copilot_origin', 'copilot_language',
                     'copilot_company_id', 'copilot_prompt', 'copilot_token')
     def _check_copilot(self):
-        for rec in self.filtered('copilot_enabled'):
-            if not rec.copilot_company_id or not re.fullmatch(
+        for rec in self:
+            if rec.copilot_origin and not re.fullmatch(
                     r'https://[A-Za-z0-9][A-Za-z0-9.-]{0,199}', rec.copilot_origin or ''):
-                raise ValidationError('Select a company and enter an HTTPS hostname without a path.')
+                raise ValidationError('Enter an HTTPS hostname without a path.')
+            if not rec.copilot_enabled:
+                continue
+            if not rec.copilot_company_id or not rec.copilot_origin:
+                raise ValidationError('Select a company and enter a service origin.')
+            if not (rec.copilot_token or rec.display_copilot_token):
+                raise ValidationError('Enter a service token before enabling Copilot.')
             if not re.fullmatch(r'[a-z]{2}(-[A-Z]{2})?|multi', rec.copilot_language or ''):
                 raise ValidationError('Enter a speech language such as en, ru or multi.')
             if not (rec.copilot_prompt or '').strip() or len(rec.copilot_prompt) > 3000:

@@ -15,7 +15,7 @@ export class Copilot extends Component {
         const orm = this.env.services.orm;
         const { provider, leg } = this.props;
         this.rpc = (method, ...args) => orm.call("connect.channel", method, [provider, leg, ...args]);
-        this.state = useState({ busy: false, active: false, error: false, data: {} });
+        this.state = useState({ busy: false, active: false, error: false, uncertain: false, data: {} });
         onWillDestroy(() => {
             this.destroyed = true;
             this.closeDialog?.();
@@ -36,6 +36,7 @@ export class Copilot extends Component {
         if (this.destroyed || this.state.busy || this.handle) return;
         this.state.busy = true;
         this.state.error = false;
+        this.state.uncertain = false;
         try {
             this.handle = await this.rpc("copilot_start", true);
             if (this.destroyed) return this.stop();
@@ -69,9 +70,9 @@ export class Copilot extends Component {
         this.handle = null;
         Object.assign(this.state, { active: false, data: {}, busy: true });
         try {
-            await this.rpc("copilot_session", handle, true);
+            this.state.uncertain = !await this.rpc("copilot_session", handle, true);
         } catch {
-            this.state.error = true;
+            this.state.uncertain = true;
         } finally {
             this.state.busy = false;
         }
