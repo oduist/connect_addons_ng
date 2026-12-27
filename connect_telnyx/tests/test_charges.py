@@ -194,6 +194,23 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertAlmostEqual(self.call.telnyx_price, 0.00512345, places=10)
         self.assertEqual(self.call.telnyx_call_sid, 'v3:root')
 
+    def test_failed_refresh_keeps_verified_and_legacy_prices(self):
+        self.refresh()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=UserError('rate limit')):
+            self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'complete')
+        self.assertAlmostEqual(self.call.telnyx_price, 0.005)
+        (self.root | self.child).write({'telnyx_fee_items': False, 'telnyx_fee_complete': False})
+        self.call.write({'telnyx_is_price_fetched': True, 'telnyx_price': 0.02, 'telnyx_price_unit': 'USD'})
+        rows, self.rows = self.rows, []
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'legacy')
+        self.assertAlmostEqual(self.call.telnyx_price, 0.02)
+        self.rows = rows
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'complete')
+        self.assertAlmostEqual(self.call.telnyx_price, 0.005)
+
     def test_currencies_are_not_combined(self):
         self.rows[0]['currency'] = 'PLN'
         self.refresh()

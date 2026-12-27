@@ -14,6 +14,7 @@ function fixture(t) {
         on: (name, cb) => { listeners[name] = cb; },
         connect: t.mock.fn(),
         disconnect: t.mock.fn(),
+        clearReconnectToken: t.mock.fn(),
     };
     globalThis.window = {
         isSecureContext: true,
@@ -257,6 +258,60 @@ test("staff invitation sends the ticket without the PIN", async (t) => {
     await phone.start(async () => {}, "01234567");
     await listeners["telnyx.ready"]();
     assert.deepEqual(requests, [["/telnyx/website/invite", "csrf_token=site&ticket=staff"]]);
+});
+
+test("a repeated call after a page reload does not resume the ended session", async (t) => {
+    const { phone, client } = fixture(t);
+    client.connect = t.mock.fn(() => assert.equal(client.clearReconnectToken.mock.callCount(), 1));
+    await phone.start(async () => {});
+    assert.equal(client.connect.mock.callCount(), 1);
+    assert.equal(phone.finished, undefined);
+});
+
+test("an unplugged headset keeps the call on another microphone", async (t) => {
+    const { phone, phases, listeners, call } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    guest.state = "active";
+    phone.onCall(guest);
+    let readyState = "ended";
+    guest.localStream = { getTracks: () => [], getAudioTracks: () => [{ readyState }] };
+    guest.setAudioInDevice = t.mock.fn(async () => { readyState = "live"; });
+    const spare = { stop: t.mock.fn(), getSettings: () => ({ deviceId: "built-in" }) };
+    navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [spare], getAudioTracks: () => [spare] });
+    const lost = { callId: "guest", error: { code: 42002, fatal: true } };
+    listeners["telnyx.error"](lost);
+    await new Promise(setImmediate);
+    assert.deepEqual(guest.setAudioInDevice.mock.calls[0].arguments, ["built-in"]);
+    assert.equal(spare.stop.mock.callCount(), 1);
+    assert.equal(phone.finished, undefined);
+    readyState = "ended";
+    navigator.mediaDevices.getUserMedia = async () => { throw new Error("none"); };
+    listeners["telnyx.error"](lost);
+    await new Promise(setImmediate);
+    assert.equal(phases.at(-1), "failed");
+});
+
+test("a microphone prompt answered after the call keeps the outcome check", async (t) => {
+    const { phone, listeners, call } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    guest.state = "active";
+    phone.onCall(guest);
+    const prompt = Promise.withResolvers();
+    navigator.mediaDevices.getUserMedia = () => prompt.promise;
+    listeners["telnyx.error"]({ callId: "guest", error: { code: 42002, fatal: true } });
+    guest.state = "hangup";
+    phone.onCall(guest);
+    assert.equal(phone.finished, true);
+    const stop = t.mock.method(phone, "stop");
+    prompt.reject(new Error("dismissed"));
+    await new Promise(setImmediate);
+    assert.equal(stop.mock.callCount(), 0);
 });
 
 test("a call recovered by the SDK after a network change keeps its controls", async (t) => {

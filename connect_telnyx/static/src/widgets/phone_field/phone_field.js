@@ -25,7 +25,7 @@ patch(fieldPrototype, "connect_telnyx.phone", {
     get telnyxShortcuts() {
         const shortcuts = session.connect_telnyx_shortcuts || {}
         // A second composer would link its delivery history to a transient record.
-        return this.props?.record?.resModel === "connect.telnyx.rcs_composer"
+        return ["connect.telnyx.rcs_composer", "connect.telnyx.whatsapp_composer"].includes(this.props?.record?.resModel)
             ? {...shortcuts, whatsapp: false} : shortcuts
     },
 

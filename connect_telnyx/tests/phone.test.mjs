@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {PhoneLines, contactNumber, isDialNumber, microphoneConstraints} from '../static/src/components/phone/phone/lines.js'
+import {PhoneLines, contactNumber, isDialNumber, microphoneConstraints, replaceMicrophone} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
 import {respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
 
@@ -20,7 +20,7 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     // Resolve timers at call time so a test can replace them.
     setTimeout: (...args) => setTimeout(...args), clearTimeout: id => clearTimeout(id), clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
-    contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, sprintf, ConfirmationDialog: {}, NumberCard: {},
+    contactNumber, isDialNumber, microphoneConstraints, replaceMicrophone, syncHold, toggleHold, withHeldLine, _t: text => text, sprintf, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
     isCoachInvite: () => false, respondToSupervision,
 })
@@ -650,6 +650,17 @@ test('without a Connect account the form keeps tel links and never saves for Wha
     assert.equal(widget.telnyxShortcuts.whatsapp, undefined)
 })
 
+test('message composers never offer a second WhatsApp composer', () => {
+    const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
+        session, formPhoneField: {component: class {}}, status: () => 'mounted',
+        patch: (target, source) => Object.defineProperties(target, Object.getOwnPropertyDescriptors(source)),
+    })
+    const shown = resModel => Object.assign(Object.create(field), {props: {record: {resModel}}}).telnyxShortcuts.whatsapp
+    assert.equal(shown('connect.telnyx.whatsapp_composer'), false)
+    assert.equal(shown('connect.telnyx.rcs_composer'), false)
+    assert.equal(shown('res.partner'), session.connect_telnyx_shortcuts.whatsapp)
+})
+
 test('WhatsApp stays closed on an invalid form and opens after a successful save', async () => {
     const field = component('../widgets/phone_field/phone_field', 'formPhoneField.component.prototype', {
         session, formPhoneField: {component: class {}}, patch: Object.assign, status: () => 'mounted',
@@ -763,6 +774,124 @@ test('only the carrier can report an outgoing call as busy', async () => {
         busy.call.hangup(params)
         assert.deepEqual(busy.warnings, ['The number you dialed is busy.'])
     }
+})
+
+test('a new client forgets the previous page and recovers from a silent server disconnect', () => {
+    const listeners = {}
+    const client = {reconnect: true, on: (name, cb) => { listeners[name] = cb }, hasAutoReconnect: () => client.reconnect,
+        clearReconnectToken() { this.cleared = !this.connected }, enableMicrophone() {},
+        async connect() { this.connected = true }}
+    const p = phone()
+    const sandbox = Phone.prototype.initUserAgent.constructor('return globalThis')()
+    sandbox.TelnyxWebRTC = {TelnyxRTC: function () { return client }}
+    Object.assign(sandbox.window, {RTCPeerConnection: class {}, isSecureContext: true, TelnyxWebRTC: sandbox.TelnyxWebRTC})
+    let recoveries = 0
+    Object.assign(p, {token: 'jwt', setIncomingVolume() {}, _scheduleRecovery() { recoveries++ }})
+    p.state.isActive = true
+    p.initUserAgent()
+    clearTimeout(p.registrationTimer)
+    assert.equal(client.cleared, true)
+    p.sipRegistered = true
+    listeners['telnyx.socket.close']()
+    assert.equal(p.sipRegistered, true)
+    client.reconnect = false
+    listeners['telnyx.socket.close']()
+    assert.equal(p.sipRegistered, false)
+    assert.equal(p.state.health.status, 'reconnecting')
+    assert.equal(recoveries, 1)
+    p.userAgent = null
+    listeners['telnyx.socket.close']()
+    assert.equal(recoveries, 1)
+})
+
+test('the bundled SDK starts a fresh session and reports a server disconnect to the phone', async t => {
+    const saved = new Map(Object.entries({
+        'telnyx-voice-sdk-id': 'previous-page', 'telnyx-voice-sdk-session-id': 'old',
+        'telnyx-voice-sdk-session-id-stored-at': String(Date.now()),
+    }))
+    const sockets = []
+    // A local transport. No request leaves this process.
+    class WebSocket {
+        constructor(url) { Object.assign(this, {url, readyState: 0, sent: []}); sockets.push(this) }
+        send(text) { this.sent.push(JSON.parse(text)) }
+        close() {
+            this.readyState = 2
+            setImmediate(() => { this.readyState = 3; this.onclose({code: 1000}) })
+        }
+    }
+    const sandbox = {
+        performance, crypto, URL, WebSocket, atob, setTimeout, clearTimeout, setInterval, clearInterval,
+        sessionStorage: {getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value),
+            removeItem: key => saved.delete(key)},
+        addEventListener() {}, removeEventListener() {}, navigator: {userAgent: 'test'}, HTMLMediaElement: class {}, DOMException,
+        document: {getElementById: () => null, addEventListener() {}, removeEventListener() {}},
+        console: {info() {}, debug() {}, log() {}, warn() {}, error() {}},
+    }
+    sandbox.window = sandbox
+    runInNewContext(readFileSync(new URL('../static/src/lib/telnyx-webrtc.js', import.meta.url), 'utf8'), sandbox)
+    const p = phone()
+    const page = Phone.prototype.initUserAgent.constructor('return globalThis')()
+    page.TelnyxWebRTC = sandbox.TelnyxWebRTC
+    Object.assign(page.window, {RTCPeerConnection: class {}, isSecureContext: true, TelnyxWebRTC: page.TelnyxWebRTC})
+    let recoveries = 0
+    Object.assign(p, {token: 'jwt', setIncomingVolume() {}, _scheduleRecovery() { recoveries++ }})
+    p.state.isActive = true
+    p.initUserAgent()
+    t.after(() => { clearTimeout(p.registrationTimer); return p.userAgent.disconnect() })
+    const [socket] = sockets
+    assert.ok(!socket.url.includes('previous-page'))
+    socket.readyState = 1
+    socket.onopen({})
+    await new Promise(setImmediate)
+    assert.equal(socket.sent[0].method, 'login')
+    assert.equal(socket.sent[0].params.sessid, undefined)
+    socket.onmessage({data: JSON.stringify({jsonrpc: '2.0', id: socket.sent[0].id, result: {sessid: 'new'}})})
+    await new Promise(setImmediate)
+    p.sipRegistered = true
+    socket.onmessage({data: JSON.stringify({jsonrpc: '2.0', id: 'punt', method: 'telnyx_rtc.punt', params: {}})})
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(p.sipRegistered, false)
+    assert.equal(recoveries, 1)
+    assert.equal(sockets.length, 1)
+})
+
+test('an unplugged microphone moves the answered call to the remaining device', async () => {
+    global.document = {getElementById: id => ({id})}
+    const errors = []
+    const stopped = []
+    const p = Object.assign(phone(), {notifyError: message => errors.push(message)})
+    const media = {getUserMedia: async () => {
+        const track = {getSettings: () => ({deviceId: 'built-in'}), stop: () => stopped.push(1)}
+        return {getAudioTracks: () => [track], getTracks: () => [track]}
+    }}
+    Object.defineProperty(navigator, 'mediaDevices', {configurable: true, value: media})
+    let readyState = 'ended'
+    const call = {id: 'c', options: {}, localStream: {getAudioTracks: () => [{readyState}]},
+        async setAudioInDevice(id) { if (id === 'built-in') readyState = 'live' }}
+    const line = p.lines.attach(call)
+    line.accepted = true
+    const lost = {callId: 'c', error: {code: 42002, name: 'MEDIA_DEVICE_NOT_FOUND', message: 'No microphone'}}
+    p._onTelnyxError(lost)
+    await new Promise(setImmediate)
+    assert.equal(readyState, 'live')
+    assert.equal(stopped.length, 1)
+    assert.deepEqual(errors, [])
+    readyState = 'ended'
+    media.getUserMedia = async () => { throw new Error('none') }
+    p._onTelnyxError(lost)
+    await new Promise(setImmediate)
+    assert.equal(errors.length, 1)
+    // The SDK reports the failed replacement with its own code. One message is enough.
+    media.getUserMedia = async () => {
+        const track = {getSettings: () => ({deviceId: 'busy'}), stop() {}}
+        return {getAudioTracks: () => [track], getTracks: () => [track]}
+    }
+    call.setAudioInDevice = async () => {
+        p._onTelnyxError({callId: 'c', error: {code: 42003, name: 'MEDIA_GET_USER_MEDIA_FAILED', message: 'In use'}})
+    }
+    p._onTelnyxError(lost)
+    await new Promise(setImmediate)
+    assert.deepEqual(errors.slice(1), [errors[0]])
 })
 
 test('closing number details while the same line rings restores the answer buttons', async () => {
@@ -1584,6 +1713,13 @@ test('favorites show the own name of a contact, including names with a comma', a
     await favorites.getFavorites()
     assert.deepEqual(favorites.state.favorites.map(row => row.partnerName),
         ['Acme, Inc.', 'Bob', 'Acme, Inc., Invoice', undefined])
+    const read = favorites.orm.searchRead
+    favorites.orm.searchRead = async (model, ...args) => {
+        if (model === 'res.partner') throw new Error('offline')
+        return read(model, ...args)
+    }
+    await favorites.getFavorites()
+    assert.equal(favorites.state.favorites[1].partnerName, 'Acme, Inc., Bob')
 })
 
 test('choosing a contact during a call explains how to add a second person', async () => {

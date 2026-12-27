@@ -405,6 +405,9 @@ class ChargeChannel(models.Model):
         except UserError:
             backoff = True
             _logger.info('Telnyx cost request deferred for channel %s', self.id)
+            if self.telnyx_fee_complete:
+                # A failed request says nothing about amounts that were already verified.
+                return False
         attempts = 0 if complete else self.telnyx_fee_tries + 1
         check = fields.Datetime.now()
         due = False
@@ -466,13 +469,13 @@ class ChargeCall(models.Model):
                 state = 'complete' if len(totals) == 1 else 'separate'
             elif totals:
                 state = 'partial'
+            elif call.telnyx_is_price_fetched and call.telnyx_price_unit:
+                state = 'legacy'
+                totals = {call.telnyx_price_unit: Decimal(str(call.telnyx_price))}
             elif legs.filtered('telnyx_fee_next'):
                 state = 'pending'
             elif legs.filtered('telnyx_fee_checked'):
                 state = 'unknown'
-            elif call.telnyx_is_price_fetched and call.telnyx_price_unit:
-                state = 'legacy'
-                totals = {call.telnyx_price_unit: Decimal(str(call.telnyx_price))}
             else:
                 state = 'empty'
             call.telnyx_charge_state = state
@@ -481,7 +484,11 @@ class ChargeCall(models.Model):
     def _roll_up_price(self):
         """Maintain the original numeric API only for a complete single currency."""
         self.ensure_one()
-        complete, totals = summarize(self._cost_legs())
+        legs = self._cost_legs()
+        if self.telnyx_is_price_fetched and not any(leg.telnyx_fee_items for leg in legs):
+            # Carrier details expire. Keep a legacy price until a detail replaces it.
+            return
+        complete, totals = summarize(legs)
         single = complete and len(totals) == 1
         values = {'telnyx_is_price_fetched': single,
                   'telnyx_price': float(next(iter(totals.values()))) if single else False,
