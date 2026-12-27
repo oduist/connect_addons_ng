@@ -24,6 +24,7 @@ export const families = {
     ['hindsight', 'Hs', 'Hindsight', 'Bring context from earlier conversations into each customer record.'],
   ],
   agents: [
+    ['copilot', 'Cp', 'AI Copilot', 'Read private suggestions and captions during a call.'],
     ['elevenlabs', 'El', 'ElevenLabs', 'Answer calls with a voice agent, use Odoo tools and transfer callers to staff.'],
     ['dograh', 'Dg', 'Dograh', 'Route FreeSWITCH calls to Dograh voice agents.'],
     ['pipecat', 'Pc', 'Pipecat', 'Choose speech and language models for a self-hosted FreeSWITCH voice agent.'],
@@ -40,6 +41,7 @@ export const families = {
 
 // Published folder names and saved page IDs survive package renames.
 export const integrations = {
+    connect_copilot_freeswitch: {parent: "connect_copilot", label: "FreeSWITCH"},
     connect_telnyx_calendar: {parent: "connect_telnyx", label: "Calendar", legacy: "connect_calendar_telnyx"},
     connect_telnyx_crm: {parent: "connect_telnyx", label: "CRM", legacy: "connect_crm_telnyx"},
     connect_telnyx_crm_product: {parent: "connect_telnyx", label: "RCS Products", legacy: "connect_crm_telnyx_product"},

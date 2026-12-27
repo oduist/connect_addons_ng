@@ -1,0 +1,6 @@
+site_name: AI Copilot
+nav:
+  - User Guide:
+      - Live coaching: user/live-coaching.md
+  - Admin Guide:
+      - Configure Copilot: admin/setup.md

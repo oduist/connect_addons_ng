@@ -1,0 +1,38 @@
+<templates xml:space="preserve">
+    <t t-name="connect_copilot.Panel">
+        <aside class="o_connect_copilot shadow rounded-3 bg-view" aria-label="AI Copilot">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fa fa-lightbulb-o text-primary fs-4" aria-hidden="true"/>
+                <strong class="me-auto">AI Copilot</strong>
+                <button t-if="state.active" class="btn btn-sm btn-outline-danger" t-on-click="stop">Stop</button>
+                <button t-else="" class="btn btn-sm btn-primary" t-on-click="confirm" t-att-disabled="state.busy">Start</button>
+            </div>
+            <div t-if="state.error" role="alert" class="mt-2 text-danger">
+                Copilot unavailable. Check your connection and active call.
+            </div>
+            <t t-if="state.active">
+                <div role="status" class="o_copilot_tip p-3 my-3 rounded-2">
+                    <t t-if="state.data.state !== 'live'">Connecting…</t>
+                    <t t-elif="state.data.degraded">Advice unavailable. Captions are still live.</t>
+                    <t t-elif="state.data.tip" t-esc="state.data.tip"/>
+                    <t t-else="">Listening for a useful suggestion…</t>
+                </div>
+                <strong class="small text-muted">LIVE CAPTIONS</strong>
+                <div class="o_copilot_captions">
+                    <div class="mt-2" t-foreach="state.data.lines || []" t-as="line" t-key="line_index">
+                        <strong t-if="line.speaker === 'employee'" class="text-primary me-1">You</strong>
+                        <strong t-else="" class="me-1">Caller</strong>
+                        <t t-esc="line.text"/>
+                    </div>
+                    <t t-foreach="state.data.partial || []" t-as="text" t-key="text_index">
+                        <div t-if="text" class="mt-2 fst-italic text-muted">
+                            <strong t-if="text_index === 0" class="me-1">You</strong>
+                            <strong t-else="" class="me-1">Caller</strong>
+                            <t t-esc="text"/>
+                        </div>
+                    </t>
+                </div>
+            </t>
+        </aside>
+    </t>
+</templates>

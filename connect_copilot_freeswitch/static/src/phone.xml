@@ -1,0 +1,5 @@
+<templates xml:space="preserve">
+    <t t-name="connect_copilot_freeswitch.PhoneCopilot">
+        <Copilot t-if="state.leg" t-key="state.leg" provider="'freeswitch'" leg="state.leg"/>
+    </t>
+</templates>

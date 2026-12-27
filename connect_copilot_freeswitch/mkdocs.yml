@@ -1,0 +1,4 @@
+site_name: Copilot for FreeSWITCH
+nav:
+  - Admin Guide:
+      - Check a browser call: admin/browser-call.md

@@ -1,0 +1,27 @@
+.o_connect_copilot {
+    position: fixed;
+    z-index: 1040;
+    inset-inline-end: 1.25rem;
+    bottom: 1.25rem;
+    width: min(22rem, calc(100vw - 2.5rem));
+    padding: 1rem;
+    background-color: var(--o-view-background-color, var(--body-bg, white));
+    border: 1px solid var(--border-color);
+    max-height: 80vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+
+    .o_copilot_tip {
+        background: rgba(0, 143, 125, .1);
+        border-inline-start: 3px solid #008f7d;
+    }
+
+    .o_copilot_captions {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        max-height: 32vh;
+        overflow: hidden;
+        > div { flex-shrink: 0; }
+    }
+}

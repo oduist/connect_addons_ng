@@ -1,0 +1,31 @@
+<odoo>
+    <record id="copilot_settings" model="ir.ui.view">
+        <field name="name">connect.settings.copilot</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect.connect_settings_form"/>
+        <field name="arch" type="xml">
+            <notebook position="inside">
+                <page name="copilot" string="AI Copilot" groups="connect.group_admin">
+                    <group>
+                        <group string="Live coaching">
+                            <field name="copilot_enabled"/>
+                            <field name="copilot_company_id" options="{'no_create':True}"/>
+                            <field name="copilot_users" widget="many2many_tags" domain="[('share','=',False)]"
+                                   options="{'no_create':True}"/>
+                        </group>
+                        <group string="Processing service">
+                            <field name="copilot_origin" placeholder="https://copilot.example.com"/>
+                            <field name="display_copilot_token" password="True" placeholder="Service token"/>
+                            <field name="copilot_language"/>
+                        </group>
+                    </group>
+                    <group string="Coaching instructions">
+                        <field name="copilot_prompt" nolabel="1" colspan="2"/>
+                    </group>
+                    <p class="text-muted">Starting Copilot sends both voices to Deepgram and text to OpenAI.
+                        Employees must confirm participant consent on each call.</p>
+                </page>
+            </notebook>
+        </field>
+    </record>
+</odoo>
