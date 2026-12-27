@@ -146,7 +146,8 @@ class FsFifo(models.Model):
             'freeswitch_domain') or '${domain}'
 
         recording_url = ''
-        if self.record_calls and params.get('variable_odoo_recording_state') != 'on':
+        already_recording = self.env['connect.freeswitch.exten']._already_recording(params)
+        if self.record_calls and not already_recording:
             recording_url = self.env['connect.settings'].get_recording_webhook_url()
 
         members = []
@@ -185,6 +186,7 @@ class FsFifo(models.Model):
             'moh': self.moh_sound or '$${hold_music}',
             'record_calls': bool(self.record_calls),
             'recording_url': recording_url,
+            'already_recording': already_recording,
             'members': members,
             'timeout_action': timeout_action,
             'voicemail_user': vm_user.freeswitch_exten_number if vm_user else '',

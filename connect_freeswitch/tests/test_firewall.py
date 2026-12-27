@@ -251,6 +251,7 @@ class TestFirewallAgentAPI(TransactionCase):
         user = new_test_user(self.env, "fw_plain_user", groups="base.group_user")
         agent = self.Agent.with_user(user)
         for call in (
+            agent.fetch_config,
             agent.fetch_whitelist,
             agent.fetch_blacklist,
             lambda: agent.report_event({"event_type": "auto_ban"}),
