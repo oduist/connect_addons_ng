@@ -157,7 +157,7 @@ class TestTelnyxSyncErrors(TransactionCase):
             {'code': '10009', 'title': 'Authentication failed for KEYtest and KEY0199ABCDEFGH_secret'}]}
         self.assertEqual(
             carrier_detail(body['errors'], 'KEYtest'),
-            'The number *** is not yours. (10015, /from); Authentication failed for *** and *** (10009)')
+            'Invalid value: The number *** is not yours. (10015, /from); Authentication failed for *** and *** (10009)')
         self.assertEqual(carrier_detail([{'loc': ['body', 'voice'], 'msg': 'field required'}]),
                          'field required (body.voice)')
         self.assertEqual(carrier_detail([{'code': '10005', 'title': 'Not found', 'source': {'pointer': '/'}}]),
@@ -169,5 +169,5 @@ class TestTelnyxSyncErrors(TransactionCase):
         error = _telnyx_error('Error code: 422 - %s' % body, 422)
         error.body = body
         message = format_connect_response(error)
-        self.assertTrue(message.startswith('Telnyx API returned HTTP 422: The number ***'))
+        self.assertTrue(message.startswith('Telnyx API returned HTTP 422: Invalid value: The number ***'))
         self.assertNotIn('{', message)

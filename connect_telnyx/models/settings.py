@@ -103,7 +103,11 @@ def _carrier_texts(item):
         if not place and isinstance(item.get('loc'), list):
             place = '.'.join(map(str, item['loc']))
         notes = ', '.join(str(note) for note in (item.get('code'), place) if note and note != '/')
+        title = item.get('title')
         for line in _carrier_texts(text):
+            # Callers recognize some errors by the title, which the detail can omit.
+            if isinstance(title, str) and title.casefold() not in line.casefold():
+                line = '{}: {}'.format(title, line)
             yield '{} ({})'.format(line, notes) if notes else line
     elif item not in (None, ''):
         yield str(item).strip()

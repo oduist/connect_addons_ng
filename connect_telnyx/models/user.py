@@ -696,8 +696,13 @@ class User(models.Model):
 
     @api.constrains('voicemail_prompt')
     def _check_telnyx_voicemail_prompt(self):
+        # The field is shared. Other providers render the prompts of their own employees.
+        users = self.filtered('voicemail_prompt')
+        if not self._telnyx_is_only_provider():
+            users = users.filtered(lambda user: (
+                user.telnyx_sip_enabled or user.telnyx_client_enabled or user.telnyx_exten))
         environment = PromptEnvironment()
-        for user in self.filtered('voicemail_prompt'):
+        for user in users:
             try:
                 tree = environment.parse(user.voicemail_prompt)
                 # Unknown filters and tests fail during compilation only.

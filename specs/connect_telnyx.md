@@ -1001,6 +1001,8 @@ Adds `RCS` to `mail.message.message_type` and
 TeXML templates and user voicemail prompts render in Jinja2's sandbox. Voicemail
 prompts can read record fields, but not call ORM methods or reach the
 environment. Saving a prompt checks its syntax and refuses record methods.
+With several providers installed, this applies only to employees with a Telnyx
+phone or extension.
 Prompts stored earlier stay unchanged, and a broken one records after the tone.
 
 Telnyx replaces an extension in the SIP caller ID with 10000000000. Every Dial

@@ -289,8 +289,8 @@ class Directory(models.Model):
                 provider = self.env['connect.settings']._get_message_provider()
             except UserError:
                 provider = False
-            sms = (not self.env['connect.message']._telnyx_sms_issue(partner._name, partner.id)
-                   if provider == 'telnyx' else partner.has_access(partner._mail_post_access))
+            # Other providers decide in their own send path whether contact access is needed.
+            sms = provider != 'telnyx' or not self.env['connect.message']._telnyx_sms_issue(partner._name, partner.id)
         recent = calls.search([
             ('is_call_attempt', '=', False), '|', ('caller', 'in', variants), ('called', 'in', variants),
         ], order='create_date desc, id desc', limit=12)

@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """User TTS prompt rendering: language/voice Say attributes (ADR-037)."""
+from unittest.mock import patch
+
 from jinja2.exceptions import SecurityError
 
 from odoo.exceptions import ValidationError
@@ -17,7 +19,7 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         super().setUpClass()
         cls.env['connect.settings'].sudo().set_param(
             'telnyx_system_voice', 'Polly.Joanna')
-        cls.user = cls._create_connect_user(
+        cls.user = cls._create_web_phone_user(
             'tx_prompts',
             greeting_message='Welcome to my line',
             voicemail_prompt='Leave a message for {{ user.name }}.',
@@ -43,6 +45,15 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         for prompt in ('{{ user.name.upper() }}', '{{ user.user.partner_id.name }}', '{{ user.voice + "!" }}', False):
             self.user.voicemail_prompt = prompt
             self.assertEqual(self.user.voicemail_prompt, prompt)
+
+    def test_prompt_of_another_provider_is_not_checked(self):
+        prompt = '{{ user.sudo().name }}'
+        other = self._create_connect_user('tx_other_provider', telnyx_client_enabled=False)
+        with patch.object(type(other), '_telnyx_is_only_provider', return_value=False):
+            other.voicemail_prompt = prompt
+            self.assertEqual(other.voicemail_prompt, prompt)
+            with self.assertRaises(ValidationError):
+                self.user.voicemail_prompt = prompt
 
     def test_stored_broken_prompt_does_not_block_other_changes(self):
         self._store_prompt('{{ user.name')

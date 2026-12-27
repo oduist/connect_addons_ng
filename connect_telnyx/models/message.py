@@ -58,9 +58,12 @@ def check_message_destination(data, channel, sender, customer, *, delivery=False
 
 
 def carrier_hint(error):
-    match = re.search(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b""", str(error))
-    if match:
-        return BLOCKED if match[1] == '40300' else REASONS.get(match[1])
+    # The SDK prints the response body. Direct requests use carrier_detail: "text (40300, /to)".
+    for match in re.finditer(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b|\((\d{5})[,)]""", str(error)):
+        code = match[1] or match[2]
+        hint = BLOCKED if code == '40300' else REASONS.get(code)
+        if hint:
+            return hint
     return False
 
 

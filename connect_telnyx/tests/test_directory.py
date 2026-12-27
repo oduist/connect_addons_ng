@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 from urllib.parse import parse_qs
 from xml.etree import ElementTree
 
@@ -15,7 +16,7 @@ class TestTelnyxDirectory(TelnyxTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.operator = cls._create_web_phone_user('directory_operator')
+        cls.operator = cls._create_web_phone_user('directory_operator', message_provider='telnyx')
         cls.peer = cls._create_web_phone_user('directory_peer')
         cls.peer.user.name = 'Camille Test'
         cls._grant_group(cls.operator.user, 'connect.group_user')
@@ -152,6 +153,9 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertEqual(result['partner']['id'], self.contact.id)
         # Both actions post in the chatter, which needs edit access to the contact.
         self.assertFalse(result['mail'] or result['sms'])
+        # Other providers save the message without the employee's access to the contact.
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value='other'):
+            self.assertTrue(self.directory.telnyx_number_card(self.number)['sms'])
         self._grant_group(self.operator.user, 'base.group_partner_manager')
         editable = self.directory.telnyx_number_card(self.number)
         self.assertTrue(editable['mail'] and editable['sms'])
