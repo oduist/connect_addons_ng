@@ -98,11 +98,11 @@ class CallLogs:
             size = stream.seek(0, 2)
             if size < self.offset:
                 self.offset = 0
-            stream.seek(max(self.offset, size - 256 * 1024))
+            position = stream.seek(max(self.offset, size - 256 * 1024))
             for line in stream.readlines(256 * 1024):
                 if not line.endswith(b'\n'):
-                    stream.seek(-len(line), 1)
                     break
+                position += len(line)
                 match = LOG_ENTRY.search(line[:256])
                 if not match:
                     continue
@@ -117,7 +117,8 @@ class CallLogs:
                                  Line=(number or b'').decode(), Category=category))
                 if len(rows) == 100:
                     break
-            self.offset = stream.tell()
+            # readlines() is ahead of the last processed line after a full batch.
+            self.offset = position
             if size >= 1024 * 1024:
                 # The logger appends. Keep the private scratch copy bounded.
                 stream.truncate(0)

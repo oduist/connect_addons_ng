@@ -109,7 +109,8 @@ def http_server(settings: AgentSettings, app) -> AgentServer:
         app,
         host=settings.http_bind_host,
         port=settings.http_bind_port,
-        log_level=settings.log_level.lower(),
+        # Uvicorn rejects unknown level names, setup_logging() does not.
+        log_level=getattr(logging, settings.log_level.upper(), logging.INFO),
         access_log=False,
         timeout_graceful_shutdown=3,
     ))

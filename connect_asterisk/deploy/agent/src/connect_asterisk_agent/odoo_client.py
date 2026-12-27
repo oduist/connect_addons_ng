@@ -169,12 +169,13 @@ class PersistentClient(OdooClient):
         while True:
             await self.pending.wait()
             await asyncio.sleep(self.batch_window)
-            rows = self.db.execute(
-                "SELECT id, payload FROM events ORDER BY id LIMIT ?", (self.batch_size,)).fetchall()
-            if not rows:
-                self.pending.clear()
-                continue
             try:
+                # A transient SQLite error must not end the only delivery task.
+                rows = self.db.execute(
+                    "SELECT id, payload FROM events ORDER BY id LIMIT ?", (self.batch_size,)).fetchall()
+                if not rows:
+                    self.pending.clear()
+                    continue
                 reply = await self.post("/asterisk/webhook/events", [json.loads(row[1]) for row in rows])
                 if not reply or not reply.get("ok"):
                     raise ValueError("Missing acknowledgement")

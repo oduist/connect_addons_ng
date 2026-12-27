@@ -93,6 +93,27 @@ class TestQueue(AsteriskTestCommon):
         self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=event['EventTime'] + 5))
         return self.Channel._asterisk_get(sid)
 
+    def test_transferred_queue_call_resolves_the_callback(self):
+        self._miss('missed')
+        task = self.tasks.search([])
+        self.assertEqual(task.state, 'open')
+        root = self._ami_event('Newchannel', 'returned', 'PJSIP/provider-5-0002',
+                               caller='+12025550123', exten='888')
+        legs = [self._ami_event('Newchannel', sid, channel, linkedid='returned')
+                for sid, channel in (('first', 'PJSIP/101-0002'), ('second', 'PJSIP/102-0003'))]
+        self.Channel._on_ami_new_channel(root)
+        for key, value in [('PBX_DEST', 'queue-700'), ('PBX_QUEUE_INFO', f'{self.version}-700')]:
+            self.Channel._on_ami_var_set(dict(root, Variable=key, Value=value))
+        for leg in legs:
+            self.Channel._on_ami_new_channel(leg)
+        for leg in [root] + legs:
+            self.Channel._on_ami_new_state(dict(leg, ChannelStateDesc='Up'))
+        for leg in [root] + legs:
+            self.assertEqual(task.state, 'open')
+            self.Channel._on_ami_hangup(dict(leg, ChannelStateDesc='Up', Cause='16'))
+        self.assertEqual(self.Channel._asterisk_get('returned').status, 'completed')
+        self.assertEqual(task.state, 'returned')
+
     def test_deferred_callback_is_deduplicated_and_private(self):
         self.q.callback_member_id = False
         self._miss('a1', channel='PJSIP/101-0001')
