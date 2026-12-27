@@ -229,7 +229,6 @@ class FreeSwitchParkingSlot(models.Model):
             connect_user, domain, cid_name, cid_num)
         cmd = "{{ignore_early_media=true}}{} '&valet_park({} {})'".format(
             endpoints, PARKING_LOT_NAME, self.exten)
-        logger.info("Unpark slot %s: originate %s", self.exten, cmd)
 
         result = settings.freeswitch_api('originate', cmd)
         logger.info("Unpark slot %s: FS result: %r", self.exten, result)

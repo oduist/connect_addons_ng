@@ -186,7 +186,10 @@ and newer restores them at the next sync, within five minutes.
 Turning **Firewall Enabled** off detaches the service's rules and stops
 processing registration events. The dashboard and heartbeat stay online.
 Turning it back on refreshes both lists, including changes made while
-disabled. Check **Agent Status** and the dashboard after saving.
+disabled. Check **Agent Status** and the dashboard after saving. With
+service version 1.2.6 and newer, the dashboard shows **Sync failed** when the
+last change could not be applied, for example because of an invalid port list.
+Hover over it to see the reason.
 
 ## Daily operations
 
