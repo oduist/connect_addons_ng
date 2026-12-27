@@ -441,6 +441,63 @@ class TestRoutingRegressions(FsTestCommon):
                 self.assertLess(xml.index('application="stop_record_session"'),
                                 xml.index('application="record"'))
 
+    def test_duplicates_do_not_share_an_extension(self):
+        for number, record in (
+                ('9832', self.flows.create({'name': 'Copied flow'})),
+                ('9831', self.env['connect.fs_fifo'].create({'name': 'Copied queue'})),
+                ('9830', self.env['connect.freeswitch.endpoint'].create({'name': 'Copied desk'}))):
+            self.extens.create({'number': number, 'model': record._name, 'res_id': record.id})
+            self.assertEqual(record.exten_number, number)
+            duplicate = record.copy()
+            self.assertFalse(duplicate.exten)
+            self.assertFalse(duplicate.exten_number)
+
+    def test_extension_pattern_must_match_the_whole_number(self):
+        line = self.extens.create({'number': '9829|9828'})
+        self.assertEqual(line._dialed_number({'Caller-Destination-Number': '9828'}), '9828')
+        self.assertEqual(line._dialed_number({'Caller-Destination-Number': '98291'}), line.number)
+        with patch('odoo.addons.connect_freeswitch.controllers.freeswitch_xml.request',
+                   SimpleNamespace(env=self.env)):
+            xml = FreeSwitchXMLController()._route_internal('98291', {})
+        self.assertNotIn('ext_', xml)
+
+    def test_voicemail_prompt_is_confined_to_fields(self):
+        user = self._create_connect_user('fs_vm_sandbox')
+        for prompt in ('{{ user.env }}{{ user.write({"record_calls": False}) }}', '{{ user.name'):
+            user.voicemail_prompt = prompt
+            with self.assertLogs('odoo.addons.connect_freeswitch.models.fs_user', 'ERROR'):
+                self.assertEqual(user._render_freeswitch_voicemail_prompt(), '')
+        self.assertTrue(user.record_calls)
+
+    def test_losing_callback_leg_is_not_logged(self):
+        calls = self.env['connect.call']
+        with patch.object(type(calls), '_freeswitch_event_locks', autospec=True) as locks:
+            self.assertFalse(calls.on_freeswitch_cdr({
+                'uuid': 'fs-loser', 'hangup_cause': 'LOSE_RACE', 'other_leg_uuid': None}))
+            locks.assert_not_called()
+
+    def test_inbound_call_sent_outside_stays_inbound(self):
+        variables = {'uuid': 'a', 'odoo_call_direction': 'outgoing',
+                     'effective_caller_id_number': '%2B15559999'}
+        data = self._cdr(odoo_number_id='5', **variables)
+        self.assertEqual((data['odoo_call_direction'], data['caller']), ('inbound', '+15550001'))
+        data = self._cdr(**variables)
+        self.assertEqual((data['odoo_call_direction'], data['caller']), ('outgoing', '+15559999'))
+
+    def test_queue_stops_the_ring_group_recording_before_voicemail(self):
+        user = self._create_connect_user('fs_hook')
+        self.extens.create({'number': '9827', 'model': 'connect.user', 'res_id': user.id})
+        queue = self.env['connect.fs_fifo'].create({
+            'name': 'Hook queue', 'timeout_action': 'voicemail', 'voicemail_user_id': user.id})
+        group = self.flows.create({
+            'name': 'Hook group', 'record_calls': True, 'fs_fifo_id': queue.id,
+            'ring_users': [Command.set(user.ids)]})
+        self.assertIn('odoo_recording_path=', group.generate_dialplan({}))
+        hook = {'variable_execute_on_answer': 'record_session https://odoo.example/a.wav'}
+        self.assertIn('stop_record_session', queue.generate_dialplan(hook))
+        self.assertNotIn('stop_record_session', queue.generate_dialplan(
+            dict(hook, variable_odoo_recording_state='off')))
+
     def test_cdr_status_and_deleted_user(self):
         calls = self.env['connect.call'].sudo()
         for sid, duration, status in (('fs-timer', 40, 'completed'), ('fs-late', 0, 'no-answer')):

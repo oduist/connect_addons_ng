@@ -8,8 +8,8 @@ from .token_auth import check_fs_webhook_auth, unauthorized_response
 
 logger = logging.getLogger(__name__)
 
-# Upper bound for a single recording upload. A multi-hour stereo WAV at
-# 16 kHz / 16 bit stays well below this; anything larger is abuse.
+# Upper bound for a single recording upload: over two hours of stereo WAV at
+# 8 kHz / 16 bit. The routes repeat it because Odoo itself stops at 128 MiB.
 MAX_RECORDING_BYTES = 256 * 1024 * 1024
 
 
@@ -29,7 +29,7 @@ class FreeSwitchRecordingController(http.Controller):
     @http.route(
         '/freeswitch/webhook/recording/<string:token>/<string:filename>',
         type='http', auth='none', methods=['PUT', 'POST'], csrf=False,
-        readonly=False,
+        readonly=False, max_content_length=MAX_RECORDING_BYTES,
     )
     def recording_webhook(self, token, filename, **kwargs):
         """Receive a recording file from FreeSWITCH.
@@ -43,7 +43,7 @@ class FreeSwitchRecordingController(http.Controller):
     @http.route(
         '/freeswitch/webhook/voicemail/<string:token>/<string:filename>',
         type='http', auth='none', methods=['PUT', 'POST'], csrf=False,
-        readonly=False,
+        readonly=False, max_content_length=MAX_RECORDING_BYTES,
     )
     def voicemail_webhook(self, token, filename, **kwargs):
         """Receive a callflow voicemail file from FreeSWITCH."""

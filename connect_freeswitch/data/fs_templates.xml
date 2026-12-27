@@ -167,6 +167,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
     {% endif %}
     {% endif %}
@@ -209,6 +210,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
     {% endif %}
     {% endif %}
@@ -486,6 +488,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
     {% endif %}
     {% endif %}
@@ -528,6 +531,7 @@ Variables:
     <action application="set" data="odoo_recording_state=on"/>
     {% else %}
     <action application="set" data="media_bug_answer_req=true"/>
+    <action application="set" data="odoo_recording_path={{ recording_url }}/${uuid}.wav"/>
     <action application="set" data="execute_on_answer=record_session {{ recording_url }}/${uuid}.wav"/>
     {% endif %}
     {% endif %}

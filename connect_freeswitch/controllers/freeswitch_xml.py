@@ -458,7 +458,7 @@ class FreeSwitchXMLController(http.Controller):
         all_extens = Exten.search([])
         for ext in all_extens:
             try:
-                if re.match('^{}$'.format(ext.number), destination):
+                if re.fullmatch(ext.number, destination):
                     parts.append(ext.generate_dialplan(params))
                     return ''.join(parts)
             except re.error:
