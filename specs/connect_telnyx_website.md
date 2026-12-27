@@ -49,6 +49,10 @@ and failures stop local audio and close the connection. When an invitation
 ends before the HTTP response, only a matching nonce ends the attempt.
 After a network change the SDK replaces the call object under the same ID.
 Follow `recoveredCallId` so mute, keypad and a remote hangup keep working.
+Clear the SDK's saved session before connecting. A page reload during a call
+otherwise fails the next attempt with `SESSION_NOT_REATTACHED`. A microphone
+that disappears is replaced by the browser's current one. The call ends only
+if no microphone is available.
 
 Signed TeXML forms arrive on `/telnyx/webhook/website/voice` and
 `/telnyx/webhook/website/status`. Correlate by the server's outbound SID

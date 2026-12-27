@@ -293,9 +293,8 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(values['company_name'], 'Bike Fleet')
         self.assertNotIn('Bike Fleet', values['odoo_initial_greeting'])
 
-    def test_imported_assistant_payload_omits_the_hangup_tool(self):
-        """Telnyx keeps the hangup tool an imported assistant already has
-        and rejects a second one."""
+    def test_imported_assistant_keeps_exactly_one_hangup_tool(self):
+        """An update replaces the tool list, so omission would remove hangup."""
         imported = self.Assistant.create({
             'name': 'Imported Agent',
             'instructions': 'Imported.',
@@ -303,7 +302,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             'imported': True,
         })
         tool_types = [item['type'] for item in imported._remote_payload()['tools']]
-        self.assertNotIn('hangup', tool_types)
+        self.assertEqual(tool_types.count('hangup'), 1)
         self.assertIn('webhook', tool_types)
 
     def test_push_retries_with_a_known_voice_when_telnyx_rejects_it(self):
@@ -779,7 +778,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             'friendly_name': 'Test caller',
         })
         partner = self.env['res.partner'].create({
-            'name': 'AI Callee', 'phone': '+15550008888'})
+            'name': 'AI Callee', 'phone': '+12025550188'})
         wizard = self.env['connect.telnyx.ai_call_wizard'].create({
             'assistant': self.assistant.id,
             'caller_id': caller_id.id,
@@ -790,13 +789,23 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             with self.assertRaises(ValidationError):
                 wizard.action_call()
             send.assert_not_called()
-        wizard.to_number = '1 (555) 000-8888'
+        # Ten digits are not a number in this country and must not reach another one.
+        self.env.company.country_id = self.env.ref('base.pl')
+        wizard.to_number = '(202) 555-0188'
+        with patch.object(Settings, '_telnyx_api_request') as send:
+            with self.assertRaises(ValidationError):
+                wizard.action_call()
+            send.assert_not_called()
+        self.env.company.country_id = self.env.ref('base.us')
+        for local in ('1 (202) 555-0188', '(202) 555-0188'):
+            self.assertEqual(wizard._local_number(local), '+12025550188')
+        wizard.to_number = '(202) 555-0188'
 
         def api_response(_settings, method, path, **kwargs):
             self.assertEqual(method, 'POST')
             self.assertEqual(path, 'texml/ai_calls/texml-connection-test')
             self.assertEqual(kwargs['payload']['From'], caller_id.number)
-            self.assertEqual(kwargs['payload']['To'], '+15550008888')
+            self.assertEqual(kwargs['payload']['To'], '+12025550188')
             self.assertEqual(
                 kwargs['payload']['AIAssistantId'], self.assistant.sid)
             variables = kwargs['payload']['AIAssistantDynamicVariables']
@@ -823,7 +832,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(calls.partner, partner)
         self.assertEqual(calls.telnyx_ai_assistant, self.assistant)
         self.assertEqual(calls.routing_company_id, self.env.company)
-        self.assertEqual(channel.called, '+15550008888')
+        self.assertEqual(channel.called, '+12025550188')
         self.assertFalse(channel.parent_sid)
         self.assertEqual(channel.telnyx_origin_company_id, self.env.company)
         self.assertFalse(wizard.exists())
@@ -1163,6 +1172,15 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
                 self.assertTrue(calls._telnyx_sync_ai_conversation({
                     'id': 'archived-chat', 'metadata': dict(metadata, call_control_id='v3:archived')}))
                 self.assertEqual(call.telnyx_ai_assistant, self.assistant)
+
+    def test_unknown_agent_keeps_the_call_assistant(self):
+        call = self.env['connect.call'].create({
+            'status': 'completed', 'direction': 'incoming', 'telnyx_ai_assistant': self.assistant.id,
+            'telnyx_ai_conversation_id': 'unknown-agent'})
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}):
+            self.assertTrue(call._telnyx_sync_ai_conversation({
+                'id': 'unknown-agent', 'metadata': {'assistant_id': 'assistant-removed'}}))
+        self.assertEqual(call.telnyx_ai_assistant, self.assistant)
 
     def test_insight_webhook_resolves_conversation_from_call_control_id(self):
         call = self.env['connect.call'].create({

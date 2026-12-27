@@ -2,7 +2,7 @@
 "use strict"
 import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines} from "./lines"
+import {contactNumber, isDialNumber, microphoneConstraints, PhoneLines, replaceMicrophone} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
@@ -49,6 +49,9 @@ const TELNYX_CONNECTION_LOST_ERRORS = [
     46002, // INVALID_CREDENTIALS
     46003, // AUTHENTICATION_REQUIRED
 ]
+
+// The SDK keeps an answered call when its microphone disappears.
+const TELNYX_MICROPHONE_ERRORS = [42001, 42002, 42003]
 
 export class Phone extends Component {
     static template = 'connect_telnyx.phone'
@@ -707,6 +710,16 @@ export class Phone extends Component {
             return self._health("error", _t("The browser could not start the phone. Check WebRTC support."))
         }
         const client = self.userAgent
+        // Leaving the page ended its calls. Resuming that session would report
+        // them as lost or answer a surviving one without any call controls.
+        client.clearReconnectToken()
+        client.on('telnyx.socket.close', () => {
+            // Telnyx can end the session without an error. The SDK stays offline then.
+            if (client !== self.userAgent || client.hasAutoReconnect()) return
+            self.sipRegistered = false
+            self._health(navigator.onLine ? "reconnecting" : "offline")
+            self._scheduleRecovery()
+        })
         client.on('telnyx.ready', () => {
             if (client !== self.userAgent) return
             self.sipRegistered = true
@@ -731,6 +744,13 @@ export class Phone extends Component {
         const code = error && error.code
         // Call failures carry the call id; connection failures do not.
         const isCallError = Boolean(envelope && envelope.callId)
+        const speaking = isCallError && this.lines.lines.get(envelope.callId)
+        // A failure to start the media carries `recoverable` and ends the call.
+        if (speaking?.accepted && !speaking.replacingMicrophone && envelope.recoverable === undefined &&
+            TELNYX_MICROPHONE_ERRORS.includes(code)) {
+            this._replaceMicrophone(speaking, envelope)
+            return
+        }
         if (!isCallError && TELNYX_RECONNECTING_ERRORS.includes(code) && !error.fatal) {
             this.sipRegistered = false
             this._health(navigator.onLine ? "reconnecting" : "offline")
@@ -759,6 +779,16 @@ export class Phone extends Component {
                 console.error('Telnyx token refresh failed:', refreshError)
             })
         }
+    }
+
+    async _replaceMicrophone(line, envelope) {
+        line.replacingMicrophone = true
+        let replaced = false
+        try {
+            replaced = await replaceMicrophone(line.call)
+        } catch { /* No other microphone is available. */ }
+        line.replacingMicrophone = false
+        if (!replaced && !line.ended) this.notifyError(this.getTelnyxErrorMessage(envelope))
     }
 
     _recoverTelnyxConnection(envelope) {
