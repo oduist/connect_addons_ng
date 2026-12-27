@@ -106,6 +106,16 @@ class TestTelnyxIVR(TelnyxTestCommon):
         dial = ElementTree.fromstring(str(self.flow.render())).find('Dial')
         self.assertEqual(dial.get('callerId'), '+12025550158')
 
+    def test_menu_without_a_prompt_still_collects_choices(self):
+        self.flow.prompt_message = False
+        for xml in (self.flow.render(), self.flow.gather_action(self.flow.id, {'Digits': '9'})):
+            gather = ElementTree.fromstring(str(xml)).find('Gather')
+            self.assertIsNotNone(gather)
+            self.assertFalse(list(gather))
+        self.assertEqual(self.gather(Digits='1').findtext('Say'), 'Destination')
+        self.flow.choices.unlink()
+        self.assertIsNone(ElementTree.fromstring(str(self.flow.render())).find('Gather'))
+
     def test_completed_parent_cannot_restart_group_voicemail(self):
         self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
         for status in ('completed', 'canceled'):

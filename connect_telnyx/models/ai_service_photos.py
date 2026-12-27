@@ -3,6 +3,7 @@ from datetime import timedelta
 from io import BytesIO
 import re
 import secrets
+import struct
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
@@ -388,7 +389,7 @@ class Call(models.Model):
                     contents.append(fetch_photo(item))
                     if sum(map(len, contents)) > MAX_BYTES:
                         raise ValueError('Service photos exceed the storage limit.')
-            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            except (OSError, ValueError, SyntaxError, EOFError, struct.error, Image.DecompressionBombError):
                 # Signed media links can include temporary credentials. Never log them.
                 pass
             else:

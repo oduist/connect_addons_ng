@@ -46,6 +46,10 @@ class TestTelnyxDevice(TelnyxTestCommon):
         self.assertTrue(profile)
         return profile
 
+    def test_employee_button_can_filter_the_device_list(self):
+        arch = self.devices.get_view(view_type='search')['arch']
+        self.assertTrue(ElementTree.fromstring(arch).findall(".//field[@name='employee_id']"))
+
     def test_ringing_steps_and_attempts_stay_with_their_employee(self):
         steps = self.env['connect.telnyx.user_callflow']
         attempts = self.env['connect.telnyx.user_callflow_call']
