@@ -186,7 +186,7 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         pick = order.picking_ids.filtered(lambda p: p.picking_type_code == 'internal').ensure_one()
         pick.action_assign()
-        pick.move_ids.picked = True
+        pick.move_ids.quantity_done = 3
         pick.with_context(skip_sms=True)._action_done()
         shipment = order.picking_ids.filtered(lambda p: p.picking_type_code == 'outgoing').ensure_one()
         shipment.action_cancel()
@@ -201,8 +201,7 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         picking = order.picking_ids.ensure_one()
         picking.action_assign()
-        picking.move_ids.quantity = 1
-        picking.move_ids.picked = True
+        picking.move_ids.quantity_done = 1
         picking.with_context(skip_sms=True)._action_done()
         remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
         remaining.action_cancel()
@@ -218,15 +217,14 @@ class TestTelnyxStock(OrderCase):
         self._consent(order)
         picking = order.picking_ids.ensure_one()
         picking.action_assign()
-        picking.move_ids.quantity = 1
-        picking.move_ids.picked = True
+        picking.move_ids.quantity_done = 1
         picking.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'partial')
         self.assertEqual(self.assistant._order_status(order.with_user(self.portal))['delivery_status'],
                          'partially_delivered')
         remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
         remaining.action_assign()
-        remaining.move_ids.picked = True
+        remaining.move_ids.quantity_done = 2
         remaining.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'full')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed', 'delivery_status': 'delivered'})

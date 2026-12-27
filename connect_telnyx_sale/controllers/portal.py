@@ -6,10 +6,13 @@ from odoo.addons.sale.controllers.portal import CustomerPortal
 
 class SalesPortal(CustomerPortal):
 
-    def _sale_order_get_page_view_values(self, order_sudo, access_token, values, history_session_key, **kwargs):
-        values = super()._sale_order_get_page_view_values(
-            order_sudo, access_token, values, history_session_key, **kwargs)
-        order = request.env['sale.order'].browse(order_sudo.id)
+    def _get_page_view_values(self, document, access_token, values, session_history, no_breadcrumbs, **kwargs):
+        # The order page has no hook of its own before Odoo 17.
+        values = super()._get_page_view_values(
+            document, access_token, values, session_history, no_breadcrumbs, **kwargs)
+        if document._name != 'sale.order':
+            return values
+        order = request.env['sale.order'].browse(document.id)
         # Reapply the visitor's ACLs even if the portal opened a document using an access token.
         values['voice_status'] = order._voice_panel()
         values['voice_feedback'] = False

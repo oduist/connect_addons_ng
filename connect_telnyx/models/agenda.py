@@ -1,5 +1,5 @@
 """Phone-call activities scoped to the current employee and source records."""
-from odoo.addons.connect.compat import has_access
+from odoo.addons.connect.compat import filtered_access, has_access
 from collections import defaultdict
 from datetime import date
 
@@ -127,11 +127,18 @@ class Agenda(models.Model):
                 ('res_model', 'in', list(SOURCE_FIELDS))]
 
     @api.model
+    def _agenda_activities(self, domain=None, **options):
+        # Before Odoo 17 an assignee cannot read an activity without write access to its
+        # document. The domain keeps only the user's own activities, and every caller
+        # checks read access to the document in _agenda_sources before using them.
+        return self.env['mail.activity'].sudo().search(self._agenda_domain() + (domain or []), **options)
+
+    @api.model
     def _agenda_current(self, key, revision):
         employee = self._telnyx_operator()
         if type(key) is not int:
             raise AccessError(UNAVAILABLE)
-        row = self.env['mail.activity'].search(self._agenda_domain() + [('id', '=', key)], limit=1)
+        row = self._agenda_activities([('id', '=', key)], limit=1)
         if not row:
             raise AccessError(UNAVAILABLE)
         row.flush_recordset()
@@ -210,8 +217,8 @@ class Agenda(models.Model):
             for row in rows:
                 by_model[row['model']].add(row['res_id'])
             for model, ids in by_model.items():
-                eligible = self.env['mail.message']._filter_records_for_message_operation(
-                    model, list(ids), 'create')
+                operation = self.env['mail.thread']._get_mail_message_access(list(ids), 'create', model)
+                eligible = filtered_access(self.env[model].browse(ids), operation)
                 allowed.update((model, key) for key in eligible.ids)
         return allowed
 
@@ -223,7 +230,7 @@ class Agenda(models.Model):
             raise ValidationError('Check the agenda filters.')
         query = query.strip().casefold()
         today = fields.Date.context_today(self)
-        activities = self.env['mail.activity'].search(self._agenda_domain(), order='date_deadline, id')
+        activities = self._agenda_activities(order='date_deadline, id')
         sources = self._agenda_sources(activities)
         counts = dict.fromkeys(('all', 'overdue', 'today', 'later'), 0)
         rows = []

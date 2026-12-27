@@ -158,7 +158,7 @@ class TestTelnyxBooking(TransactionCase):
             self.assertIn('02:30 · Europe/Warsaw (UTC+02:00) · Before', row.service_start)
             self.assertNotIn('schedule_id', row.fields_get())
             self.assertFalse(row.clock_span)
-            span = row.with_context(tz='Europe/Chisinau').clock_span
+            span = row.with_context(tz='Europe/Bucharest').clock_span
             self.assertIn('03:30 (UTC+03:00)', span)
             self.assertIn('03:00 (UTC+02:00)', span)
             with self.assertRaises(AccessError):
@@ -912,7 +912,7 @@ class TestTelnyxBooking(TransactionCase):
         self.assertNotIn('delivered', domain[0][2])
         form = etree.fromstring(self.env.ref('connect_telnyx_calendar.view_telnyx_booking_form').arch)
         for element in ("button[@name='action_move']", "field[@name='proposed_at']", "field[@name='service_proposal']"):
-            self.assertIn('start_at <= now', form.xpath('//' + element + '/@invisible')[0])
+            self.assertIn("('has_started', '=', True)", form.xpath('//' + element + '/@attrs')[0])
         row.proposed_at = row.start_at + timedelta(minutes=30)
         with patch.object(fields.Datetime, 'now', return_value=row.start_at), self.assertRaises(ValidationError):
             row.action_move()
