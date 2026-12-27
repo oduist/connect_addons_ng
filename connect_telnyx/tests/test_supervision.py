@@ -288,6 +288,15 @@ class TestTelnyxSupervision(TelnyxTestCommon):
             self.assertEqual(request.state, 'unverified')
             self.api.assert_called_once()
 
+    def test_deadline_confirms_a_leg_that_already_ended(self):
+        request = self._ask()
+        self._answer(request)
+        request.deadline = fields.Datetime.now() - timedelta(seconds=1)
+        ended = {'sid': request.remote_sid, 'account_sid': 'account', 'status': 'completed'}
+        self.api.side_effect = lambda method, *args, **kw: ended if method == 'GET' else {'errors': ['ended']}
+        self.audit._expire_supervision()
+        self.assertEqual(request.state, 'ended')
+
     def test_conflicting_stop_and_poll_results_do_not_confirm_disconnect(self):
         request = self._ask()
         self._answer(request)
