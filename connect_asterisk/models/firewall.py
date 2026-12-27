@@ -253,7 +253,7 @@ class Firewall(models.Model):
 
     def action_refresh(self):
         require_admin(self.env)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'connect_asterisk.soft_reload'}
 
     def _sync(self, data):
         """Validate one bounded report before mutating any record."""
@@ -325,7 +325,7 @@ class FirewallBan(models.Model):
         if not self.pending:
             self.sudo().write({'pending': True})
             self.firewall_id._log('Release requested', self.address, self.env.uid)
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'connect_asterisk.soft_reload'}
 
 
 class FirewallLog(models.Model):

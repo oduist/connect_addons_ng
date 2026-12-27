@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '16.0.2.2.7',
+    'version': '16.0.2.2.9',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',
@@ -40,6 +40,7 @@
             'connect_asterisk/static/src/icomoon/style.css',
             'connect_asterisk/static/src/lib/jssip.min.js',
             'connect_asterisk/static/src/js/utils.js',
+            'connect_asterisk/static/src/js/soft_reload.js',
             'connect_asterisk/static/src/components/*/*',
             ('remove', 'connect_asterisk/static/src/components/phone/phone.dark.scss'),
             'connect_asterisk/static/src/js/core.js',

@@ -631,3 +631,55 @@ test("the recent list masks customer numbers and keeps redial and extensions int
     assert.equal(present(false).name, "+12025550101")
     assert.equal(present(true, {caller: "102", caller_user: [8, "Colleague"]}).shown, "102")
 })
+
+test("a double click on a phone field rings the desk phone once", async () => {
+    let patched, release
+    runInNewContext(read("widgets/phone_field/phone_field.js"), {
+        PhoneField: class {}, useService() {}, patch: (target, name, methods) => { patched = methods },
+    })
+    let calls = 0
+    const field = {
+        props: {name: "phone", record: {data: {phone: "101"}, askChanges: async () => {}}},
+        env: {services: {orm: {call: () => {
+            calls++
+            return new Promise((resolve) => { release = resolve })
+        }}}},
+    }
+    const click = () => patched._onClickCallButton.call(field, {preventDefault() {}})
+    const first = click()
+    click()
+    await flush()
+    assert.equal(calls, 1)
+    release(true)
+    await first
+    const again = click()
+    await flush()
+    release(true)
+    await again
+    assert.equal(calls, 2)
+})
+
+test("closing the pairing dialog keeps the page and its call", async () => {
+    let pair
+    const context = {Component: class {}, Dialog: {}, registry: {category: () => ({add: (name, action) => { pair = action }})}}
+    runInNewContext(read("components/provisioning/provisioning.js"), context)
+    const env = {services: {dialog: {add: (component, props, {onClose}) => onClose()}}}
+    const next = await pair(env, {params: {url: "", login: "", password: "synthetic"}})
+    assert.equal(next.tag, "connect_asterisk.soft_reload")
+})
+
+test("a refresh keeps the record reached with the pager or just saved", async () => {
+    let refresh
+    runInNewContext(read("js/soft_reload.js"), {
+        registry: {category: () => ({add: (name, action) => { refresh = action }})},
+    })
+    const restored = []
+    const controller = {jsId: "controller_3", exportedState: {resId: 1}, getLocalState: () => ({resId: 2})}
+    const action = {currentController: controller,
+                    restore: async (jsId) => { restored.push([jsId, controller.exportedState.resId]) }}
+    await refresh({services: {action}})
+    assert.equal(JSON.stringify(restored), '[["controller_3",2]]')
+    action.currentController = null
+    await refresh({services: {action}})
+    assert.equal(restored.length, 1)
+})
