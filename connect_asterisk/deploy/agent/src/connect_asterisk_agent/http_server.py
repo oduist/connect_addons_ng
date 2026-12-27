@@ -44,7 +44,16 @@ def _check_bearer(request: Request, token: str) -> bool:
     auth = request.headers.get("Authorization", "")
     if not auth.lower().startswith("bearer "):
         return False
-    return secrets.compare_digest(auth[7:].strip(), token)
+    # Starlette decodes headers as latin-1. Text comparison is ASCII-only.
+    return secrets.compare_digest(
+        auth[7:].strip().encode("latin-1"), token.encode())
+
+
+async def _json_object(request: Request) -> dict:
+    payload = await request.json()
+    if payload is not None and not isinstance(payload, dict):
+        raise ValueError("Expected a JSON object")
+    return payload or {}
 
 
 def managed_action(action):
@@ -122,26 +131,31 @@ def build_app(
     @app.post("/sync")
     async def sync_endpoint(request: Request):
         try:
-            payload = await request.json()
+            payload = await _json_object(request)
         except Exception:
             payload = {}
-        scope = (payload or {}).get("scope", "all")
+        scope = payload.get("scope", "all")
+        if not isinstance(scope, str):
+            return JSONResponse({"error": "bad_scope"}, status_code=400)
         reconciler.trigger(scope=scope)
         return {"status": "queued", "scope": scope}
 
     @app.post("/ami_action")
     async def ami_action(request: Request):
         try:
-            payload = await request.json()
+            payload = await _json_object(request)
         except Exception:
             return JSONResponse({"error": "bad_json"}, status_code=400)
-        action = (payload or {}).get("action")
+        action = payload.get("action")
         if not isinstance(action, dict) or not action.get("Action"):
             return JSONResponse({"error": "bad_action"}, status_code=400)
         if settings.managed_pbx and not managed_action(action):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         collect = bool(payload.get("collect_events"))
-        timeout = float(payload.get("timeout") or 10)
+        try:
+            timeout = float(payload.get("timeout") or 10)
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "bad_timeout"}, status_code=400)
         try:
             response = await ami.action(
                 action, timeout=timeout, collect_events=collect)
@@ -173,10 +187,10 @@ def build_app(
         # specific logic (e.g. pending-ChannelId bookkeeping) without
         # touching the generic passthrough.
         try:
-            payload = await request.json()
+            payload = await _json_object(request)
         except Exception:
             return JSONResponse({"error": "bad_json"}, status_code=400)
-        action = (payload or {}).get("action")
+        action = payload.get("action")
         if not isinstance(action, dict) or \
                 action.get("Action") != "Originate":
             return JSONResponse({"error": "bad_action"}, status_code=400)
@@ -195,11 +209,11 @@ def build_app(
             return JSONResponse(
                 {"error": "recordings_disabled"}, status_code=400)
         try:
-            payload = await request.json()
+            payload = await _json_object(request)
         except Exception:
             return JSONResponse({"error": "bad_json"}, status_code=400)
-        uniqueid = (payload or {}).get("sid") or ""
-        path = (payload or {}).get("path") or ""
+        uniqueid = payload.get("sid") or ""
+        path = payload.get("path") or ""
         if not path:
             info = call_state.get(uniqueid)
             path = info.recording_path if info else ""

@@ -211,6 +211,24 @@ class TestRecordingArchive(AsteriskTestCommon):
         with self.assertRaises(ValidationError):
             self.rec.action_fetch_from_asterisk()
 
+    def test_expiry_continues_after_new_uploads_are_disabled(self):
+        self.store.write(self.config)
+        self.items._enqueue(self.rec)
+        item = self.rec._archive_entry()
+        self.store.enabled = False
+        self.items._process()
+        self.assertEqual(item.state, 'pending')
+        self.store.enabled = True
+        self.items._process()
+        self.assertEqual(item.state, 'ready')
+        self.store.enabled = False
+        self.items._process()
+        self.assertEqual(item.state, 'ready')
+        item.expires_at = fields.Datetime.now() - timedelta(seconds=1)
+        self.items._process()
+        self.assertEqual(item.state, 'expired')
+        self.assertFalse(self.client.objects)
+
     def test_backup_copy_and_recording_deletion(self):
         self.store.write(dict(self.config, keep_local=True, retention_days=0))
         self.items._enqueue(self.rec)

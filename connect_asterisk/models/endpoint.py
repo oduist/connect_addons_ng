@@ -94,7 +94,7 @@ class ConnectEndpoint(models.Model):
                 continue
             if ' ' in rec.asterisk_channel:
                 raise ValidationError('Spaces are not allowed in the channel!')
-            if not re.match(r'^[A-Za-z0-9]+/[^/]+$', rec.asterisk_channel):
+            if not re.fullmatch(r'[A-Za-z0-9]+/[^/\s\[\]]+', rec.asterisk_channel):
                 raise ValidationError(
                     'Bad channel format. Example: PJSIP/101.')
             duplicate = self.sudo().with_context(active_test=False).search([
@@ -131,6 +131,10 @@ class ConnectEndpoint(models.Model):
         if 'connect_user_id' in vals:
             invalidate_read_access(self.env, self._name)
         moved._change_owner()
+        if vals.get('asterisk_channel'):
+            # A phone created without a channel has no SIP credential yet.
+            for endpoint in self.sudo().filtered(lambda e: not e.asterisk_sip_password):
+                super(ConnectEndpoint, endpoint).write({'asterisk_sip_password': generate_passphrase()})
         return result
 
     def _change_owner(self):
