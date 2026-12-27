@@ -8,6 +8,7 @@ unique name, type **model.method**, model `connect.telnyx.domain` and method
 `route_call`. Executable TeXPy and model-method configurations require
 Settings administrator access because they run with elevated privileges.
 A Connect administrator can edit ordinary TeXML templates.
+Caller values inserted into a template are XML-escaped automatically.
 
 Before replacing a domain connection, unlink its devices. With automatic
 sync enabled, Odoo requests all replacement credentials for the employee

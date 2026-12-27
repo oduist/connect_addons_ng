@@ -197,7 +197,7 @@ class CallFlow(models.Model):
         if not silent:
             choices = flow.choices.filtered(
                 lambda c: (digits and c.choice_digits == digits)
-                or (speech and c.speech and re.search(
+                or (speech and (c.speech or '').strip() and re.search(
                     r'(?<!\w)' + re.escape(c.speech.strip().casefold()) + r'(?!\w)', speech.casefold())))
             if choices:
                 return choices[0].exten.render(request=request)
@@ -390,7 +390,7 @@ class CallFlow(models.Model):
                     [('is_default', '=', True)], limit=1).number
                 if not caller_id:
                     response = VoiceResponse()
-                    response.say('Your must configure a default number for caller ID!')
+                    response.say('You must configure a default number for caller ID!')
                     return response
             response.append(self._build_dial(
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',

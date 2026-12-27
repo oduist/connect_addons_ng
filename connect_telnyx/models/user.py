@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import jinja2
+from jinja2.sandbox import SandboxedEnvironment
 import logging
 import re
 from time import monotonic
@@ -17,6 +17,15 @@ from .texml_response import Dial, VoiceResponse, pretty_xml
 from .utils import callback_url, DIAL_OUTCOMES, dial_outcome, has_errors
 
 logger = logging.getLogger(__name__)
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 FALLBACK_ACTIONS = [
@@ -61,7 +70,7 @@ class User(models.Model):
         ondelete={'telnyx': 'set null'},
     )
     telnyx_exten = fields.Many2one(
-        'connect.telnyx.exten', ondelete='set null', readonly=True,
+        'connect.telnyx.exten', ondelete='set null', readonly=True, copy=False,
         string='Telnyx Extension')
     telnyx_exten_number = fields.Char(
         related='telnyx_exten.number', store=True,
@@ -667,7 +676,8 @@ class User(models.Model):
     @api.private
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
+        # Connect administrators may edit this text but not author Python.
+        environment = PromptEnvironment()
         template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 

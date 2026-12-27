@@ -38,6 +38,8 @@ address and browser session. `session` returns the login token for a new
 ten-minute credential and an opaque ticket. `invite` consumes the ticket
 within 90 seconds to originate one call to the guest with an invitation
 nonce. `state` returns public progress for this browser and ticket only.
+Bind the ticket to the stable part of the Odoo session ID, as the CSRF token
+does, because Odoo rotates the rest for signed-in visitors.
 The SDK accepts one matching inbound invitation. Page exit, cancellation
 and failures stop local audio and close the connection. When an invitation
 ends before the HTTP response, only a matching nonce ends the attempt.

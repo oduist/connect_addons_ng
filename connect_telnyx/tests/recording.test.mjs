@@ -66,6 +66,21 @@ test("late state read cannot undo a start or revive an ended line", async () => 
     assert.equal(p.state.capture.state, "on")
 })
 
+test("an unfinished recording change is checked again", async t => {
+    t.mock.timers.enable({apis: ["setTimeout"]})
+    const p = phone()
+    const methods = []
+    p.orm.call = async (model, method) => {
+        methods.push(method)
+        return {state: methods.length === 1 ? "starting" : "off", supported: true, revision: 4}
+    }
+    await setRecording(p, true)
+    t.mock.timers.tick(1500)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(methods, ["start_softphone_recording", "get_softphone_recording_state"])
+    assert.equal(p.state.capture.state, "off")
+})
+
 test("no recording RPC for a practice phone", async () => {
     const p = phone()
     p.practice = true

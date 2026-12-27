@@ -113,7 +113,8 @@ for the current company's own unexpired sent orders. Publish explicit
 minimum_days (0–3650, normally 0) and sort (oldest by default or highest).
 For older tools accept omitted, null or empty filters as defaults. Accept
 ASCII digit strings for days (up to four digits) and position (1–5).
-An empty or null call confirmation only requests a preview. Reject unknown
+An empty or null call confirmation only requests a preview. Ignore an empty
+or null email code and a false, empty or null request_code. Reject unknown
 parameters, invalid filters and boolean positions. Keep five ordered IDs
 and a random selection reference on the call. Recheck the domain and
 employee access on each one-based position. employee_quote_calls enables

@@ -53,6 +53,8 @@ class DeviceQR extends Component {
                     if (!stopped && device?.state !== state) {
                         await this.props.record.load()
                     }
+                } catch {
+                    // Keep polling. A failed check must not open an error dialog every three seconds.
                 } finally {
                     checking = false
                 }
