@@ -359,7 +359,7 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         self.assertTrue(second.is_default)
 
     def test_duplicate_application_does_not_share_the_extension(self):
-        app = self.env['connect.telnyx.texml'].with_context(skip_telnyx_sync=True).create({'name': 'Lobby'})
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({'name': 'Lobby'})
         exten = self.env['connect.telnyx.exten'].create({'number': '7392', 'dst': '%s,%s' % (app._name, app.id)})
         self.assertEqual(app.exten, exten)
         self.assertFalse(app.copy({'name': 'Lobby copy'}).exten)

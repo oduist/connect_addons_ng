@@ -186,6 +186,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertEqual((len(saved), saved.partner, saved.res_id), (1, partner, partner.id))
 
     def test_database_error_in_chatter_keeps_the_accepted_sms(self):
+        self._grant_group(self.sender.user, 'base.group_partner_manager')
         partner = self.env['res.partner'].sudo().create({'name': 'Chatter error', 'phone': '+12025550129'})
 
         def fail(records, **kwargs):
