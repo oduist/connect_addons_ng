@@ -640,9 +640,14 @@ export class Phone extends Component {
             }
             if (this.peers !== peers || !peers.owner) return
             this.initUserAgent()
-        } catch {
+        } catch (error) {
             if (this.peers !== peers || !peers.owner) return
-            if (!this.session) await this._retireRegistration(_t("Could not reach Odoo. Check your connection and retry."))
+            if (!this.session) {
+                await this._retireRegistration(_t("Could not reach Odoo. Check your connection and retry."))
+                // An Odoo restart fires no browser online event. A server reply
+                // carries data and needs attention, so retry only a lost connection.
+                if (!error?.data && this.peers === peers && peers.owner) this._scheduleRecovery(30000)
+            }
         } finally {
             if (this.peers === peers) this.state.health.retrying = false
         }
@@ -793,12 +798,12 @@ export class Phone extends Component {
         }
     }
 
-    _scheduleRecovery() {
+    _scheduleRecovery(delay = 6500) {
         // Give the SDK time to reconnect before replacing its client.
         clearTimeout(this.recoveryTimer)
         this.recoveryTimer = setTimeout(() => {
             if (!this.session && !this.sipRegistered) this.updateToken(true)
-        }, 6500)
+        }, delay)
     }
 
     _onTelnyxNotification(notification) {
@@ -1142,6 +1147,7 @@ export class Phone extends Component {
         if (this.session) {
             this.state.showSecondDial = false
             this.state.isDisplay = true
+            this.bus.trigger('busTraySetState', {isDisplay: true, inCall: true})
             this._onClickDialingPanel()
             this._showLines()
         } else {

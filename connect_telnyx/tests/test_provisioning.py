@@ -319,6 +319,14 @@ class TestTelnyxProvisioning(TelnyxTestCommon):
         countries = self.settings.get_param('telnyx_outbound_destinations')
         self.assertCountEqual([country.strip() for country in countries.split(',')], ['GB', 'DE'])
 
+    def test_non_geographic_number_is_not_a_destination_country(self):
+        self.env['connect.telnyx.outgoing_callerid'].create([
+            {'number': '+80012345678', 'friendly_name': 'International toll-free'},
+            {'number': '+48221230059', 'friendly_name': 'Warsaw'}])
+        regions = self.settings._telnyx_local_regions()
+        self.assertIn('PL', regions)
+        self.assertNotIn('001', regions)
+
     def test_existing_profile_keeps_destination_restrictions(self):
         self.settings.set_param('telnyx_messaging_profile_id', 'sms-existing')
         for _ in range(2):

@@ -616,15 +616,16 @@ class TelnyxAIAssistant(models.Model):
     def _onchange_voice_filters(self):
         if not self.voice:
             return
+        # A new form also runs this onchange. Keep a voice the cached catalog
+        # does not list yet, unless its ID names a different provider.
         entry = next((
             item for item in self._voice_catalog()
             if item["id"] == self.voice
-        ), None)
-        if (not entry
-                or (entry["language"]
-                    and entry["language"] != self.voice_language)
-                or (entry["provider"]
-                    and entry["provider"] != self.voice_provider)):
+        ), {})
+        language = entry.get("language")
+        provider = entry.get("provider") or self._voice_provider_from_id(self.voice)
+        if (language and language != self.voice_language
+                or provider and provider != self.voice_provider):
             self.voice = False
 
     @api.onchange("voice")
@@ -1273,7 +1274,7 @@ class TelnyxAIAssistant(models.Model):
             })
             settings.connect_notify(
                 "Voice of the AI assistant '{}' was not available in Telnyx "
-                "and was replaced with {}.".format(self.name, DEFAULT_VOICE),
+                "and was replaced with {}.".format(escape(self.name), DEFAULT_VOICE),
                 title="AI Assistant Voice", warning=True, sticky=True)
             return data
 
@@ -1413,7 +1414,7 @@ class TelnyxAIAssistant(models.Model):
                 self.env["connect.settings"].connect_notify(
                     "AI assistant '{}' could not be synchronized "
                     "(model '{}'): {}".format(
-                        rec.name, rec.model or "default", e),
+                        escape(rec.name), escape(rec.model or "default"), escape(str(e))),
                     title="AI Assistant Sync Warning", warning=True,
                     sticky=True)
         return True
@@ -1567,12 +1568,14 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         language_code = language_code or self.env.user.lang or "en_US"
         localized_env = self.with_context(lang=language_code).env
+        # The display name of a company contact starts with the company.
+        customer_name = partner and (partner.name or partner.display_name)
         if fallback_user:
             if partner:
                 return localized_env._(
                     "Hello, %(customer_name)s. I'm %(user_name)s's personal AI assistant. "
                     "What are you calling about today?",
-                    customer_name=partner.display_name, user_name=fallback_user.name,
+                    customer_name=customer_name, user_name=fallback_user.name,
                 )
             return localized_env._(
                 "Hello, I'm %(user_name)s's personal AI assistant. "
@@ -1587,14 +1590,19 @@ class TelnyxAIAssistant(models.Model):
                 "%(customer_name)s? I can register your request or connect "
                 "you with a colleague. Before I do, could you briefly tell "
                 "me what you are calling about?",
-                customer_name=partner.display_name,
+                customer_name=customer_name,
             )
             source = CONTACT_GREETING % {
-                "customer_name": partner.display_name,
+                "customer_name": customer_name,
             }
             if language_base != "en" and localized == source:
                 return self.greeting or DEFAULT_GREETING
             return localized
+        # An edited greeting is written in the agent language. Translations
+        # replace only the standard text or serve another language.
+        if (self.greeting and self.greeting != DEFAULT_GREETING
+                and language_code == self.default_lang.code):
+            return self.greeting
         localized = localized_env._(
             "Hello! I can register your request or connect you with a "
             "colleague. Before I do, could you briefly tell me what you are "
@@ -1635,7 +1643,7 @@ class TelnyxAIAssistant(models.Model):
             "match_count": 1,
             "identity_confirmation_required": True,
             "partner_id": partner.id,
-            "customer_name": partner.display_name,
+            "customer_name": partner.name or partner.display_name,
             "company_name": partner.parent_id.display_name or (
                 partner.display_name if partner.is_company else ""
             ),
@@ -1752,6 +1760,8 @@ class TelnyxAIAssistant(models.Model):
         if tool_name == "add_contact_note":
             if not partner or (company and partner.company_id != company):
                 return {"ok": False, "error": "contact_not_found"}
+            if not note:
+                raise ValidationError("A note is required.")
             call._post_voice_note(tool_name, partner, escape(note))
             return {"ok": True, "partner_id": partner.id}
         title = (payload.get("title") or "").strip()[:255]
