@@ -199,6 +199,22 @@ async def test_failed_activation_and_rollback_block_further_updates(managed_home
     assert 'must never be reported' not in str(client.post.await_args_list)
 
 
+async def test_older_revision_is_reported_until_the_matching_database_returns(managed_home, monkeypatch):
+    monkeypatch.setattr(pbx, 'cli', lambda op: '0 active channels' if op == 'calls' else '')
+    publisher = pbx.Publisher()
+    publisher.revision = 2
+    payload = json.dumps(sample(1))
+    client = MagicMock()
+    client.get = AsyncMock(return_value={'snapshot': payload, 'digest': hashlib.sha256(payload.encode()).hexdigest()})
+    client.post = AsyncMock(return_value={})
+    client.outbox_depth.return_value = 0
+    for revision in (1, 2):
+        await publisher.sync(client, revision)
+    assert publisher.event_revision() == 2
+    assert [(c.args[1]['revision'], c.args[1]['status']) for c in client.post.await_args_list] == [
+        (2, 'Rejected: older than the active revision'), (2, 'Applied')]
+
+
 async def test_voicemail_retries_only_closed_and_complete_files(managed_home, monkeypatch):
     client = MagicMock()
     client.put_file = AsyncMock(side_effect=[OSError(), None])

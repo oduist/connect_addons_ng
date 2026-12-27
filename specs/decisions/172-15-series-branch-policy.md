@@ -17,7 +17,9 @@ JSON posts as JSON-RPC. A post_load hook captures original request bytes
 before form parsing and selects ordinary HTTP dispatch for Telnyx webhook
 POSTs. The same Telnyx SDK verifies the original bytes for both encodings.
 connect_asterisk has its own hook that selects ordinary HTTP dispatch for
-JSON posts from its agent and firewall worker under /asterisk/webhook/.
+JSON posts from its agent and firewall worker under /asterisk/webhook/ and
+/asterisk/api/. Odoo 15 has no soft_reload client action: buttons return
+ir.actions.act_window_close, which reloads the current view in place.
 Other endpoints keep the standard Odoo dispatch.
 
 The port of the remaining 19.0 providers and integration modules uses

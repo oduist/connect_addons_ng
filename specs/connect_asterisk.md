@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.2.7
+- **Version:** 19.0.2.2.8
 
 The PBX image installs credential-free static configuration readable by
 the unprivileged PBX process regardless of the build host's umask. The
@@ -230,7 +230,9 @@ endpoint. External agents keep their existing contract.
 
 1. Preview validates the graph and shows routes without secrets. Apply creates
    a revision from the drafts. Its display name starts with the revision ID
-   for comparison with the active version. The standard config response includes
+   for comparison with the active version. The PBX rejects a revision older
+   than the active one, for example after an older Odoo database was restored,
+   and reports it in the status. The standard config response includes
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,
@@ -486,7 +488,7 @@ Event batches commit together. Handler failures roll back the batch and
 return HTTP 500 for retry. A disabled integration acknowledges events
 without processing them. Disabled recording uploads return HTTP 403.
 A failed recording upload leaves no partial record behind.
-On Odoo 15 a `post_load` hook gives JSON posts under `/asterisk/webhook/`
+On Odoo 15 a `post_load` hook gives JSON posts under `/asterisk/webhook/` and `/asterisk/api/`
 ordinary HTTP dispatch in place of JSON-RPC.
 
 ### `controllers/agent_api.py` — bootstrap & dialplan assist (Bearer + sudo)

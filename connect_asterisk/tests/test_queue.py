@@ -139,8 +139,10 @@ class TestQueue(AsteriskTestCommon):
         with self.assertRaises(AccessError):
             own.write({'number': '+12025550000'})
         with patch.object(type(self.s), 'originate_call', return_value=True) as call:
-            own.action_call()
+            action = own.action_call()
             call.assert_called_once_with(own.number)
+            # A full page reload would close the web phone that is about to ring.
+            self.assertEqual(action['type'], 'ir.actions.act_window_close')
             with self.assertRaises(ValidationError):
                 own.action_call()
         own.action_done()

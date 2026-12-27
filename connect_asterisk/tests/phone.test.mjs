@@ -390,7 +390,7 @@ test("a tab rings when the last tab does not reply", async () => {
 
 test("a failed refresh keeps the typed supervision reason", async () => {
     const Supervisor = runInNewContext(read("components/supervisor/supervisor.js") + "\nSupervisor", {
-        Component: class {}, registry: {category: () => ({add() {}})}, _t: (text) => text,
+        owl: owl(class {}), registry: {category: () => ({add() {}})}, _t: (text) => text,
     })
     const console = new Supervisor()
     console.state = {target: 5, reason: "Coaching", days: 7}
@@ -407,7 +407,7 @@ test("a failed refresh keeps the typed supervision reason", async () => {
 
 test("every favourite is loaded", () => {
     const Favorites = runInNewContext(read("components/favorites/favorites.js") + "\nFavorites", {
-        Component: class { constructor(props) { this.props = props } }, user: {userId: 7},
+        owl: owl(class { constructor(props) { this.props = props } }), user: {userId: 7},
     })
     const list = new Favorites({bus: {}})
     list.state = {}
@@ -613,4 +613,13 @@ test("the recent list masks customer numbers and keeps redial and extensions int
     assert.equal(masked.number, "+12025550101")
     assert.equal(present(false).name, "+12025550101")
     assert.equal(present(true, {caller: "102", caller_user: [8, "Colleague"]}).shown, "102")
+})
+
+test("closing the pairing dialog keeps the page and its call", async () => {
+    let pair
+    const context = {owl: owl(class {}), Dialog: class {}, registry: {category: () => ({add: (name, action) => { pair = action }})}}
+    runInNewContext(read("components/provisioning/provisioning.js"), context)
+    const env = {services: {dialog: {add: (component, props, {onClose}) => onClose()}}}
+    const next = await pair(env, {params: {url: "", login: "", password: "synthetic"}})
+    assert.equal(next.type, "ir.actions.act_window_close")
 })

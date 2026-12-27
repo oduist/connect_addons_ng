@@ -213,7 +213,7 @@ class TestAccessRights(ConnectTestCommon):
     # AccessError once clicked. They must be filtered out of the arch.
 
     def _partner_form_arch(self, user):
-        return self.env['res.partner'].with_user(user).get_view(
+        return self.env['res.partner'].with_user(user).fields_view_get(
             self.env.ref('base.view_partner_form').id, 'form')['arch']
 
     def test_partner_form_hides_stat_buttons_from_plain_user(self):

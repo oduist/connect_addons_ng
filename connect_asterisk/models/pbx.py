@@ -11,7 +11,7 @@ import wave
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
-from odoo.addons.connect.compat import binary_base64, binary_content, invalidate_read_access
+from odoo.addons.connect.compat import binary_base64, binary_content, invalidate_read_access, invalidate_recordset
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -42,6 +42,8 @@ class Sound(models.Model):
     @api.constrains('audio')
     def _check_audio(self):
         for rec in self:
+            # Odoo 15 caches binaries per bin_size value and a write renews only one.
+            invalidate_recordset(rec, ['audio'], flush=False)
             try:
                 data = binary_content(rec.with_context(bin_size=False).audio, validate=True)
                 if not 44 < len(data) <= 10 * 1024 * 1024:
@@ -745,4 +747,4 @@ class Settings(models.Model):
                 Forward.create({'extension_id': d.id})
         self.env[VERSION]._publish(spec, calendars, '{} extensions, {} routes'.format(
             len(spec['destinations']), len(spec['routes'])))
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.act_window_close'}
