@@ -213,7 +213,7 @@ class VoiceSession(models.Model):
         values = {}
         if status == 'content':
             if not self._owner_active():
-                self._save({'lines': False, 'caption_at': False})
+                self._save({'lines': False, 'caption_at': False, 'floor': self.last_sequence})
                 return
             values = events.caption(self, form)
             if not values:

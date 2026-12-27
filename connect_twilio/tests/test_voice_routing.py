@@ -70,6 +70,8 @@ class TestVoiceRouting(TwilioTestCommon):
         self.assertEqual(str(data['Record']).lower(), 'true')
         self.assertEqual(data['RecordingStatusCallbackEvent'], ['completed', 'absent'])
         self.assertIn('/twilio/webhook/recordingstatus#', data['RecordingStatusCallback'])
+        # The endpoint answers 503 until the media is confirmed.
+        self.assertTrue(data['RecordingStatusCallback'].endswith('&rp=ct,rt,5xx&rc=2'))
         self.assertEqual(ElementTree.fromstring(data['Twiml']).find('Dial/Number').text, self.data['Caller'])
         self.assertNotIn('Url', data)
 

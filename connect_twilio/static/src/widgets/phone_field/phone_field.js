@@ -53,12 +53,13 @@ patch(PhoneField.prototype, {
 
     async _onClickWhatsappMessageButton(e){
         e?.preventDefault()
-        await this.props.record.save()
+        // save() resolves to false when the form is invalid.
+        if (await this.props.record.save() === false) return
         this.action.doAction(
             {
                 type: "ir.actions.act_window",
                 target: "new",
-                name: this.title,
+                name: "Send WhatsApp Message",
                 res_model: "connect.whatsapp_composer",
                 views: [[false, "form"]],
                 context: {

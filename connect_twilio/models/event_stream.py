@@ -22,7 +22,7 @@ class EventStream(models.Model):
     _name = STREAM
     _description = 'Twilio event subscription'
 
-    name = fields.Char('Public description', required=True, default='Voice and Messaging', size=64)
+    name = fields.Char('Public description', required=True, default='Voice and Messaging', size=60)
     account_sid = fields.Char('Account SID', required=True, readonly=True, copy=False)
     reference = fields.Char(readonly=True, copy=False)
     destination = fields.Char('Webhook destination', compute='_compute_info')

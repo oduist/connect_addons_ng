@@ -17,7 +17,7 @@
         <div t-if="this.state.isContactMode" class="o_csp_search">
             <t t-call="connect_twilio.icon_search"/>
             <input t-ref="this.contactInput" placeholder="Name, number or extension"
-                   autocomplete="off" t-on-keyup="this._onSearchContact"/>
+                   autocomplete="off" t-on-keyup="this._onSearchContact" t-on-input="this._onInputSearchContact"/>
             <button t-if="this.searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear"
                     t-on-click="this._onClickClearSearchContact">
                 <t t-call="connect_twilio.icon_close"/>
@@ -88,7 +88,7 @@
             <!-- Dialling something that matches nobody is still a valid thing to do -->
             <t t-if="this.isForward">
                 <div class="o_csp_sectionhead">Or dial a number</div>
-                <div class="o_csp_row" t-on-click="() => this._onClickContact(this.state.searchQuery)">
+                <div class="o_csp_row" t-on-click="this._onClickTyped">
                     <span class="o_csp_av"><t t-call="connect_twilio.icon_keypad"/></span>
                     <div class="o_csp_rowmain">
                         <div class="o_csp_n">Forward to what you typed</div>

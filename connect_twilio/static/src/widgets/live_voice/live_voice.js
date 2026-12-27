@@ -65,6 +65,8 @@ export class TwilioLiveVoice extends Component {
             body,
             confirmLabel: _t("Start"),
             confirm: () => this.run(id, "action_twilio_start_live", start),
+            // The dialog only shows its Cancel button when this is set.
+            cancel: () => {},
         })
     }
 
