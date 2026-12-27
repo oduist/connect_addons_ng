@@ -303,7 +303,10 @@ class Call(models.Model):
         """
         self = self.sudo()
         uuid = cdr_data['uuid']
-        with self._freeswitch_event_locks(uuid, cdr_data.get('chain_id') or uuid):
+        # Trunk, IVR and queue legs carry no chain variable, but their parent is
+        # the leg whose own CDR locks the same key.
+        chain_id = cdr_data.get('chain_id') or cdr_data.get('other_leg_uuid') or uuid
+        with self._freeswitch_event_locks(uuid, chain_id):
             return self._process_cdr_locked(cdr_data)
 
     @contextmanager
@@ -360,10 +363,31 @@ class Call(models.Model):
             else 'inbound'
         )
 
+    def register_call(self, channel, params):
+        # CDRs only arrive after hangup. A child joining an ended parent would
+        # post the call again: the parent has registered it already.
+        if channel.freeswitch_leg and channel.parent_channel:
+            return None
+        return super().register_call(channel, params)
+
+    @api.model
+    def _adopt_leg_parties(self, channel, leg):
+        """Give the call what an earlier leg knows about its parties."""
+        call = channel.call
+        call.called_users |= leg.called_user
+        call.called_pbx_users |= leg.called_pbx_user
+        if not call.partner:
+            call.partner = leg.partner
+        if leg.called_pbx_user and channel.caller_pbx_user:
+            call.direction = 'internal'
+
     @api.model
     def _process_cdr_locked(self, cdr_data):
         """Inner CDR processing, called while holding the chain lock."""
-        status = HANGUP_CAUSE_MAP.get(
+        duration = int(cdr_data.get('duration', 0))
+        # Once answered, a timeout or transport cause only says how the
+        # conversation ended.
+        status = 'completed' if duration > 0 else HANGUP_CAUSE_MAP.get(
             cdr_data.get('hangup_cause', ''), 'failed')
 
         # Map the call direction to a Twilio-compatible technical_direction,
@@ -376,7 +400,7 @@ class Call(models.Model):
             'called': cdr_data.get('called', ''),
             'technical_direction': technical_direction,
             'status': status,
-            'duration': int(cdr_data.get('duration', 0)),
+            'duration': duration,
             'call_type': 'phone',
             'parent_sid': cdr_data.get('other_leg_uuid'),
         }
@@ -389,32 +413,39 @@ class Call(models.Model):
                 generic_params['called'] = number.phone_number
 
         # Pass direct user IDs from FreeSWITCH channel variables
-        if cdr_data.get('caller_pbx_user_id'):
-            generic_params['caller_pbx_user_id'] = int(
-                cdr_data['caller_pbx_user_id'])
-        if cdr_data.get('called_pbx_user_id'):
-            generic_params['called_pbx_user_id'] = int(
-                cdr_data['called_pbx_user_id'])
+        for key in ('caller_pbx_user_id', 'called_pbx_user_id'):
+            # A user deleted during the call must not lose the whole CDR.
+            user = self.env['connect.user'].browse(
+                int(cdr_data.get(key) or 0)).exists()
+            if user:
+                generic_params[key] = user.id
 
         channel = self.env['connect.channel'].process_channel_event(
             generic_params)
         if channel:
             channel.freeswitch_leg = True
-        call = self.process_call_event(channel)
-
-        if channel:
-            # Reverse orphan check: find channels that arrived before this one
-            # and reference it as parent but couldn't link at the time
+            # Reverse orphan check: legs that arrived before this one and name
+            # it as parent. Linking them first defers the call registration
+            # until they have joined this call.
             orphan_channels = self.env['connect.channel'].search([
                 ('parent_sid', '=', cdr_data['uuid']),
                 ('parent_channel', '=', False),
                 ('id', '!=', channel.id),
             ])
+            orphan_channels.write({'parent_channel': channel.id})
+        dialed = channel.parent_channel.call.called
+        call = self.process_call_event(channel)
+        if dialed:
+            # The core takes the number from the second leg, which here may be
+            # a SIP login or a rewritten trunk number.
+            channel.call.called = dialed
+
+        if channel:
             for orphan in orphan_channels:
-                orphan.parent_channel = channel
                 if orphan.call and channel.call and orphan.call != channel.call:
                     old_call = orphan.call
                     orphan.call = channel.call
+                    self._adopt_leg_parties(channel, orphan)
                     self.env['connect.recording'].search([
                         ('channel', '=', orphan.id), ('call', '=', old_call.id),
                     ]).write({'call': channel.call.id})
@@ -433,6 +464,9 @@ class Call(models.Model):
                         old_call.unlink()
                 debug(self, 'Linked orphan channel %s to parent %s' % (
                     orphan.id, channel.id))
+            if orphan_channels:
+                # The answered leg is known only now. Recompute and register.
+                call = self.process_call_event(channel)
 
             # Link any recording that arrived before the CDR created the channel
             orphan_recordings = self.env['connect.recording'].search([
