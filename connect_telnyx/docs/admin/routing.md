@@ -193,6 +193,9 @@ or speech selection always follows its choice, even on the last attempt.
   and continues to ring users, routes to an extension or ends the call.
 
 Retries skip the opening playlist, working hours check and salesperson.
+A menu without a spoken prompt or **Prompt Sound** still waits for a
+selection, for example after an intro playlist. When a choice uses `#`,
+the key selects that choice instead of ending the input early.
 
 ## Named ring groups
 

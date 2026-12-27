@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '16.0.1.6.30',
+    'version': '16.0.1.6.37',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'website': 'https://oduist.com',

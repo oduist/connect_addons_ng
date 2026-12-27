@@ -22,6 +22,7 @@ export class FlowDesigner extends Component {
 
     setup() {
         this.orm = useService("orm")
+        this.router = useService("router")
         this.action = useService("action")
         this.dialog = useService("dialog")
         this.notify = useService("notification")
@@ -64,7 +65,11 @@ export class FlowDesigner extends Component {
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
-        onMounted(() => this.fit(false))
+        onMounted(() => {
+            // Odoo restores a reloaded client action from the URL hash only.
+            this.router.pushState({flow_id: this.flowId})
+            this.fit(false)
+        })
         useEffect(() => {
             if (this.state.path.length) this.trace.el?.scrollIntoView({block: "start"})
         }, () => [this.state.path])
@@ -410,7 +415,8 @@ export class FlowDesigner extends Component {
         const keys = new Set(n.choices.map(c => c.key))
         let key = ""
         for (let i=1; i<=20; i++) {
-            const candidate = String(i % 10).padStart(clamp(n.digits, 1, 6), "0")
+            const digits = clamp(n.digits, 1, 6)
+            const candidate = String(digits > 1 ? i : i % 10).padStart(digits, "0")
             if (!keys.has(candidate)) { key = candidate; break }
         }
         n.choices.push({key, speech: ""})
@@ -426,10 +432,12 @@ export class FlowDesigner extends Component {
         if (!this.editing || !resModel) return
         const select = async id => {
             const [rec] = await this.orm.read(resModel, [id], ["display_name"])
-            if (!rec || !this.node(node.id)) return
+            // Undo can replace the graph objects while the name is loading.
+            const target = this.node(node.id)
+            if (!rec || !target || !this.editing || this.state.pending) return
             this.change()
-            node.ref = id
-            this.state.labels[node.id] = rec.display_name
+            target.ref = id
+            this.state.labels[target.id] = rec.display_name
         }
         const add = () => this.dialog.add(FormViewDialog, {
             resModel, title: sprintf(_t("Create %s"), this.title(node)), onRecordSaved: rec => select(rec.resId),

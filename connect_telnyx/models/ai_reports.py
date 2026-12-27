@@ -218,7 +218,7 @@ class AIReport(models.Model):
             return {'type': 'ir.actions.client', 'tag': 'reload'}
         conversation = call.telnyx_ai_conversation_id
         assistant = call.telnyx_ai_assistant
-        if (not call.telnyx_logged or call.status != 'completed'
+        if (not call.telnyx_logged or not call._telnyx_ai_line_completed()
                 or not conversation or not IDENTIFIER.fullmatch(conversation)
                 or assistant and not assistant.collect_quality):
             raise UserError('Select a completed Telnyx conversation and check its quality settings.')
@@ -272,7 +272,7 @@ class AIReport(models.Model):
         call = self.sudo()
         assistant = call.telnyx_ai_assistant
         conversation = call.telnyx_ai_conversation_id
-        if (call.status != 'completed' or not assistant.collect_quality or call.telnyx_quality_at or not conversation
+        if (not call._telnyx_ai_line_completed() or not assistant.collect_quality or call.telnyx_quality_at or not conversation
                 or not IDENTIFIER.fullmatch(conversation)
                 or (call.telnyx_quality_attempt and call.telnyx_quality_attempt >
                     fields.Datetime.now() - timedelta(minutes=15))):

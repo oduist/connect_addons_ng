@@ -3,6 +3,7 @@ from datetime import timedelta
 from io import BytesIO
 import re
 import secrets
+import struct
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
@@ -19,6 +20,8 @@ from .utils import has_errors
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_FILES = 10
+# Common 12-megapixel cameras produce 4032 x 3024 = 12,192,768 pixels.
+MAX_PIXELS = 12500000
 IMAGE_FORMATS = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP'}
 PHONE = re.compile(r'\+[1-9][0-9]{7,14}')
 TEMP = 'base.group_no_one'
@@ -77,8 +80,18 @@ def fetch_photo(item):
                 raise ValueError('Oversized image.')
         if len(data) != item['size']:
             raise ValueError('Incomplete media response.')
-    with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[item['content_type']]]) as image:
-        if image.width * image.height > 12000000 or getattr(image, 'n_frames', 1) != 1:
+    try:
+        return clean_photo(data, item['content_type'])
+    except Exception as error:
+        # Decoders raise many types on damaged metadata. One photo must not stop the queue.
+        raise ValueError('Unreadable image (%s).' % type(error).__name__) from None
+
+
+def clean_photo(data, content_type):
+    with Image.open(BytesIO(data), formats=[IMAGE_FORMATS[content_type]]) as image:
+        # A phone JPEG may embed a preview or depth map as an extra frame.
+        if (image.width * image.height > MAX_PIXELS
+                or (content_type != 'image/jpeg' and getattr(image, 'n_frames', 1) != 1)):
             raise ValueError('Expected a single service photo.')
         # Discard metadata, including original GPS coordinates and camera serial number.
         clean = ImageOps.exif_transpose(image).convert('RGB')
@@ -132,7 +145,7 @@ class Assistant(models.Model):
                 if webhook.get('name') == 'upsert_helpdesk_ticket':
                     webhook['body_parameters']['properties']['attach_service_photos'] = {
                         'type': 'boolean', 'description': 'Only after the caller agrees to attach the saved photos.'}
-        if profile.service_image_urls:
+        if profile._service_images():
             tools_list.append(self._webhook_tool(
                 'send_service_images',
                 'Send this approved image set once by MMS after explicit caller consent: %s'
@@ -157,7 +170,7 @@ class Assistant(models.Model):
         profile = self._messaging_profile()
         if tool_name == 'request_service_photos' and profile.keep_service_photos:
             return call._issue_photo_request(profile)
-        if tool_name == 'send_service_images' and profile.service_image_urls:
+        if tool_name == 'send_service_images' and profile._service_images():
             return call._send_telnyx_diagrams(profile)
         return {'ok': False, 'error': 'photos_disabled'}
 
@@ -384,7 +397,7 @@ class Call(models.Model):
                     contents.append(fetch_photo(item))
                     if sum(map(len, contents)) > MAX_BYTES:
                         raise ValueError('Service photos exceed the storage limit.')
-            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            except (OSError, ValueError, SyntaxError, EOFError, struct.error, Image.DecompressionBombError):
                 # Signed media links can include temporary credentials. Never log them.
                 pass
             else:

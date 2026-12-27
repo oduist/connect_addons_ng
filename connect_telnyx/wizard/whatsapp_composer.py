@@ -98,8 +98,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
                         parsed = None
                 except Exception:
                     parsed = None
-            if parsed is None:
-                parsed = self._extract_template_variables(self.template_id.body)
+            # Show every placeholder, including those without a saved default.
+            parsed = {**self._extract_template_variables(self.template_id.body), **(parsed or {})}
             try:
                 self.template_variables = json.dumps(parsed) if parsed is not None else False
             except Exception:

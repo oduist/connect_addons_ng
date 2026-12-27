@@ -4,6 +4,7 @@ from jinja2.sandbox import SandboxedEnvironment
 import logging
 import random
 import time
+from urllib.parse import urlsplit
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
 from .utils import callback_url
@@ -30,14 +31,23 @@ class TeXMLApp(models.Model):
         required=True, default='texml')
     texml = fields.Text(required=True, string='TeXML',
         default=pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hello</Say></Response>'))
-    texpy = fields.Text('TeXPy')
-    model = fields.Char()
-    method = fields.Char()
+    texpy = fields.Text('TeXPy', groups='connect.group_admin')
+    model = fields.Char(groups='connect.group_admin')
+    method = fields.Char(groups='connect.group_admin')
     voice_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_telnyx_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
+
+    @api.model
+    def _search(self, args, *extra, **options):
+        # Odoo ignores field groups in search conditions before 17. Without this check
+        # an employee could guess the script or handler of an application.
+        if not self.env.su:
+            names = {leaf[0].split('.')[0] for leaf in args or [] if isinstance(leaf, (list, tuple))}
+            self.check_field_access_rights('read', [name for name in names if name in self._fields])
+        return super()._search(args, *extra, **options)
 
     @api.constrains('sid')
     def _check_sid_owner(self):
@@ -80,14 +90,20 @@ class TeXMLApp(models.Model):
                 **self._texml_app_params())
         except Exception as e:
             # A TeXML app with this friendly_name may already exist on the
-            # account (e.g. created by a previous database syncing the same
-            # Telnyx account). Adopt it and update it to point at this env
-            # instead of aborting the whole sync.
+            # account (e.g. created by a previous database at this address).
+            # Adopt it instead of aborting the whole sync.
             if 'already in use' not in str(e) and '10015' not in str(e):
                 raise
             existing = self._find_telnyx_app_by_name(client)
             if not existing:
                 raise
+            # Another live database can share the account. Never redirect its calls here.
+            remote = urlsplit(getattr(existing, 'voice_url', None) or '')
+            if remote.netloc and remote.netloc.lower() != urlsplit(self.voice_url).netloc.lower():
+                raise ValidationError(
+                    'The Telnyx application "%s" sends its calls to %s. Rename it in that '
+                    'database, or in Telnyx if the database is no longer used. You can also '
+                    'use another name in this database.' % (self.name, remote.hostname)) from e
             self.with_context(skip_telnyx_sync=True).write({'sid': existing.id})
             debug(self, 'Adopted existing TeXML app {} ({}).'.format(
                 self.name, existing.id))
@@ -121,6 +137,11 @@ class TeXMLApp(models.Model):
     def write(self, vals):
         self._check_executable_author(vals)
         res = super().write(vals)
+        # Telnyx stores only the callback URLs. TeXPy rewrites `texml` on every
+        # rendered call, which must not wait for a carrier update. Nor does
+        # an extension change anything at the carrier.
+        if not set(vals) - {'texml', 'texpy', 'description', 'exten'}:
+            return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
         if self.env.context.get('skip_telnyx_sync'):
@@ -235,7 +256,8 @@ class TeXMLApp(models.Model):
 
     @api.private
     def render_texml(self, request=None, params=None):
-        environment = SandboxedEnvironment()
+        # Webhook values such as the caller name are untrusted XML text.
+        environment = SandboxedEnvironment(autoescape=True)
         template = environment.from_string(self.texml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})
@@ -248,7 +270,9 @@ class TeXMLApp(models.Model):
         request = dict(request or {})
         params = dict(params or {})
         try:
-            exec(self.texpy, {}, {
+            # One namespace, as in a module. With separate locals a function
+            # defined in the script cannot see its imports or the request.
+            exec(self.texpy, {
                 'logger': logger,
                 'request': request,
                 'params': params,

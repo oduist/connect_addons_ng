@@ -65,12 +65,12 @@
             </field>
             <xpath expr="//form/group" position="after">
                 <div attrs="{'invisible': [('telnyx_offer', '=', False)]}">
-                    <field name="preview_cards" widget="html" nolabel="1" readonly="1" attrs="{'invisible': ['|', '|', ('product_id', '=', False), ('additional_product_ids', '=', False), ('capability', 'in', ['sms', 'text'])]}"/>
+                    <field name="preview_cards" widget="html" nolabel="1" readonly="1" attrs="{'invisible': ['|', '|', ('product_id', '=', False), ('additional_product_ids', '=', []), ('capability', 'in', ['sms', 'text'])]}"/>
                     <div class="d-flex gap-3 p-3 border rounded mb-2 align-items-center" attrs="{'invisible': [('product_id', '=', False)]}">
                         <field name="preview_image" widget="image" options="{'size': [100, 100]}"
-                               nolabel="1" class="mb-0" attrs="{'invisible': ['|', ('additional_product_ids', '!=', False), ('capability', 'in', ['sms', 'text'])]}"/>
+                               nolabel="1" class="mb-0" attrs="{'invisible': ['|', ('additional_product_ids', '!=', []), ('capability', 'in', ['sms', 'text'])]}"/>
                         <div>
-                            <div class="fw-bold" attrs="{'invisible': [('additional_product_ids', '=', False)]}">Text version</div>
+                            <div class="fw-bold" attrs="{'invisible': [('additional_product_ids', '=', [])]}">Text version</div>
                             <field name="preview_text" nolabel="1" class="mb-1"/>
                             <div class="d-flex flex-wrap gap-2" attrs="{'invisible': [('capability', 'in', ['sms', 'text', 'unknown'])]}">
                                 <span class="badge rounded-pill text-bg-light border">Interested</span>
@@ -82,7 +82,7 @@
                     </div>
                     <div class="text-muted" attrs="{'invisible': [('capability', '!=', False)]}">Check the device to review the delivery channel.</div>
                     <div class="text-danger" attrs="{'invisible': [('capability', '!=', 'unknown')]}">No verified result. Sending is blocked.</div>
-                    <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'text'), ('additional_product_ids', '=', False)]}">
+                    <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'text'), ('additional_product_ids', '=', [])]}">
                         This device cannot show a carousel. Review the single text message above.
                     </div>
                     <div class="text-warning" attrs="{'invisible': ['|', ('capability', '!=', 'sms'), ('sms_fallback', '!=', False)]}">
