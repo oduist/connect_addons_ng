@@ -567,26 +567,32 @@ class ConnectMessage(models.Model):
                             )
                     if dest_model in self.env:
                         try:
-                            new_rec = (
-                                self.env[dest_model]
-                                .with_context(
-                                    mail_create_nosubscribe=True
+                            # A database error here must not discard the inbound receipt.
+                            with self.env.cr.savepoint():
+                                new_rec = (
+                                    self.env[dest_model]
+                                    .with_context(
+                                        mail_create_nosubscribe=True
+                                    )
+                                    .sudo()
+                                    .create_record_from_message(
+                                        message, default_values=defaults
+                                    )
                                 )
-                                .sudo()
-                                .create_record_from_message(
-                                    message, default_values=defaults
-                                )
-                            )
-                            links = {'res_model': dest_model, 'res_id': new_rec.id}
+                                links = {'res_model': dest_model, 'res_id': new_rec.id}
+                                if dest_model == 'res.partner':
+                                    links['partner'] = new_rec.id
+                                target_msg.write(links)
                             if dest_model == 'res.partner':
                                 partner = new_rec
-                                links['partner'] = partner.id
-                            target_msg.write(links)
+                        except TransactionRollbackError:
+                            raise
                         except Exception as e:
+                            # Database errors can quote the customer's number.
                             logger.warning(
                                 'create_record_from_message failed for %s: %s',
                                 dest_model,
-                                e,
+                                type(e).__name__,
                             )
                     else:
                         logger.warning(
@@ -627,13 +633,15 @@ class ConnectMessage(models.Model):
                         }
                         if partner:
                             kwargs.update({'author_id': partner.id})
-                        chatter = obj.with_context(
-                            mail_create_nosubscribe=True
-                        ).message_post(**kwargs)
-                        chatter.connect_message = message
-                        self.env[
-                            'connect.settings'
-                        ].connect_reload_view(target_msg.res_model)
+                        # A database error in chatter must not discard the inbound receipt.
+                        with self.env.cr.savepoint():
+                            chatter = obj.with_context(
+                                mail_create_nosubscribe=True
+                            ).message_post(**kwargs)
+                            chatter.connect_message = message
+                            self.env[
+                                'connect.settings'
+                            ].connect_reload_view(target_msg.res_model)
             elif event_type in ['message.sent', 'message.finalized', 'message.read']:
                 # Update message status
                 logger.info("Received Telnyx delivery status")
@@ -715,7 +723,8 @@ class ConnectMessage(models.Model):
             # Let Odoo re-read the row in a fresh transaction.
             raise
         except Exception as e:
-            logger.error("Error handling incoming message: %s", e)
+            # Exception text can include customer numbers and message content.
+            logger.error('Error handling a Telnyx message event: %s', type(e).__name__)
         return ''
 
     def _telnyx_default_sms_sender(self):
@@ -793,42 +802,38 @@ class ConnectMessage(models.Model):
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         if batch:
             return message.status
-        # Add message to chatter
+        # Telnyx has accepted the SMS. A chatter failure must not discard its receipt.
         if document and not private:
-            mt_note = self.env.ref('mail.mt_note').id
-            if hasattr(document, 'message_post'):
-                link = Markup(
-                    '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                    'Message</a></small>'.format(message.id)
-                )
-                chat_body = Markup('{}<br/>{}').format(str(body), link)
-                kwargs = {
-                    'body': chat_body,
-                    'subtype_id': mt_note,
-                    'message_type': message.message_type,
-                }
-                kwargs.update(
-                    {'author_id': sender_user.partner_id.id}
-                )
-                chatter = document.with_context(
-                    mail_create_nosubscribe=True
-                ).message_post(**kwargs)
-                mail_notification_values = [
-                    {
-                        'author_id': chatter.author_id.id,
-                        'mail_message_id': chatter.id,
-                        'res_partner_id': partner.id,
-                        'sms_number': recipient,
-                        'notification_type': message.message_type,
-                        'is_read': True,
-                        'notification_status': 'sent' if message.status == 'delivered' else 'ready',
-                    }
-                ]
-                notification = self.env['mail.notification'].with_context({}).sudo().create(mail_notification_values)
-                message.telnyx_tracker_id = notification
-                self.env['connect.settings'].connect_reload_view(
-                    res_model
-                )
+            try:
+                with self.env.cr.savepoint():
+                    self._post_sms_note(document, message, recipient, body, partner)
+            except Exception as e:
+                logger.warning('Cannot post SMS message %d in chatter: %s', message.id, type(e).__name__)
+
+    def _post_sms_note(self, document, message, recipient, body, partner):
+        if not hasattr(document, 'message_post'):
+            return
+        link = Markup(
+            '<small><a href="/web#id={}&model=connect.message&view_type=form">'
+            'Message</a></small>'.format(message.id)
+        )
+        chatter = document.with_context(mail_create_nosubscribe=True).message_post(
+            body=Markup('{}<br/>{}').format(str(body), link),
+            subtype_id=self.env.ref('mail.mt_note').id,
+            message_type=message.message_type,
+            author_id=self.env.user.partner_id.id,
+        )
+        notification = self.env['mail.notification'].with_context({}).sudo().create([{
+            'author_id': chatter.author_id.id,
+            'mail_message_id': chatter.id,
+            'res_partner_id': partner.id,
+            'sms_number': recipient,
+            'notification_type': message.message_type,
+            'is_read': True,
+            'notification_status': 'sent' if message.status == 'delivered' else 'ready',
+        }])
+        message.telnyx_tracker_id = notification
+        self.env['connect.settings'].connect_reload_view(document._name)
 
     def _check_sms_route(self, recipient, sender):
         if not isinstance(sender, str) or not E164.fullmatch(sender):

@@ -59,6 +59,7 @@ class Domain(models.Model):
             ("uniq_subdomain", "UNIQUE(subdomain)", "This subdomain is already used!")
         ]
 
+    @api.depends("subdomain")
     def _get_domain_name(self):
         for rec in self:
             if rec.subdomain:
@@ -111,15 +112,48 @@ class Domain(models.Model):
         app = self.application
         if not app.sid:
             app.update_telnyx_app(client)
+        subdomain = subdomain if subdomain is not None else self.subdomain
+        try:
+            self._push_app_subdomain(client, app, subdomain)
+        except Exception as e:
+            if 'already been taken' not in str(e):
+                raise
+            # The application this domain used before still holds the name.
+            holder = self._find_released_app(client, subdomain)
+            if not holder:
+                raise
+            self._push_app_subdomain(client, holder, '')
+            try:
+                self._push_app_subdomain(client, app, subdomain)
+            except Exception:
+                # Odoo rolls back to the previous application.
+                try:
+                    self._push_app_subdomain(client, holder, subdomain)
+                except Exception:
+                    logger.exception('Cannot return SIP subdomain %s to TeXML app %s', subdomain, holder.sid)
+                raise
+
+    @staticmethod
+    def _push_app_subdomain(client, app, subdomain):
         client.texml_applications.update(
             app.sid,
             friendly_name=app.name,
             voice_url=app.voice_url,
             inbound={
-                'sip_subdomain': subdomain if subdomain is not None else self.subdomain,
+                'sip_subdomain': subdomain,
                 'sip_subdomain_receive_settings': 'only_my_connections',
             },
         )
+
+    def _find_released_app(self, client, subdomain):
+        """Return our application that holds the subdomain but serves no domain."""
+        apps = self.env['connect.telnyx.texml'].sudo()
+        for remote in client.texml_applications.list():
+            if getattr(remote.inbound, 'sip_subdomain', None) == subdomain:
+                app = apps.search([('sid', '=', remote.id)], limit=1)
+                if app and not self.sudo().search_count([('application', '=', app.id)], limit=1):
+                    return app
+        return apps
 
     def _connection_outbound_params(self):
         """Outbound settings a credential connection needs to dial out.

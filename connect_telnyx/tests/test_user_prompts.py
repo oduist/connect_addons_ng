@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """User TTS prompt rendering: language/voice Say attributes (ADR-037)."""
+from jinja2.exceptions import SecurityError
+
 from odoo.tests import tagged
 
 from ..models.texml_response import VoiceResponse
@@ -36,3 +38,15 @@ class TestTelnyxUserPrompts(TelnyxTestCommon):
         self.assertIn('language="fr-FR"', xml)
         self.assertIn('voice="Polly.Lea"', xml)
         self.assertIn('Leave a message for', xml)
+
+    def test_voicemail_prompt_cannot_reach_python_internals(self):
+        self.user.voicemail_prompt = '{{ user.write.__globals__["x"] }}'
+        with self.assertRaises(SecurityError):
+            self.user.telnyx_render_voicemail_prompt()
+
+    def test_voicemail_prompt_cannot_reach_the_orm(self):
+        for prompt in ('{{ user.env["res.users"].sudo().search([]) }}', '{{ user.sudo().unlink() }}'):
+            self.user.voicemail_prompt = prompt
+            with self.subTest(prompt=prompt), self.assertRaises(SecurityError):
+                self.user.telnyx_render_voicemail_prompt()
+        self.assertTrue(self.user.exists())

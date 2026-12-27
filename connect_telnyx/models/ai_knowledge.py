@@ -90,8 +90,10 @@ class KnowledgeArticle(models.Model):
         # Neither the caller nor the model may supply an ORM domain.
         if not company or not language or not language.active or not assistant.knowledge_enabled:
             return []
-        tokens = [s for s in re.findall(r'[^\W_]+', query.casefold()) if 2 <= len(s) <= 48]
-        terms = list(dict.fromkeys(t for t in tokens if t not in ('or', 'and')))[:12]
+        # PostgreSQL folds case for both sides. Python casefold() would turn
+        # "Straße" into "strasse", which never matches the indexed word.
+        tokens = [s for s in re.findall(r'[^\W_]+', query) if 2 <= len(s) <= 48]
+        terms = list(dict.fromkeys(t for t in tokens if t.lower() not in ('or', 'and')))[:12]
         if not terms:
             return []
         self.flush_model(list(CONTENT | {'state'}))

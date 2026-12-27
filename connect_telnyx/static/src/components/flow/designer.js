@@ -426,10 +426,12 @@ export class FlowDesigner extends Component {
         if (!this.editing || !resModel) return
         const select = async id => {
             const [rec] = await this.orm.read(resModel, [id], ["display_name"])
-            if (!rec || !this.node(node.id)) return
+            // Undo can replace the graph objects while the name is loading.
+            const target = this.node(node.id)
+            if (!rec || !target || !this.editing || this.state.pending) return
             this.change()
-            node.ref = id
-            this.state.labels[node.id] = rec.display_name
+            target.ref = id
+            this.state.labels[target.id] = rec.display_name
         }
         const add = () => this.dialog.add(FormViewDialog, {
             resModel, title: sprintf(_t("Create %s"), this.title(node)), onRecordSaved: rec => select(rec.resId),

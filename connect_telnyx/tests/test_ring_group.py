@@ -159,6 +159,14 @@ class TestRingGroup(TelnyxTestCommon):
         self.assertEqual(xml.find('Dial').get('record'), 'record-from-answer-dual')
         self.assertIn('<Hangup', self.action(0, 'busy', CallStatus='completed'))
 
+    def test_withheld_caller_uses_the_default_number(self):
+        callers = self.env['connect.telnyx.outgoing_callerid']
+        callers.search([('is_default', '=', True)]).write({'is_default': False})
+        callers.create({'number': '+12025550177', 'friendly_name': 'Main', 'is_default': True})
+        xml = ElementTree.fromstring(str(self.group.render(dict(self.request, Caller=''))))
+        self.assertEqual(xml.find('Dial').get('callerId'), '+12025550177')
+        self.assertIn(self.first.telnyx_client_username, xml.findtext('Dial/Sip'))
+
     def test_legacy_ring_list_survives_group_removal(self):
         flow = self.env['connect.telnyx.callflow'].create({
             'name': 'Group menu', 'ring_group': self.group.id, 'ring_users': [(4, self.other.id)],

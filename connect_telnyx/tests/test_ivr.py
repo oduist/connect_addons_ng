@@ -45,6 +45,11 @@ class TestTelnyxIVR(TelnyxTestCommon):
         self.flow.invalid_exten = self.ext
         self.assertEqual(self.gather(Digits='5').findtext('Say'), 'Destination')
 
+    def test_blank_spoken_choice_never_matches(self):
+        self.flow.choices.speech = ' '
+        self.assertEqual(self.gather(SpeechResult='billing, please.').findtext('Say'),
+                         self.flow.invalid_input_message)
+
     def test_speech_matches_words_instead_of_inside_another_department(self):
         prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Credit test', 'code_type': 'texml', 'texml': '<Response><Say>Credit team</Say></Response>'})

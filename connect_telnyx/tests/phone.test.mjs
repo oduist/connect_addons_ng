@@ -17,7 +17,8 @@ const Phone = runInNewContext(source.replace(/^import .*$/gm, '').replace('expor
     document: {hidden: true, getElementById: id => id === '_ringtone' && ringtone}, localStorage, window: {Notification: {permission: 'granted'}},
     Notification: class { close() { this.closed = true } },
     Component: class {}, connectSession: {}, navigator: {onLine: true}, ConnectBrand: {}, Calls: {}, Contacts: {}, Favorites: {},
-    clearTimeout, clearInterval, setFocus() {}, mobileDialer: () => false,
+    // Resolve timers at call time so a test can replace them.
+    setTimeout: (...args) => setTimeout(...args), clearTimeout: id => clearTimeout(id), clearInterval, setFocus() {}, mobileDialer: () => false,
     chooseCallingDevice: dialog => dialog.pick(),
     contactNumber, isDialNumber, microphoneConstraints, syncHold, toggleHold, withHeldLine, _t: text => text, sprintf, ConfirmationDialog: {}, NumberCard: {},
     forgetSupervision() {}, forgetRoom() {}, showLineQuality() {}, finishQuality() {}, closeBriefing() {},
@@ -84,6 +85,62 @@ test('a waiting line keeps its alert through active and hangup events from the f
     Object.assign(next.call, {state: 'active', muteAudio() {}, unmuteAudio() {}})
     p._onTelnyxNotification({type: 'callUpdate', call: next.call})
     assert.ok(alert.closed)
+})
+
+test('a phone left unregistered by a network loss during a call recovers after hangup', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']})
+    const p = phone()
+    Object.assign(p, {userAgent: {}, tabs: {phone: 'phone'}, phoneInput: {el: {}}})
+    let refreshed = 0
+    p.updateToken = async () => { refreshed++ }
+    await p.endCall()
+    t.mock.timers.tick(6500)
+    assert.equal(refreshed, 0)
+    p.sipRegistered = false
+    await p.endCall()
+    assert.equal(refreshed, 0)
+    t.mock.timers.tick(6500)
+    assert.equal(refreshed, 1)
+    // The SDK can reconnect during the grace period.
+    await p.endCall()
+    p.sipRegistered = true
+    t.mock.timers.tick(6500)
+    assert.equal(refreshed, 1)
+})
+
+test('one failed status read does not report an unfinished transfer', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']})
+    const p = phone()
+    const pair = {first: {held: true}, second: {held: false}, payload: {}}
+    p.lines.active = pair.second
+    p.consultation = pair
+    p.state.canComplete = true
+    const messages = []
+    p.notifyError = message => messages.push(message)
+    p.notification = {add: message => messages.push(message)}
+    let reads = 0
+    p.orm = {async call(model, method) {
+        if (method !== 'telnyx_consultation_status') return true
+        if (++reads === 1) throw Error('offline')
+        return 'connected'
+    }}
+    const pending = p._completeConsultation()
+    for (let i = 0; i < 2; i++) {
+        await new Promise(resolve => setImmediate(resolve))
+        t.mock.timers.tick(900)
+    }
+    await pending
+    assert.equal(reads, 2)
+    assert.deepEqual(messages, ['Transfer completed.'])
+})
+
+test('a second number accepts the same separators as Contacts', async () => {
+    const p = phone()
+    p.lines.active = {accepted: true, held: true, call: {}}
+    Object.assign(p.state, {inCall: true, isHeld: true, showSecondDial: true, secondNumber: '+1.202.555.0123'})
+    p.makeCall = ({phone}) => { p.dialed = phone }
+    await p._dialSecond()
+    assert.equal(p.dialed, '+12025550123')
 })
 
 test('mute and restore ringing without replacing the registered client', () => {
