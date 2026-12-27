@@ -250,6 +250,18 @@ class TestMessagingRegistration(ServiceCommon):
             setattr(self.api, attr, False)
         self.assertEqual(len(self.api.changes), 2)
 
+    def test_rejected_submission_keeps_the_draft(self):
+        plan = self.review('otp', brand=BRAND)
+        self.api.reject = (400, 20001)
+        with self.assertRaisesRegex(UserError, r'rejected the submission \(20001\)') as error:
+            plan.action_twilio_submit_registration()
+        self.assertNotIn('private', str(error.exception))
+        self.assertFalse(self.panel.twilio_registration_pending)
+        self.assertEqual((self.panel.twilio_reg_brand, self.panel.twilio_reg_cost), (BRAND, 'Review 42'))
+        self.api.reject = (409, 20409)
+        plan.action_twilio_submit_registration()
+        self.assertTrue(self.panel.twilio_registration_pending)
+
     def test_clear_sensitive_data_and_block_wrong_region(self):
         self.panel.write({'twilio_reg_token': 'private-token', 'twilio_reg_notify': 'private@example.org'})
         self.panel.account_sid = OTHER

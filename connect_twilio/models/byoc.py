@@ -7,7 +7,8 @@ from .byoc_api import ACTIONS, KINDS, ByocAPI, callback_hosts
 from .byoc_plan import ByocPlan
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
-    account_sid, paid_request, reload_form, require_admin, require_us1, revision, valid_sid, verified_callbacks,
+    account_sid, paid_request, rejection, reload_form, require_admin, require_us1, revision, valid_sid,
+    verified_callbacks,
 )
 from .whatsapp import is_phone
 
@@ -260,12 +261,17 @@ class ByocRoute(models.Model):
             else:
                 self._load(sid, plan.before, result='Routing changed · ' + result_text)
             return reload_form()
+        receipt = None
         try:
             receipt = paid_request(self.env, 'ByocRoute', plan.digest, plan.body,
                                    lambda: plan.api.submit(self.kind, sid, op, plan.child, plan.body))
             sid = receipt['sid']
             data = plan.verify(receipt)
-        except UserError:
+        except UserError as exc:
+            if receipt is None and rejection(exc):
+                # An active trunk must keep carrying calls after a refused change.
+                raise UserError('Twilio rejected the change (%s). Nothing was changed. Correct it and review it again.'
+                                % rejection(exc)) from None
             update = dict(review_values(self, 'review', False, False), state='uncertain', sid=sid,
                           created_here=self.created_here or bool(sid and not plan.sid),
                           result='Unconfirmed · ' + result_text)

@@ -91,7 +91,8 @@ the call ends. Test each route with a dedicated caller first.
    link, enter a new name or capacity and use **Apply Changes**. Use
    1–5000 for capacity, or zero to keep the current value. Rename only
    an empty queue. Verify all external routes after a rename.
-4. To redirect a waiting caller, first configure **On requested exit**.
+4. To redirect a waiting caller, enable **Manage remote queues** and
+   configure **On requested exit** first.
    Open their history row and click **Check Caller**, then **Send to Exit
    App**. The action targets that exact caller. If the network result is
    uncertain the next wait instruction also lets the caller leave. The
@@ -117,7 +118,7 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
   `100` are different extensions.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
   (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
-- A **TwiML preview** shows what the extension renders.
+- The **Dialplan Preview** shows what the extension renders.
 
 Extension uniqueness is **per provider** — a Twilio extension `100` is
 completely independent of a FreeSWITCH extension `100`. Nothing gets an

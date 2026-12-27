@@ -104,6 +104,9 @@ WhatsApp dependencies. An incomplete dependency check stops the operation.
 
 ## If confirmation is interrupted
 
+A request that Twilio rejects is marked **Not fulfilled** with the error
+code. Nothing was changed. Correct the cause and create a new order.
+
 Refresh the order. **Queued** can be cancelled before dispatch. **Stopped
 before submission** means Connect did not send the change. Review the
 current data in a new draft. For **Submitted** or **Check Twilio**, use
