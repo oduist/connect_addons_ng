@@ -86,8 +86,10 @@ class EmployeeCall(models.Model):
         recent = self.search([('caller', '=', phone), ('create_date', '>=', stamp(-7200)),
                               ('telnyx_employee_session', '!=', False)], limit=20)
         times = [t for row in recent for t in row.telnyx_employee_session.get('sms', []) if t > stamp(-3600)]
-        # Allow the first action challenge immediately after login on this call.
-        first_action = purpose != 'login' and len(times) == 1 and times == data.get('sms')
+        # Allow the first action challenge immediately after login on this call,
+        # even when an earlier call already used part of the hourly allowance.
+        own = data.get('sms') or []
+        first_action = purpose != 'login' and len(own) == 1 and bool(times) and max(times) == own[0]
         if len(recent) >= 20 or len(times) >= 3 or (times and max(times) > stamp(-60) and not first_action):
             return {'ok': False, 'error': 'sms_limit'}
         settings = self.env['connect.settings']
@@ -199,6 +201,15 @@ class EmployeeAssistant(models.Model):
     @api.model
     def _telnyx_remote_fields(self):
         return super()._telnyx_remote_fields() | {'employee_login'}
+
+    def _local_voice_writes(self):
+        names = super()._local_voice_writes()
+        if self.receptionist_mode == 'employee':
+            # Every employee tool rewrites the session on the call. Take that
+            # conflict before the controller's savepoint, where Odoo can still
+            # retry the request instead of reporting a failed tool.
+            names = names | {tool['webhook']['name'] for tool in self._employee_tools()}
+        return names
 
     def _employee_variables(self):
         # The signed variables webhook needs only the greeting for this private setting.
