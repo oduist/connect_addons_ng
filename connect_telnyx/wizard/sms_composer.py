@@ -47,6 +47,7 @@ class SendSMS(models.TransientModel):
     telnyx_mms_issue = fields.Char(compute='_compute_telnyx_issue')
     telnyx_text_warning = fields.Char(compute='_compute_telnyx_text_warning')
     telnyx_text_blocked = fields.Boolean(compute='_compute_telnyx_text_warning')
+    telnyx_document_issue = fields.Char(compute='_compute_telnyx_document_issue')
     telnyx_can_attach = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_provider_missing = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
@@ -73,6 +74,14 @@ class SendSMS(models.TransientModel):
         for wizard in keypad:
             wizard.recipient_single_valid = bool(wizard.sanitized_numbers)
 
+    @api.depends_context('uid', 'company')
+    @api.depends('telnyx_can_attach', 'comment_single_recipient', 'res_model', 'res_id')
+    def _compute_telnyx_document_issue(self):
+        for wizard in self:
+            wizard.telnyx_document_issue = (
+                wizard.telnyx_can_attach and wizard.comment_single_recipient
+                and self.env['connect.message']._telnyx_sms_issue(wizard.res_model, wizard.res_id))
+
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('telnyx_can_attach', 'telnyx_provider_missing', 'comment_single_recipient', 'res_model', 'res_id',
                  'recipient_single_number_itf', 'recipient_single_number')
@@ -92,11 +101,6 @@ class SendSMS(models.TransientModel):
             if not (wizard.recipient_single_number_itf or '').strip():
                 wizard.telnyx_text_blocked = True
                 wizard.telnyx_text_warning = 'Enter a recipient number. No message will be sent to a cleared number.'
-                continue
-            issue = self.env['connect.message']._telnyx_sms_issue(wizard.res_model, wizard.res_id)
-            if issue:
-                wizard.telnyx_text_blocked = True
-                wizard.telnyx_text_warning = issue
                 continue
             if wizard.res_model != 'res.partner' or not self.env.user.has_group(USER):
                 continue

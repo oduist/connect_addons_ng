@@ -822,9 +822,9 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 self.assertEqual(not wizard.document_issue, allowed)
             sms = self.env['sms.composer'].with_user(user).create({
                 'composition_mode': 'comment', 'res_model': 'res.partner', 'res_id': self.contact.id, 'body': 'Hi'})
-            self.assertEqual(not sms.telnyx_text_blocked, allowed)
+            self.assertEqual(not sms.telnyx_document_issue, allowed)
         self.assertIn('cannot edit', wizard.with_user(reader).document_issue or '')
         # A message to a bare number has no document.
         keypad = self.env['sms.composer'].with_user(reader).create({
             'composition_mode': 'numbers', 'numbers': self.contact.phone, 'body': 'Hi'})
-        self.assertFalse(keypad.telnyx_text_blocked)
+        self.assertFalse(keypad.telnyx_document_issue)
