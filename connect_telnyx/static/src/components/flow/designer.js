@@ -414,7 +414,8 @@ export class FlowDesigner extends Component {
         const keys = new Set(n.choices.map(c => c.key))
         let key = ""
         for (let i=1; i<=20; i++) {
-            const candidate = String(i % 10).padStart(clamp(n.digits, 1, 6), "0")
+            const digits = clamp(n.digits, 1, 6)
+            const candidate = String(digits > 1 ? i : i % 10).padStart(digits, "0")
             if (!keys.has(candidate)) { key = candidate; break }
         }
         n.choices.push({key, speech: ""})

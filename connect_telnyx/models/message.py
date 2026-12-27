@@ -72,6 +72,34 @@ def masked(number):
     return number[:-4] + '****' if E164.fullmatch(number) else '****'
 
 
+def whatsapp_content(body):
+    """Read the text or tapped option and the file from a native WhatsApp body."""
+    kind = body.get('type')
+    content = body.get(kind) if isinstance(kind, str) else None
+    if not isinstance(content, dict):
+        return None, []
+    if kind == 'interactive':
+        reply = content.get('button_reply') or content.get('list_reply')
+        return reply.get('title') if isinstance(reply, dict) else None, []
+    if kind == 'button':
+        return content.get('text'), []
+    return content.get('caption'), chat_file(content.get('url'), content.get('mime_type'))
+
+
+def rcs_content(body):
+    """Read the text or tapped suggestion and the file from an RCS body."""
+    reply, upload = body.get('suggestion_response'), body.get('user_file')
+    text = body.get('text') or (reply.get('text') if isinstance(reply, dict) else None)
+    item = upload.get('payload') if isinstance(upload, dict) else None
+    return text, chat_file(item.get('file_uri'), item.get('mime_type')) if isinstance(item, dict) else []
+
+
+def chat_file(url, mime):
+    if not isinstance(url, str) or not url:
+        return []
+    return [{'url': url, 'content_type': mime if isinstance(mime, str) else False}]
+
+
 def whatsapp_inbound(payload):
     """Normalize native WhatsApp addresses before the assistant ownership check."""
     target = payload.get('to')
@@ -96,8 +124,12 @@ def whatsapp_inbound(payload):
     text = body.get('text')
     if isinstance(text, dict):
         text = text.get('body')
+    label, media = whatsapp_content(body)
+    text = text or label
     if not payload.get('text') and isinstance(text, str):
         payload = dict(payload, text=text)
+    if not payload.get('media') and media:
+        payload = dict(payload, media=media)
     return payload
 
 
@@ -399,7 +431,10 @@ class ConnectMessage(models.Model):
         media = payload.get('media', []) or []
         is_rcs = self._telnyx_message_type(payload) == 'RCS'
         body = payload.get('body')
-        text = body.get('text') if is_rcs and isinstance(body, dict) else payload.get('text')
+        text = payload.get('text')
+        if is_rcs and isinstance(body, dict):
+            text, files = rcs_content(body)
+            media = media or files
         values = {
             'message_sid': payload.get('id'),
             'from_number': from_info.get('phone_number'),

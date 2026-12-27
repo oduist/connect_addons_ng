@@ -159,6 +159,19 @@ class TestWebsiteCalls(TelnyxTestCommon):
         self.assertEqual(dial.get('fromDisplayName'), VISITOR)
         self.assertIn('X-From=Website%20visitor', dial.findtext('Sip'))
 
+    def test_ringing_notification_names_the_visitor_not_our_number(self):
+        call = self.env['connect.call'].create({
+            'caller': VISITOR, 'called': self.number.phone_number, 'telnyx_website_id': self.site.id,
+            'telnyx_logged': True, 'direction': 'incoming'})
+        leg = self.env['connect.channel'].create({
+            'sid': 'v3:website-ringing', 'call': call.id, 'called_user': self.employee.id,
+            'caller': self.number.phone_number})
+        with patch.object(type(self.env['bus.bus']), '_sendone') as send:
+            leg.telnyx_connect_notify()
+        message = send.call_args.args[-1]['message']
+        self.assertIn(VISITOR, message)
+        self.assertNotIn(self.number.phone_number, message)
+
     def test_ordinary_flow_callbacks_keep_their_payload(self):
         for request in [{'Digits': '1'}, {'CallSid': 'unrelated', 'From': self.number.phone_number}]:
             self.assertIs(self.sessions._route_callback(request), request)

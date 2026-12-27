@@ -1639,6 +1639,19 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
                 request.assert_called_once_with('DELETE', 'ai/assistants/assistant-test')
             self.assertTrue(self.assistant.exists())
 
+    def test_auto_sync_unlink_accepts_an_assistant_missing_in_telnyx(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        assistant = self.assistant.with_context(skip_telnyx_ai_sync=False)
+        with patch.object(Settings, '_telnyx_api_request',
+                          side_effect=ValidationError('Telnyx API returned HTTP 500')):
+            with self.assertRaises(ValidationError):
+                assistant.unlink()
+        self.assertTrue(assistant.exists())
+        with patch.object(Settings, '_telnyx_api_request',
+                          side_effect=ValidationError('Telnyx API returned HTTP 404: Not found')):
+            assistant.unlink()
+        self.assertFalse(assistant.exists())
+
     def test_auto_sync_unlink_preserves_tool_of_restorable_assistant(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('telnyx_auto_sync', True)

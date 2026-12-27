@@ -718,6 +718,17 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertEqual(attempt.telnyx_result, 'unreachable')
         self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
 
+    def test_consultation_destination_survives_an_earlier_status_event(self):
+        _, webhook, payload, data = self._prepare_pair()
+        for status in ('initiated', 'in-progress'):
+            webhook.env['connect.call']._on_telnyx_call_status(dict(data, CallStatus=status))
+        # The routing request can still report the previous progress.
+        xml = webhook._dial_consultation(payload['code'], self.domain.subdomain, dict(data, CallStatus='ringing'))
+        self.assertIn(self.target.telnyx_client_username, xml)
+        attempt = self.call.telnyx_consultation_ids.ensure_one()
+        self.assertEqual(attempt.called, '8250')
+        self.assertEqual(attempt.channels.called, '8250')
+
     def _waiting_for_caller(self):
         service, webhook, payload, peer = self._connected_pair()
         event = {'FriendlyName': '', 'CallSid': peer.sid,
