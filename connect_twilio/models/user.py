@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-import jinja2
+from jinja2.exceptions import TemplateError
+from jinja2.sandbox import SandboxedEnvironment
 import logging
 import secrets
 import re
@@ -25,6 +26,15 @@ logger = logging.getLogger(__name__)
 
 SIP_TWILIO_EDGES = TWILIO_EDGES.copy()
 SIP_TWILIO_EDGES.insert(0, ['roaming', 'Global Low-latency Roaming'])
+
+
+class PromptEnvironment(SandboxedEnvironment):
+    """Let a prompt read record fields, but not call ORM methods or reach the environment."""
+
+    def is_safe_attribute(self, obj, attr, value):
+        if isinstance(obj, models.BaseModel):
+            return attr in obj._fields
+        return super().is_safe_attribute(obj, attr, value)
 
 
 class User(models.Model):
@@ -263,9 +273,12 @@ class User(models.Model):
         if not self.twilio_sip_managed or not valid_sid(self.sid, 'CR'):
             raise ValidationError('Only a credential created by Connect can be removed here.')
         endpoint = credentials(self.sid)
-        self._validate_sip_credential(api_request('SIP credential', endpoint.fetch))
-        if not api_request('SIP credential removal', endpoint.delete):
-            raise ValidationError('Verify the credential in Twilio before retrying.')
+        row = api_request('SIP credential', endpoint.fetch, allow_missing=True)
+        # A credential already removed in Twilio must not keep the employee bound to it.
+        if row is not None:
+            self._validate_sip_credential(row)
+            if not api_request('SIP credential removal', endpoint.delete):
+                raise ValidationError('Verify the credential in Twilio before retrying.')
         self._bind_sip_credential(False)
         super(User, self).write({'password': False})
         return True
@@ -291,14 +304,24 @@ class User(models.Model):
                     rec._save_sip_password(values['password'])
         return records
 
+    def _twilio_foreign_credential(self):
+        account = self.env['connect.settings'].get_param('account_sid')
+        owner = self.domain.twilio_account_sid
+        return bool(self.sid and account and owner and owner != account)
+
     def write(self, vals):
         if {'sid', 'twilio_sip_managed'}.intersection(vals):
             raise ValidationError('Use the Twilio credential actions to manage a SIP binding.')
-        if 'domain' in vals and any(rec.sid and rec.domain.id != vals['domain'] for rec in self):
+        moved = self.filtered(lambda rec: 'domain' in vals and rec.sid and rec.domain.id != vals['domain'])
+        if any(not rec._twilio_foreign_credential() for rec in moved):
             raise ValidationError('A SIP credential belongs to its original domain.')
         if 'username' in vals and any(
                 rec.username and rec.username != vals['username'] for rec in self):
             raise ValidationError('Username cannot be changed!')
+        if moved:
+            # The active account cannot reach the old credential. Forget it here
+            # so the employee can work in the new account. Twilio is unchanged.
+            super(User, moved).write({'sid': False, 'twilio_sip_managed': False, 'password': False})
         password = vals.get('password')
         if password and password != '****':
             self.ensure_one()
@@ -479,7 +502,7 @@ class User(models.Model):
 
     def render_voicemail_prompt(self):
         self.ensure_one()
-        environment = jinja2.Environment()
+        environment = PromptEnvironment()
         template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
@@ -493,7 +516,12 @@ class User(models.Model):
 
     def get_voicemail_prompt(self, response):
         self.ensure_one()
-        voicemail_prompt = self.render_voicemail_prompt()
+        try:
+            voicemail_prompt = self.render_voicemail_prompt()
+        except TemplateError as exc:
+            # A broken prompt must not cost the caller their message.
+            logger.error('Voicemail prompt of Connect user %s failed (%s)', self.id, type(exc).__name__)
+            voicemail_prompt = ''
         if not voicemail_prompt.strip():
             # A cleared prompt still records after the tone.
             return
@@ -828,7 +856,7 @@ class User(models.Model):
 
     @api.onchange('domain')
     def _restrict_sip_domain_change(self):
-        if self.sip_enabled and self.sid:
+        if self.sip_enabled and self.sid and not self._origin._twilio_foreign_credential():
             raise ValidationError(
                 'A SIP credential belongs to its original domain.'
             )
