@@ -19,6 +19,15 @@ _logger = logging.getLogger(__name__)
 ACTIVE_OWNER = ['|', ('connect_user_id', '=', False), ('connect_user_id.active', '=', True)]
 
 
+def literal_name(value):
+    """Keep FreeSWITCH from expanding a name that users can edit themselves.
+
+    mod_xml_curl replaces $${...} in every response, so a name could show the
+    webhook token to the people its owner calls.
+    """
+    return re.sub(r'\$+(?=\{)', '', value or '')
+
+
 class FreeSwitchXMLController(http.Controller):
     """
     Controller for FreeSWITCH XML configuration requests.
@@ -270,8 +279,8 @@ class FreeSwitchXMLController(http.Controller):
             # mod_sofia accepts any login whose directory password is empty.
             'password': password or secrets.token_urlsafe(32),
             'dial_string': dial_string,
-            'cid_name': cid_name,
-            'cid_num': cid_num,
+            'cid_name': literal_name(cid_name),
+            'cid_num': literal_name(cid_num),
             'connect_user_id': connect_user_id,
             'endpoint_id': endpoint_id,
             'odoo_user_id': odoo_user_id,
@@ -306,7 +315,7 @@ class FreeSwitchXMLController(http.Controller):
             ep_data.append({
                 'auth_user': endpoint.auth_user,
                 'password': endpoint.auth_password,
-                'cid_name': connect_user.name if connect_user else endpoint.auth_user,
+                'cid_name': literal_name(connect_user.name) if connect_user else endpoint.auth_user,
                 'cid_num': (connect_user.freeswitch_exten_number if connect_user else endpoint.exten_number) or endpoint.auth_user,
                 'connect_user_id': str(connect_user.id) if connect_user else '',
                 'endpoint_id': str(endpoint.id),
@@ -329,8 +338,8 @@ class FreeSwitchXMLController(http.Controller):
             ep_data.append({
                 'auth_user': verto_login,
                 'password': wu.webrtc_password,
-                'cid_name': wu.name,
-                'cid_num': wu.freeswitch_exten_number or wu.name or verto_login,
+                'cid_name': literal_name(wu.name),
+                'cid_num': wu.freeswitch_exten_number or literal_name(wu.name) or verto_login,
                 'connect_user_id': str(wu.id),
                 'endpoint_id': '',
                 'odoo_user_id': str(wu.user.id),

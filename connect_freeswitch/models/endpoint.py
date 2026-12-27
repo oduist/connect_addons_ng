@@ -138,6 +138,13 @@ class ConnectEndpoint(models.Model):
                 raise ValidationError(
                     "Auth user '{}' is already used by another endpoint.".format(
                         record.auth_user))
+            web_user = self.env['connect.user'].sudo()._resolve_verto_login(record.auth_user)
+            if record.active and web_user.connect_user:
+                # The directory resolves SIP logins first.
+                raise ValidationError(
+                    "Auth user '{}' is the web phone login of {}. That phone "
+                    "could not log in or receive calls.".format(
+                        record.auth_user, web_user.name))
             if record._captured_extension():
                 raise ValidationError(
                     "Auth user '{}' is the extension number of someone else. "
