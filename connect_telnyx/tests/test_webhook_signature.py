@@ -809,6 +809,9 @@ class TestTelnyxWebhookSignature(HttpCase):
 
         def event(name, **changes):
             params = dict(CallSid=leg.sid, CallStatus=name, ConversationId='voice-qa', DurationSec='1')
+            if name == 'conversation_ended':
+                # Telnyx always adds the dialogue to this event.
+                params['Messages'] = json.dumps([{'role': 'assistant', 'content': 'Hello'}])
             response = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(params, **changes)))
             self.assertEqual(response.status_code, 200)
             self.env.invalidate_all()
@@ -833,6 +836,20 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertFalse(call.has_error)
         self.assertEqual(call.sudo().telnyx_ai_ended_at, closed)
         self.assertEqual(lookup().json()['error'], 'voice_call_required')
+        # A message update that uses the call status address stays ignored.
+        call.telnyx_ai_conversation_id = False
+        event('in-progress', ConversationId='messages-only', Messages='[]')
+        self.assertFalse(call.telnyx_ai_conversation_id)
+
+    def test_failed_conversation_with_dialogue_reaches_the_call(self):
+        _agent, leg = self._live_tool()
+        leg.call.write({'telnyx_call_sid': leg.sid, 'telnyx_ai_conversation_id': 'voice-qa'})
+        self._post_body('/telnyx/webhook/callstatus', urlencode({
+            'CallSid': leg.sid, 'CallStatus': 'conversation_ended', 'ConversationId': 'voice-qa',
+            'Reason': 'greeting_error', 'DurationSec': '0', 'Messages': '[]', 'TransferStatus': ''}))
+        self.env.invalidate_all()
+        self.assertEqual(leg.call.error_code, 'greeting_error')
+        self.assertTrue(leg.call.sudo().telnyx_ai_ended_at)
 
     def test_keypad_decision_requires_signed_form_and_unique_digit(self):
         _agent, leg = self._live_tool()

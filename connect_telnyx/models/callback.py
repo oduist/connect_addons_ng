@@ -152,6 +152,8 @@ class Callback(models.Model):
 
     @api.model
     def _from_queue(self, queue, call):
+        # Translations read the language from this local name before Odoo 18.
+        context = {'lang': queue.callback_employee.user.lang}  # noqa: F841
         title = translate('Callback from %s', queue.name)
         details = translate('The caller left the queue and requested a return call within %s minutes.',
                               queue.callback_minutes)

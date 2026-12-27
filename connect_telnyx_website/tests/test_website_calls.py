@@ -536,6 +536,27 @@ class TestWebsiteCallHTTP(HttpCase):
         with self.assertRaises(UserError):
             call.redial()
 
+    def test_assistant_events_reach_the_visitor_call(self):
+        created = dict(self.params, CallStatus='conversation_created', ConversationId='visitor-conversation')
+        self.hook('status', created)
+        self.env.invalidate_all()
+        self.assertFalse(self.guest.call_id)
+        self.hook('voice', self.params)
+        self.hook('status', created)
+        ended = dict(created, CallStatus='conversation_ended', Reason='greeting_error',
+                     Messages='[{"role": "user", "content": "Private question"}]')
+        self.hook('status', dict(ended, AccountSid='wrong'))
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        self.assertEqual(call.telnyx_ai_conversation_id, 'visitor-conversation')
+        self.assertFalse(call.telnyx_ai_ended_at)
+        status = call.status
+        self.hook('status', ended)
+        self.env.invalidate_all()
+        self.assertTrue(call.telnyx_ai_ended_at)
+        self.assertEqual((call.error_code, call.status), ('greeting_error', status))
+        self.assertEqual(len(call.channels), 1)
+
     def test_visitor_stays_anonymous_when_the_site_link_is_cleared(self):
         self.hook('voice', self.params)
         self.env.invalidate_all()
