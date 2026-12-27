@@ -13,8 +13,12 @@ patch(PhoneField.prototype, "connect_asterisk.phone", {
 
     async _onClickCallButton(e) {
         e.preventDefault()
-        const {resModel, resId} = this.props.record
-        const phone = this.props.record.data[this.props.name]
+        const {record, name} = this.props
+        const {resModel, resId} = record
+        // An edited number reaches record.data only after its onchange. Form and
+        // list models differ in Odoo 16, askChanges() is common to both.
+        await record.askChanges()
+        const phone = record.data[name]
         const bus = this.env.services.connect_asterisk_phone
         if (bus) {
             // The JsSIP web phone is active: place the call from the

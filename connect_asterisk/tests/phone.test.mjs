@@ -48,7 +48,7 @@ async function mount({id = 1, partner = async () => ({id: false}), colleague = f
         action: {doAction() {}},
     }
     const element = () => ({
-        value: "", focus() {}, addEventListener() {}, setAttribute() {}, pause() {},
+        value: "", focus() {}, addEventListener() {}, setAttribute() {}, pause() { this.pauses = (this.pauses || 0) + 1 },
         play() { env.played.push(this); return Promise.resolve() },
     })
     const hooks = {start: null, mounted: null}
@@ -107,8 +107,9 @@ class Session extends EventEmitter {
     isInProgress() { return !this.answers && !this.ended }
     mute() {}
     sendDTMF(tones) { this.tones = (this.tones || "") + tones }
-    terminate() {
+    terminate({status_code} = {}) {
         this.ended = true
+        this.code = status_code
         this.emit("failed", {cause: "Canceled"})
     }
 }
@@ -124,6 +125,16 @@ test("closing an idle tab hands registration to the previous tab", async () => {
     assert.equal(env.registrations, 1)
     await env.incoming()
     assert.ok(env.played.includes(phone.incomingPlayer), "the remaining tab rings")
+})
+
+test("closing the tab that rings moves the ringtone to the remaining one", async () => {
+    const {env, phone} = await mount()
+    env.receive("bcNewTab", {id: 2})
+    await env.incoming()
+    env.receive("bcRinging")
+    assert.ok(!env.played.includes(phone.incomingPlayer))
+    env.receive("bcCloseTab", {id: 2})
+    assert.ok(env.played.includes(phone.incomingPlayer))
 })
 
 test("a caller who hangs up during the lookup leaves no ringing screen", async () => {
@@ -279,8 +290,10 @@ test("a ringing tab can answer again when the other answer falls through", async
     const session = await env.incoming()
     env.receive("bcAnswerCall", {id: 2, callerId: {}, isPartner: false})
     assert.equal(phone.screen, "incall")
+    const rings = env.played.filter((p) => p === phone.incomingPlayer).length
     env.receive("bcSipSession", {id: 2, action: "pop"})
     assert.equal(phone.screen, "incoming")
+    assert.equal(env.played.filter((p) => p === phone.incomingPlayer).length, rings + 1)
     phone._onClickAcceptIncoming()
     assert.equal(session.answers, 1)
 })
@@ -325,9 +338,79 @@ test("a pasted forward number is searched and used", () => {
     const list = new Contacts({bus: {trigger: (name, detail) => sent.push([name, detail])}, isForward: true})
     list.state = {partners: [], users: []}
     list.orm = {searchRead: async () => [], call: async () => []}
-    list._onInputContact({target: {value: "+12025550144"}})
-    list._onEnterContact({key: "Enter"})
-    assert.deepEqual(sent, [["busPhoneMakeForward", "12025550144"]])
+    for (const value of ["+12025550144", "+1 (202) 555-0144"]) {
+        list._onInputContact({target: {value}})
+        list._onEnterContact({key: "Enter"})
+        assert.deepEqual(sent.splice(0), [["busPhoneMakeForward", "12025550144"]])
+    }
+})
+
+test("declined and second calls are refused as busy", async () => {
+    const {env, phone} = await mount()
+    const declined = await env.incoming()
+    await phone._onClickRejectIncoming()
+    await flush()
+    assert.equal(declined.code, 486)
+    const hidden = await env.incoming()
+    await phone._busPhoneHangUp()
+    await flush()
+    assert.equal(hidden.code, 486)
+    const active = await env.incoming()
+    phone._onClickAcceptIncoming()
+    assert.equal((await env.incoming()).code, 486)
+    await phone._onClickEndCall()
+    assert.equal(active.code, undefined)
+})
+
+test("answering stops the ringtone before the call connects", async () => {
+    const {env, phone} = await mount()
+    await env.incoming()
+    const before = phone.incomingPlayer.pauses || 0
+    phone._onClickAcceptIncoming()
+    assert.equal(phone.incomingPlayer.pauses, before + 1)
+})
+
+test("a tab rings when the last tab does not reply", async () => {
+    const rings = async (reply) => {
+        const {env, phone} = await mount({id: 1})
+        env.receive("bcNewTab", {id: 2})
+        await env.incoming()
+        assert.ok(!env.played.includes(phone.incomingPlayer))
+        if (reply) env.receive("bcRinging")
+        env.timers.forEach((timer) => timer.callback())
+        return env.played.includes(phone.incomingPlayer)
+    }
+    assert.equal(await rings(false), true)
+    assert.equal(await rings(true), false)
+})
+
+test("a failed refresh keeps the typed supervision reason", async () => {
+    const Supervisor = runInNewContext(read("components/supervisor/supervisor.js") + "\nSupervisor", {
+        Component: class {}, registry: {category: () => ({add() {}})}, _t: (text) => text,
+    })
+    const console = new Supervisor()
+    console.state = {target: 5, reason: "Coaching", days: 7}
+    console.request = 0
+    console.notification = {add() {}}
+    console.orm = {call: async () => { throw new Error("offline") }}
+    await console.refresh()
+    assert.equal(console.state.reason, "Coaching")
+    assert.ok(console.state.error)
+    console.orm = {call: async () => ({calls: []})}
+    await console.refresh()
+    assert.equal(console.state.target, null)
+})
+
+test("every favourite is loaded", () => {
+    const Favorites = runInNewContext(read("components/favorites/favorites.js") + "\nFavorites", {
+        Component: class { constructor(props) { this.props = props } }, connectSession: {uid: 7},
+    })
+    const list = new Favorites({bus: {}})
+    list.state = {}
+    let options
+    list.orm = {searchRead: async (model, domain, fields, kwargs) => { options = kwargs; return [] }}
+    list.getFavorites()
+    assert.equal(options?.limit, undefined)
 })
 
 test("a late ring request does not play over an answered call", async () => {
@@ -424,10 +507,41 @@ test("click-to-call links the record that owns the phone field", async () => {
     const calls = []
     await patched._onClickCallButton.call({
         props: {name: "phone", record: {resModel: "res.partner", resId: 9, data: {phone: "101"},
+                                        askChanges: async () => {},
                                         model: {config: {resModel: "res.partner", resId: 1}}}},
         env: {services: {orm: {call: async (...args) => { calls.push(args[2]) }}}},
     }, {preventDefault() {}})
     assert.equal(JSON.stringify(calls), '[["101","res.partner",9]]')
+})
+
+test("click-to-call waits for an edited number", async () => {
+    let patched, dialled
+    runInNewContext(read("widgets/phone_field/phone_field.js"), {
+        PhoneField: class {}, useService() {}, patch: (target, name, methods) => { patched = methods },
+    })
+    // Form records of Odoo 16 have no model.mutex.
+    const record = {resModel: "res.partner", resId: 9, data: {phone: "101"}, model: {}}
+    record.askChanges = async () => { record.data = {phone: "102"} }
+    await patched._onClickCallButton.call({
+        props: {name: "phone", record},
+        env: {services: {connect_asterisk_phone: {trigger: (name, {phone}) => { dialled = phone }}}},
+    }, {preventDefault() {}})
+    assert.equal(dialled, "102")
+})
+
+test("a slow contact lookup does not keep the phone silent", async () => {
+    let finish
+    const {env, phone} = await mount({partner: () => new Promise((resolve) => { finish = resolve })})
+    await env.incoming()
+    assert.equal(phone.state.inIncoming, false)
+    env.timers.forEach((timer) => timer.callback())
+    await flush()
+    assert.equal(phone.screen, "incoming")
+    assert.equal(phone.state.callerId.displayNumber, "+12025550101")
+    assert.ok(env.played.includes(phone.incomingPlayer))
+    finish({id: 5, name: "Caller"})
+    await flush()
+    assert.equal(phone.state.callerId.partnerName, "Caller")
 })
 
 test("masking covers callers without a contact, and no number skips the lookup", async () => {

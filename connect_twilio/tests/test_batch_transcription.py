@@ -97,6 +97,22 @@ class TestBatchTranscription(ProfileCommon):
         self.assertEqual(rec.twilio_batch_state, 'pending')
         self.assertEqual(self.service.requests[-1][3], {'pageSize': 50, 'sourceId': self.sid, 'pageToken': 'second'})
 
+    def test_rejected_job_can_be_corrected(self):
+        rec = self._audio()
+        self.service.batch_error = (400, 17533)
+        with self.assertRaisesRegex(UserError, r'rejected the transcription \(17533\)'):
+            rec.action_twilio_start_batch()
+        self.assertFalse(rec.twilio_batch_state or rec.twilio_batch_config or rec._uses_provider_transcript())
+        self.service.batch_error = None
+        rec.action_twilio_start_batch()
+        self.assertEqual(rec.twilio_batch_state, 'pending')
+
+    def test_idempotency_conflict_stays_unconfirmed(self):
+        rec = self._audio()
+        self.service.batch_error = (422, 17534)
+        rec.action_twilio_start_batch()
+        self.assertEqual(rec.twilio_batch_state, 'uncertain')
+
     def test_automatic_capture_never_enqueues_core_recognition(self):
         self.settings.write({'transcript_calls': True, 'twilio_batch_mode': 'expect'})
         rec = self._audio()

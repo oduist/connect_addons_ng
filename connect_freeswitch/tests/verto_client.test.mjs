@@ -80,6 +80,27 @@ test("an SDP-free final answer completes early media", async () => {
     assert.equal(client.callState, "active");
 });
 
+test("early media works in a browser without provisional answers", async () => {
+    const client = phone();
+    client.currentCall = { callId: "out" };
+    const descriptions = [];
+    client.peerConnection = {
+        signalingState: "have-local-offer",
+        async setRemoteDescription(description) {
+            if (description.type === "pranswer") {
+                throw Object.assign(new Error("not implemented"), { name: "NotSupportedError" });
+            }
+            descriptions.push(description);
+            this.signalingState = "stable";
+        },
+    };
+    client._handleMedia({ sdp: "early" });
+    await client._handleAnswer({});
+    assert.deepEqual(descriptions, [{ type: "answer", sdp: "early" }]);
+    assert.equal(client.callState, "active");
+    assert.deepEqual(client.sent, []);
+});
+
 test("a previous call's mute state does not carry into a new stream", async () => {
     const client = phone();
     const track = { enabled: true };
@@ -139,6 +160,101 @@ test("a second connection loss during recovery keeps the call", async () => {
         assert.equal(client.getCallId(), open ? "" : "live");
         assert.equal(client.callState, open ? "idle" : "active");
     }
+});
+
+test("slow timers of a hidden tab do not drop a healthy connection", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+    for (const answered of [true, false]) {
+        const client = phone();
+        // Browsers fire the timers of a hidden tab once a minute.
+        client.heartbeatInterval = 60000;
+        let closed = 0;
+        client.ws = { close() { closed++; client._stopHeartbeat(); } };
+        client._startHeartbeat();
+        client.heartbeatInterval = 25000;
+        for (let tick = 0; tick < 3; tick++) {
+            t.mock.timers.tick(60000);
+            if (answered) client._handleMessage({ id: -1, result: {} });
+        }
+        client._stopHeartbeat();
+        assert.equal(closed, answered ? 0 : 1);
+    }
+});
+
+test("muting while a recovered call reopens the microphone is kept", async () => {
+    const client = phone();
+    const stream = () => {
+        const track = { enabled: true, stop() {} };
+        return { getTracks: () => [track], getAudioTracks: () => [track] };
+    };
+    client.localStream = stream();
+    client.currentCall = { callId: "live" };
+    client._setCallState("active");
+    client._createPeerConnection = () => ({
+        iceGatheringState: "complete",
+        localDescription: { sdp: "local" },
+        addTrack() {},
+        async createAnswer() {},
+        async setLocalDescription() {},
+        async setRemoteDescription() {},
+    });
+    let open;
+    client._getMediaStream = () => new Promise(resolve => { open = resolve; });
+    const attaching = client._handleAttach({ callID: "live", sdp: "offer" });
+    assert.equal(client.toggleMute(), true);
+    const reopened = stream();
+    open(reopened);
+    await attaching;
+    assert.equal(client.localStream, reopened);
+    assert.equal(client.isMuted(), true);
+});
+
+test("a newer recovery replaces one still opening the microphone", async () => {
+    globalThis.WebSocket ??= { OPEN: 1 };
+    for (const fails of [false, true]) {
+        const client = phone();
+        client.ws = { readyState: WebSocket.OPEN };
+        client.currentCall = { callId: "live" };
+        client._setCallState("active");
+        client._createPeerConnection = () => ({
+            iceGatheringState: "complete",
+            localDescription: { sdp: "local" },
+            addTrack() {},
+            async createAnswer() {},
+            async setLocalDescription() {},
+            async setRemoteDescription() {},
+        });
+        const microphones = [];
+        client._getMediaStream = () => new Promise((resolve, reject) => {
+            microphones.push({ resolve, reject });
+        });
+        const stream = () => {
+            const track = { enabled: true, stopped: false, stop() { this.stopped = true; } };
+            return { track, getTracks: () => [track], getAudioTracks: () => [track] };
+        };
+        const first = client._handleAttach({ callID: "live", sdp: "first" });
+        const second = client._handleAttach({ callID: "live", sdp: "second" });
+        const [stale, current] = [stream(), stream()];
+        if (fails) microphones[0].reject(new Error("Microphone access failed"));
+        else microphones[0].resolve(stale);
+        await first;
+        microphones[1].resolve(current);
+        await second;
+        assert.equal(stale.track.stopped, !fails);
+        assert.equal(client.localStream, current);
+        assert.equal(client.callState, "active");
+        assert.deepEqual(client.sent.map(({ method }) => method), ["verto.attach"]);
+    }
+});
+
+test("answering is reported before the media is ready", async () => {
+    const client = phone();
+    const seen = [];
+    client.onCallStateChange = state => seen.push([state, Boolean(client.currentCall?.answering)]);
+    client._answerOffer = async () => {};
+    await client._handleInvite({ callID: "in" });
+    await client.answer();
+    assert.deepEqual(seen, [["incoming", false], ["incoming", true]]);
 });
 
 test("a call that ended while offline is cleared, a newer call is kept", async () => {

@@ -374,7 +374,8 @@ class NumberOrder(models.Model):
         try:
             sid = plan.submit(credentials) if self.operation == 'port' else plan.submit()
             self._finish(*self._result(plan.inv, sid))
-        except UserError:
+        except (UserError, AttributeError, TypeError, ValueError):
+            # Keep a positive receipt even when the readback has an unexpected shape.
             self._save(dict(state='uncertain', checked=fields.Datetime.now(), receipt_sid=sid,
                             result='Twilio did not confirm the requested state. Reconcile without resubmitting.'))
 

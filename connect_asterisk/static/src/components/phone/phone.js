@@ -7,7 +7,7 @@ import {useService} from "@web/core/utils/hooks"
 import {Recents} from "@connect_asterisk/components/recents/recents"
 import {Favorites} from "@connect_asterisk/components/favorites/favorites"
 import {Contacts} from "@connect_asterisk/components/contacts/contacts"
-import {contactInitial, contactTone, browser, dialTone, setFocus, shownNumber} from "@connect_asterisk/js/utils"
+import {contactInitial, contactTone, browser, cleanDialled, dialTone, setFocus, shownNumber} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, markup} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
 import {sprintf} from "@web/core/utils/strings"
@@ -297,9 +297,12 @@ export class Phone extends Component {
                     if (self.id === self.windows.at(-1) && !self.session) {
                         const ringParams = {id: params.id}
                         self.bc.postMessage({event: "bcRing", params: ringParams})
+                    } else if (self.id === self.windows.at(-1)) {
+                        self.bc.postMessage({event: "bcRinging"})
                     }
                 } else if (event === 'bcAnswerCall') {
                     // console.log('bcAnswerCall', params)
+                    self._stopRinging()
                     if (self.session && params.id === self.id) {
                         self.session.answer({pcConfig: self.pcConfig})
                     }
@@ -317,7 +320,7 @@ export class Phone extends Component {
                     self.answeredElsewhere = null
                     if (self.session) {
                         self.supressBroadcastChannel = true
-                        self.session.terminate()
+                        self._terminate(self.session)
                     }
                     self.state.phone_status = self.status.ended
                     self.endCall().then()
@@ -335,6 +338,8 @@ export class Phone extends Component {
                         self.windows.splice(index, 1)
                         if (self.id === self.windows.at(-1)) {
                             self.userAgent?.register()
+                            // The closed tab was the one playing the ringtone.
+                            if (self.session && self.state.inIncoming) self._play(self.incomingPlayer)
                         }
                     }
                 } else if (event === 'bcDtmf') {
@@ -401,6 +406,9 @@ export class Phone extends Component {
                                 self.state.phone_status = self.status.ended
                                 self.state.inIncoming = true
                                 self.startCall()
+                                if (self.id === self.windows.filter((id) => id !== params.id).at(-1)) {
+                                    self._play(self.incomingPlayer)
+                                }
                             }
                         }
                         const index = self.sipSessions.indexOf(params.id);
@@ -415,8 +423,11 @@ export class Phone extends Component {
                 } else if (event === 'bcRing') {
                     // A busy tab may reply after the call was answered or lost.
                     if (params.id === self.id && self.session && self.state.inIncoming) {
+                        clearTimeout(self.ringFallback)
                         self._play(self.incomingPlayer)
                     }
+                } else if (event === 'bcRinging') {
+                    clearTimeout(self.ringFallback)
                 }
             }
             this.bc.postMessage({event: "bcNewTab", params: {id: this.id}})
@@ -545,16 +556,27 @@ export class Phone extends Component {
 
     /** Drop the formatting of a written number; leave SIP user names alone. */
     dialNumber(phone) {
-        const text = String(phone || '').trim()
-        if (!/^[+\d\s()./*#-]+$/.test(text)) return text
-        // "+44 (0)20" shows a trunk zero that is not dialled after a country
-        // code, except in Italy and San Marino, where it belongs to the number.
-        return text.replace(/^(\+(?!39|378)[\d\s.-]+)\(0\)/, '$1').replace(/[\s()./-]/g, '')
+        return cleanDialled(phone)
     }
 
     /** Browsers reject play() without a user gesture or when paused early. */
     _play(player) {
         player.play()?.catch((error) => console.error(`Failed to play local media: ${error.message}`))
+    }
+
+    _stopRinging() {
+        clearTimeout(this.ringFallback)
+        this.incomingPlayer.pause()
+        this.incomingPlayer.currentTime = 0
+    }
+
+    /** End the call. A ringing one is refused as busy: JsSIP's own 480 reads as no answer. */
+    _terminate(session) {
+        if (session.direction === 'incoming' && session.isInProgress()) {
+            session.terminate({status_code: 486, reason_phrase: 'Busy Here'})
+        } else {
+            session.terminate()
+        }
     }
 
     /** Tell the other tabs, even when idle: the last open one takes the calls. */
@@ -666,15 +688,14 @@ export class Phone extends Component {
                     const params = {id: self.id, action: 'push'}
                     self.bc.postMessage({event: 'bcSipSession', params})
                 } else {
-                    session.terminate()
+                    self._terminate(session)
                     self.getCalls()
                     return
                 }
                 // console.log('Windows-> ', self.id, self.windows)
                 session.on("failed", async function (data) {
                     // console.log('incoming -> failed: ', data)
-                    self.incomingPlayer.pause()
-                    self.incomingPlayer.currentTime = 0
+                    self._stopRinging()
                     self.state.phone_status = self.status.ended
                     await self.failProcessing(data.cause)
                     const index = self.sipSessions.indexOf(self.id);
@@ -699,8 +720,7 @@ export class Phone extends Component {
                 // incoming call here
                 session.on("accepted", async function (data) {
                     // console.log('incoming -> accepted: ', data)
-                    self.incomingPlayer.pause()
-                    self.incomingPlayer.currentTime = 0
+                    self._stopRinging()
                     self.createCallCounter(phoneNumber)
                     self.state.phone_status = self.status.accepted
                     await self.setCallStatus("Answered")
@@ -724,19 +744,28 @@ export class Phone extends Component {
                 let xTransferTo = session._request.headers['X-Transfer-To']
                 xTransferTo = xTransferTo ? xTransferTo[0].raw : ''
                 self.state.xTransferTo = xTransferTo
+                self.state.xTransferPartner = xTransferTo ? self.computePartnerData({}, xTransferTo) : false
                 if (xTransferTo) {
-                    const partner = await self.getPartner(xTransferTo)
-                    if (self.session !== session) return
-                    self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
-                } else {
-                    self.state.xTransferPartner = false
+                    self.getPartner(xTransferTo).then((partner) => {
+                        if (partner && self.session === session) {
+                            self.state.xTransferPartner = self.computePartnerData(partner, xTransferTo)
+                        }
+                    })
                 }
 
                 self.state.isContactList = false
 
 
                 self.state.callPhoneNumber = phoneNumber
-                await self.searchPartner(phoneNumber, () => self.session === session)
+                self.state.isPartner = false
+                self.state.callerId = {
+                    phoneNumber, displayNumber: shownNumber(phoneNumber, self.isMaskCallNumber),
+                }
+                // A slow server must not keep the phone silent. A late name still replaces the number.
+                await Promise.race([
+                    self.searchPartner(phoneNumber, () => self.session === session),
+                    new Promise((resolve) => setTimeout(resolve, 1500)),
+                ])
                 // The caller hung up or another tab answered during the lookups.
                 const isWaiting = () => self.session === session && self.state.phone_status !== self.status.accepted
                 if (!isWaiting()) return
@@ -761,6 +790,11 @@ export class Phone extends Component {
                 } else {
                     if (self.id === self.windows.at(-1)) {
                         self._play(self.incomingPlayer)
+                    } else {
+                        // The last tab may be frozen or gone without a pagehide event.
+                        self.ringFallback = setTimeout(() => {
+                            if (self.session === session && self.state.inIncoming) self._play(self.incomingPlayer)
+                        }, 1000)
                     }
                 }
                 try {
@@ -1243,7 +1277,7 @@ export class Phone extends Component {
     async _onClickEndCall(ev) {
         if (this.session) {
             this.supressBroadcastChannel = true
-            this.session.terminate()
+            this._terminate(this.session)
         }
         this.bc.postMessage({event: "bcEndCall"})
         this.state.phone_status = this.status.ended
@@ -1254,6 +1288,8 @@ export class Phone extends Component {
     }
 
     _onClickAcceptIncoming() {
+        // The browser may still ask for the microphone before the call connects.
+        this._stopRinging()
         if (this.session) {
             this.session.answer({pcConfig: this.pcConfig})
         }
@@ -1267,7 +1303,7 @@ export class Phone extends Component {
     async _onClickRejectIncoming(ev) {
         if (this.session) {
             this.supressBroadcastChannel = true
-            this.session.terminate()
+            this._terminate(this.session)
         }
         this.bc.postMessage({event: "bcEndCall"})
         this.state.inIncoming = false
