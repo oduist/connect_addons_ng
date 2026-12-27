@@ -40,6 +40,15 @@ class TeXMLApp(models.Model):
     exten = fields.Many2one('connect.telnyx.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
 
+    @api.model
+    def _search(self, args, *extra, **options):
+        # Odoo ignores field groups in search conditions before 17. Without this check
+        # an employee could guess the script or handler of an application.
+        if not self.env.su:
+            names = {leaf[0].split('.')[0] for leaf in args or [] if isinstance(leaf, (list, tuple))}
+            self.check_field_access_rights('read', [name for name in names if name in self._fields])
+        return super()._search(args, *extra, **options)
+
     @api.constrains('sid')
     def _check_sid_owner(self):
         for app in self.sudo().filtered('sid'):

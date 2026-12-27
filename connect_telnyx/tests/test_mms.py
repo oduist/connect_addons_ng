@@ -4,6 +4,7 @@ import time
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
+from lxml import etree
 from PIL import Image, MpoImagePlugin  # noqa: F401
 
 from odoo.exceptions import AccessError, UserError, ValidationError

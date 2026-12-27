@@ -92,7 +92,8 @@ class Offer(models.TransientModel):
         extras = self.with_context(active_test=False).additional_product_ids
         if not self.product_id or self.product_id in extras or len(extras) >= MAX_FILES:
             raise ValidationError('Choose a first product and up to nine other distinct variants.')
-        products = (self.product_id | extras).with_context(
+        # Unsaved many2many rows carry a NewId. Odoo cannot name them before 17, and it is not an image URL.
+        products = (self.product_id | extras)._origin.with_context(
             {}, allowed_company_ids=[self.env.company.id], lang=self.env.lang, display_default_code=False)
         check_access(products, 'read')
         items = []
@@ -106,8 +107,7 @@ class Offer(models.TransientModel):
                     or not math.isfinite(product.lst_price) or product.lst_price < 0):
                 raise ValidationError('Use public names of up to 200 characters and valid catalog prices.')
             price = '%.*f %s' % (currency.decimal_places, currency.round(product.lst_price), currency.name)
-            # Unsaved many2many rows carry a NewId, which is not a valid image URL.
-            items.append({'id': product._origin.id, 'title': title, 'price': price})
+            items.append({'id': product.id, 'title': title, 'price': price})
         return items[:1] + sorted(items[1:], key=lambda item: (item['title'].casefold(), item['id']))
 
     def _offer_text(self, items):
