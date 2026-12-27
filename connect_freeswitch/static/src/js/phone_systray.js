@@ -89,7 +89,7 @@ export class PhoneDialpad extends Component {
 
     async onCall() {
         // Match the formatting accepted by click-to-call for pasted numbers.
-        const destination = this.state.number.replace(/[\s()-]/g, "");
+        const destination = this.state.number.replace(/[\s().-]/g, "");
         if (!this.canCall || !destination) return;
 
         try {

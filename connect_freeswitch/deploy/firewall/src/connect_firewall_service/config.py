@@ -8,6 +8,8 @@ from typing import Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .ipset_manager import MAX_TIMEOUT
+
 logger = logging.getLogger(__name__)
 
 
@@ -94,12 +96,18 @@ def save_runtime_cache(path: str, data: dict) -> None:
 
 def apply_cache_to_settings(settings: ServiceSettings, cache: dict) -> None:
     """Mutate settings in-place with values from the runtime cache."""
-    for key, value in cache.items():
-        if hasattr(settings, key):
-            try:
-                setattr(settings, key, value)
-            except Exception:
-                pass
+    for key in runtime_cache_keys():
+        if key not in cache:
+            continue
+        value = cache[key]
+        if key.endswith("_timeout"):
+            # Versions before 1.2.3 cached 0, which ipset treats as "never
+            # expires", and values above its maximum, which it refuses.
+            if not isinstance(value, int) or value <= 0:
+                logger.warning("Ignoring cached %s=%s", key, value)
+                continue
+            value = min(value, MAX_TIMEOUT)
+        setattr(settings, key, value)
 
 
 def runtime_cache_keys() -> tuple[str, ...]:
