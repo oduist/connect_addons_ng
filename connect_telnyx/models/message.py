@@ -234,7 +234,7 @@ class ConnectMessage(models.Model):
             # MMS and assistant sends stay unconfirmed when Telnyx has not acknowledged them.
             if row.status in ('delivery_unconfirmed', 'unconfirmed') and row.message_type in ('sms', 'mms', 'WhatsApp', 'RCS'):
                 row.status_display = (
-                    '<span class="fa fa-question-circle text-warning" role="img" '
+                    '<span class="oi oi-filled text-warning" data-icon="help" role="img" '
                     'aria-label="Delivery unconfirmed" title="Delivery unconfirmed"></span>')
 
     @api.model

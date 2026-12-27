@@ -62,7 +62,7 @@
                                     </div>
                                     <div class="text-success" colspan="2"
                                          invisible="not telnyx_checked_at or telnyx_issues or telnyx_installation_state != 'ready'">
-                                        <i class="fa fa-check me-1" title="Checked"/> No issues at the last check.
+                                        <i class="oi me-1" data-icon="check" title="Checked"/> No issues at the last check.
                                     </div>
                                     <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_account"
                                             type="object" string="Check balance and routes"

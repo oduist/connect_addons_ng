@@ -9,10 +9,10 @@ import {patch} from "@web/core/utils/patch"
 patch(Notification.prototype, {
     get icon() {
         if (this.notification_type === "WhatsApp") {
-            return "fa fa-whatsapp"
+            return "oi_whatsapp"
         }
         if (this.notification_type === "RCS") {
-            return "fa fa-commenting-o"
+            return "mode_comment"
         }
         return super.icon
     },

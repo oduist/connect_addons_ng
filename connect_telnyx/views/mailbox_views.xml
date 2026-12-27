@@ -11,9 +11,9 @@
                 <field name="folder" widget="badge" decoration-info="folder == 'inbox'"
                        decoration-success="folder == 'saved'" decoration-muted="folder == 'archive'"/>
                 <field name="player" widget="html" string="Listen"/>
-                <button name="action_save" type="object" icon="fa-bookmark" title="Save" invisible="folder == 'saved'"/>
-                <button name="action_archive_message" type="object" icon="fa-archive" title="Archive" invisible="folder == 'archive'"/>
-                <button name="action_inbox" type="object" icon="fa-inbox" title="Move to inbox" invisible="folder == 'inbox'"/>
+                <button name="action_save" type="object" icon="bookmark" title="Save" invisible="folder == 'saved'"/>
+                <button name="action_archive_message" type="object" icon="archive" title="Archive" invisible="folder == 'archive'"/>
+                <button name="action_inbox" type="object" icon="inbox" title="Move to inbox" invisible="folder == 'inbox'"/>
             </list>
         </field>
     </record>
@@ -87,7 +87,7 @@
                 <field name="exten"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="inbox_count" string="Inbox"/>
-                <button name="open_messages" type="object" string="Messages" icon="fa-inbox"/>
+                <button name="open_messages" type="object" string="Messages" icon="inbox"/>
             </list>
         </field>
     </record>
@@ -98,11 +98,11 @@
             <form>
                 <sheet>
                     <div name="button_box" class="oe_button_box">
-                        <button name="open_messages" type="object" class="oe_stat_button" icon="fa-inbox">
+                        <button name="open_messages" type="object" class="oe_stat_button" icon="inbox">
                             <field name="inbox_count" widget="statinfo" string="In inbox"/>
                         </button>
                         <button name="create_extension" type="object" class="oe_stat_button"
-                                icon="fa-phone" string="Extension" groups="connect.group_admin"/>
+                                icon="phone" string="Extension" groups="connect.group_admin"/>
                     </div>
                     <div class="oe_title">
                         <label for="name"/>

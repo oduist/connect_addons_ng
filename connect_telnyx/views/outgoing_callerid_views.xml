@@ -45,7 +45,7 @@
                             <field name="reputation_scores" invisible="not reputation_scores"/>
                             <field name="reputation_refreshed" invisible="not reputation_refreshed"/>
                             <field name="reputation_checked" invisible="not reputation_checked"/>
-                            <button type="object" name="action_read_reputation" icon="fa-refresh" class="btn-primary"
+                            <button type="object" name="action_read_reputation" icon="refresh" class="btn-primary"
                                     string="Read reputation" colspan="2"/>
                             <div class="text-muted" colspan="2">
                                 Reads existing monitoring data and review progress. This action never enrolls

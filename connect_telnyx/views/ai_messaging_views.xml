@@ -56,7 +56,7 @@
                     </div>
                     <div invisible="state != 'active' or not mms_number_id" class="mb-3">
                         <button name="action_import_optouts" string="Recover MMS opt-outs" type="object"
-                                class="btn-secondary me-2" icon="fa-refresh"
+                                class="btn-secondary me-2" icon="refresh"
                                 confirm="Read the full Telnyx list of blocked recipients for this assistant profile? Missing blocks will be added to SMS Subscription History. This cannot opt anyone back in."/>
                         <span invisible="not optout_checked_at" class="text-muted">
                             Last checked <field name="optout_checked_at" class="oe_inline"/>
