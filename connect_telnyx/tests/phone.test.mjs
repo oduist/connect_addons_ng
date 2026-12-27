@@ -726,6 +726,45 @@ test('cancelling an outgoing practice call before answer is not a call failure',
     assert.deepEqual(warnings, [])
 })
 
+test('only the carrier can report an outgoing call as busy', async () => {
+    global.document = {getElementById: id => ({id})}
+    const dial = () => {
+        const p = phone()
+        const warnings = []
+        Object.assign(p, {tabs: {}, phoneInput: {el: {}}, endCall() {}, updateToken: async () => {},
+            notification: {add: message => warnings.push(message)}, notifyError() {}})
+        // The SDK publishes this state synchronously, with its default cause.
+        const call = {id: 'out', options: {}, direction: 'outbound', state: 'trying', muteAudio() {}, unmuteAudio() {},
+            hangup(params = {}) {
+                Object.assign(this, {state: 'hangup', cause: 'USER_BUSY', ...params})
+                p._onTelnyxNotification({type: 'callUpdate', call: this})
+            }}
+        const line = p.lines.attach(call, '501')
+        p._activate(line)
+        return {p, call, line, warnings}
+    }
+    const canceled = dial()
+    canceled.p._disconnect(canceled.line)
+    assert.deepEqual(canceled.warnings, [])
+    assert.equal(canceled.p.session, null)
+
+    const microphone = dial()
+    microphone.p._onTelnyxError({callId: 'out', error: {name: 'NotAllowedError'}, recoverable: false})
+    microphone.call.hangup()
+    assert.deepEqual(microphone.warnings, [])
+
+    const lost = dial()
+    lost.p.sipRegistered = false
+    lost.call.hangup()
+    assert.deepEqual(lost.warnings, ['The call could not be connected.'])
+
+    for (const params of [{}, {sipCode: 486}]) {
+        const busy = dial()
+        busy.call.hangup(params)
+        assert.deepEqual(busy.warnings, ['The number you dialed is busy.'])
+    }
+})
+
 test('closing number details while the same line rings restores the answer buttons', async () => {
     const p = phone()
     p.lines.active = {number: '456'}
@@ -1533,7 +1572,8 @@ test('images used by the phone templates exist in this module', () => {
 test('favorites show the own name of a contact, including names with a comma', async () => {
     const Favorites = component('phone/favorites/favorites', 'Favorites', {user: {userId: 1}})
     const favorites = Object.assign(Object.create(Favorites.prototype), {state: {}, orm: {
-        async searchRead(model) {
+        async searchRead(model, domain, fields, options) {
+            assert.equal(options?.limit, undefined)
             if (model === 'res.partner') return [{id: 1, name: 'Acme, Inc.'}, {id: 2, name: 'Bob'}, {id: 3, name: false}]
             return [
                 {id: 1, partner: [1, 'Acme, Inc.']}, {id: 2, partner: [2, 'Acme, Inc., Bob']},
