@@ -102,6 +102,8 @@ class FreeSwitchParkingSlot(models.Model):
                 'message': _("Call parked on slot %s", self.exten),
                 'type': 'success',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -131,6 +133,16 @@ class FreeSwitchParkingSlot(models.Model):
             caller_number = self._get_channel_var(
                 remote_uuid, 'destination_number', settings) or caller_number
             caller_name = ''
+        else:
+            # A colleague's ringing leg carries our own caller ID. The directory
+            # names the owner of the leg on either side of an internal call.
+            owner_id = self._get_channel_var(
+                remote_uuid, 'odoo_connect_user_id', settings)
+            owner = self.env['connect.user'].sudo().browse(
+                int(owner_id) if owner_id.isdecimal() else 0).exists()
+            if owner:
+                caller_number = owner.freeswitch_exten_number or caller_number
+                caller_name = owner.name
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', remote_uuid)], limit=1)
 
@@ -198,6 +210,8 @@ class FreeSwitchParkingSlot(models.Model):
                             if cleared else _("All slots in sync.")),
                 'type': 'info',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -252,6 +266,8 @@ class FreeSwitchParkingSlot(models.Model):
                 'message': _("Ringing your phone to pick up slot %s", self.exten),
                 'type': 'info',
                 'sticky': False,
+                # Reloads the view behind the button.
+                'next': {'type': 'ir.actions.act_window_close'},
             },
         }
 
@@ -260,6 +276,7 @@ class FreeSwitchParkingSlot(models.Model):
     # ------------------------------------------------------------------
 
     @api.model
+    @api.private
     def on_parking_entered(self, exten, uuid, caller_number='', caller_name=''):
         """A channel has dialed the slot, to park or to retrieve.
 
@@ -287,6 +304,7 @@ class FreeSwitchParkingSlot(models.Model):
             'parked_uuid': uuid,
             'parked_call': call.id if call else False,
             'parked_at': fields.Datetime.now(),
+            'parked_by_user': False,
             'parked_caller_number': caller_number or (call.caller if call else ''),
             'parked_caller_name': caller_name or (call.partner.name if call and call.partner else ''),
         })
@@ -294,9 +312,11 @@ class FreeSwitchParkingSlot(models.Model):
         return True
 
     @api.model
+    @api.private
     def on_parking_released(self, exten, uuid=None):
         """A parked channel left the lot (retrieved or hung up)."""
-        slot = self.sudo().search([('exten', '=', exten)], limit=1)
+        # The slot may have been archived while the call was parked.
+        slot = self.sudo().with_context(active_test=False).search([('exten', '=', exten)], limit=1)
         if not slot:
             return False
         if not slot.parked_uuid or (uuid and uuid != slot.parked_uuid):
