@@ -261,7 +261,9 @@ class Booking(models.Model):
         self.check_access('create')
         records = self.browse()
         for vals in vals_list:
-            if set(vals) - {'name', 'assistant_id', 'phone', 'start_at', 'source_call_id', 'note'}:
+            # The web form also submits the hidden, empty proposal for a new record.
+            if (vals.get('proposed_at') or set(vals) - {
+                    'name', 'assistant_id', 'phone', 'start_at', 'source_call_id', 'note', 'proposed_at'}):
                 raise AccessError('Staff and availability are defined on the assistant.')
             assistant = self.env['connect.telnyx.ai_assistant'].browse(vals.get('assistant_id')).exists()
             if not assistant:

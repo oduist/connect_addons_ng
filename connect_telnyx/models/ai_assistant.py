@@ -399,7 +399,7 @@ class TelnyxAIAssistant(models.Model):
     )
     exten = fields.Many2one(
         "connect.telnyx.exten", ondelete="set null", readonly=True,
-        string="Telnyx Extension",
+        string="Telnyx Extension", copy=False,
     )
     exten_number = fields.Char(
         related="exten.number", store=True, string="Extension Number",
