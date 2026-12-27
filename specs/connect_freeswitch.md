@@ -426,7 +426,7 @@ itself, because Odoo-originated click-to-call legs do not start
 `starting` / `stopping` so the softphone can retry.
 
 The phone renders `off` as **Record** with a dot icon and `on` as a highlighted
-**Stop recording** with `fa-stop-circle`; transitions use a spinner. The button
+**Stop recording** with the `stop_circle` icon; transitions use a spinner. The button
 exposes a dynamic accessible label and `aria-pressed`;
 disabling automatic recording does not remove the manual start action.
 

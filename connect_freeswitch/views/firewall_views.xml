@@ -137,7 +137,7 @@
                 <field name="details" optional="hide"/>
                 <field name="is_banned" column_invisible="1"/>
                 <button name="action_unban_ip" type="object"
-                        string="Unban" icon="fa-unlock"
+                        string="Unban" icon="lock_open"
                         invisible="not is_banned"/>
             </list>
         </field>
@@ -150,7 +150,7 @@
             <form create="false" edit="false" delete="false">
                 <header>
                     <button name="action_unban_ip" type="object"
-                            string="Unban" icon="fa-unlock"
+                            string="Unban" icon="lock_open"
                             class="btn-primary"
                             invisible="not is_banned"/>
                 </header>

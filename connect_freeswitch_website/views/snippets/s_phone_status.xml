@@ -6,7 +6,7 @@
              data-show-time="true"
              data-link-phone=""
              data-link-page="">
-            <i class="fa fa-phone me-1" role="presentation"/>
+            <i class="oi oi-filled me-1" data-icon="phone" role="presentation"/>
             <span class="text-muted">Phone status</span>
         </div>
     </template>
