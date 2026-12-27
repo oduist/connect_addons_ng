@@ -1,13 +1,15 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 from twilio.base.exceptions import TwilioRestException
+from twilio.base.version import Version
 
-from .common import TwilioTestCommon
+from odoo.addons.connect_twilio.models.twilio_api import REST_ERRORS, request
+from .common import TwilioTestCommon, response
 
 
 @tagged('at_install', '-post_install')
@@ -189,6 +191,18 @@ class TestTwilioApplications(TwilioTestCommon):
         self.assertEqual(local.old_sid, previous)
         self.client.applications.create.assert_not_called()
         self.remote.update.assert_called_once()
+
+    def test_problem_responses_are_definite_answers(self):
+        # The SDK raises another class when Twilio answers in RFC 9457 form.
+        def problem(status, code):
+            return Version.exception('GET', '/application', response(
+                {'type': 'https://www.twilio.com/docs/api/errors', 'title': 'sensitive',
+                 'status': status, 'code': code}, status), 'Unable to fetch record')
+        self.assertIsInstance(problem(400, 17533), REST_ERRORS)
+        self.assertIsNone(request('test', Mock(side_effect=problem(404, 20404)), allow_missing=True))
+        with self.assertRaisesRegex(UserError, '17533') as fault:
+            request('test', Mock(side_effect=problem(400, 17533)))
+        self.assertNotIn('sensitive', str(fault.exception))
 
     def test_protect_referenced_app_and_remote_numbers(self):
         local = self.apps.create({'name': 'Published'})

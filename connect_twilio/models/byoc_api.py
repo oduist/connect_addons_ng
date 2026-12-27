@@ -53,11 +53,21 @@ def sip_uri(value):
     return value.lower()
 
 
-def target(name, uri, priority, weight, enabled):
+def stored_uri(value):
+    """Show a URI saved outside Connect as it is, except for a password."""
+    if not isinstance(value, str) or not value.isprintable() or not re.match('sips?:.', value, re.I):
+        raise UserError(INVALID)
+    try:
+        return sip_uri(value)
+    except ValidationError:
+        return re.sub(r'^(sips?:[^:@]*):.*@', r'\1@', value, flags=re.I)
+
+
+def target(name, uri, priority, weight, enabled, *, limit=64, uri_check=sip_uri):
     if (type(priority) is not int or not 0 <= priority <= 65535 or type(weight) is not int
             or not 1 <= weight <= 65535 or type(enabled) is not bool):
         raise ValidationError('Use priority 0–65535 and weight 1–65535. Check the enabled flag.')
-    return {'friendly_name': text(name), 'target': sip_uri(uri), 'priority': priority, 'weight': weight,
+    return {'friendly_name': text(name, limit), 'target': uri_check(uri), 'priority': priority, 'weight': weight,
             'enabled': enabled}
 
 
@@ -105,7 +115,9 @@ class ByocAPI:
         self.identify(row, 'target', expected)
         if row.connection_policy_sid != parent:
             raise UserError(INVALID)
-        return target(row.friendly_name or row.sid, row.target, row.priority, row.weight, row.enabled)
+        # Targets created outside Connect can have longer labels, SIP users or other URI parameters.
+        return target(row.friendly_name or row.sid, row.target, row.priority, row.weight, row.enabled, limit=255,
+                      uri_check=stored_uri)
 
     def targets(self, sid):
         items = {}
