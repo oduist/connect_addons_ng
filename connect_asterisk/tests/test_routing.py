@@ -359,6 +359,7 @@ class TestManagedRouting(AsteriskTestCommon):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.E.create(dict(name='New slot', number='8104', kind='conference'))
         for change in (dict(asterisk_pickup_code='*43'), dict(asterisk_pickup_code='*9'),
+                       dict(asterisk_disconnect_call_sequence='*2'), dict(asterisk_disconnect_call_sequence='*31'),
                        dict(asterisk_blind_code='11'), dict(asterisk_park_number=100),
                        dict(asterisk_park_slots=101), dict(asterisk_park_seconds=0)):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
