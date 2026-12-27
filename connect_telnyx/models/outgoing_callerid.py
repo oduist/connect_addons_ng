@@ -38,9 +38,11 @@ class OutgoingCallerID(models.Model):
     else:
         _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
 
+    @api.depends('number', 'friendly_name')
     def _get_name(self):
         for rec in self:
-            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
+            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name) if rec.number and rec.friendly_name else (
+                rec.number or rec.friendly_name)
 
     @api.constrains('number')
     def _check_number(self):
