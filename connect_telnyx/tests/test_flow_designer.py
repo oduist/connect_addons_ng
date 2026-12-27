@@ -471,3 +471,35 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                         {'answers': [dict(node['answers'][0], type='object')]}, {'tools': []}]:
             with self.assertRaises(ValidationError):
                 self.flow.designer_validate(route(dict(node, **changes), *graph[2:]), {})
+
+    def test_missing_exit_uses_the_label_on_the_node(self):
+        menu = {'id': 'menu', 'type': 'menu', 'prompt': 'Press two', 'choices': [{'key': '2', 'speech': ''}],
+                'exits': {'silence': 'end'}}
+        messages = [issue['message'] for issue in self.flow.designer_validate(route(menu, END), {})]
+        self.assertIn('Connect the "Press 2" exit.', messages)
+        self.assertIn('Connect the "Invalid input" exit.', messages)
+        self.assertNotIn('key:', str(messages))
+
+    def test_designer_button_needs_a_published_version_for_employees(self):
+        flows = self.env['connect.telnyx.callflow'].with_user(self.employee.user)
+        arch = ElementTree.fromstring(flows.get_view(view_type='form')['arch'])
+        buttons = arch.findall(".//button[@name='action_open_designer']")
+        self.assertEqual([json.loads(button.get('modifiers') or '{}') for button in buttons],
+                         [{'invisible': [['has_published_version', '=', False]]}])
+        # The web client fails on a view that uses a field without access.
+        views = flows.get_views([(False, 'form')])
+        self.assertIn('has_published_version', views['models'][flows._name]['fields'])
+        flow = self.flow.with_user(self.employee.user)
+        self.assertFalse(flow.has_published_version)
+        self.publish(route(END))
+        self.assertTrue(flow.has_published_version)
+        self._grant_group(self.employee.user, 'connect.group_admin')
+        arch = ElementTree.fromstring(flows.get_view(view_type='form')['arch'])
+        buttons = arch.findall(".//button[@name='action_open_designer']")
+        self.assertEqual([json.loads(button.get('modifiers') or '{}') for button in buttons], [{}])
+
+    def test_carrier_senders_cannot_be_created_by_hand(self):
+        for model in ('whatsapp_sender', 'rcs_agent'):
+            for kind in ('tree', 'form'):
+                arch = self.env['connect.telnyx.' + model].get_view(view_type=kind)['arch']
+                self.assertEqual(ElementTree.fromstring(arch).get('create'), '0')

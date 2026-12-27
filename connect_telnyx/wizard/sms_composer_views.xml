@@ -26,6 +26,9 @@
                 <div class="text-muted mb-2" attrs="{'invisible': ['|', ('telnyx_can_attach', '=', False), ('comment_single_recipient', '=', False)]}">
                     Editing the recipient changes only this message. The contact will stay unchanged.
                 </div>
+                <div class="alert alert-danger" role="alert" attrs="{'invisible': [('telnyx_document_issue', '=', False)]}">
+                    <field name="telnyx_document_issue" nolabel="1" readonly="1"/>
+                </div>
                 <div class="alert alert-danger" role="alert" attrs="{'invisible': [('telnyx_text_blocked', '=', False)]}">
                     <field name="telnyx_text_warning" nolabel="1" readonly="1"/>
                 </div>
@@ -54,7 +57,7 @@
                 <field name="body" widget="text" placeholder="Write an MMS..." attrs="{'invisible': [('telnyx_uploads', '=', [])]}"/>
             </xpath>
             <xpath expr="//button[@name='action_send_sms'][1]" position="replace">
-                <div class="d-inline-block" attrs="{'invisible': ['|', ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False)]}">$0</div>
+                <div class="d-inline-block" attrs="{'invisible': ['|', '|', ('telnyx_document_issue', '!=', False), ('telnyx_mms_issue', '!=', False), ('telnyx_text_blocked', '!=', False)]}">$0</div>
             </xpath>
         </field>
     </record>

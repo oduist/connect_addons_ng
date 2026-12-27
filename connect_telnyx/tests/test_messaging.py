@@ -1139,7 +1139,9 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             self.assertEqual(reply.default_get([field])[field], original.id)
             with patch.object(type(self.env['connect.telnyx.ai.messaging']), '_check_manual_sender',
                               side_effect=UserError('Reserved')):
-                self.assertFalse(reply.default_get([field])[field])
+                defaults = reply.default_get([field])
+                self.assertFalse(defaults[field])
+                self.assertTrue(defaults['choose_sender'])
             original.write(unavailable)
             self.assertFalse(reply.default_get([field])[field])
             # A different provider can have an inbound receipt with the same addresses.

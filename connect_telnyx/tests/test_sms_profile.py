@@ -1,6 +1,6 @@
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import Form, tagged
@@ -8,6 +8,8 @@ from odoo.tests import Form, tagged
 from ..models.queue_agent import SIGNED_DOMAIN
 from ..models.settings import Settings
 from .common import TelnyxTestCommon, receive_subscription
+
+API_REQUEST = Settings._telnyx_api_request
 
 
 @tagged('post_install', '-at_install')
@@ -68,6 +70,10 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                 self.item.update(kwargs['payload'])
             return {'data': deepcopy(self.item)}
         if method == 'POST' and path == 'messages/number_pool':
+            if hasattr(self, 'refusal'):
+                self.settings.set_param('telnyx_api_key', 'test-key')
+                with patch('odoo.addons.connect_telnyx.models.settings.requests.request', return_value=self.refusal):
+                    return API_REQUEST(self.settings, method, path, **kwargs)
             return deepcopy(getattr(self, 'pool_response', {'data': self.receipt}))
         raise AssertionError((method, path))
 
@@ -349,6 +355,17 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertEqual(len(self.writes), before + 1)
             self.assertEqual(self.writes[-1][:2], ('POST', 'messages/number_pool'))
         self.assertFalse(self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')]))
+
+    def test_pool_refusal_explains_the_carrier_code(self):
+        self.ready()
+        for error, text in (
+                ({'code': '40300', 'title': 'Blocked due to STOP message', 'source': {'pointer': '/to'}}, 'opted out'),
+                ({'code': '40010', 'title': 'Not 10DLC registered'}, '10DLC'),
+                ({'code': '10015', 'title': 'Invalid value'}, 'message log')):
+            self.refusal = Mock(status_code=400, json=Mock(return_value={'errors': [error]}))
+            with self.subTest(code=error['code']), self.assertRaisesRegex(ValidationError, text), \
+                    self.env.cr.savepoint():
+                self.Messages.send('+12025550137', 'Pool', telnyx_pool=True)
 
     def test_unrelated_pool_response_cannot_confirm_dispatch(self):
         self.ready()
