@@ -297,8 +297,7 @@ channel, address pair and quoted SID or a single unambiguous linked target.
 The quoted SID can be a send or a matched message from the same customer.
 Receipts without a company or a document (older history, web phone sends)
 do not compete with that target. Two documents or two companies do.
-The CRM bridge rejects competing open leads, comparing every number form
-that the lead lookup accepts. Recovered messages use
+The CRM bridge rejects competing open leads. Recovered messages use
 twilio_received_at for the WhatsApp window and cannot grant calls.
 
 The non-stored twilio_current_account, twilio_can_access, twilio_can_reply
