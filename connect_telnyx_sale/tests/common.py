@@ -2,9 +2,10 @@ from unittest.mock import patch
 
 from odoo.tests import TransactionCase
 from odoo.tests.common import new_test_user
+from odoo.addons.connect_telnyx.tests.common import PatcherCase
 
 
-class SalesCase(TransactionCase):
+class SalesCase(PatcherCase, TransactionCase):
 
     @classmethod
     def setUpClass(cls):

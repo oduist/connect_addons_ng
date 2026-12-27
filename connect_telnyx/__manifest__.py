@@ -71,6 +71,7 @@
         'wizard/ai_call_wizard_views.xml',
         'data/texml.xml',
         'data/ir_cron.xml',
+        'data/properties.xml',
     ],
     'post_load': 'post_load',
     'assets': {

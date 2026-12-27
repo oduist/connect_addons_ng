@@ -3,6 +3,7 @@
 const { Component } = owl;
 const { onWillStart } = owl.hooks;
 const { useState } = owl.hooks;
+import {sprintf} from "@web/core/utils/strings"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
@@ -52,7 +53,7 @@ export class OrderComments extends Component {
         if (busy || !thread?.signature || !body.trim()) return
         this.dialog.add(ConfirmationDialog, {
             title: _t("Send to Telnyx Number Operations?"),
-            body: _t("This reply will leave Odoo. Do not include identity documents or personal information.\n\n%s", body.trim()),
+            body: sprintf(_t("This reply will leave Odoo. Do not include identity documents or personal information.\n\n%s"), body.trim()),
             confirmLabel: _t("Send to Telnyx"),
             confirm: () => this.reload({
                 method: "send_carrier_reply",

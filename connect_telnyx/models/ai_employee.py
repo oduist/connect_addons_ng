@@ -269,7 +269,7 @@ class EmployeeAssistant(models.Model):
         settings = self.env['connect.settings']
         call = self._voice_tool_call(sid)
         company = self.employee_company_id
-        if (not call or not self.sid or not company or not company.active or call._telnyx_route_company() != company
+        if (not call or not self.sid or not company or call._telnyx_route_company() != company
                 or call.status != 'in-progress' or call.direction != 'incoming' or not call.telnyx_logged
                 or call.answered_user or call._redaction_scope() or self._redaction() or self._messaging_profile()
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'):

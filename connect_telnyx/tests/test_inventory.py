@@ -49,10 +49,10 @@ class TestTelnyxInventory(TelnyxTestCommon):
         for binding, expected in ((False, False), (self.settings._telnyx_installation_key(), True)):
             self.config.set_param(BINDING, binding)
             self.settings.set_param('telnyx_auto_sync', True)
-            self.env.flush_all()
+            self.env['base'].flush()
             reset_unreviewed_sync(self.env.cr)
             reset_unreviewed_sync(self.env.cr)
-            self.settings.invalidate_model(['telnyx_auto_sync'])
+            self.settings.invalidate_cache(['telnyx_auto_sync'])
             self.assertEqual(self.settings.get_param('telnyx_auto_sync'), expected)
             self.assertEqual(self.settings.get_param('telnyx_account_sid'), 'org-inventory')
             self.assertTrue(self.ignored.is_ignored)
@@ -109,7 +109,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertFalse(restored.texpy)
             with self.assertRaises(AccessError):
                 apps.create({'name': 'Manual handler', 'code_type': 'model_method',
-                             'model': 'connect.telnyx.number', 'method': '_route_call'})
+                             'model': 'connect.telnyx.number', 'method': 'route_call'})
 
     def test_changed_inventory_and_expired_signature(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
@@ -272,9 +272,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
             client.assert_not_called()
 
     def test_routing_is_unavailable_through_rpc(self):
-        from odoo import release
-        if release.version_info[0] >= 19:
-            from odoo.service.model import get_public_method
+        from odoo.models import check_method_name
 
         targets = {
             'connect.settings': ['_get_telnyx_client', '_get_telnyx_external_call_route'],
@@ -299,11 +297,9 @@ class TestTelnyxInventory(TelnyxTestCommon):
             record = self.env[model].with_user(self.employee.user)
             for method in names:
                 with self.subTest(model=model, method=method):
-                    if release.version_info[0] >= 19:
-                        with self.assertRaises(AccessError):
-                            get_public_method(record, method)
-                    else:
-                        self.assertTrue(getattr(getattr(record, method), '_api_private', False))
+                    self.assertTrue(callable(getattr(record, method)))
+                    with self.assertRaises(AccessError):
+                        check_method_name(method)
 
     def test_archival_preserves_ignored_and_reactivation(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \

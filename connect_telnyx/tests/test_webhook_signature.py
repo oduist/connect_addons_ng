@@ -11,12 +11,13 @@ from xml.etree import ElementTree
 from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
+from .common import PatcherCase
 
 from ..models.utils import format_telnyx_debug_payload
 
 
 @tagged('post_install', '-at_install')
-class TestTelnyxWebhookSignature(HttpCase):
+class TestTelnyxWebhookSignature(PatcherCase, HttpCase):
     """Telnyx signatures are checked against the original request bytes."""
 
     @classmethod
@@ -230,7 +231,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             recording._archive_write('removed')
             retry = self.url_open(player, headers={'Range': 'bytes=3-5'}, allow_redirects=False)
             self.assertEqual(retry.status_code, 303)
-            self.assertEqual(retry.headers['Location'], original)
+            self.assertEqual(urlsplit(retry.headers['Location']).path, original)
             recording.media_url = False
             self.assertEqual(self.url_open(player, allow_redirects=False).status_code, 404)
             read.assert_called_once()
@@ -1012,7 +1013,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         settings.set_param('telnyx_recording_policy', 'legacy')
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Caption test domain', 'code_type': 'model_method',
-            'model': 'connect.telnyx.domain', 'method': '_route_call'})
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Caption desk', 'subdomain': 'caption-signature',
             'sid': 'connection-caption', 'application': app.id})
@@ -1102,7 +1103,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         prompt = self._browser_inbound('did-once')
         url = urlsplit(prompt.find('Gather').get('action')).path
         # Simulate a legacy conflict that predates the active route constraint.
-        with patch.object(type(self.number), 'search_count', return_value=0):
+        with patch('odoo.addons.connect.compat.search_count', return_value=0):
             second = self.env['connect.telnyx.number'].create({
                 'phone_number': self.number.phone_number, 'destination': 'callflow',
                 'routing_company_id': self.env.company.id, 'callflow': self.callflow.id})
@@ -1290,7 +1291,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         settings.set_param('telnyx_private_analysis', False)
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Briefing domain', 'code_type': 'model_method',
-            'model': 'connect.telnyx.domain', 'method': '_route_call'})
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Briefing desk', 'subdomain': 'briefing-signature',
             'sid': 'connection-briefing', 'application': app.id})
@@ -1339,7 +1340,7 @@ class TestTelnyxWebhookSignature(HttpCase):
     def test_queue_code_requires_signed_domain_and_current_membership(self):
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Agent domain', 'code_type': 'model_method',
-            'model': 'connect.telnyx.domain', 'method': '_route_call'})
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Queue desk', 'subdomain': 'queue-signature',
             'sid': 'connection-queue', 'application': app.id})
@@ -1413,7 +1414,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.connect_user.user.write({field: [(4, self.env.ref('connect.group_user').id)]})
         app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
             'name': 'Voicemail domain', 'code_type': 'model_method',
-            'model': 'connect.telnyx.domain', 'method': '_route_call'})
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Voicemail desk', 'subdomain': 'vm-signature',
             'sid': 'connection-voicemail', 'application': app.id})

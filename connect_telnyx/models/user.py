@@ -634,6 +634,10 @@ class User(models.Model):
                      statusCallback=callback_url(api_url, 'telnyx/webhook/callstatus'))
         response.append(dial)
 
+    def _telnyx_ring_device(self, callflow, response, request, params):
+        # Saved call flows keep the public method name used by newer series.
+        getattr(self, '_' + callflow.method.lstrip('_'))(response, request, params)
+
     def _telnyx_render_client(self, response, request, params):
         self._telnyx_dial_phones(response, request, params, ['client'], self.telnyx_client_ring_timeout)
 
@@ -816,7 +820,7 @@ class User(models.Model):
                     self._telnyx_dial_phones(response, request, params, devices, self.telnyx_parallel_timeout)
                 else:
                     params['sequential'] = len(callflows) > 1 or bool(done - pending)
-                    getattr(self, pending.callflow.method)(response, request, params)
+                    self._telnyx_ring_device(pending.callflow, response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
             if done and not reason and all(item.outcome == 'offline' for item in done):
@@ -839,7 +843,7 @@ class User(models.Model):
             if len(callflows) > 1 and self.env.context.get('telnyx_inline_dial'):
                 raise ValidationError('Dial this employee directly from your phone to ring devices in sequence.')
             for flow in callflows:
-                getattr(self, flow.method)(response, request, params)
+                self._telnyx_ring_device(flow, response, request, params)
             if callflows:
                 return response.to_xml()
         return self._telnyx_fallback(response, call, reason or 'unreachable', request)

@@ -214,7 +214,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             'user_id': owner.user.id})
         flow = self.env['connect.telnyx.callflow'].create({'name': 'Owner', 'route_to_salesperson': True})
         send = self.calls._on_telnyx_call_status
-        routes = (owner.telnyx_render, flow.render) if strategy == 'parallel' else (owner.telnyx_render,)
+        routes = (owner._telnyx_render, flow._render) if strategy == 'parallel' else (owner._telnyx_render,)
         for index, render in enumerate(routes):
             for winner_first in (True, False):
                 sid = f'v3:personal-{index}-{int(winner_first)}'

@@ -109,7 +109,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
             wizard = self.env['sms.composer'].with_user(self.employee).with_context(
                 allowed_company_ids=[france.id, belgium.id]).with_company(company).create({
                     'composition_mode': 'comment', 'res_model': 'crm.lead', 'res_id': lead.id, 'body': 'Test'})
-            self.assertEqual(wizard.recipient_single_number_itf, '+32456998877')
+            # Odoo 15 shows the stored number as it is written.
+            self.assertEqual(wizard._telnyx_recipient(), '+32456998877')
             if edited:
                 wizard.recipient_single_number_itf = edited
             send.return_value.data = SimpleNamespace(id='lead-' + expected[1:], errors=[], media=[])
@@ -274,6 +275,13 @@ class TestTelnyxComposers(TelnyxTestCommon):
             self.registry.enter_test_mode(self.env.cr)
             self.addCleanup(self.registry.leave_test_mode)
 
+    def _native_notifications(self, rows):
+        # Odoo tracks an SMS through mail.notification before 17.
+        note = self.contact.message_post(body='Pickup', message_type='sms')
+        return self.env['mail.notification'].sudo().create([{
+            'mail_message_id': note.id, 'notification_type': 'sms', 'sms_id': row.id,
+            'sms_number': row.number, 'notification_status': 'ready'} for row in rows])
+
     def _batch(self, shared_cursor=True):
         if shared_cursor:
             self._share_cursor()
@@ -284,7 +292,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
         return self.env['sms.composer'].with_user(self.employee).create({
             'composition_mode': 'mass', 'res_model': 'res.partner',
             'res_ids': str((self.contact | other | duplicate | blocked).ids),
-            'body': 'Pickup today', 'use_exclusion_list': True})
+            'body': 'Pickup today', 'mass_use_blacklist': True})
 
     def test_send_mass_now_uses_telnyx_once_per_allowed_recipient(self):
         send = self.sdk.messages.send
@@ -323,25 +331,28 @@ class TestTelnyxComposers(TelnyxTestCommon):
         self._batch().action_send_sms()
         rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
         self.assertEqual(len(rows), 2)
-        trackers = self.env['sms.tracker'].sudo().create([{'sms_uuid': row.uuid} for row in rows])
+        trackers = self._native_notifications(rows)
         self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
             id='track-' + kw['to'][1:], errors=[], media=[]))
         rows.send()
-        self.assertEqual(rows.mapped('state'), ['pending', 'pending'])
-        rows.unlink()
+        self.assertFalse(rows.exists())
+        self.assertEqual(trackers.mapped('notification_status'), ['sent', 'sent'])
+        trackers.write({'notification_status': 'ready'})
         signed = self.messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
             telnyx_signed_domain=SIGNED_DOMAIN)
-        for tracker, status, state in zip(trackers, ('delivered', 'delivery_failed'), ('sent', 'error')):
-            row = self.messages.sudo().search([('telnyx_tracker_id', '=', tracker.id)])
+        for tracker, status, state in zip(trackers, ('delivered', 'delivery_failed'), ('sent', 'exception')):
+            row = self.messages.sudo().search([('telnyx_tracker_id', '=', tracker.id)]).ensure_one()
             payload = {'type': 'SMS', 'id': row.message_sid, 'to': [{'status': status}]}
             event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
-            with patch.object(type(tracker), '_action_update_from_sms_state', autospec=True) as update:
+            with patch.object(type(self.env['mail.message']), '_notify_message_notification_update',
+                              autospec=True) as update:
                 self.messages._telnyx_receive(event)
                 update.assert_not_called()
+                self.assertEqual(tracker.notification_status, 'ready')
                 signed._telnyx_receive(event)
                 signed._telnyx_receive(event)
-                update.assert_called_once()
-                self.assertEqual(update.call_args.args, (tracker, state))
+                update.assert_called_once_with(tracker.mail_message_id)
+                self.assertEqual(tracker.notification_status, state)
                 self.assertEqual(row.status, 'delivered' if state == 'sent' else 'failed')
 
     def test_retry_exclusion_never_switches_to_iap(self):
@@ -373,7 +384,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
                           autospec=True, side_effect=stopped):
             rows.send()
         send.assert_called_once()
-        self.assertCountEqual(rows.mapped('state'), ['pending', 'error'])
+        # Odoo removes accepted rows from the queue before 17.
+        self.assertEqual(rows.exists().mapped('state'), ['error'])
 
     def test_retry_checks_original_exclusions_after_queue_cleanup(self):
         send = self.sdk.messages.send
@@ -460,7 +472,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
                 with self.assertRaises(UserError), self.env.cr.savepoint():
                     send(channel)
                 self.assertEqual(self.messages.sudo().search([('message_sid', '=', sid)]), receipt)
-                notification = receipt.telnyx_tracker_id.mail_notification_id
+                notification = receipt.telnyx_tracker_id
                 self.assertEqual(notification.res_partner_id, self.contact)
                 self.assertEqual(notification.sms_number, self.contact.phone)
                 signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
@@ -479,7 +491,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
             send.return_value.data = SimpleNamespace(id=sid, errors=[], media=[])
             self.messages.with_user(self.employee).send(self.contact.phone, 'Test', self.contact.id, 'res.partner')
             message = self.messages.sudo().search([('message_sid', '=', sid)]).ensure_one()
-            notification = message.telnyx_tracker_id.mail_notification_id
+            notification = message.telnyx_tracker_id
             self.assertEqual(notification.res_partner_id, self.contact)
             self.assertEqual(notification.sms_number, self.contact.phone)
             signed._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
@@ -490,13 +502,13 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def test_rollback_after_acceptance_does_not_resend(self):
         self._batch(shared_cursor=False).action_send_sms()
         row = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')], limit=1)
-        uuid = row.uuid
+        uuid = row.telnyx_uuid
         send = self.sdk.messages.send
         send.return_value.data = SimpleNamespace(id='accepted-once', errors=[], media=[])
         try:
             with self.assertRaises(RuntimeError), self.env.cr.savepoint():
                 row.send()
-                self.assertEqual(row.state, 'pending')
+                self.assertFalse(row.exists())
                 raise RuntimeError('batch interrupted')
             self.assertEqual(row.state, 'outgoing')
             row.send()
@@ -710,7 +722,7 @@ class TestTelnyxComposers(TelnyxTestCommon):
     def test_signed_early_receipts_apply_once_without_storing_recipient_or_text(self):
         self._batch().action_send_sms()
         rows = self.env['sms.sms'].sudo().search([('body', '=', 'Pickup today'), ('state', '=', 'outgoing')])
-        trackers = self.env['sms.tracker'].sudo().create([{'sms_uuid': row.uuid} for row in rows])
+        trackers = self._native_notifications(rows)
         pending = self.env['connect.telnyx.delivery'].sudo()
         self.sdk.messages.send.side_effect = lambda **kw: SimpleNamespace(data=SimpleNamespace(
             id='early-' + kw['to'][1:], errors=[], media=[]))
@@ -734,12 +746,12 @@ class TestTelnyxComposers(TelnyxTestCommon):
             self.assertNotIn('text', entry.payload)
             self.assertNotIn('phone_number', entry.payload['to'][0])
         rows.send()
-        with patch.object(type(trackers), '_action_update_from_sms_state', autospec=True) as update:
+        with patch.object(type(self.env['mail.message']), '_notify_message_notification_update',
+                          autospec=True) as update:
             pending._reconcile()
             pending._reconcile()
             self.assertEqual(update.call_count, 2)
-            self.assertCountEqual([c.args for c in update.call_args_list],
-                                  [(trackers[0], 'sent'), (trackers[1], 'error')])
+        self.assertEqual(trackers.mapped('notification_status'), ['sent', 'exception'])
         self.assertFalse(entries.exists())
         self.assertEqual(self.sdk.messages.send.call_count, 2)
 
@@ -763,7 +775,8 @@ class TestTelnyxComposers(TelnyxTestCommon):
                           side_effect=[ValidationError('Stopped'), False]):
             rows.with_user(self.env.ref('base.user_root')).send()
         send.assert_called_once()
-        self.assertCountEqual(rows.mapped('state'), ['pending', 'error'])
+        # Odoo removes accepted rows from the queue before 17.
+        self.assertEqual(rows.exists().mapped('state'), ['error'])
         self.assertEqual(self.messages.search([('message_sid', '=', 'queued-allowed')]).sender_user, self.employee)
 
     def test_sms_contact_note_links_receipt_and_treats_body_as_text(self):

@@ -1229,7 +1229,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         self.assertEqual(calls[0], ('GET', 'outbound_voice_profiles'))
         self.assertEqual(calls.count(('PATCH', 'outbound_voice_profiles/ovp-1')), 1)
         self.assertEqual(profile['whitelisted_destinations'], ['GB'])
-        settings.invalidate_model()
+        settings.invalidate_cache()
         self.assertEqual(settings.get_param('telnyx_outbound_destinations'), 'GB')
 
     def test_empty_destinations_allow_everything(self):
@@ -1354,7 +1354,7 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
                         'name': 'URI Calling Application',
                         'code_type': 'model_method',
                         'model': 'connect.telnyx.domain',
-                        'method': '_route_call',
+                        'method': 'route_call',
                     }).id,
             })
         domain.application.with_context(skip_telnyx_sync=True).write(

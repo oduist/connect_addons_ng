@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
+from .common import PatcherCase
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -25,7 +26,7 @@ _NOT_AUTHORIZED = (
 
 
 @tagged('at_install', '-post_install')
-class TestTelnyxSyncErrors(TransactionCase):
+class TestTelnyxSyncErrors(PatcherCase, TransactionCase):
 
     @classmethod
     def setUpClass(cls):

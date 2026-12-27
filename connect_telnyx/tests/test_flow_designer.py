@@ -330,7 +330,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertIn('<Redirect', overflow)
         self.assertEqual(str(self.signed(self.flow)._render(request)), overflow)
         call.telnyx_queue_deadline = fields.Datetime.now() - timedelta(seconds=1)
-        action = self.signed(self.queue).on_call_action
+        action = self.signed(self.queue)._on_call_action
         timeout = str(action(self.queue.id, dict(params, step='0')))
         self.assertIn('<Redirect', timeout)
         cursor = call.telnyx_flow_cursor

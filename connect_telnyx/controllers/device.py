@@ -1,6 +1,6 @@
 from odoo import api, http, SUPERUSER_ID
 from odoo.exceptions import UserError
-from odoo.http import request
+from odoo.http import Response, request
 
 from ..models.device import DEVICE
 
@@ -11,7 +11,7 @@ class DeviceController(http.Controller):
     def provision(self, device_id, signature, **kw):
         headers = [('Cache-Control', 'private, no-store'), ('Pragma', 'no-cache'),
                    ('Referrer-Policy', 'no-referrer'), ('X-Content-Type-Options', 'nosniff')]
-        missing = request.make_response('', headers=headers, status=404)
+        missing = Response('', headers=headers, status=404)
         if request.httprequest.method != 'GET' or not request.httprequest.is_secure:
             return missing
         try:
@@ -26,5 +26,5 @@ class DeviceController(http.Controller):
         except UserError:
             return missing
         if not xml:
-            return request.make_response('', headers=headers, status=503)
+            return Response('', headers=headers, status=503)
         return request.make_response(xml, headers=headers + [('Content-Type', 'application/xml; charset=utf-8')])

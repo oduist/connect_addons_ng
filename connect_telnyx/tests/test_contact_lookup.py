@@ -38,7 +38,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
             'phone_number': self.number, 'carrier': {'name': 'Example Network', 'type': 'mobile'},
             'valid_number': True, 'caller_name': {'caller_name': 'Do not import'}, 'portability': {'spid': 'omit'},
         }}
-        self.env.flush_all()
+        self.env['base'].flush()
         if hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
@@ -63,7 +63,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         for value in (self.number, 'Do not import', 'spid'):
             self.assertNotIn(value, self.settings.telnyx_lookup_book)
         other = self.env['res.partner'].create({'name': 'Second contact', 'phone': self.number})
-        self.env.flush_all()
+        self.env['base'].flush()
         other.with_user(self.admin).action_telnyx_check_phone()
         self.staff.action_telnyx_check_phone()
         self.api.assert_called_once()
@@ -74,7 +74,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
     def test_failed_checks_are_counted_and_never_automatically_retried(self):
         self.api.side_effect = ValidationError('Private carrier error with a number')
         self.settings.telnyx_lookup_limit = 1
-        self.env.flush_all()
+        self.env['base'].flush()
         self.staff.action_telnyx_check_phone()
         self.staff.action_telnyx_check_phone()
         with self.assertRaises(UserError):
@@ -88,7 +88,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         page = self.settings._lookup_page()
         page['date'] = str(fields.Date.today() - timedelta(days=1))
         self.settings._store_lookup_page(page)
-        self.env.flush_all()
+        self.env['base'].flush()
         self.staff.action_telnyx_check_mobile()
         self.assertEqual(self.api.call_count, 2)
 
@@ -103,7 +103,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
 
     def test_stop_overrides_carrier_guidance(self):
         receive_subscription(self.env)
-        self.env.flush_all()
+        self.env['base'].flush()
         self.staff.action_telnyx_check_phone()
         self.env.cache.invalidate()
         self.assertIn('opted out', self.staff.telnyx_phone_advice)
@@ -157,7 +157,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         wizard = self._composer()
         self.assertIn('unlikely', wizard.telnyx_text_warning)
         self.assertFalse(wizard.telnyx_text_blocked)
-        self.assertEqual(wizard.recipient_single_number, self.number)
+        self.assertEqual(wizard._telnyx_recipient(), self.number)
         with patch.object(type(self.env['connect.message']), 'send') as send:
             wizard.recipient_single_number_itf = '(202) 555-0138'
             self.assertFalse(wizard.telnyx_text_warning)
@@ -202,7 +202,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.staff.action_telnyx_phone_name()
         self.settings.write({'telnyx_lookup_cnam': True, 'telnyx_lookup_access': 'admin'})
-        self.env.flush_all()
+        self.env['base'].flush()
         with self.assertRaises(AccessError):
             self.staff.action_telnyx_phone_name()
         with self.assertRaises(AccessError):
@@ -211,7 +211,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         for number in ['+14165550137', '+442079460137', '+48225550137', '+1', False]:
             self.assertFalse(us_number(number))
         self.contact.phone = '+14165550137'
-        self.env.flush_all()
+        self.env['base'].flush()
         admin_contact = self.contact.with_user(self.admin)
         self.assertFalse(admin_contact.telnyx_can_name_phone)
         self.assertTrue(admin_contact.telnyx_can_name_mobile)
@@ -222,7 +222,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
     def test_cnam_name_shown_once_without_storage_or_contact_writes(self):
         self.settings.telnyx_lookup_cnam = True
         other = self.env['res.partner'].create({'name': 'Different contact', 'mobile': self.number})
-        self.env.flush_all()
+        self.env['base'].flush()
         before = self.contact.read(['name', 'comment', 'phone', 'write_date'])
         self.assertTrue(self.staff.telnyx_can_name_phone)
         self.staff.action_telnyx_check_phone()
@@ -249,7 +249,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
 
     def test_cnam_lost_reply_keeps_one_attempt_and_no_error_details(self):
         self.settings.telnyx_lookup_cnam = True
-        self.env.flush_all()
+        self.env['base'].flush()
         self.api.side_effect = ValidationError('Failure with private customer information')
         result = self.staff.action_telnyx_mobile_name()
         self.assertEqual(result['params']['type'], 'warning')
@@ -262,11 +262,11 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
 
     def test_cnam_rechecks_saved_contact_before_disclosing_name(self):
         self.settings.telnyx_lookup_cnam = True
-        self.env.flush_all()
+        self.env['base'].flush()
 
         def changed(*args, **kwargs):
             self.contact.phone = '+12025550150'
-            self.env.flush_all()
+            self.env['base'].flush()
             return self.api.return_value
 
         self.api.side_effect = changed
@@ -299,15 +299,15 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
             self.settings.telnyx_lookup_limit = 101
         for access in ('off', 'admin'):
             self.settings.telnyx_lookup_access = access
-            self.env.flush_all()
+            self.env['base'].flush()
             with self.assertRaises(AccessError):
                 self.staff.action_telnyx_check_phone()
         self.contact.phone = '+12025550137,456'
-        self.env.flush_all()
+        self.env['base'].flush()
         with self.assertRaises(UserError):
             self.contact.with_user(self.admin).action_telnyx_check_phone()
         self.contact.active = False
-        self.env.flush_all()
+        self.env['base'].flush()
         with self.assertRaises(AccessError):
             self.contact.with_user(self.admin).action_telnyx_check_mobile()
         self.api.assert_not_called()

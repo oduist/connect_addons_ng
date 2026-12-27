@@ -42,10 +42,10 @@ class TestCallDashboard(TelnyxTestCommon):
             member.call_dashboard('telnyx', filters={'queue': queue.id})
 
         # A joint upgrade initializes core fields before provider mapping.
-        self.env.flush_all()
+        self.env['base'].flush()
         self.env.cr.execute('UPDATE connect_call SET is_call_attempt=false WHERE id=%s', [older.id])
         self.env.cr.execute('UPDATE connect_call SET handled_call=false WHERE id=%s', [queued[0].id])
-        calls.invalidate_model(['is_call_attempt', 'handled_call'])
+        calls.invalidate_cache(['is_call_attempt', 'handled_call'])
         self.assertFalse(older.is_call_attempt)
         calls._refresh_dashboard_scope()
         calls._refresh_dashboard_scope()
