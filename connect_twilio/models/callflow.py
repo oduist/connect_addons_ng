@@ -108,9 +108,13 @@ class CallFlow(models.Model):
         callflow = self.browse(flow_id)
         # Twilio capitalizes and punctuates recognized speech ('Sales.').
         speech = (request.get('SpeechResult') or '').casefold()
-        choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                ((x.speech or '').strip() and x.speech.strip().casefold() in speech))
+        choice = callflow.choices.filtered(lambda x: x.choice_digits == request.get('Digits'))
+        if not choice:
+            # 'Technical support' also contains the phrase 'support'. The
+            # longest phrase is the option the caller named.
+            choice = callflow.choices.filtered(
+                lambda x: (x.speech or '').strip() and x.speech.strip().casefold() in speech
+            ).sorted(lambda x: len(x.speech.strip()), reverse=True)
         if not choice:
             logger.warning('No matching IVR choice in Twilio call flow %s', callflow.id)
             return callflow.render(request=request, params={'invalid_input': True})

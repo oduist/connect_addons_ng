@@ -123,6 +123,8 @@ profile per capture to keep a single text owner.
   additionally authorize S3 transfer. Check the sample rate and format first.
   Connect permits WAV, MP3 and FLAC up to 3 GB from the configured bucket and
   gives Twilio a one-hour read link. Do not copy this link into the case.
+  If Twilio rejects the request, the error code is shown and no job is linked.
+  Correct the cause and start again.
 * The generated callback is `POST /twilio/webhook/batch_transcription`. Keep
   signature verification enabled. A completed status without sentences is not
   text. **Check transcription** reconciles by job ID or a unique job for the

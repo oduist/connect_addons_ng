@@ -8,10 +8,9 @@ from odoo.addons.connect.compat import check_access
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
-from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import VoiceResponse
 
-from .twilio_api import valid_sid
+from .twilio_api import REST_ERRORS, valid_sid
 
 _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
@@ -332,7 +331,7 @@ class QueueEntry(models.Model):
                 status_callback_event=['initiated', 'ringing', 'answered', 'completed'])
             if call.account_sid == leg.twilio_account_sid and valid_sid(call.sid, 'CA'):
                 sid, error = call.sid, False
-        except TwilioRestException as exc:
+        except REST_ERRORS as exc:
             if exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 error = str(exc.code or exc.status)
         except Exception as exc:
