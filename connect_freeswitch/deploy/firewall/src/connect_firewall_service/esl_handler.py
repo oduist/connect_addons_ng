@@ -29,6 +29,7 @@ from .constants import (
     IPSET_BANNED,
     IPSET_EXPIRE_LONG,
     IPSET_EXPIRE_SHORT,
+    IPSET_WHITELIST,
     addr_is_private,
 )
 from .event_bus import EventBus
@@ -168,12 +169,25 @@ class ESLHandler:
         register_failure). The ipset move itself is idempotent thanks
         to ``-exist``; we use ``is_member`` to keep Odoo's audit log
         and the dashboard's event stream from showing duplicates.
+        Whitelisted addresses are never banned.
         """
+        if ipset_manager.is_member(set_for(IPSET_WHITELIST, ip), ip):
+            logger.info("Not banning whitelisted %s (user=%s, %s)", ip, account, details)
+            return
         banned_set = set_for(IPSET_BANNED, ip)
         already = ipset_manager.is_member(banned_set, ip)
-        ipset_manager.add_entry(
+        added = ipset_manager.add_entry(
             banned_set, ip, comment=comment, timeout=self.settings.firewall_banned_timeout,
         )
+        if not added:
+            # Keep the default-deny entry and do not claim a ban that the
+            # kernel refused (full set, missing NET_ADMIN).
+            self.odoo.enqueue_event(
+                {"event_type": "service_error", "ip": ip,
+                 "user_agent": ua, "account_id": account,
+                 "details": "Could not ban this IP: {}".format(details)},
+            )
+            return
         ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
         if already:
             logger.debug("AUTO-BAN duplicate %s (%s) suppressed", ip, details)

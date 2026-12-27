@@ -35,8 +35,12 @@
                         <group string="Routing">
                             <field name="destination"
                                    string="Destination (Available)"/>
-                            <field name="user" invisible="destination != 'user'"/>
-                            <field name="callflow" invisible="destination != 'callflow'"/>
+                            <field name="user"
+                                   invisible="destination != 'user'"
+                                   required="destination == 'user'"/>
+                            <field name="callflow"
+                                   invisible="destination != 'callflow'"
+                                   required="destination == 'callflow'"/>
                             <field name="fs_fifo_id"
                                    invisible="destination != 'fs_fifo'"
                                    required="destination == 'fs_fifo'"/>
@@ -55,12 +59,14 @@
                                invisible="not schedule_enabled">
                             <field name="closed_destination"/>
                             <field name="closed_user"
-                                   invisible="closed_destination != 'user'"/>
+                                   invisible="closed_destination != 'user'"
+                                   required="schedule_enabled and closed_destination == 'user'"/>
                             <field name="closed_callflow"
-                                   invisible="closed_destination != 'callflow'"/>
+                                   invisible="closed_destination != 'callflow'"
+                                   required="schedule_enabled and closed_destination == 'callflow'"/>
                             <field name="closed_fs_fifo_id"
                                    invisible="closed_destination != 'fs_fifo'"
-                                   required="closed_destination == 'fs_fifo'"/>
+                                   required="schedule_enabled and closed_destination == 'fs_fifo'"/>
                         </group>
                     </group>
                 </sheet>

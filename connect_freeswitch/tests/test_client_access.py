@@ -31,6 +31,19 @@ class TestClientAccess(HttpCase):
             with self.assertRaises(AccessError):
                 records.with_user(self.user).search([], limit=1).read(['name'])
 
+    def test_only_admins_can_assign_extensions(self):
+        admin = new_test_user(
+            self.env, login='fs_client_admin',
+            groups='base.group_user,connect.group_admin')
+        for view, button in (
+                ('view_freeswitch_callflow_form', 'create_extension'),
+                ('view_connect_user_form_freeswitch', 'create_freeswitch_extension')):
+            view = self.env.ref('connect_freeswitch.%s' % view)
+            form = view.inherit_id or view
+            for user, visible in ((self.user, False), (admin, True)):
+                arch = self.env[view.model].with_user(user).get_view(form.id, 'form')['arch']
+                self.assertEqual('name="%s"' % button in arch, visible)
+
     def test_routing_works_without_model_access(self):
         route = self.env['connect.freeswitch.outgoing_route'].with_user(
             self.user)._matching_route('+99912345')
