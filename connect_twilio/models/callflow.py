@@ -15,7 +15,7 @@ class CallFlow(models.Model):
     _order = 'name asc'
 
     name = fields.Char(required=True)
-    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
@@ -106,10 +106,11 @@ class CallFlow(models.Model):
     @api.model
     def gather_action(self, flow_id, request):
         callflow = self.browse(flow_id)
+        # Twilio capitalizes and punctuates recognized speech ('Sales.').
+        speech = (request.get('SpeechResult') or '').casefold()
         choice = callflow.choices.filtered(
             lambda x: x.choice_digits == request.get('Digits') or
-                (x.speech and request.get('SpeechResult') and x.speech in
-                request.get('SpeechResult', '')))
+                ((x.speech or '').strip() and x.speech.strip().casefold() in speech))
         if not choice:
             logger.warning('No matching IVR choice in Twilio call flow %s', callflow.id)
             return callflow.render(request=request, params={'invalid_input': True})
@@ -174,14 +175,12 @@ class CallFlow(models.Model):
                 return manager_dial
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-        voicemail_record_status_url = urljoin(api_url,
-            'twilio/webhook/vm_recordingstatus#e={}'.format(edge))
         status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
         action_url = urljoin(api_url, 'twilio/webhook/{}/call_action/{}#e={}'.format(self._name, self.id, edge))
-        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge))
+        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge))
         invalid_input = params.get('invalid_input')
         response = VoiceResponse()
-        if invalid_input:
+        if invalid_input and self.invalid_input_message:
             self.get_gather_invalid_input_message(response)
         if self.prompt_message and self.gather_input:
             gather = Gather(
@@ -197,51 +196,65 @@ class CallFlow(models.Model):
             response.append(gather)
         elif self.prompt_message:
             self.get_prompt_message(response)
-        if self.ring_users:
+        callflows = self.env['connect.twilio.user_callflow'].sudo()
+        for user in self.ring_users:
+            callflows += callflows.search(
+                [('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id)], order='prio')
+        # A <Dial> without a destination fails. Continue to voicemail instead.
+        if callflows:
             callerId = request.get('Caller') or request.get('From') or ''
             if callerId.startswith('sip:') or callerId.startswith('client:'):
                 callerId = self.env['connect.twilio.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
                 if not callerId:
                     response = VoiceResponse()
-                    response.say('Your must configure a default number for caller ID!')
+                    response.say('You must configure a default number for caller ID!')
                     return response
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,
                     record='record-from-answer-dual', recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
-            for user in self.ring_users:
-                callflows = self.env['connect.twilio.user_callflow'].sudo().search(
-                    [('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id)], order='prio')
-                for callflow in callflows:
-                    if callflow.callflow_type == 'sip':
-                        dial.sip('sip:{}'.format(user.uri),
-                            statusCallbackEvent='answered completed',
-                            statusCallback=status_url)
-                    else:
-                        client = Client(
-                            statusCallbackEvent='answered completed',
-                            statusCallback=status_url)
-                        client.identity(user.get_client_identity())
-                        client.parameter(name='CallerName', value=callerId)
-                        dial.append(client)
+            for callflow in callflows:
+                user = callflow.user
+                if callflow.callflow_type == 'sip':
+                    dial.sip('sip:{}'.format(user.uri),
+                        statusCallbackEvent='answered completed',
+                        statusCallback=status_url)
+                else:
+                    client = Client(
+                        statusCallbackEvent='answered completed',
+                        statusCallback=status_url)
+                    client.identity(user.get_client_identity())
+                    client.parameter(name='CallerName', value=callerId)
+                    dial.append(client)
             response.append(dial)
         else:
             if self.voicemail_enabled and self.voicemail_prompt:
-                response.pause(length=1)
-                self.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url)
+                self._render_voicemail(response)
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
                 response.hangup()
         debug(self, 'Rendered Twilio call flow %s' % self.id)
         return response
+
+    def _render_voicemail(self, response):
+        settings = self.env['connect.settings'].sudo()
+        api_url = settings.get_param('api_url')
+        edge = settings.get_param('twilio_edge')
+        response.pause(length=1)
+        self.get_voicemail_prompt_message(response)
+        # Without an action Twilio requests the current document again and
+        # asks the caller to leave another message.
+        response.record(
+            action=urljoin(api_url, 'twilio/webhook/callaction#e={}'.format(edge)),
+            method='POST',
+            maxLength=120,
+            finishOnKey='#',
+            playBeep=True,
+            recordingStatusCallbackEvent='completed absent',
+            recordingStatusCallback=urljoin(api_url, 'twilio/webhook/vm_recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge)))
 
     def get_prompt_message(self, response):
         debug(self, 'Playing prompt for call flow %s' % self.id)
@@ -259,16 +272,7 @@ class CallFlow(models.Model):
         if request.get('DialCallStatus') != 'completed':
             callflow = self.browse(flow_id)
             if callflow.voicemail_enabled and callflow.voicemail_prompt:
-                api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-                record_status_url = urljoin(api_url, 'twilio/webhook/vm_recordingstatus#e={}'.format(edge))
-                response.pause(length=1)
-                callflow.get_voicemail_prompt_message(response)
-                response.record(
-                    maxLength=120,
-                    finishOnKey='#',
-                    playBeep=True,
-                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
+                callflow._render_voicemail(response)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')
                 response.pause(length=1)

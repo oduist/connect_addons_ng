@@ -29,6 +29,13 @@ class TestVoiceConfiguration(ProfileCommon):
         self.assertFalse(profile.review_revision)
         self.assertTrue(all(i[0] == 'GET' for i in self.service.requests))
 
+    def test_empty_remote_description_matches_an_unset_one(self):
+        from ..models.voice_configuration_values import compatible_payload
+        intent = {'displayName': 'cards', 'fields': ['PAN'], 'categories': []}
+        for description, expected in ((None, True), ('', True), ('Other', False)):
+            with self.subTest(description=description):
+                self.assertEqual(compatible_payload(dict(intent, description=description), intent), expected)
+
     def test_profile_and_account_defaults_omit_explicit_recording_arguments(self):
         explicit = self.settings._twilio_capture_options()
         self.assertIn('recording_status_callback', explicit)

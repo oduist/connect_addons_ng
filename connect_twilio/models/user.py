@@ -190,7 +190,7 @@ class User(models.Model):
         default='roaming',
     )
 
-    @api.depends('username', 'domain', 'twilio_edge')
+    @api.depends('username', 'domain.subdomain', 'twilio_edge')
     def _get_sip_uri(self):
         settings = self.env['connect.settings']
         default_edge = settings.get_param('twilio_edge') or 'roaming'
@@ -335,7 +335,7 @@ class User(models.Model):
         )
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         status_url = urljoin(
             api_url,
@@ -403,7 +403,7 @@ class User(models.Model):
         edge = self.env['connect.settings'].get_param('twilio_edge')
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         status_url = urljoin(
             api_url,
@@ -472,7 +472,7 @@ class User(models.Model):
         }
         if self.record_calls:
             attrs.update(record='record-from-answer-dual', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
-                api_url, 'twilio/webhook/recordingstatus#e=%s' % edge))
+                api_url, 'twilio/webhook/recordingstatus#e=%s&rp=ct,rt,5xx&rc=2' % edge))
         response.dial(**attrs).number(
             self.twilio_mobile_number, status_callback_event='initiated ringing answered completed',
             status_callback=urljoin(api_url, 'twilio/webhook/callstatus#e=%s' % edge))
@@ -480,7 +480,7 @@ class User(models.Model):
     def render_voicemail_prompt(self):
         self.ensure_one()
         environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def get_greeting_message(self, response):
@@ -494,6 +494,9 @@ class User(models.Model):
     def get_voicemail_prompt(self, response):
         self.ensure_one()
         voicemail_prompt = self.render_voicemail_prompt()
+        if not voicemail_prompt.strip():
+            # A cleared prompt still records after the tone.
+            return
         response.say(
             voicemail_prompt,
             language=self.language or 'en-US',
@@ -513,7 +516,7 @@ class User(models.Model):
         )
         voicemail_record_status_url = urljoin(
             api_url,
-            'twilio/webhook/vm_recordingstatus#e={}'.format(edge),
+            'twilio/webhook/vm_recordingstatus#e={}&rp=ct,rt,5xx&rc=2'.format(edge),
         )
         self.get_voicemail_prompt(response)
         response.record(
@@ -759,17 +762,20 @@ class User(models.Model):
             caller_name = caller_user.name
         return caller_name
 
-    @api.constrains('sip_enabled', 'sip_priority')
+    # Installing Twilio over existing PBX users fills the switches without
+    # running constraints. The username completes the account, so build the
+    # call flow then as well.
+    @api.constrains('sip_enabled', 'sip_priority', 'username')
     def _manage_sip_callflow(self):
         for user in self:
             user._manage_channel_callflow('sip', user.sip_enabled)
 
-    @api.constrains('client_enabled', 'client_priority')
+    @api.constrains('client_enabled', 'client_priority', 'username')
     def _manage_client_callflow(self):
         for user in self:
             user._manage_channel_callflow('client', user.client_enabled)
 
-    @api.constrains('voicemail_enabled')
+    @api.constrains('voicemail_enabled', 'username')
     def _manage_voicemail_enabled(self):
         flows = self.env['connect.twilio.user_callflow']
         for user in self:
@@ -871,7 +877,7 @@ class User(models.Model):
         if not callflow_ids or not request.get('CallSid'):
             return
         channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
+            [('sid', '=', request['CallSid'])], limit=1
         )
         call = channel.call
         if not call:

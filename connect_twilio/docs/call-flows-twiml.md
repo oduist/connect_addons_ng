@@ -21,10 +21,10 @@ then routes to an extension based on the choice.
 | **Language** | BCP-47 language for the `<Say>` prompt (e.g. `en-US`). |
 | **Voice** | Twilio voice used to read the prompt. |
 | **Gather config** | Input type (DTMF/speech), number of digits, timeout, etc. |
-| **Choices** | One row per menu option: **digits**, target **extension**, optional **speech** hint. |
+| **Choices** | One row per menu option: **digits**, target **extension**, optional **speech** phrase. The phrase matches anywhere in the recognized speech, ignoring case. |
 | **Ring Users** | Users to ring for a "reception"-style flow. |
 | **Record Calls** (`record_calls`) | Record the calls this flow delivers. |
-| **Voicemail** | Optional voicemail fallback. |
+| **Voicemail** | Optional voicemail fallback. Used when nobody answers or none of the **Ring Users** has a SIP or browser phone enabled. The call ends after the recording. |
 
 ### How it runs
 
@@ -49,6 +49,11 @@ SIP domain, or a user.
 ![After hours TwiML application with a spoken message and a Publish to Twilio action](images/twiml-form.png)
 
 *This local draft plays an after-hours announcement and ends the call. Review its callbacks before publishing.*
+
+In **TwiML** templates, values such as `{{ CallerName }}` are escaped before
+they enter the XML. Check templates that deliberately insert TwiML markup
+through a variable and mark trusted markup with `| safe`. Never use it for
+caller data.
 
 Other fields: **Name**, **Description**, computed **Voice URL / Voice Fallback
 URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
