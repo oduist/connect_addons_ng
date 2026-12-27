@@ -25,7 +25,7 @@ DUPLICATE = 'Review the existing consent for this recipient and sender or servic
 
 def scope_valid(value):
     return valid_sid(value, 'MG') or is_phone(value) or ie_sender(value) or bool(
-        isinstance(value, str) and re.fullmatch(r'rcs:[a-zA-Z0-9._-]{1,128}', value))
+        isinstance(value, str) and re.fullmatch(r'rcs:[a-zA-Z0-9._@-]{1,255}', value))
 
 
 def targets(service, sender):

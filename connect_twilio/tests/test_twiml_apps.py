@@ -66,6 +66,13 @@ class TestTwilioApplications(TwilioTestCommon):
         local.unlink()
         self.remote.delete.assert_not_called()
 
+    def test_template_values_cannot_add_verbs(self):
+        app = self.apps.with_context(twilio_local_draft=True).create({
+            'name': 'Echo', 'twiml': '<Response><Say>{{ CallerName }}</Say></Response>'})
+        result = app.render({'CallerName': 'A & B</Say><Dial>+15550100</Dial>'})
+        self.assertIn('A &amp; B', result)
+        self.assertNotIn('<Dial>', result)
+
     def test_taking_ownership_checks_drift(self):
         local = self._link()
         local.action_twilio_compare()

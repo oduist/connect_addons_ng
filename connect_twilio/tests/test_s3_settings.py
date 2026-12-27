@@ -112,6 +112,23 @@ class TestS3Settings(TransactionCase):
         with self.assertRaisesRegex(ValidationError, "access key"):
             settings.action_recreate_twilio_aws_credential()
 
+    def test_provision_rejects_a_bucket_of_another_account(self):
+        from unittest.mock import patch
+        from odoo.exceptions import ValidationError
+        try:
+            from botocore.exceptions import ClientError
+        except ImportError:
+            self.skipTest('boto3 is optional')
+        settings = self._settings()
+        settings.write({'aws_s3_bucket': 'taken', 'aws_region': 'eu-west-1'})
+        with patch.object(type(settings), '_get_s3_client') as get_client:
+            client = get_client.return_value
+            client.create_bucket.side_effect = ClientError(
+                {'Error': {'Code': 'BucketAlreadyExists', 'Message': 'taken'}}, 'CreateBucket')
+            with self.assertRaisesRegex(ValidationError, 'another AWS account'):
+                settings.action_provision_s3_bucket()
+            client.put_public_access_block.assert_not_called()
+
     def test_disabling_retention_preserves_other_rules(self):
         from unittest.mock import patch
         settings = self._settings()

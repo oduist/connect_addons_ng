@@ -62,7 +62,7 @@
                 <div t-attf-class="o_csp_dialfield {{ this.showDialField ? '' : 'o_hide' }}">
                     <div class="o_csp_num">
                         <input class="o_csp_val" type="tel" t-ref="this.phoneInput"
-                               t-on-keyup="this.debounceEnterPhoneNumber"
+                               t-on-keyup="this.debounceEnterPhoneNumber" t-on-input="this._onInputPhoneNumber"
                                t-att-placeholder="this.screen === 'dtmf' ? 'Enter DTMF digits' : 'Name, number or extension'"
                                t-att-aria-label="this.screen === 'dtmf' ? 'DTMF' : 'Name, number or extension'" autocomplete="off"/>
                         <button t-if="this.state.phoneNumber" class="o_csp_bsp" aria-label="Backspace"

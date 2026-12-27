@@ -67,6 +67,22 @@ class TestS3Utils(TransactionCase):
         url = "https://s3.eu-central-1.amazonaws.com/my-bucket/recordings/RE1.mp3"
         self.assertEqual(s3_utils.parse_s3_key(url, "my-bucket"), "recordings/RE1.mp3")
 
+    def test_url_of_another_bucket_is_never_ours(self):
+        for url in (
+            # A bucket name may contain dots.
+            "https://my-bucket.archive.s3.eu-central-1.amazonaws.com/RE1.mp3",
+            # The first folder of somebody else's bucket.
+            "https://other-bucket.s3.eu-central-1.amazonaws.com/my-bucket/RE1.mp3",
+            "https://my-bucket.s3.evilamazonaws.com/RE1.mp3",
+        ):
+            self.assertFalse(s3_utils.is_s3_media_url(url, "my-bucket"), url)
+        self.assertTrue(s3_utils.is_s3_media_url(
+            "https://my.bucket.s3.amazonaws.com/RE1.mp3", "my.bucket"))
+
+    def test_parse_s3_key_decodes_the_url_path(self):
+        url = "https://my-bucket.s3.eu-central-1.amazonaws.com/call%20recordings/RE1.mp3"
+        self.assertEqual(s3_utils.parse_s3_key(url, "my-bucket"), "call recordings/RE1.mp3")
+
     # ---- normalize_bucket_name ----
     def test_normalize_bucket_name_adds_prefix(self):
         self.assertEqual(
@@ -136,6 +152,11 @@ class TestS3Utils(TransactionCase):
     def test_recording_not_expired_when_retention_zero(self):
         self.assertFalse(
             s3_utils.is_recording_expired(datetime(2020, 1, 1), 0, datetime(2030, 1, 1))
+        )
+
+    def test_recording_not_expired_when_retention_negative(self):
+        self.assertFalse(
+            s3_utils.is_recording_expired(datetime(2026, 1, 1), -1, datetime(2026, 1, 1))
         )
 
     def test_recording_not_expired_when_no_start(self):

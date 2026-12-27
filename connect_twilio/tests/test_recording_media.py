@@ -44,12 +44,22 @@ class TestRecordingMedia(TwilioTestCommon):
         self.assertIsNone(auth)
 
     def test_no_credentials_configured_means_anonymous(self):
-        self.settings.set_param('auth_token', False)
+        for key in ('auth_token', 'twilio_api_key', 'twilio_api_secret'):
+            self.settings.set_param(key, False)
 
         auth = self.settings.get_media_auth(
             'https://api.twilio.com/2010-04-01/Recordings/RE1')
 
         self.assertIsNone(auth)
+
+    def test_api_key_pair_opens_twilio_media_without_a_token(self):
+        self.settings.set_param('auth_token', False)
+        self.settings.set_param('twilio_api_key', 'SKmediatest')
+        self.settings.set_param('twilio_api_secret', 'media_test_secret')
+
+        self.assertEqual(self.settings.get_media_auth('https://api.twilio.com/2010-04-01/Recordings/RE1'),
+                         ('SKmediatest', 'media_test_secret'))
+        self.assertIsNone(self.settings.get_media_auth('https://recordings.s3.eu-central-1.amazonaws.com/RE1'))
 
     def test_credentials_require_internal_access_and_tls(self):
         url = 'https://api.twilio.com/recording'
