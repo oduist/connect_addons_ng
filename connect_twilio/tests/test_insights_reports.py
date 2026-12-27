@@ -94,6 +94,18 @@ class TestInsightsReports(AudioCommon):
             self.assertEqual(job.state, 'expired')
             self.assertFalse(job.payload)
 
+    def test_unusual_carrier_name_does_not_block_the_report(self):
+        self.service.metrics['KYT'] = {'outbound_carrier_calling': {'blocked_calls_by_carrier': [
+            {'country_code': 'US', 'carriers': [{'carrier': 'verizon', 'total_calls': 7},
+                                                {'carrier': 'AT&T <a@example.org>', 'total_calls': 3}]}]}}
+        job = submit(self._job())
+        job.action_refresh()
+        self.assertEqual(job.state, 'ready')
+        carriers = json.loads(job.payload)['data']['KYT']['outbound_carrier_calling'][
+            'blocked_calls_by_carrier'][0]['carriers']
+        self.assertEqual([row['carrier'] for row in carriers], ['verizon', 'Other'])
+        self.assertEqual(carriers[1]['total_calls'], 3)
+
     def test_phone_report_empty_then_all_pages_both_directions(self):
         self.service.second_page = True
         for direction in ('inbound', 'outbound'):
